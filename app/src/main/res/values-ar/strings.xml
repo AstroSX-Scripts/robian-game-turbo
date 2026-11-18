@@ -11,6 +11,8 @@
     <string name="action_cancel">إلغاء</string>
     <string name="action_close">إغلاق</string>
     <string name="action_ok">موافق</string>
+    <string name="module_missing_title">تنبيه</string>
+    <string name="module_missing_message">الوحدة غير مثبتة، لن تعمل معك أي ميزة</string>
     <string name="action_reset">إعادة ضبط</string>
     <string name="action_clear_image">مسح الصورة</string>
     <string name="action_clear_video">مسح الفيديو</string>

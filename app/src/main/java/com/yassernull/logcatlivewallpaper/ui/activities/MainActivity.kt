@@ -75,6 +75,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -110,7 +111,7 @@ class MainActivity : ComponentActivity() {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
                 mainScreen(
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-                    onRequestRoot = { requestRoot() },
+                    onCheckModule = { onResult -> checkModule(onResult) },
                 )
             }
         }
@@ -121,18 +122,23 @@ class MainActivity : ComponentActivity() {
         if (Preferences.getSettings(this).language != currentLanguage) recreate()
     }
 
-    private fun requestRoot() {
+    private fun checkModule(onResult: (Boolean) -> Unit) {
         Thread {
-            runCatching {
-                ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start().also { it.waitFor() }
-            }
+            val installed = runCatching {
+                ProcessBuilder(
+                    "su",
+                    "-c",
+                    "test -d /data/adb/modules/zygisk-next-module-test && test ! -f /data/adb/modules/zygisk-next-module-test/disable",
+                ).start().waitFor() == 0
+            }.getOrDefault(false)
+            runOnUiThread { onResult(installed) }
         }.start()
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun mainScreen(onSettings: () -> Unit, onRequestRoot: () -> Unit) {
+private fun mainScreen(onSettings: () -> Unit, onCheckModule: (onResult: (Boolean) -> Unit) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE) }
     var selected by remember { mutableStateOf(prefs.getStringSet("selected_apps", emptySet()).orEmpty().toSet()) }
@@ -140,6 +146,7 @@ private fun mainScreen(onSettings: () -> Unit, onRequestRoot: () -> Unit) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showPicker by remember { mutableStateOf(false) }
+    var showModuleMissingDialog by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
     var appSearch by remember { mutableStateOf("") }
@@ -208,7 +215,9 @@ private fun mainScreen(onSettings: () -> Unit, onRequestRoot: () -> Unit) {
     var screenModesDraft by remember { mutableStateOf(emptyList<ScreenModeParts>()) }
     var screenModeToDelete by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(Unit) { onRequestRoot() }
+    LaunchedEffect(Unit) {
+        onCheckModule { installed -> showModuleMissingDialog = !installed }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -772,6 +781,23 @@ private fun mainScreen(onSettings: () -> Unit, onRequestRoot: () -> Unit) {
                 }) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = { TextButton(onClick = { showPicker = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+
+    if (showModuleMissingDialog) {
+        AlertDialog(
+            onDismissRequest = { showModuleMissingDialog = false },
+            title = { Text(stringResource(R.string.module_missing_title), color = Color.White) },
+            text = { Text(stringResource(R.string.module_missing_message), color = Color.White) },
+            confirmButton = {
+                TextButton(
+                    onClick = { showModuleMissingDialog = false },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color.White),
+                ) {
+                    Text(stringResource(R.string.action_ok))
+                }
+            },
+            containerColor = Color(0xFFB3261E),
         )
     }
 }
