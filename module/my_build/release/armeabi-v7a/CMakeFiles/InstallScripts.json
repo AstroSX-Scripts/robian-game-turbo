@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/armeabi-v7a/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -1,0 +1,97 @@
+package com.yassernull.rootgameturbo.ui.activities
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.yassernull.rootgameturbo.R
+import com.yassernull.rootgameturbo.core.Preferences
+import com.yassernull.rootgameturbo.ui.dialogs.languagePickerDialog
+import com.yassernull.rootgameturbo.ui.theme.logCatLiveWallpaperTheme
+import com.yassernull.rootgameturbo.utils.LocaleHelper
+
+@OptIn(ExperimentalMaterial3Api::class)
+class SettingsActivity : ComponentActivity() {
+    private var currentLanguage = "en"
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        currentLanguage = Preferences.getSettings(this).language
+        super.onCreate(savedInstanceState)
+        setContent {
+            logCatLiveWallpaperTheme {
+                var language by remember { mutableStateOf(Preferences.getSettings(this).language) }
+                var showLanguagePicker by remember { mutableStateOf(false) }
+                Scaffold(topBar = {
+                    TopAppBar(
+                        title = { Text(stringResource(R.string.menu_settings)) },
+                        navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+                    )
+                }) { padding ->
+                    Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                        Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_language)) },
+                            supportingContent = { Text(com.yassernull.rootgameturbo.utils.languageLabel(language)) },
+                            leadingContent = { Icon(Icons.Default.Language, null) },
+                            modifier = Modifier.clickable { showLanguagePicker = true },
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        ListItem(headlineContent = { Text(stringResource(R.string.app_name)) }, supportingContent = { Text("1.0.0") })
+                        ListItem(headlineContent = { Text(stringResource(R.string.menu_source_code)) }, leadingContent = { Icon(Icons.Default.Code, null) }, modifier = Modifier.clickable { openUrl(R.string.url_source_code) })
+                        ListItem(headlineContent = { Text(stringResource(R.string.menu_donate)) }, leadingContent = { Icon(Icons.Default.Favorite, null) }, modifier = Modifier.clickable { openUrl(R.string.url_donate) })
+                    }
+                }
+                if (showLanguagePicker) {
+                    languagePickerDialog(language, onLanguageSelected = { selected ->
+                        language = selected
+                        currentLanguage = selected
+                        Preferences.saveSettings(this, Preferences.getSettings(this).copy(language = selected))
+                        showLanguagePicker = false
+                        recreate()
+                    }, onDismiss = { showLanguagePicker = false })
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Preferences.getSettings(this).language != currentLanguage) recreate()
+    }
+
+    private fun openUrl(id: Int) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(id)))) }
+    }
+}

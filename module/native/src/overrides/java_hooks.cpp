@@ -1,0 +1,49 @@
+#include "java_hooks.h"
+#include "config.h"
+#include "../log.h"
+
+namespace rtx::overrides {
+namespace {
+jboolean setStaticString(JNIEnv *env, jclass, jclass type, jstring name, jstring value) {
+    const char *fieldName = env->GetStringUTFChars(name, nullptr);
+    if (!fieldName) return false;
+    jfieldID field = env->GetStaticFieldID(type, fieldName, "Ljava/lang/String;");
+    env->ReleaseStringUTFChars(name, fieldName);
+    if (!field || env->ExceptionCheck()) { env->ExceptionClear(); return false; }
+    env->SetStaticObjectField(type, field, value);
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return false; }
+    return true;
+}
+int setup(JNIEnv *env, jobject loader, jmethodID load, const JNINativeMethod *bridge) {
+    jstring name = env->NewStringUTF("com.yassernull.rootgameturbo.overrides.OverrideHooks");
+    if (!name) return 0;
+    auto helper = static_cast<jclass>(env->CallObjectMethod(loader, load, name));
+    if (!helper || env->ExceptionCheck()) return 0;
+    if (env->RegisterNatives(helper, bridge, 2) != JNI_OK) return 0;
+    JNINativeMethod fieldSetter{
+        const_cast<char *>("setStaticString"), const_cast<char *>("(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)Z"),
+        reinterpret_cast<void *>(setStaticString)};
+    if (env->RegisterNatives(helper, &fieldSetter, 1) != JNI_OK) return 0;
+    jmethodID install = env->GetStaticMethodID(helper, "install", "([B)I");
+    if (!install) return 0;
+    auto payload = encode(config());
+    auto bytes = env->NewByteArray(jsize(payload.size()));
+    if (!bytes) return 0;
+    env->SetByteArrayRegion(bytes, 0, jsize(payload.size()), reinterpret_cast<const jbyte *>(payload.data()));
+    if (env->ExceptionCheck()) return 0;
+    return env->CallStaticIntMethod(helper, install, bytes);
+}
+}
+int installJavaHooks(JNIEnv *env, jobject loader, jmethodID load, const JNINativeMethod *bridge) {
+    if (config().empty()) return 0;
+    if (env->PushLocalFrame(32) != JNI_OK) { env->ExceptionClear(); return 0; }
+    int result = setup(env, loader, load, bridge);
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe(); env->ExceptionClear();
+        RTX_WARN("[Overrides] Java setup failed; native property hooks remain independent");
+        result = 0;
+    }
+    env->PopLocalFrame(nullptr);
+    return result;
+}
+}

@@ -1,0 +1,3 @@
+allow adbd adbd process execmem
+allow untrusted_app self process execmem
+allow untrusted_app_all self process execmem

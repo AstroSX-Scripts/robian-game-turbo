@@ -1,0 +1,4 @@
+allow untrusted_app self process execmem
+allow untrusted_app_all self process execmem
+allow platform_app self process execmem
+allow system_app self process execmem

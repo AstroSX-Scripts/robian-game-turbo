@@ -1,0 +1,38 @@
+#version 450
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D previousFrame;
+layout(set=0,binding=1) uniform sampler2D currentFrame;
+layout(rgba32f,set=0,binding=2) uniform writeonly image2D motionField;
+layout(push_constant) uniform Settings { ivec2 extent; } settings;
+const ivec2 taps[5] = ivec2[](ivec2(0),ivec2(-3,0),ivec2(3,0),ivec2(0,-3),ivec2(0,3));
+float luma(vec3 c) { return dot(c,vec3(0.2126,0.7152,0.0722)); }
+float matchCost(ivec2 center, ivec2 offset, float reference[5]) {
+    float error = 0.0;
+    for (int k=0;k<5;k++) {
+        ivec2 p = clamp(center+taps[k]+offset,ivec2(0),settings.extent-1);
+        error += abs(luma(texelFetch(previousFrame,p,0).rgb)-reference[k]);
+    }
+    return error * 0.2;
+}
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell,imageSize(motionField)))) return;
+    ivec2 center = min(cell*16+ivec2(8),settings.extent-1);
+    float reference[5];
+    for (int k=0;k<5;k++) reference[k] = luma(texelFetch(currentFrame,clamp(center+taps[k],ivec2(0),settings.extent-1),0).rgb);
+    ivec2 best = ivec2(0);
+    float zero = matchCost(center,best,reference);
+    float cost = zero;
+    for (int y=-3;y<=3;y++) for (int x=-3;x<=3;x++) {
+        ivec2 offset = ivec2(x,y)*4;
+        float candidate = matchCost(center,offset,reference) + 0.0003*length(vec2(offset));
+        if (candidate < cost) { cost=candidate; best=offset; }
+    }
+    ivec2 coarse = best;
+    for (int y=-2;y<=2;y++) for (int x=-2;x<=2;x++) {
+        ivec2 offset = coarse+ivec2(x,y);
+        float candidate = matchCost(center,offset,reference) + 0.0003*length(vec2(offset));
+        if (candidate < cost) { cost=candidate; best=offset; }
+    }
+    imageStore(motionField,cell,vec4(best,cost,zero));
+}

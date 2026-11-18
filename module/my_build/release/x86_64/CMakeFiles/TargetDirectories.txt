@@ -1,0 +1,3 @@
+/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/x86_64/CMakeFiles/zygisk-next-module-test.dir
+/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/x86_64/CMakeFiles/edit_cache.dir
+/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/x86_64/CMakeFiles/rebuild_cache.dir

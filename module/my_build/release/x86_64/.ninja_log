@@ -1,0 +1,6 @@
+# ninja log v7
+1	941	1793894715914998559	CMakeFiles/rtx_gpu_spoof.dir/rtx_gpu_spoof_zygisk.cpp.o	ba5ce491ead30e9f
+942	1002	1793894716854998559	/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/output/native/release/lib/x86_64/librtx_gpu_spoof.so	b8deeaac89f8355c
+2	810	1793895584277083279	CMakeFiles/zygisk-next-module-test.dir/rtx_gpu_spoof_zygisk.cpp.o	66713ee6b1e4eb07
+811	884	1793895585085083279	/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/output/native/release/lib/x86_64/libzygisk-next-module-test.so	95bbba5f963e57bc
+4	58	1793895596761083275	/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/output/native/release/lib/x86_64/libzygisk-next-module-test.so	95bbba5f963e57bc
