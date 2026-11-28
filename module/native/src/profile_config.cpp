@@ -143,7 +143,7 @@ void parseProperties(const std::string &content, Settings &s, bool identity, ove
             valid = boolean(value, number); if (valid) s.nullFgPresentPacing = number;
         } else if (key == "FRAMEGEN_LEVEL") {
             if (!value.empty() && (value[0] == 'x' || value[0] == 'X')) value.erase(0, 1);
-            valid = integer(value, 10, 8, number) && number >= 1; if (valid) s.multiplier = number;
+            valid = integer(value, 10, 16, number) && number >= 1; if (valid) s.multiplier = number;
         } else if (lsfg::parseProperty(key, value, s.lsfg)) continue;
         else if (!identity || value.empty()) continue;
         else if (screen::parseProperty(key, value, s.screen)) continue;

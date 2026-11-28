@@ -15,7 +15,25 @@ ARM64 hooks explicitly activate Dobby's near-branch plugin and reject entry
 patches wider than four bytes. This preserves adjacent short Vulkan dispatch
 functions; if a nearby trampoline cannot be allocated, that hook is skipped.
 
-## Current build: version 40, fresh deficit measurements and no blocking output spacing
+## Current build: version 41, complete GLES scenes at reduced resolution
+
+Resolution overrides now scale the window framebuffer's viewport and scissor
+coordinates together. Previously the buffer shrank while the renderer kept its
+original pixel coordinates, cropping the scene and making it appear zoomed.
+The same raster mapping is used by virtual mode and the Magisk module, including
+GLES1/2/3 entry points. HWUI also scales its root drawing node to fit the output
+buffer, preserving the view layout and input coordinates. Renderers already using
+the target resolution keep those coordinates, and offscreen framebuffers retain
+their own dimensions. Native Vulkan rendering is unchanged by this correction.
+
+An on-device EGL/ImageReader test reproduces the crop before the fix and verifies
+all four scene corners, scissor placement, offscreen framebuffer coordinates and
+target-size coordinates afterward. A HardwareRenderer test also verifies all four
+UI corners in the smaller buffer, and CPU-Z was inspected on-device at 720x1584.
+The module is compiled and packaged separately;
+the Magisk path has not been exercised on a rooted device for this correction.
+
+## Version 40, fresh deficit measurements and no blocking output spacing
 
 The supplied `11_11-09-27-59_482.log` contains ten accepted generated requests.
 Generation then stops in `native_rate_regressed` cooldowns. Native-only rates
@@ -683,7 +701,7 @@ LSFG_MEMORY_MIB=256
 | --- | --- | --- |
 | `FRAMEGEN_BACKEND` | `lsfg`, `legacy`, `off` | Select LSFG, the earlier custom block-motion implementation, or native presentation. |
 | `LSFG_DLL_PATH` | Absolute path, up to 511 bytes | Your DLL containing the LSFG 3.1 shader resources. The companion can use `/data/media/<user>/...` for an unreadable `/sdcard/...` path. |
-| `framegen_level` | `x1`..`x8` | Up to N-1 interpolated images per native pair; x1 disables generation. |
+| `framegen_level` | `x1`..`x16` | Up to N-1 interpolated images per native pair; x1 disables generation. |
 | `LSFG_FLOW_SCALE` | `0.25`..`1.0` | Motion-analysis resolution relative to native dimensions; smaller is cheaper. Input histories and generated output remain native size. |
 | `LSFG_PERFORMANCE` | Boolean | Select the original 3.1P performance chain instead of the 3.1 quality chain. |
 | `LSFG_FP16` | Boolean | Request the DLL's complete precompiled FP16 set. If absent, log and select FP32; real GPU feature checks still apply. The current DXBC-only DLL uses FP32. |
@@ -932,7 +950,7 @@ Invalid values retain the previous valid value; settings are applied on app rest
 | Key | Behavior |
 | --- | --- |
 | `SCREEN_RESOLUTION` | `widthxheight`, each `1..16384`. Changes app-visible display metrics/window bounds and requests real SurfaceView/NativeActivity/EGL/Vulkan window buffers at this size. Java paths follow display rotation; native renderer registration uses the window's current orientation. |
-| `SCREEN_FPS` | Decimal `1..1000` Hz, such as `120.0`. Caps native presentation and UI frame dispatch at this rate, or at a lower positive FPS_LIMIT, and sets the total generation target. Extra frames do not consume native pacing slots. Also overrides reported refresh and the active advertised mode, sets a window preference after Activity resume, and on Android 11+ requests this rate on SurfaceView/NativeActivity surfaces. The hardware and system decide the actual panel rate; no unsupported refresh rate is unlocked. |
+| `SCREEN_FPS` | `Default`, `Max`, or decimal `1..1000` Hz such as `120.0`. `Default` leaves the separate FPS_LIMIT setting in effect. `Max` removes both app-side FPS caps. A numeric value caps native presentation and UI frame dispatch at this rate, or at a lower positive FPS_LIMIT, and sets the total generation target. Extra frames do not consume native pacing slots. Numeric values also override reported refresh and the active advertised mode, set a window preference after Activity resume, and on Android 11+ request this rate on SurfaceView/NativeActivity surfaces. The hardware and system decide the actual panel rate; no unsupported refresh rate is unlocked. |
 | `SCREEN_DPI` | Integer `1..2000`. Overrides DisplayMetrics densityDpi, density, scaledDensity (retaining the font-scale ratio), xdpi/ydpi and corresponding DisplayInfo density. WindowMetrics density is covered when that API exists. |
 | `SCREEN_MODES` | Up to 16 distinct comma-separated `widthxheight Hz` entries. Replaces app-visible supported modes. The active entry is chosen nearest to SCREEN_FPS or the native refresh rate; an extra active entry is appended if an explicit SCREEN_FPS is absent from the list. Synthetic mode IDs are reports and do not add hardware modes. |
 
@@ -1056,7 +1074,7 @@ The display name is **Root Game Turbo**. The historical module ID
 previous module from being loaded alongside this replacement. The log tag stays
 `RTX_SPOOF_ZN`. The release ZIP is named `Root-Game-Turbo-30-...zip`.
 
-## Global settings and x1..x8 interpolation
+## Global settings and x1..x16 interpolation
 
 The module creates `/sdcard/settings.prop` after boot when shared storage is
 available, without overwriting an existing file. The shipped defaults are:
@@ -1081,7 +1099,7 @@ LSFG_MEMORY_MIB=256
 | --- | --- | --- |
 | `enabled` | `0` or `1` | `0` skips all hooks for the target, including GPU naming and frame limiting |
 | `fps_limit` | `0` or integer `1..10000` | Caps native presentation and UI dispatch, and sets the total frame-generation submission target; effective value is the lower positive FPS_LIMIT and SCREEN_FPS. Generation fills the measured deficit without taking native pacing slots. `0` removes the FPS_LIMIT constraint. |
-| `framegen_level` | `x1` through `x8` | `x1` disables generation and preserves GPU naming and the selected FPS cap; `xN` requests up to `N-1` interpolated images between native frames |
+| `framegen_level` | `x1` through `x16` | `x1` disables generation and preserves GPU naming and the selected FPS cap; `xN` requests up to `N-1` interpolated images between native frames |
 | `CPU_FILE` | `true` or `false`, `1` or `0` | Replaces read-only libc opens of `/proc/cpuinfo` with a startup snapshot of `/sdcard/cpuinfo` for enabled package profiles; defaults to false |
 
 Force-stop and reopen the affected applications after editing the file. Settings are
@@ -1109,14 +1127,14 @@ below still applies. `enabled=0` also disables pacing. The history-gap allowance
 expands to at least three paced native-batch intervals when a cap is set, so
 intentional low output rates do not constantly invalidate the captured pair.
 
-For `x3..x8`, motion estimation runs once per captured native pair, followed by
+For `x3..x16`, motion estimation runs once per captured native pair, followed by
 interpolation at distinct fractions `1/N .. (N-1)/N`. Each acquired output image
 has a presentation semaphore, and each internal acquisition has its own
 semaphore/fence slot. Acquired images are drained even if a later acquisition
 fails. If only `K` additional images are available, that batch uses fractions
 `1/(K+1) .. K/(K+1)` and logs `effective=x(K+1)`. The driver can return fewer
-usable images, and the adaptive controller can back off; selecting x8 does not
-guarantee eight displayed frames per native frame. Higher levels request more
+usable images, and the adaptive controller can back off; selecting x16 does not
+guarantee sixteen displayed frames per native frame. Higher levels request more
 swapchain buffers and add compute, memory, presentation and latency costs.
 Original resolution remains unchanged. GPU timing fields `interpolateBatch`
 and `outputBatch` sum the stage time across the generated batch per native pair.

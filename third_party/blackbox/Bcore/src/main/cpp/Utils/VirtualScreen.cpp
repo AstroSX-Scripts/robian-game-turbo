@@ -1,0 +1,533 @@
+#include "VirtualScreen.h"
+#include "GlesRaster.h"
+#include "../MotionBlur/MotionBlur.h"
+#include "Dobby/dobby.h"
+#include <jni.h>
+#include <android/log.h>
+#include <android/native_window.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <vulkan/vulkan.h>
+#include <vulkan/vulkan_android.h>
+#include <dlfcn.h>
+#include <atomic>
+#include <algorithm>
+#include <cerrno>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <set>
+#include <memory>
+#include <mutex>
+#include <time.h>
+#include <fstream>
+#include <string>
+#include <cstdlib>
+#include <cstdio>
+#include <unistd.h>
+
+namespace {
+std::atomic<int> requestedWidth{0}, requestedHeight{0};
+std::atomic<int64_t> interval{0};
+std::atomic<bool> bypassVsync{false};
+std::string liveConfigPath;
+std::atomic<int64_t> nextLiveConfigCheckNs{0};
+std::atomic<bool> swapIntervalLogged{false};
+std::atomic<bool> fpsOverlayEnabled{false};
+std::atomic<uint64_t> nativePresents{0}, generatedPresents{0};
+std::atomic<int64_t> lastFpsPublishNs{0};
+int64_t nowNs();
+void recordFps(bool generated) {
+    if (!fpsOverlayEnabled.load() || liveConfigPath.empty()) return;
+    (generated ? generatedPresents : nativePresents).fetch_add(1);
+    int64_t now = nowNs(), last = lastFpsPublishNs.load();
+    if (!last) { lastFpsPublishNs.compare_exchange_strong(last, now); return; }
+    if (now - last < 1000000000LL || !lastFpsPublishNs.compare_exchange_strong(last, now)) return;
+    double seconds = double(now - last) / 1000000000.0;
+    int native = int(std::lround(nativePresents.exchange(0) / seconds));
+    int extra = int(std::lround(generatedPresents.exchange(0) / seconds));
+    std::string path = liveConfigPath + ".fps." + std::to_string(getpid());
+    std::string temporary = path + ".tmp";
+    { std::ofstream output(temporary, std::ios::trunc); if (!output) return; output << native << ' ' << extra << '\n'; }
+    std::rename(temporary.c_str(), path.c_str());
+}
+void refreshLiveConfig() {
+    if (liveConfigPath.empty()) return;
+    const int64_t now = nowNs();
+    int64_t next = nextLiveConfigCheckNs.load();
+    if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
+    std::ifstream input(liveConfigPath);
+    if (!input) return;
+    std::string line; float fps = 0.f; bool maxFps = false, blur = false, frameGen = false, blending = true, showFps = false, unlockFps = false; int frameGenLevel = 2;
+    auto options = virtual_blur::settings();
+    while (std::getline(input, line)) {
+        auto split = line.find('='); if (split == std::string::npos) continue;
+        auto key = line.substr(0, split), value = line.substr(split + 1);
+        if (key == "SCREEN_FPS") {
+            maxFps = value == "Max" || value == "max";
+            char* end = nullptr; fps = std::strtof(value.c_str(), &end); if (end == value.c_str()) fps = 0.f;
+        }
+        else if (key == "VIRTUAL_MOTION_BLUR") blur = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_X2") frameGen = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_LEVEL") {
+            int level = std::atoi(value.c_str());
+            frameGenLevel = level == 4 || level == 8 || level == 16 ? level : 2;
+        }
+        else if (key == "VIRTUAL_FRAMEGEN_BLEND") blending = value == "true";
+        else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
+        else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
+        else if (key == "VIRTUAL_MOTION_BLUR_DEBUG") options.debug = value == "true";
+        else if (key == "VIRTUAL_MOTION_BLUR_LOG") options.log = value == "true";
+        else if (key == "VIRTUAL_MOTION_BLUR_STRENGTH") options.strength = std::clamp(std::strtof(value.c_str(), nullptr), 0.f, 8.f);
+        else if (key == "VIRTUAL_MOTION_BLUR_EXPOSURE_MS") options.exposureMs = std::clamp(std::strtof(value.c_str(), nullptr), 1.f, 50.f);
+        else if (key == "VIRTUAL_MOTION_BLUR_HISTORY_SCALE") options.scale = std::clamp(std::atoi(value.c_str()), 1, 4);
+        else if (key == "VIRTUAL_MOTION_BLUR_TIMEOUT_MS") options.timeoutMs = std::clamp(std::atoi(value.c_str()), 16, 250);
+        else if (key == "VIRTUAL_MOTION_BLUR_MEMORY_MB") options.memoryMb = std::clamp(std::atoi(value.c_str()), 8, 128);
+    }
+    const bool hasFpsTarget = std::isfinite(fps) && fps > 0.f && fps <= 1000.f;
+    interval = hasFpsTarget ? int64_t(std::ceil(1000000000.0 / fps)) : 0;
+    bypassVsync = maxFps || (hasFpsTarget && unlockFps);
+    if (!showFps && fpsOverlayEnabled.exchange(false)) { nativePresents = 0; generatedPresents = 0; lastFpsPublishNs = 0; }
+    else if (showFps) fpsOverlayEnabled = true;
+    if (virtual_blur::enabled() != blur) virtual_blur::configure(blur);
+    virtual_blur::configureFrameGen(frameGen ? frameGenLevel : 0, blending);
+    const auto previous = virtual_blur::settings();
+    if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
+        previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
+        previous.memoryMb != options.memoryMb || previous.debug != options.debug ||
+        previous.log != options.log) virtual_blur::configureSettings(options);
+}
+bool installed = false;
+thread_local bool internalRendering = false;
+using Geometry = decltype(&ANativeWindow_setBuffersGeometry);
+Geometry geometry = nullptr;
+decltype(&eglCreateWindowSurface) createEgl = nullptr;
+PFNEGLCREATEPLATFORMWINDOWSURFACEPROC createPlatform = nullptr;
+PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC createPlatformExt = nullptr;
+decltype(&eglDestroySurface) destroyEgl = nullptr;
+decltype(&eglDestroyContext) destroyContext = nullptr;
+decltype(&eglMakeCurrent) makeCurrentEgl = nullptr;
+decltype(&eglSwapInterval) swapIntervalEgl = nullptr;
+decltype(&eglQuerySurface) queryEgl = nullptr;
+decltype(&glViewport) viewportGl = nullptr;
+decltype(&glScissor) scissorGl = nullptr;
+decltype(&glBindFramebuffer) bindGl = nullptr;
+decltype(&glViewport) viewportGl1 = nullptr, viewportGl3 = nullptr;
+decltype(&glScissor) scissorGl1 = nullptr, scissorGl3 = nullptr;
+decltype(&glBindFramebuffer) bindGl3 = nullptr;
+rgt::GlesRaster raster;
+decltype(&eglGetCurrentDisplay) currentDisplay = nullptr;
+decltype(&eglGetCurrentSurface) currentSurface = nullptr;
+decltype(&eglSwapBuffers) swapEgl = nullptr;
+PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapDamageKhr = nullptr;
+PFNEGLSWAPBUFFERSWITHDAMAGEEXTPROC swapDamageExt = nullptr;
+PFN_vkCreateAndroidSurfaceKHR createVk = nullptr;
+PFN_vkDestroySurfaceKHR destroyVk = nullptr;
+PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR capsVk = nullptr;
+PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR caps2Vk = nullptr;
+PFN_vkCreateSwapchainKHR swapchainVk = nullptr;
+PFN_vkQueuePresentKHR presentVk = nullptr;
+
+int64_t nowNs() {
+    timespec time{};
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return int64_t(time.tv_sec) * 1000000000LL + time.tv_nsec;
+}
+struct Pacer {
+    std::mutex mutex;
+    int64_t next = 0;
+    void wait(bool frameGenCandidate = false) {
+        refreshLiveConfig();
+        int64_t step = interval.load();
+        if (frameGenCandidate && virtual_blur::frameGenEnabled()) step = (step + virtual_blur::frameGenMultiplier() - 1) / virtual_blur::frameGenMultiplier();
+        if (!step) return;
+        std::lock_guard<std::mutex> lock(mutex);
+        int64_t now = nowNs();
+        if (next > now) {
+            timespec deadline{time_t(next / 1000000000LL), long(next % 1000000000LL)};
+            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, nullptr) == EINTR) {}
+        }
+        // Use actual wake time so scheduler delays cannot cause a burst above the cap.
+        next = nowNs() + step;
+    }
+};
+struct Window {
+    ANativeWindow* native;
+    int width, height, sourceWidth, sourceHeight;
+    Pacer pacer;
+    explicit Window(ANativeWindow* value) : native(value) {
+        ANativeWindow_acquire(native);
+        sourceWidth = ANativeWindow_getWidth(native);
+        sourceHeight = ANativeWindow_getHeight(native);
+        width = requestedWidth.load(); height = requestedHeight.load();
+        if ((ANativeWindow_getWidth(native) > ANativeWindow_getHeight(native)) != (width > height))
+            std::swap(width, height);
+    }
+    ~Window() { ANativeWindow_release(native); }
+    void apply() {
+        if (width > 0 && height > 0 && geometry) geometry(native, width, height, 0);
+    }
+};
+using EglKey = std::pair<EGLDisplay, EGLSurface>;
+std::mutex registry;
+std::map<EglKey, std::shared_ptr<Window>> eglWindows;
+std::map<EglKey, std::shared_ptr<Pacer>> eglPacers;
+std::map<EglKey, EGLint> requestedSwapIntervals;
+std::set<EglKey> uncappedEglSurfaces;
+std::map<VkSurfaceKHR, std::shared_ptr<Window>> vkWindows;
+std::map<VkQueue, std::shared_ptr<Pacer>> vkPacers;
+std::shared_ptr<Window> findEgl(EGLDisplay display, EGLSurface surface) {
+    std::lock_guard<std::mutex> lock(registry);
+    auto found = eglWindows.find({display, surface});
+    return found == eglWindows.end() ? nullptr : found->second;
+}
+void applyEglSwapInterval(EGLDisplay display, EGLSurface surface, bool force = false) {
+    if (!swapIntervalEgl || surface == EGL_NO_SURFACE || !findEgl(display, surface)) return;
+    EglKey key{display, surface};
+    bool uncapped = bypassVsync.load();
+    EGLint requested = 1;
+    {
+        std::lock_guard<std::mutex> lock(registry);
+        auto found = requestedSwapIntervals.find(key);
+        if (found != requestedSwapIntervals.end()) requested = found->second;
+        bool wasUncapped = uncappedEglSurfaces.count(key) != 0;
+        if ((!force && uncapped == wasUncapped) || (force && !uncapped && !wasUncapped)) return;
+    }
+    EGLBoolean result = swapIntervalEgl(display, uncapped ? 0 : requested);
+    if (result == EGL_TRUE) {
+        std::lock_guard<std::mutex> lock(registry);
+        if (uncapped) uncappedEglSurfaces.insert(key);
+        else uncappedEglSurfaces.erase(key);
+        if (uncapped && !swapIntervalLogged.exchange(true))
+            __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL swap interval 0 requested for FPS target; driver and game pacing can still limit submissions");
+    } else {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true)) __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "EGL swap interval change rejected; output may remain display paced");
+    }
+}
+EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
+    if (!swapIntervalEgl) return EGL_FALSE;
+    EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
+    bool tracked = surface != EGL_NO_SURFACE && bool(findEgl(display, surface));
+    EglKey key{display, surface};
+    if (tracked) { std::lock_guard<std::mutex> lock(registry); requestedSwapIntervals[key] = requested; }
+    bool uncapped = tracked && bypassVsync.load();
+    EGLBoolean result = swapIntervalEgl(display, uncapped ? 0 : requested);
+    if (tracked && result == EGL_TRUE) {
+        std::lock_guard<std::mutex> lock(registry);
+        if (uncapped) uncappedEglSurfaces.insert(key);
+        else uncappedEglSurfaces.erase(key);
+        if (uncapped && !swapIntervalLogged.exchange(true))
+            __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL swap interval 0 requested for FPS target; driver and game pacing can still limit submissions");
+    }
+    return result;
+}
+EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
+    EGLBoolean result = makeCurrentEgl(display, draw, read, context);
+    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && bypassVsync.load()) {
+        applyEglSwapInterval(display, draw, true);
+    }
+    return result;
+}
+std::shared_ptr<Window> findVk(VkSurfaceKHR surface) {
+    std::lock_guard<std::mutex> lock(registry);
+    auto found = vkWindows.find(surface);
+    return found == vkWindows.end() ? nullptr : found->second;
+}
+bool rasterSize(rgt::RasterSize& size) {
+    if (!currentDisplay || !currentSurface) return false;
+    auto window = findEgl(currentDisplay(), currentSurface(EGL_DRAW));
+    if (!window || window->width <= 0) return false;
+    size = {window->sourceWidth, window->sourceHeight, window->width, window->height};
+    return true;
+}
+void viewport(GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) { if(internalRendering)viewportGl(x,y,w,h);else raster.viewport(x, y, w, h); } }
+void scissor(GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) { if(internalRendering)scissorGl(x,y,w,h);else raster.scissor(x, y, w, h); } }
+void bindFramebuffer(GLenum target, GLuint name) { if (bindGl) { if(internalRendering)bindGl(target,name);else raster.bind(target, name); } }
+EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
+    virtual_blur::releaseContext(context);
+    EGLBoolean result = destroyContext(display, context);
+    if (result) raster.forget(context);
+    return result;
+}
+EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
+    EGLBoolean result=queryEgl(d,s,attribute,value);
+    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&virtual_blur::enabled())*value=0;
+    return result;
+}
+int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, int32_t format) {
+    std::lock_guard<std::mutex> lock(registry);
+    for (const auto& entry : eglWindows) {
+        const auto& tracked = entry.second;
+        if (tracked->native == window && tracked->width > 0)
+            return geometry(window, tracked->width, tracked->height, format);
+    }
+    for (const auto& entry : vkWindows) {
+        const auto& tracked = entry.second;
+        if (tracked->native == window && tracked->width > 0)
+            return geometry(window, tracked->width, tracked->height, format);
+    }
+    return geometry(window, width, height, format);
+}
+template<class Call> EGLSurface created(EGLDisplay display, ANativeWindow* window, Call call) {
+    if (!window) return call();
+    auto tracked = std::make_shared<Window>(window);
+    tracked->apply();
+    EGLSurface surface = call();
+    if (surface != EGL_NO_SURFACE) {
+        tracked->apply();
+        std::lock_guard<std::mutex> lock(registry);
+        eglWindows[{display, surface}] = tracked;
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d", tracked->width, tracked->height);
+    }
+    return surface;
+}
+EGLSurface createdEgl(EGLDisplay d, EGLConfig c, EGLNativeWindowType w, const EGLint* a) {
+    return created(d, w, [&] { return createEgl(d, c, w, a); });
+}
+EGLSurface createdPlatform(EGLDisplay d, EGLConfig c, void* w, const EGLAttrib* a) {
+    return created(d, static_cast<ANativeWindow*>(w), [&] { return createPlatform(d, c, w, a); });
+}
+EGLSurface createdPlatformExt(EGLDisplay d, EGLConfig c, void* w, const EGLint* a) {
+    return created(d, static_cast<ANativeWindow*>(w), [&] { return createPlatformExt(d, c, w, a); });
+}
+EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
+    virtual_blur::releaseSurface(d,s);
+    EGLBoolean result = destroyEgl(d, s);
+    if (result) { std::lock_guard<std::mutex> lock(registry); eglWindows.erase({d, s}); eglPacers.erase({d, s}); requestedSwapIntervals.erase({d, s}); uncappedEglSurfaces.erase({d, s}); }
+    return result;
+}
+thread_local int swapDepth = 0;
+template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
+    ++swapDepth;
+    auto window = findEgl(d, s);
+    std::shared_ptr<Pacer> fallbackPacer;
+    Pacer* outputPacer = nullptr;
+    if (swapDepth == 1 && s != EGL_NO_SURFACE) {
+        if (window) {
+            window->apply();
+            outputPacer = &window->pacer;
+        } else {
+            {
+                std::lock_guard<std::mutex> lock(registry);
+                auto &entry = eglPacers[{d, s}];
+                if (!entry) entry = std::make_shared<Pacer>();
+                fallbackPacer = entry;
+            }
+            outputPacer = fallbackPacer.get();
+        }
+        EGLint major = 0;
+        EGLContext context = eglGetCurrentContext();
+        bool frameGenCandidate = context != EGL_NO_CONTEXT && eglQueryContext(d, context, EGL_CONTEXT_CLIENT_VERSION, &major) && major >= 3;
+        outputPacer->wait(frameGenCandidate);
+        applyEglSwapInterval(d, s);
+    }
+    if(swapDepth==1&&virtual_blur::enabled()){
+        internalRendering=true;
+        virtual_blur::drawGles(d,s);
+        internalRendering=false;
+    }
+    bool generated = false;
+    int multiplier = virtual_blur::frameGenMultiplier();
+    if (swapDepth == 1 && virtual_blur::frameGenEnabled()) {
+        internalRendering = true;
+        generated = virtual_blur::prepareFrameGenGles(d, s);
+        internalRendering = false;
+    }
+    EGLBoolean result = call();
+    if (generated && result) recordFps(true);
+    if (generated && result) {
+        for (int index = 2; index <= multiplier && result; ++index) {
+            if (outputPacer) outputPacer->wait(true);
+            internalRendering = true;
+            if (index == multiplier) virtual_blur::finishFrameGenGles(d, s);
+            else virtual_blur::drawFrameGenGles(s, float(index) / float(multiplier));
+            internalRendering = false;
+            result = call();
+            if (result) recordFps(index != multiplier);
+        }
+    } else if (result) recordFps(false);
+    --swapDepth;
+    return result;
+}
+EGLBoolean swappedEgl(EGLDisplay d, EGLSurface s) {
+    return swapped(d, s, [&] { return swapEgl(d, s); });
+}
+EGLBoolean damagedKhr(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint count) {
+    auto window = findEgl(d, s);
+    EGLint full[4] = {0, 0, window ? window->width : 0, window ? window->height : 0};
+    if(virtual_blur::enabled()||virtual_blur::frameGenEnabled()){eglQuerySurface(d,s,EGL_WIDTH,&full[2]);eglQuerySurface(d,s,EGL_HEIGHT,&full[3]);}
+    return swapped(d, s, [&] { return swapDamageKhr(d, s, full[2] ? full : rects, full[2] ? 1 : count); });
+}
+EGLBoolean damagedExt(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint count) {
+    auto window = findEgl(d, s);
+    EGLint full[4] = {0, 0, window ? window->width : 0, window ? window->height : 0};
+    if(virtual_blur::enabled()||virtual_blur::frameGenEnabled()){eglQuerySurface(d,s,EGL_WIDTH,&full[2]);eglQuerySurface(d,s,EGL_HEIGHT,&full[3]);}
+    return swapped(d, s, [&] { return swapDamageExt(d, s, full[2] ? full : rects, full[2] ? 1 : count); });
+}
+VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSurfaceKHR* surface) {
+    auto window = info && info->window ? std::make_shared<Window>(info->window) : nullptr;
+    if (window) window->apply();
+    VkResult result = createVk(instance, info, allocator, surface);
+    if (result == VK_SUCCESS && window && surface) {
+        window->apply();
+        std::lock_guard<std::mutex> lock(registry);
+        vkWindows[*surface] = window;
+    }
+    return result;
+}
+void destroyedVk(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCallbacks* allocator) {
+    destroyVk(instance, surface, allocator);
+    std::lock_guard<std::mutex> lock(registry);
+    vkWindows.erase(surface);
+}
+VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR* out) {
+    auto window = findVk(surface);
+    if (window) window->apply();
+    return capsVk(device, surface, out);
+}
+VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* info, VkSurfaceCapabilities2KHR* out) {
+    auto window = info ? findVk(info->surface) : nullptr;
+    if (window) window->apply();
+    return caps2Vk(device, info, out);
+}
+VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSwapchainKHR* out) {
+    // Never rewrite an app's swapchain extent after it has allocated matching render targets.
+    // Geometry is applied before capabilities queries so the renderer chooses the actual size.
+    VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk);
+    if (info) __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u result=%d", info->imageExtent.width, info->imageExtent.height, result);
+    return result;
+}
+VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
+    std::shared_ptr<Pacer> pacer;
+    {
+        std::lock_guard<std::mutex> lock(registry);
+        auto& entry = vkPacers[queue];
+        if (!entry) entry = std::make_shared<Pacer>();
+        pacer = entry;
+    }
+    pacer->wait();
+    VkResult result = virtual_blur::present(queue, info, presentVk);
+    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) recordFps(false);
+    return result;
+}
+template<class Function> void hook(void* lib, const char* name, void* replacement, Function& original) {
+    void* symbol = lib ? dlsym(lib, name) : nullptr;
+    if (!symbol) return;
+    int result = DobbyHook(symbol, replacement, reinterpret_cast<void**>(&original));
+    if (result) original = nullptr;
+    __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualRender", "Hook %s result=%d", name, result);
+}
+}
+
+void* virtualScreenProc(const char* name, void* resolved) {
+    if (!resolved || !name || !installed) return resolved;
+#define RESOLVE(symbol, original, replacement) \
+    if (std::strcmp(name, symbol) == 0) { \
+        /* Extension entry points may only exist through the driver's resolver. */ \
+        if (!original) original = reinterpret_cast<decltype(original)>(resolved); \
+        return reinterpret_cast<void*>(replacement); \
+    }
+    RESOLVE("eglCreateWindowSurface", createEgl, createdEgl);
+    RESOLVE("eglCreatePlatformWindowSurface", createPlatform, createdPlatform);
+    RESOLVE("eglCreatePlatformWindowSurfaceEXT", createPlatformExt, createdPlatformExt);
+    RESOLVE("eglSwapBuffers", swapEgl, swappedEgl);
+    RESOLVE("eglSwapBuffersWithDamageKHR", swapDamageKhr, damagedKhr);
+    RESOLVE("eglSwapBuffersWithDamageEXT", swapDamageExt, damagedExt);
+    RESOLVE("eglDestroySurface", destroyEgl, destroyedEgl);
+    RESOLVE("eglDestroyContext", destroyContext, contextDestroyed);
+    RESOLVE("eglMakeCurrent", makeCurrentEgl, madeCurrentEgl);
+    RESOLVE("eglSwapInterval", swapIntervalEgl, selectedEglSwapInterval);
+    RESOLVE("eglQuerySurface", queryEgl, queriedEgl);
+    if (requestedWidth.load() > 0) {
+        RESOLVE("glViewport", viewportGl, viewport);
+        RESOLVE("glScissor", scissorGl, scissor);
+        RESOLVE("glBindFramebuffer", bindGl, bindFramebuffer);
+    }
+    RESOLVE("vkCreateAndroidSurfaceKHR", createVk, createdVk);
+    RESOLVE("vkDestroySurfaceKHR", destroyVk, destroyedVk);
+    RESOLVE("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", capsVk, queriedVk);
+    RESOLVE("vkGetPhysicalDeviceSurfaceCapabilities2KHR", caps2Vk, queried2Vk);
+    RESOLVE("vkCreateSwapchainKHR", swapchainVk, swapchainCreated);
+    RESOLVE("vkQueuePresentKHR", presentVk, presentedVk);
+#undef RESOLVE
+    return virtual_blur::routeVulkan(name,resolved);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, jint width, jint height, jfloat fps) {
+    requestedWidth = width > 0 && width <= 16384 && height > 0 && height <= 16384 ? width : 0;
+    requestedHeight = requestedWidth ? height : 0;
+    interval = std::isfinite(fps) && fps > 0 && fps <= 1000 ? int64_t(std::ceil(1000000000.0 / fps)) : 0;
+    bypassVsync = false;
+    nextLiveConfigCheckNs = 0;
+    refreshLiveConfig();
+    if(requestedWidth||interval)installVirtualPresentationHooks();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualLiveConfig(JNIEnv* env, jclass, jstring path) {
+    const char* value = env->GetStringUTFChars(path, nullptr);
+    liveConfigPath = value ? value : "";
+    if (value) env->ReleaseStringUTFChars(path, value);
+    nextLiveConfigCheckNs = 0;
+    refreshLiveConfig();
+    installVirtualPresentationHooks();
+}
+
+void installVirtualPresentationHooks() {
+    if(installed)return;
+    installed = true;
+    void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+    hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
+    void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
+    hook(egl, "eglCreateWindowSurface", reinterpret_cast<void*>(createdEgl), createEgl);
+    hook(egl, "eglCreatePlatformWindowSurface", reinterpret_cast<void*>(createdPlatform), createPlatform);
+    hook(egl, "eglCreatePlatformWindowSurfaceEXT", reinterpret_cast<void*>(createdPlatformExt), createPlatformExt);
+    hook(egl, "eglDestroySurface", reinterpret_cast<void*>(destroyedEgl), destroyEgl);
+    hook(egl, "eglDestroyContext", reinterpret_cast<void*>(contextDestroyed), destroyContext);
+    hook(egl, "eglMakeCurrent", reinterpret_cast<void*>(madeCurrentEgl), makeCurrentEgl);
+    hook(egl, "eglSwapInterval", reinterpret_cast<void*>(selectedEglSwapInterval), swapIntervalEgl);
+    hook(egl, "eglQuerySurface", reinterpret_cast<void*>(queriedEgl), queryEgl);
+    hook(egl, "eglSwapBuffers", reinterpret_cast<void*>(swappedEgl), swapEgl);
+    hook(egl, "eglSwapBuffersWithDamageKHR", reinterpret_cast<void*>(damagedKhr), swapDamageKhr);
+    if (dlsym(egl, "eglSwapBuffersWithDamageEXT") == dlsym(egl, "eglSwapBuffersWithDamageKHR")) swapDamageExt = swapDamageKhr;
+    else hook(egl, "eglSwapBuffersWithDamageEXT", reinterpret_cast<void*>(damagedExt), swapDamageExt);
+    if (requestedWidth.load() > 0) {
+        void* gl = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
+        raster.currentContext = reinterpret_cast<decltype(raster.currentContext)>(dlsym(egl, "eglGetCurrentContext"));
+        currentDisplay = reinterpret_cast<decltype(currentDisplay)>(dlsym(egl, "eglGetCurrentDisplay"));
+        currentSurface = reinterpret_cast<decltype(currentSurface)>(dlsym(egl, "eglGetCurrentSurface"));
+        raster.getInteger = reinterpret_cast<decltype(raster.getInteger)>(dlsym(gl, "glGetIntegerv"));
+        raster.size = rasterSize;
+        raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) viewportGl(x, y, w, h); };
+        raster.scissorOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) scissorGl(x, y, w, h); };
+        raster.bindOriginal = [](GLenum target, GLuint name) { if (bindGl) bindGl(target, name); };
+        hook(gl, "glViewport", reinterpret_cast<void*>(viewport), viewportGl);
+        hook(gl, "glScissor", reinterpret_cast<void*>(scissor), scissorGl);
+        hook(gl, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl);
+        // libandroid_runtime binds common GL symbols from GLES1 as well as GLES2/3.
+        void* gl1 = dlopen("libGLESv1_CM.so", RTLD_NOW | RTLD_LOCAL);
+        void* gl3 = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
+        hook(gl1, "glViewport", reinterpret_cast<void*>(viewport), viewportGl1);
+        hook(gl1, "glScissor", reinterpret_cast<void*>(scissor), scissorGl1);
+        hook(gl3, "glViewport", reinterpret_cast<void*>(viewport), viewportGl3);
+        hook(gl3, "glScissor", reinterpret_cast<void*>(scissor), scissorGl3);
+        hook(gl3, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl3);
+    }
+#if defined(__aarch64__)
+    // Vulkan exports can be adjacent short dispatch stubs. Enable near branches
+    // only after libandroid/GLES hooks, so their trampolines cannot occupy the
+    // ART JIT cache's neighboring guard page on devices such as the PJD110.
+    dobby_enable_near_branch_trampoline();
+#endif
+    void* vk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    hook(vk, "vkCreateAndroidSurfaceKHR", reinterpret_cast<void*>(createdVk), createVk);
+    hook(vk, "vkDestroySurfaceKHR", reinterpret_cast<void*>(destroyedVk), destroyVk);
+    hook(vk, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", reinterpret_cast<void*>(queriedVk), capsVk);
+    hook(vk, "vkGetPhysicalDeviceSurfaceCapabilities2KHR", reinterpret_cast<void*>(queried2Vk), caps2Vk);
+    hook(vk, "vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainCreated), swapchainVk);
+    hook(vk, "vkQueuePresentKHR", reinterpret_cast<void*>(presentedVk), presentVk);
+    installVirtualGraphicsResolvers();
+    __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d", requestedWidth.load(), requestedHeight.load());
+}

@@ -1,0 +1,13 @@
+{
+	"InstallScripts" : 
+	[
+		"/data/data/com.termux/files/home/root-game-turbo/module/my_build/x16-arm64-v8a/cmake_install.cmake",
+		"/data/data/com.termux/files/home/root-game-turbo/module/my_build/x16-arm64-v8a/third_party/dobby/cmake_install.cmake",
+		"/data/data/com.termux/files/home/root-game-turbo/module/my_build/x16-arm64-v8a/third_party/dobby/external/logging/cmake_install.cmake",
+		"/data/data/com.termux/files/home/root-game-turbo/module/my_build/x16-arm64-v8a/third_party/lsplant/lsplant/src/main/jni/cmake_install.cmake",
+		"/data/data/com.termux/files/home/root-game-turbo/module/my_build/x16-arm64-v8a/third_party/lsplant/lsplant/src/main/jni/external/dex_builder/cmake_install.cmake",
+		"/data/data/com.termux/files/home/root-game-turbo/module/my_build/x16-arm64-v8a/third_party/lsplant/lsplant/src/main/jni/external/dex_builder/external/parallel_hashmap/cmake_install.cmake",
+		"/data/data/com.termux/files/home/root-game-turbo/module/my_build/x16-arm64-v8a/third_party/dxbc/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

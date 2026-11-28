@@ -73,6 +73,7 @@ VkResult presented(VkQueue queue, const VkPresentInfoKHR *info) {
 }
 double frameLimitHz() {
     const auto &s = settings();
+    if (s.screen.fps < 0) return 0; // SCREEN_FPS=Max overrides FPS_LIMIT.
     double limit = s.fpsLimit;
     if ((s.screen.fields & screen::Fps) && std::isfinite(s.screen.fps) && s.screen.fps >= 1 && s.screen.fps <= 1000)
         limit = limit > 0 ? std::min(limit, double(s.screen.fps)) : s.screen.fps;

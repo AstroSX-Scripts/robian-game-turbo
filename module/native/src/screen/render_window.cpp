@@ -56,7 +56,8 @@ int32_t changed(ANativeWindow *window, int32_t width, int32_t height, int32_t fo
     return result;
 }
 }
-RenderWindow::RenderWindow(ANativeWindow *window, int w, int h) : handle(window), width(w), height(h) { api().acquire(handle); }
+RenderWindow::RenderWindow(ANativeWindow *window, int w, int h) : handle(window), width(w), height(h),
+    sourceWidth(api().width(window)), sourceHeight(api().height(window)) { api().acquire(handle); }
 RenderWindow::~RenderWindow() { api().release(handle); }
 bool RenderWindow::apply(const char *stage) {
     std::lock_guard<std::mutex> lock(mutex);

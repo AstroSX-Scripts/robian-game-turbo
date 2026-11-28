@@ -45,6 +45,12 @@ public final class ScreenHooks {
             add(Resources.class, "getDisplayMetrics", 2);
         }
         if (profile.resolution()) {
+            try {
+                for (Method method : Class.forName("android.view.ThreadedRenderer").getDeclaredMethods()) {
+                    if (method.getName().equals("updateRootDisplayList")) add(method, 15);
+                    if (method.getName().equals("draw")) deoptimize(method);
+                }
+            } catch (ClassNotFoundException failure) { ScreenProfile.failed("HWUI renderer unavailable", failure); }
             add(SurfaceView.class, "getHolder", 14);
             add(Display.class, "getSize", 3, Point.class);
             add(Display.class, "getRealSize", 3, Point.class);
@@ -192,6 +198,7 @@ public final class ScreenHooks {
                         break;
                     case 11: result = profile.dpi / 160f; break;
                     case 12: WindowFrameRate.request((Activity) args[0], profile.fps); break;
+                    case 15: WindowRaster.applyRenderer(args[0], profile.width, profile.height); break;
                     default: break;
                 }
                 if (!observed.getAndSet(true)) Log.i(ScreenProfile.TAG, "[Screen] first override " + name);

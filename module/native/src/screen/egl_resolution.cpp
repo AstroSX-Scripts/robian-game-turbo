@@ -3,6 +3,7 @@
 #include "../settings.h"
 #include "../hooks.h"
 #include "../log.h"
+#include "GlesRaster.h"
 #ifdef RTX_FRAME_GENERATION
 #include "../lsfg/gles.h"
 #endif
@@ -17,8 +18,15 @@ Original<PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC> platformExt;
 Original<decltype(&eglDestroySurface)> destroy;
 Original<decltype(&eglMakeCurrent)> makeCurrent;
 Original<decltype(&eglTerminate)> terminate;
-#ifdef RTX_FRAME_GENERATION
 Original<decltype(&eglDestroyContext)> destroyContext;
+Original<decltype(&glViewport)> viewportOriginal;
+Original<decltype(&glScissor)> scissorOriginal;
+Original<decltype(&glBindFramebuffer)> bindOriginal;
+Original<decltype(&glViewport)> viewportGl1, viewportGl3;
+Original<decltype(&glScissor)> scissorGl1, scissorGl3;
+Original<decltype(&glBindFramebuffer)> bindGl3;
+rgt::GlesRaster raster;
+#ifdef RTX_FRAME_GENERATION
 Original<decltype(&eglQuerySurface)> queryOriginal;
 Original<PFNEGLSETDAMAGEREGIONKHRPROC> setDamage;
 #endif
@@ -38,6 +46,20 @@ std::shared_ptr<State> lookup(EGLDisplay display, EGLSurface surface) {
     auto found = surfaces.find({display, surface});
     return found == surfaces.end() ? nullptr : found->second;
 }
+bool rasterSize(rgt::RasterSize& size) {
+    static auto display = reinterpret_cast<decltype(&eglGetCurrentDisplay)>(findSymbol("libEGL.so", "eglGetCurrentDisplay"));
+    static auto surface = reinterpret_cast<decltype(&eglGetCurrentSurface)>(findSymbol("libEGL.so", "eglGetCurrentSurface"));
+    if (!display || !surface) return false;
+    auto state = lookup(display(), surface(EGL_DRAW));
+    if (!state) return false;
+    auto window = state->window;
+    std::lock_guard<std::mutex> lock(window->mutex);
+    size = {window->sourceWidth, window->sourceHeight, window->width, window->height};
+    return true;
+}
+void viewport(GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportOriginal.get()) raster.viewport(x, y, w, h); }
+void scissor(GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorOriginal.get()) raster.scissor(x, y, w, h); }
+void bindFramebuffer(GLenum target, GLuint name) { if (bindOriginal.get()) raster.bind(target, name); }
 void inspect(EGLDisplay display, EGLSurface surface, const std::shared_ptr<State> &state, const char *stage, bool force = false) {
     if (!state || !query) return;
     EGLint width = 0, height = 0;
@@ -125,12 +147,16 @@ EGLBoolean terminated(EGLDisplay display) {
     }
     return result;
 }
-#ifdef RTX_FRAME_GENERATION
 EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
+#ifdef RTX_FRAME_GENERATION
     lsfg::gles::retireContext(display, context);
+#endif
     auto original = destroyContext.get();
-    return original ? original(display, context) : EGL_FALSE;
+    EGLBoolean result = original ? original(display, context) : EGL_FALSE;
+    if (result) raster.forget(context);
+    return result;
 }
+#ifdef RTX_FRAME_GENERATION
 EGLBoolean queried(EGLDisplay display, EGLSurface surface, EGLint name, EGLint *value) {
     auto original = queryOriginal.get();
     EGLBoolean result = original ? original(display, surface, name, value) : EGL_FALSE;
@@ -165,9 +191,25 @@ void registerEglResolutionHooks() {
     addHook(hook("libEGL.so", "eglDestroySurface", destroyed, destroy));
     addHook(hook("libEGL.so", "eglMakeCurrent", bound, makeCurrent));
     addHook(hook("libEGL.so", "eglTerminate", terminated, terminate));
+    addHook(hook("libEGL.so", "eglDestroyContext", contextDestroyed, destroyContext));
+    if (settings().screen.fields & Resolution) {
+        raster.currentContext = reinterpret_cast<decltype(raster.currentContext)>(findSymbol("libEGL.so", "eglGetCurrentContext"));
+        raster.getInteger = reinterpret_cast<decltype(raster.getInteger)>(findSymbol("libGLESv2.so", "glGetIntegerv"));
+        raster.size = rasterSize;
+        raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (auto fn = viewportOriginal.get()) fn(x, y, w, h); };
+        raster.scissorOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (auto fn = scissorOriginal.get()) fn(x, y, w, h); };
+        raster.bindOriginal = [](GLenum target, GLuint name) { if (auto fn = bindOriginal.get()) fn(target, name); };
+        addHook(hook("libGLESv2.so", "glViewport", viewport, viewportOriginal));
+        addHook(hook("libGLESv2.so", "glScissor", scissor, scissorOriginal));
+        addHook(hook("libGLESv2.so", "glBindFramebuffer", bindFramebuffer, bindOriginal));
+        addHook(hook("libGLESv1_CM.so", "glViewport", viewport, viewportGl1));
+        addHook(hook("libGLESv1_CM.so", "glScissor", scissor, scissorGl1));
+        addHook(hook("libGLESv3.so", "glViewport", viewport, viewportGl3));
+        addHook(hook("libGLESv3.so", "glScissor", scissor, scissorGl3));
+        addHook(hook("libGLESv3.so", "glBindFramebuffer", bindFramebuffer, bindGl3));
+    }
 #ifdef RTX_FRAME_GENERATION
     if (eglPresentationHooks()) {
-        addHook(hook("libEGL.so", "eglDestroyContext", contextDestroyed, destroyContext));
         addHook(hook("libEGL.so", "eglQuerySurface", queried, queryOriginal));
         addHook(hook("libEGL.so", "eglSetDamageRegionKHR", damaged, setDamage));
     }

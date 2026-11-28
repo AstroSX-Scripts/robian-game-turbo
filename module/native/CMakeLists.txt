@@ -36,6 +36,7 @@ get_filename_component(SURFACE_SDK_ROOT "${ANDROID_NDK}/../.." ABSOLUTE)
 set(SCREEN_DEX_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/screen_hooks_dex.h")
 set(SCREEN_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/rootgameturbo/screen")
 set(SCREEN_JAVA
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/java/com/yassernull/rootgameturbo/screen/WindowRaster.java"
     "${SCREEN_JAVA_DIR}/ScreenHooks.java"
     "${SCREEN_JAVA_DIR}/ScreenProfile.java"
     "${SCREEN_JAVA_DIR}/ScreenMetrics.java"
@@ -88,6 +89,7 @@ add_library(${MODULE_NAME} SHARED
     "${SCREEN_DEX_HEADER}"
 )
 target_include_directories(${MODULE_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_include_directories(${MODULE_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/native")
 target_link_libraries(${MODULE_NAME} lsplant_static)
 
 if(RTX_FRAME_GENERATION)

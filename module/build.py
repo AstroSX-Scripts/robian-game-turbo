@@ -11,7 +11,7 @@ from argparse import ArgumentParser
 
 MODULE_ID = "zygisk-next-module-test"
 MODULE_NAME = "Root Game Turbo"
-VER_NAME = "40"
+VER_NAME = "41"
 
 def initialize(args):
     global ANDROID_HOME, ANDROID_NDK_HOME, PLATFORM, CMAKE_TOOLCHAIN_FILE, ROOT_DIR, \

@@ -66,7 +66,7 @@ struct Image {
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     uint32_t mipLevels = 1;
 };
-inline constexpr uint32_t maxGeneratedFrames = 7;
+inline constexpr uint32_t maxGeneratedFrames = 15;
 inline constexpr uint32_t maxTimestampQueries = 3 + 2 * maxGeneratedFrames;
 struct Acquisition {
     VkSemaphore semaphore = VK_NULL_HANDLE;

@@ -61,7 +61,16 @@ bool parseProperty(const std::string &key, const std::string &value, Config &out
     if (!field) return false;
     auto normalized = value;
     std::transform(normalized.begin(), normalized.end(), normalized.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    if (normalized == "default") { out.fields &= ~field; return true; }
+    if (normalized == "default") {
+        out.fields &= ~field;
+        if (field == Fps) out.fps = 0;
+        return true;
+    }
+    if (field == Fps && normalized == "max") {
+        out.fields &= ~Fps;
+        out.fps = -1; // Explicitly disable the app's FPS cap, including FPS_LIMIT.
+        return true;
+    }
     Config parsed = out;
     bool valid = field == Resolution ? dimensions(value, parsed.width, parsed.height) : field == Fps ? rate(value, parsed.fps) :
         field == Dpi ? number(value, 2000, parsed.dpi) : modes(value, parsed);

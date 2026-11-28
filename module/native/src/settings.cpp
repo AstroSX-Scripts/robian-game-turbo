@@ -202,7 +202,7 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     }
     if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1 || reply.value.nullFg > 1 || reply.value.fpsOverlay > 1 || reply.value.motionBlur > 1 || reply.value.motionBlurDebug > 1 || reply.value.nullFgFrameBlending > 1 || reply.value.nullFgPresentLog > 1 || reply.value.nullFgPresentPacing > 1 ||
         !std::isfinite(reply.value.motionBlurStrength) || reply.value.motionBlurStrength < 0 || reply.value.motionBlurStrength > 1 ||
-        reply.value.fpsLimit > 10000 || reply.value.multiplier < 1 || reply.value.multiplier > 8 || reply.value.screen.modeCount > screen::maxModes ||
+        reply.value.fpsLimit > 10000 || reply.value.multiplier < 1 || reply.value.multiplier > 16 || reply.value.screen.modeCount > screen::maxModes ||
         reply.value.lsfg.engine > lsfg::Off || reply.value.lsfg.performance > 1 || reply.value.lsfg.fp16 > 1 || reply.value.lsfg.hdr > 1 ||
         reply.value.lsfg.adaptive > 1 || reply.value.lsfg.stats > 1 || !std::isfinite(reply.value.lsfg.flowScale) || reply.value.lsfg.flowScale < .25f || reply.value.lsfg.flowScale > 1.f ||
         reply.value.lsfg.memoryMiB < 64 || reply.value.lsfg.memoryMiB > 1024 || !std::memchr(reply.value.lsfg.dllPath, 0, sizeof(reply.value.lsfg.dllPath)))) {

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Root Game Turbo</string>
+    <string name="app_name">RootGameTurbo</string>
     <string name="menu_set_wallpaper">Définir comme fond d\'écran</string>
     <string name="set_as_lock_screen">Définir comme écran de verrouillage</string>
     <string name="set_as_home_screen">Définir comme écran d\'accueil</string>

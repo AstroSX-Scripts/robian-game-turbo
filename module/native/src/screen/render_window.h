@@ -8,6 +8,7 @@ namespace rtx::screen {
 struct RenderWindow {
     ANativeWindow *handle;
     int width, height;
+    int sourceWidth, sourceHeight;
     std::mutex mutex;
     std::atomic<bool> resetLogged{false};
     int lastResult = 1;

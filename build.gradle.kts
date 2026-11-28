@@ -1,13 +1,19 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 plugins {
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.spotless)
 }
 
+extra["compileSdkVersion"] = 36
+extra["targetSdkVersion"] = 28
+extra["minSdk"] = 24
+extra["hiddenApiBypass"] = "4.3"
+
 configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     kotlin {
-        target("**/src/**/*.kt")
+        target("app/src/**/*.kt")
         ktlint().editorConfigOverride(
             mapOf(
                 "ktlint_standard_max-line-length" to "disabled",
@@ -20,7 +26,7 @@ configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     }
 
     kotlinGradle {
-        target("**/*.gradle.kts")
+        target("build.gradle.kts", "settings.gradle.kts", "app/build.gradle.kts")
         ktlint().editorConfigOverride(
             mapOf(
                 "ktlint_standard_max-line-length" to "disabled",
@@ -30,7 +36,7 @@ configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     }
 
     format("xml") {
-        target("**/src/**/*.xml")
+        target("app/src/**/*.xml")
         trimTrailingWhitespace()
         leadingTabsToSpaces(4)
         endWithNewline()
