@@ -85,3 +85,25 @@ When EGL display timestamps are available, VirtualFrameGenCadence reports
 native vs synthetic actually timestamped presentations, min/mean/max frame
 intervals, and invalid timestamp count. This metric applies to in-game GLES;
 Direct SurfaceControl and Vulkan use their existing backend-specific logs.
+
+## Independent GLES preparation and presentation
+
+The shared-context GPU worker produces separate AHardwareBuffer images and
+exports acquire fences into a bounded ring (eight output slots). A second
+thread issues SurfaceControl transactions near the planned display slots,
+never in a GPU-generation batch. Native endpoints reserve a ring slot; late
+or stale synthetic images are retired behind their GPU fence. Interpolation
+uses smoothed source cadence and estimated display-slot spacing, re-anchoring
+late pairs. This is an estimated refresh-grid scheduler, not a hardware
+vsync callback or a guarantee of display timing. Additional buffering may
+increase memory use and input latency. Predictive mode retains its own timing.
+
+Direct GLES now counts unique kernel present-fence signal timestamps instead
+of transaction completion callbacks. Devices without usable sync-file timestamps
+report missing/untimestamped feedback rather than claiming exact displayed FPS.
+VirtualFrameGenCadence logs native/synthetic presentation rates, interval min,
+mean, max and deadline lateness; gpuLate and expired are cumulative counts.
+VirtualFrameGenMotion samples 576 pixels asynchronously every two seconds in
+non-Debug modes, comparing the candidate to both source endpoints. This is a
+novelty proxy, not proof of correct motion (blending can score well too).
+Vulkan and in-game GLES presentation mechanisms are unchanged by this revision.

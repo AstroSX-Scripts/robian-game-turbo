@@ -38,17 +38,37 @@ public:
         const uint64_t time=std::max(capture,now)+std::max<uint64_t>(displayPeriodNs_,1000000);
         return predictionDeadlineAt(time,0);
     }
+    int outputCount(int multiplier) const {
+        if(!displayPeriodNs_||!sourcePeriodNs_)return std::max(1,multiplier);
+        return std::clamp(int(std::lround(double(sourcePeriodNs_)/displayPeriodNs_)),1,std::max(1,multiplier));
+    }
+    struct PairPlan { uint64_t first=0, step=0; int count=1; };
+    // Use a fixed estimated display-slot spacing, not the instantaneous capture
+    // jitter. Re-anchor a late pair rather than trying to submit a catch-up burst.
+    PairPlan planInterpolation(uint64_t now, int count) {
+        count=std::clamp(count,1,16);
+        const uint64_t refresh=displayPeriodNs_?displayPeriodNs_:8333333;
+        const uint64_t raw=sourcePeriodNs_?sourcePeriodNs_/uint64_t(count):refresh;
+        const uint64_t step=std::max(refresh,((raw+refresh/2)/refresh)*refresh);
+        const uint64_t earliest=now+2*refresh;
+        uint64_t first=plannedEndpoint_?plannedEndpoint_+step:0;
+        if(first<now+refresh || first>earliest+2*step)
+            first=((earliest+refresh-1)/refresh)*refresh;
+        first=std::max(first,lastSubmittedNs_+step);
+        plannedEndpoint_=first+step*uint64_t(count-1);
+        return {first,step,count};
+    }
     bool canSubmit(uint64_t deadlineNs, uint64_t nowNs) const {
         return deadlineNs > nowNs && deadlineNs > lastSubmittedNs_;
     }
 
     void submitted(uint64_t deadlineNs) { lastSubmittedNs_ = deadlineNs; }
-    void resetCadence() { sourcePeriodNs_ = 0; }
+    void resetCadence() { sourcePeriodNs_ = 0; plannedEndpoint_=0; }
 
 private:
     uint64_t displayPeriodNs_;
     uint64_t sourcePeriodNs_ = 0;
-    uint64_t lastSubmittedNs_ = 0;
+    uint64_t lastSubmittedNs_ = 0, plannedEndpoint_=0;
 };
 
 }
