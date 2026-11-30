@@ -1,8 +1,6 @@
 package top.niunaijun.blackbox.core;
 
 import android.app.Activity;
-import android.app.NativeActivity;
-import android.os.Build;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -271,19 +269,25 @@ public final class VirtualScreen {
                 });
             }
         }
-        // NativeActivity's EGL/Vulkan window receives rate hints from the live
-        // configuration on Android 11+. A launch-time Activity preference can
-        // otherwise keep a 30 FPS game at 60 Hz after switching from x2 to x4.
-        if (refreshRate > 0 && !(activity instanceof NativeActivity && Build.VERSION.SDK_INT >= 30)) {
+        // Some OEM refresh-rate policies cap NativeActivity at 60 Hz unless the
+        // Activity window also requests the output rate. Keep the native surface
+        // hint for live updates, and establish headroom here at launch.
+        float displayMax = 0f;
+        Display display = activity.getWindowManager().getDefaultDisplay();
+        for (Display.Mode mode : display.getSupportedModes()) {
+            displayMax = Math.max(displayMax, mode.getRefreshRate());
+        }
+        float targetRefreshRate = refreshRate > 0 ? refreshRate * frameGenMultiplier
+                : frameGenMultiplier > 1 ? displayMax : 0f;
+        if (displayMax > 0) targetRefreshRate = Math.min(targetRefreshRate, displayMax);
+        if (targetRefreshRate > 0) {
             WindowManager.LayoutParams attributes = activity.getWindow().getAttributes();
             attributes.preferredDisplayModeId = 0;
-            // The guest sees its native rate; the host window needs room for generated frames.
-            attributes.preferredRefreshRate = refreshRate * frameGenMultiplier;
+            attributes.preferredRefreshRate = targetRefreshRate;
             activity.getWindow().setAttributes(attributes);
         }
         if (!loggedQueries && (width > 0 || refreshRate > 0 || density > 0)) {
             Point size = new Point();
-            Display display = activity.getWindowManager().getDefaultDisplay();
             display.getRealSize(size);
             Log.i("VirtualScreen", "Guest Display queries: " + size.x + "x" + size.y + " @ " + display.getRefreshRate() + " Hz");
             loggedQueries = true;

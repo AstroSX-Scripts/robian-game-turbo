@@ -510,7 +510,9 @@ VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,co
     while (eligible && !info->oldSwapchain && copy.minImageCount > info->minImageCount &&
            (result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY ||
             result == VK_ERROR_INITIALIZATION_FAILED)) {
-        copy.minImageCount = info->minImageCount + (copy.minImageCount - info->minImageCount) / 2;
+        // Keep the largest pool the driver can allocate. Halving can skip a
+        // viable image count and leave x4 with only the same spare capacity as x2.
+        --copy.minImageCount;
         result = original(device, &copy, allocator, out);
     }
     if (eligible && result != VK_SUCCESS && !info->oldSwapchain &&
@@ -657,9 +659,19 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     if (requested) {
         std::unique_lock<std::recursive_mutex> gate(s->acquireMutex, std::try_to_lock);
         if (gate && !s->retired) {
+            // WSI images are often released asynchronously by the compositor.
+            // A zero timeout turns a temporary shortage into an immediate x4 -> x2
+            // downgrade. Bound the whole acquisition batch to less than one source
+            // interval so generation still has time to submit this frame pair.
+            const uint64_t acquisitionBudget = std::min<uint64_t>(
+                s->sourcePeriod / uint64_t(requested + 1) * requested, 50000000ULL);
+            const uint64_t acquisitionDeadline = nowNs() + acquisitionBudget;
             for (; count < requested; ++count) {
-                const VkResult acquired = originalAcquire(device, s->handle, 0, slot.acquireSemaphores[count],
-                                                          VK_NULL_HANDLE, &extras[count]);
+                const uint64_t acquireNow = nowNs();
+                const uint64_t timeout = acquisitionDeadline > acquireNow ? acquisitionDeadline - acquireNow : 0;
+                const VkResult acquired = originalAcquire(device, s->handle, timeout,
+                                                          slot.acquireSemaphores[count], VK_NULL_HANDLE,
+                                                          &extras[count]);
                 if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) break;
                 waits.push_back(slot.acquireSemaphores[count]);
             }

@@ -9,13 +9,13 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.niunaijun.blackbox.core.NativeCore
+import java.io.File
 
 class VirtualMotionBlurTest {
     private external fun createVulkan(surface: Surface): Long
