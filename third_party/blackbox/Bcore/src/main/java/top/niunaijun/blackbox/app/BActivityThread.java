@@ -370,7 +370,13 @@ public class BActivityThread extends IBActivityThread.Stub {
         if (packageInfo.providers == null) {
             packageInfo.providers = new ProviderInfo[]{};
         }
-        mProviders.addAll(Arrays.asList(packageInfo.providers));
+        mProviders.clear();
+        java.util.HashSet<String> providerKeys = new java.util.HashSet<>();
+        for (ProviderInfo provider : packageInfo.providers) {
+            if (provider == null) continue;
+            String key = provider.packageName + "/" + provider.name;
+            if (providerKeys.add(key)) mProviders.add(provider);
+        }
 
         Object boundApplication = BRActivityThread.get(BlackBoxCore.mainThread()).mBoundApplication();
 
@@ -1034,18 +1040,25 @@ public class BActivityThread extends IBActivityThread.Stub {
     private void installProviders(Context context, String processName, List<ProviderInfo> provider) {
         long origId = Binder.clearCallingIdentity();
         try {
+            java.util.HashSet<String> installedProviders = new java.util.HashSet<>();
             for (ProviderInfo providerInfo : provider) {
+                if (providerInfo == null) continue;
                 try {
                     // Skip known anti-virtual-environment detection providers.
                     if (providerInfo.name != null && isAntiDetectProvider(providerInfo.name)) {
                         Slog.w(TAG, "Skipping anti-detect ContentProvider: " + providerInfo.name);
                         continue;
                     }
-                    if (processName.equals(providerInfo.processName) ||
-                            providerInfo.processName.equals(context.getPackageName()) || providerInfo.multiprocess) {
-                        installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
+                    String providerProcess = providerInfo.processName != null ? providerInfo.processName : providerInfo.packageName;
+                    if (java.util.Objects.equals(processName, providerProcess) ||
+                            java.util.Objects.equals(providerProcess, context.getPackageName()) || providerInfo.multiprocess) {
+                        String key = providerInfo.packageName + "/" + providerInfo.name;
+                        if (installedProviders.add(key)) {
+                            installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
+                        }
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable error) {
+                    Slog.e(TAG, "Failed to install provider " + providerInfo.name, error);
                 }
             }
         } finally {

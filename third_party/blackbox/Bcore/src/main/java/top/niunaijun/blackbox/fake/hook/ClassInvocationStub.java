@@ -4,6 +4,7 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
@@ -113,21 +114,15 @@ public abstract class ClassInvocationStub implements InvocationHandler, IInjectH
 
 
 
-        MethodHook methodHook = mMethodHookMap.get(method.getName());
-        if (methodHook == null || !methodHook.isEnable()) {
-            try {
-                return method.invoke(mBase, args);
-            } catch (Throwable e) {
-                throw e.getCause();
-            }
+        try {
+            MethodHook methodHook = mMethodHookMap.get(method.getName());
+            if (methodHook == null || !methodHook.isEnable()) return method.invoke(mBase, args);
+            Object result = methodHook.beforeHook(mBase, method, args);
+            if (result != null) return result;
+            result = methodHook.hook(mBase, method, args);
+            return methodHook.afterHook(result);
+        } catch (InvocationTargetException error) {
+            throw error.getCause() != null ? error.getCause() : error;
         }
-
-        Object result = methodHook.beforeHook(mBase, method, args);
-        if (result != null) {
-            return result;
-        }
-        result = methodHook.hook(mBase, method, args);
-        result = methodHook.afterHook(result);
-        return result;
     }
 }

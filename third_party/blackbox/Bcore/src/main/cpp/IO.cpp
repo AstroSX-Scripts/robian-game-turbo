@@ -3,6 +3,7 @@
 
 
 #include "IO.h"
+#include <cstdint>
 #include "Log.h"
 #include "Utils/SandboxPaths.h"
 
@@ -11,31 +12,32 @@ jmethodID getAbsolutePathMethodId;
 list<IO::RelocateInfo> relocate_rule;
 
 char *replace(const char *str, const char *src, const char *dst) {
-    const char *pos = str;
-    int count = 0;
-    while ((pos = strstr(pos, src))) {
-        count++;
-        pos += strlen(src);
+    if (!str || !src || !dst || !*src) return nullptr;
+    size_t srcLen = strlen(src), dstLen = strlen(dst), size = strlen(str);
+    for (const char *pos = str; (pos = strstr(pos, src)); pos += srcLen) {
+        if (dstLen > srcLen && size > SIZE_MAX - (dstLen - srcLen) - 1) return nullptr;
+        size = size - srcLen + dstLen;
     }
-
-    size_t result_len = strlen(str) + (strlen(dst) - strlen(src)) * count + 1;
-    char *result = (char *) malloc(result_len);
-    memset(result, 0, strlen(result));
-
+    if (size == SIZE_MAX) return nullptr;
+    char *result = static_cast<char *>(malloc(size + 1));
+    if (!result) return nullptr;
+    char *write = result;
     const char *left = str;
-    const char *right = nullptr;
-
+    const char *right;
     while ((right = strstr(left, src))) {
-        strncat(result, left, right - left);
-        strcat(result, dst);
-        right += strlen(src);
-        left = right;
+        size_t prefix = right - left;
+        memcpy(write, left, prefix);
+        write += prefix;
+        memcpy(write, dst, dstLen);
+        write += dstLen;
+        left = right + srcLen;
     }
-    strcat(result, left);
+    memcpy(write, left, strlen(left) + 1);
     return result;
 }
 
 const char *IO::redirectPath(const char *__path) {
+    if (!__path) return nullptr;
     
     if (strstr(__path, "resource-cache")) {
         ALOGD("Blocking resource-cache path: %s", __path);
@@ -78,7 +80,7 @@ const char *IO::redirectPath(const char *__path) {
         if (strstr(__path, info.targetPath) && !strstr(__path, "/blackbox/")) {
             char *ret = replace(__path, info.targetPath, info.relocatePath);
             
-            return ret;
+            return ret ? ret : __path;
         }
     }
     return __path;
