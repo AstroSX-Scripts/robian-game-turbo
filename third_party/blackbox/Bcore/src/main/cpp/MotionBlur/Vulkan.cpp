@@ -473,7 +473,7 @@ void* routeVulkan(const char* name,void* resolved){
 #undef ROUTE
     return resolved;
 }
-VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,PFN_vkCreateSwapchainKHR original){
+VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,PFN_vkCreateSwapchainKHR original,unsigned spareImages){
     auto old = info && info->oldSwapchain ? findChain(info->oldSwapchain) : nullptr;
     if (old) {
         std::lock_guard<std::recursive_mutex> lock(old->acquireMutex);
@@ -498,14 +498,21 @@ VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,co
             // The switch is live. Usage flags and the drawable pool are fixed
             // at creation, including when the first frame is drawn with FG off.
             copy.imageUsage |= transfers;
-            const uint32_t reserve = uint32_t(std::clamp(frameGenMultiplier() - 1, 1, 3));
             const uint32_t base = std::max(info->minImageCount, caps.minImageCount);
-            uint32_t wanted = base + std::min(reserve, UINT32_MAX - base);
+            uint32_t wanted = base + std::min(spareImages, UINT32_MAX - base);
             if (caps.maxImageCount) wanted = std::min(wanted, caps.maxImageCount);
             copy.minImageCount = std::max(info->minImageCount, wanted);
         }
     }
     VkResult result=original(device,eligible?&copy:info,allocator,out);
+    // A driver can advertise a larger pool than it can allocate right now.
+    // Retain transfer usage on a smaller pool so partial generation still works.
+    while (eligible && !info->oldSwapchain && copy.minImageCount > info->minImageCount &&
+           (result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY ||
+            result == VK_ERROR_INITIALIZATION_FAILED)) {
+        copy.minImageCount = info->minImageCount + (copy.minImageCount - info->minImageCount) / 2;
+        result = original(device, &copy, allocator, out);
+    }
     if (eligible && result != VK_SUCCESS && !info->oldSwapchain &&
         (copy.imageUsage != info->imageUsage || copy.minImageCount != info->minImageCount)) {
         return original(device, info, allocator, out);
@@ -747,8 +754,9 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         if (now - s->lastReport >= 1000000000ULL) {
             const double seconds = double(now - s->lastReport) / 1e9;
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f images=%zu",
-                multiplier, s->nativeCount / seconds, s->generatedCount / seconds, s->images.size());
+                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu",
+                multiplier, s->nativeCount / seconds, s->generatedCount / seconds,
+                period ? 1e9 / period : 0.0, double(displayHz), requested, count, s->images.size());
             s->lastReport = now;
             s->nativeCount = s->generatedCount = 0;
         }

@@ -1,6 +1,7 @@
 #include "VirtualScreen.h"
 #include "GlesRaster.h"
 #include "../MotionBlur/MotionBlur.h"
+#include "../MotionBlur/FrameGenerationTiming.h"
 #include "Dobby/dobby.h"
 #include <jni.h>
 #include <android/log.h>
@@ -315,7 +316,7 @@ struct Window {
         const int multiplier = virtual_blur::frameGenMultiplier();
         const int64_t targetInterval = interval.load();
         const float sourceHz = targetInterval > 0 ? float(1e9 / targetInterval) : std::round(measuredSourceHz);
-        float target = multiplier > 1 ? sourceHz * multiplier : 0.f;
+        float target = multiplier > 1 ? sourceHz * multiplier : (targetInterval > 0 ? sourceHz : 0.f);
         const float displayMax = physicalMaxRefreshRate.load();
         if (displayMax > 0.f) target = std::min(target, displayMax);
         const int64_t now = nowNs();
@@ -750,7 +751,12 @@ VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2K
 VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSwapchainKHR* out) {
     // Never rewrite an app's swapchain extent after it has allocated matching render targets.
     // Geometry is applied before capabilities queries so the renderer chooses the actual size.
-    VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk);
+    // The pool cannot grow when the overlay switches modes. Size it for the
+    // display even if the game starts with generation off or at x2.
+    const int64_t cap = interval.load();
+    const unsigned spareImages = virtual_blur::frameGenSpareImages(
+        physicalMaxRefreshRate.load(), cap > 0 ? 1e9 / cap : 0.0, virtual_blur::frameGenMultiplier());
+    VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk, spareImages);
     if (info) __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u result=%d", info->imageExtent.width, info->imageExtent.height, result);
     return result;
 }

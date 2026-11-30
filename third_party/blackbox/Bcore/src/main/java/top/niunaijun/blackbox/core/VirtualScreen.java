@@ -1,6 +1,8 @@
 package top.niunaijun.blackbox.core;
 
 import android.app.Activity;
+import android.app.NativeActivity;
+import android.os.Build;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -269,7 +271,10 @@ public final class VirtualScreen {
                 });
             }
         }
-        if (refreshRate > 0) {
+        // NativeActivity's EGL/Vulkan window receives rate hints from the live
+        // configuration on Android 11+. A launch-time Activity preference can
+        // otherwise keep a 30 FPS game at 60 Hz after switching from x2 to x4.
+        if (refreshRate > 0 && !(activity instanceof NativeActivity && Build.VERSION.SDK_INT >= 30)) {
             WindowManager.LayoutParams attributes = activity.getWindow().getAttributes();
             attributes.preferredDisplayModeId = 0;
             // The guest sees its native rate; the host window needs room for generated frames.

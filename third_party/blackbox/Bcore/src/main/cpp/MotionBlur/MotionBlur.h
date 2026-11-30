@@ -38,6 +38,6 @@ void installVulkan();
 void* routeVulkan(const char* name, void* resolved);
 VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                         const VkAllocationCallbacks* allocator, VkSwapchainKHR* out,
-                        PFN_vkCreateSwapchainKHR original);
+                        PFN_vkCreateSwapchainKHR original, unsigned spareImages);
 VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original, float displayHz);
 }

@@ -1,8 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <algorithm>
+#include <cmath>
 
 namespace virtual_blur {
+
+inline unsigned frameGenSpareImages(float displayHz, double sourceHz, int multiplier) {
+    const double slots = std::clamp(displayHz / (sourceHz > 0 ? sourceHz : 30.0), 1.0, 16.0);
+    const int displayFrames = int(std::lround(slots));
+    return std::clamp(std::max(displayFrames, multiplier) - 1, 3, 15);
+}
 
 class FrameGenerationTiming {
 public:
