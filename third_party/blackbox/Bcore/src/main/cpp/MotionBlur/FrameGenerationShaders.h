@@ -52,8 +52,14 @@ vec4 estimate(sampler2D source, sampler2D target, vec2 p, vec2 extent) {
         if (cost < 0.003) break;
     }
     float improvement = max(0.0, zero - cost) / max(zero, 0.008);
-    float confidence = (1.0 - smoothstep(0.035, 0.18, cost)) *
-                       smoothstep(0.06, 0.40, improvement);
+    // Flat/low-texture blocks admit many equally plausible offsets.
+    // Do not let them confidently drag neighboring geometry.
+    float textureVariation = 0.0;
+    for (int i = 1; i < 5; ++i)
+        textureVariation = max(textureVariation, difference(reference[0], reference[i]));
+    float confidence = (1.0 - smoothstep(0.025, 0.12, cost)) *
+                       smoothstep(0.12, 0.55, improvement) *
+                       smoothstep(0.015, 0.07, textureVariation);
     // Independent vector and confidence; half-pixel precision, +/-63 pixels.
     return vec4((round(best * 2.0) + 128.0) / 255.0, confidence, clamp(cost, 0.0, 1.0));
 }
@@ -83,41 +89,54 @@ bool inside(vec2 p) {
 }
 vec2 decode(vec4 flow) { return (flow.xy * 255.0 - 128.0) * 0.5; }
 
+// Reject ambiguous matches before moving any image pixels. In particular,
+// a single confident block is not enough to warp an occluded region.
+bool reliable(vec4 flow) {
+    return flow.z >= 0.60 && flow.w <= 0.065;
+}
+bool closedPair(vec4 a, vec4 b) {
+    return reliable(a) && reliable(b) &&
+           length(decode(a) + decode(b)) <= 1.25 + 0.06 * max(length(decode(a)), length(decode(b)));
+}
 vec4 synthesize(vec2 uv, float t, vec2 motionExtent) {
     vec4 unwarpedOld = textureLod(previousFrame, uv, 0.0);
     vec4 unwarpedNew = textureLod(currentFrame, uv, 0.0);
-    // The flow is defined on its source endpoint, not the intermediate grid.
-    // Two inverse-warp iterations re-evaluate it at the estimated endpoint.
-    vec2 oldPos = uv, newPos = uv;
+    vec4 fallback = t < 0.5 ? unwarpedOld : unwarpedNew;
+    // Protect stable image content and HUD, even when adjacent blocks move.
+    if (difference(unwarpedOld.rgb, unwarpedNew.rgb) < 0.012)
+        return unwarpedNew;
     vec4 f = textureLod(forwardFlow, uv, 0.0);
     vec4 b = textureLod(backwardFlow, uv, 0.0);
-    for (int i = 0; i < 2; ++i) {
-        oldPos = uv - t * decode(f) / motionExtent;
-        newPos = uv - (1.0 - t) * decode(b) / motionExtent;
-        f = textureLod(forwardFlow, clamp(oldPos, 0.0, 1.0), 0.0);
-        b = textureLod(backwardFlow, clamp(newPos, 0.0, 1.0), 0.0);
-    }
-    oldPos = uv - t * decode(f) / motionExtent;
-    newPos = uv - (1.0 - t) * decode(b) / motionExtent;
-    // Preserve unchanged regions (including stationary HUD) rather than
-    // blending a sharp endpoint with an older/downscaled history image.
-    if (length(decode(f)) < 0.75 && length(decode(b)) < 0.75 &&
-        difference(unwarpedOld.rgb, unwarpedNew.rgb) < 0.015)
-        return unwarpedNew;
-    vec4 oldColor = textureLod(previousFrame, clamp(oldPos, 0.0, 1.0), 0.0);
-    vec4 newColor = textureLod(currentFrame, clamp(newPos, 0.0, 1.0), 0.0);
-    float oldWeight = inside(oldPos) ? f.z * (1.0 - smoothstep(0.04, 0.18, f.w)) : 0.0;
-    float newWeight = inside(newPos) ? b.z * (1.0 - smoothstep(0.04, 0.18, b.w)) : 0.0;
-    float consistency = length(decode(f) + decode(b));
-    float tolerance = 1.5 + 0.12 * max(length(decode(f)), length(decode(b)));
-    float disagreement = difference(oldColor.rgb, newColor.rgb);
-    // Consistent estimates interpolate normally. At occlusions or poor
-    // correspondence, prefer a reliable endpoint rather than ghosting both.
-    if (min(oldWeight, newWeight) > 0.25 && consistency <= tolerance && disagreement < 0.12)
-        return mix(oldColor, newColor, t);
-    if (max(oldWeight, newWeight) > 0.45)
-        return (oldWeight * (1.0 - t) > newWeight * t) ? oldColor : newColor;
-    return t < 0.5 ? unwarpedOld : unwarpedNew;
+    if (!reliable(f) || !reliable(b)) return fallback;
+    vec2 oldPos = uv - t * decode(f) / motionExtent;
+    vec2 newPos = uv - (1.0 - t) * decode(b) / motionExtent;
+    if (!inside(oldPos) || !inside(newPos)) return fallback;
+    // One bounded inverse refinement; reject divergent refinements.
+    f = textureLod(forwardFlow, oldPos, 0.0);
+    b = textureLod(backwardFlow, newPos, 0.0);
+    if (!closedPair(f, b)) return fallback;
+    vec2 nextOld = uv - t * decode(f) / motionExtent;
+    vec2 nextNew = uv - (1.0 - t) * decode(b) / motionExtent;
+    if (!inside(nextOld) || !inside(nextNew) ||
+        length((nextOld-oldPos)*motionExtent) > 2.0 ||
+        length((nextNew-newPos)*motionExtent) > 2.0) return fallback;
+    oldPos = nextOld;
+    newPos = nextNew;
+    vec2 forwardEnd = oldPos + decode(f) / motionExtent;
+    vec2 backwardEnd = newPos + decode(b) / motionExtent;
+    if (!inside(forwardEnd) || !inside(backwardEnd)) return fallback;
+    if (!closedPair(f, textureLod(backwardFlow, forwardEnd, 0.0)) ||
+        !closedPair(b, textureLod(forwardFlow, backwardEnd, 0.0))) return fallback;
+    // Cap displacement in output pixels, not in downscaled history pixels.
+    // Large or uncertain camera pans retain the real endpoint rather than
+    // bending buildings and roads with unverified block motion.
+    vec2 outputScale = motionExtent / motionExtent;
+    if (max(length(decode(f)*outputScale), length(decode(b)*outputScale)) > 48.0)
+        return fallback;
+    vec4 oldColor = textureLod(previousFrame, oldPos, 0.0);
+    vec4 newColor = textureLod(currentFrame, newPos, 0.0);
+    if (difference(oldColor.rgb, newColor.rgb) > 0.065) return fallback;
+    return mix(oldColor, newColor, t);
 }
 
 void main() { color=synthesize(uv,fgPhase,fgExtent); }

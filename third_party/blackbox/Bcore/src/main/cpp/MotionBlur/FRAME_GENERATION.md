@@ -22,3 +22,11 @@ Validation checklist: compare x2 and x4 with blending off; pan a textured scene,
 move across a foreground/background boundary, test stationary UI and scene cuts,
 and compare sourceFPS, generatedSubmitFPS, timedGeneratedFPS and GPU cost on
 real hardware. A successful submission alone does not prove a visible frame.
+
+## Conservative warp validation
+
+Both flow directions must agree at their corresponding endpoints, have low
+matching error, and pass inverse-warp convergence and photometric checks.
+Displacements above 48 output pixels and unverified or occluded regions use
+an unwarped real endpoint. This deliberately prioritizes avoiding geometric
+distortion over interpolating every pixel; rejected areas can still judder.
