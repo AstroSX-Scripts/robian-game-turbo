@@ -17,7 +17,10 @@ unsigned configGeneration();
 void configure(bool value);
 void configureSettings(const Settings& value);
 void drawGles(EGLDisplay display, EGLSurface surface);
-void configureFrameGen(int multiplier, bool blending);
+enum FrameGenAlgorithm { FG_BLEND=0, FG_BALANCED=1, FG_ULTRA=2, FG_MIDPOINT=3,
+    FG_TEMPORAL=4, FG_PREDICTIVE=5, FG_ALGORITHM_COUNT=6 };
+void configureFrameGen(int multiplier, bool blending, int algorithm=-1);
+int frameGenAlgorithm();
 bool frameGenEnabled();
 int frameGenMultiplier();
 bool frameGenUsesBlending();

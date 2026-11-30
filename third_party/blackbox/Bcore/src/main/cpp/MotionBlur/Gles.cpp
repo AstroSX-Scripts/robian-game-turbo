@@ -179,15 +179,17 @@ void drawGles(EGLDisplay display,EGLSurface surface) {
 }
 namespace {
 std::atomic<int> frameGenLevel{0};
-std::atomic<bool> frameGenBlending{false};
+std::atomic<int> frameGenMode{FG_BALANCED};
 std::atomic<unsigned> frameGenGeneration{0};
 struct FrameGenState {
     EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},coarse[2]{},programs[3]{},vao=0,fbo=0;
     GLuint offscreen=0;
     unsigned write=0,version=0; uint64_t last=0; bool history=false,failed=false,announced=false,flowReady=false;
     bool blending = false;
+    int algorithm=FG_BALANCED, previousAlgorithm=-1;
+    bool temporalValid=false;
     // Motion is estimated on a coarse grid; resolved frames retain full surface resolution.
-    FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+15)/16),flowHeight((h+15)/16){}
+    FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+7)/8),flowHeight((h+7)/8){}
     void release(){glDeleteTextures(2,frames);glDeleteTextures(2,flow);glDeleteTextures(2,coarse);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
 };
 std::map<Key,std::unique_ptr<FrameGenState>> frameGenStates;
@@ -242,6 +244,8 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s.frames[s.write]);glBindSampler(1,0);
     if(!blending&&!s.flowReady){
         glUseProgram(s.programs[1]);
+        glUniform1i(glGetUniformLocation(s.programs[1],"fgMode"),s.algorithm);
+        glUniform1i(glGetUniformLocation(s.programs[1],"fgTemporalValid"),s.temporalValid?1:0);
         glUniform2f(glGetUniformLocation(s.programs[1],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
         for(int stage=0;stage<2;++stage){
             glUniform1i(glGetUniformLocation(s.programs[1],"fgFine"),stage);
@@ -255,6 +259,7 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
             }
         }
         s.flowReady=true;
+        s.temporalValid=true;
     }
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target?s.fbo:0);
     if(target)glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
@@ -272,6 +277,7 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s.flow[0]);glBindSampler(2,0);
         glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,s.flow[1]);glBindSampler(3,0);
         glUniform1f(glGetUniformLocation(s.programs[2],"fgPhase"),phase);
+        glUniform1i(glGetUniformLocation(s.programs[2],"fgMode"),s.algorithm);
     }
     glDrawArrays(GL_TRIANGLES,0,3);
     if (!target && previousDrawBuffer != GL_BACK) {
@@ -636,21 +642,23 @@ private:
         if(generatedCandidate)generatedSubmitted_.fetch_add(1);
         return true;
     }
-    void candidate(uint64_t deadline, float phase, bool blending) {
+    bool candidate(uint64_t deadline, float phase, bool blending, bool generated) {
         if (!timing_.canSubmit(deadline, nowNs())) {
             droppedDeadline_.fetch_add(1);
-            return;
+            return false;
         }
         const int slot = acquireOutput();
-        if (slot < 0) return;
+        if (slot < 0) return false;
         drawFrameGen(*generator_, phase, blending, generator_->offscreen);
         if (glGetError() != GL_NO_ERROR) {
+            { std::lock_guard<std::mutex> lock(mutex_); outputSlots_[size_t(slot)].busy=false; }
             setFailure("frame generation shader failed");
-            return;
+            return false;
         }
-        const bool generated = phase < 1.f;
         if (generated) generatedCommands_.fetch_add(1);
-        if (publish(slot, deadline, generated)) timing_.submitted(deadline);
+        if (!publish(slot, deadline, generated)) return false;
+        timing_.submitted(deadline);
+        return true;
     }
     void processFrame(size_t index){
         auto& input=captureSlots_[index];EGLSyncKHR captureFence=EGL_NO_SYNC_KHR;uint64_t timestamp=0;
@@ -663,19 +671,34 @@ private:
         }
         const uint64_t delta = timestamp > previousTimestamp_ ? timestamp - previousTimestamp_ : 0;
         const int multiplier = frameGenMultiplier();
-        const bool blending = frameGenBlending.load();
+        const int mode=frameGenAlgorithm();
+        generator_->algorithm=mode;
+        if(generator_->previousAlgorithm!=mode) generator_->temporalValid=false;
+        generator_->previousAlgorithm=mode;
         if (generator_->history && delta > 0 && delta <= 500000000ULL && multiplier > 1) {
             timing_.beginPair(delta);
-            const uint64_t endpoint = timing_.deadline(timestamp);
-            for (int phase = 1; phase < multiplier && !failed() && !stopping_.load(); ++phase) {
-                const uint64_t deadline = timing_.deadline(previousTimestamp_ + delta * phase / multiplier);
-                // Reserve the endpoint's display slot for the current real frame.
-                if (deadline >= endpoint) break;
-                candidate(deadline, float(phase) / multiplier, blending);
+            const int output=displayPeriodNs_?std::clamp(int(std::lround(double(delta)/displayPeriodNs_)),1,multiplier):multiplier;
+            if(mode==FG_PREDICTIVE){
+                const uint64_t nativeTime=timing_.predictionDeadline(timestamp,nowNs());
+                const bool nativeQueued=candidate(nativeTime,1.f,true,false);
+                for(int phase=1;nativeQueued&&phase<output&&!failed()&&!stopping_.load();++phase){
+                    const uint64_t deadline=timing_.predictionDeadlineAt(nativeTime,delta*phase/output);
+                    if(deadline>=timing_.predictionDeadlineAt(nativeTime,delta))break;
+                    candidate(deadline,float(phase)/output,false,true);
+                }
+            }else{
+                const uint64_t endpoint=timing_.deadline(timestamp);
+                for(int phase=1;phase<output&&!failed()&&!stopping_.load();++phase){
+                    const uint64_t deadline=timing_.deadline(previousTimestamp_+delta*phase/output);
+                    if(deadline>=endpoint)break;
+                    candidate(deadline,float(phase)/output,mode==FG_BLEND,true);
+                }
+                if(!failed()&&!stopping_.load())candidate(endpoint,1.f,true,false);
             }
-            if (!failed() && !stopping_.load()) candidate(endpoint, 1.f, true);
+            if(!generator_->flowReady) generator_->temporalValid=false;
         } else {
             timing_.resetCadence();
+            generator_->temporalValid=false;
         }
         generator_->history = true;
         generator_->write = 1 - generator_->write;
@@ -694,7 +717,7 @@ private:
         const int multiplier=std::max(2,frameGenMultiplier());
         recordVirtualFrameGenMetrics(generatedSubmitted-lastGeneratedSubmittedCount_,presented-lastPresentedCount_);
         __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenDirect",
-            "api=GLES mode=%s sourceHookFPS=%.1f capturedFPS=%.1f generatedGpuSubmitFPS=%.1f generatedSubmitFPS=%.1f requestedTotalFPS=%.1f submittedFPS=%.1f surfacePresentedFPS=%.1f physicalRefresh=%.1fHz droppedCapture=%llu droppedDeadline=%llu droppedOutputBuffer=%llu queue=%zu x%d",
+            "api=GLES mode=%s sourceHookFPS=%.1f capturedFPS=%.1f generatedGpuSubmitFPS=%.1f generatedSubmitFPS=%.1f requestedTotalFPS=%.1f submittedFPS=%.1f surfacePresentedFPS=%.1f physicalRefresh=%.1fHz droppedCapture=%llu droppedDeadline=%llu droppedOutputBuffer=%llu queue=%zu x%d algorithm=%d",
             active_.load()?"DIRECT_ACTIVE":"DIRECT_PREPARING",double(source-lastSourceCount_)/seconds,
             double(captured-lastCapturedCount_)/seconds,
             double(generated-lastGeneratedCount_)/seconds,
@@ -702,7 +725,7 @@ private:
             double(source-lastSourceCount_)/seconds*multiplier,double(submitted-lastSubmittedCount_)/seconds,
             double(presented-lastPresentedCount_)/seconds,double(displayPeriodNs_>0?1e9/double(displayPeriodNs_):0.0),
             static_cast<unsigned long long>(droppedCapture_.load()),static_cast<unsigned long long>(droppedDeadline_.load()),
-            static_cast<unsigned long long>(droppedOutputRing_.load()),queueDepth,multiplier);
+            static_cast<unsigned long long>(droppedOutputRing_.load()),queueDepth,multiplier,frameGenAlgorithm());
         lastSourceCount_=source;lastCapturedCount_=captured;lastGeneratedCount_=generated;lastGeneratedSubmittedCount_=generatedSubmitted;lastSubmittedCount_=submitted;lastPresentedCount_=presented;lastMetricNs_=now;
     }
     void teardownWorker(){
@@ -777,15 +800,17 @@ bool directFrameGenActive(const std::shared_ptr<DirectFrameGen>& pipeline){retur
 bool directFrameGenFailed(const std::shared_ptr<DirectFrameGen>& pipeline){return pipeline&&pipeline->failed();}
 void releaseDirectFrameGen(std::shared_ptr<DirectFrameGen>& pipeline){if(pipeline)pipeline->stop();pipeline.reset();}
 
-void configureFrameGen(int multiplier,bool blending){
+void configureFrameGen(int multiplier,bool blending,int algorithm){
     int level=multiplier==16?16:multiplier==8?8:multiplier==4?4:multiplier==2?2:0;
-    bool oldBlending=frameGenBlending.exchange(blending);
+    const int mode=algorithm>=0&&algorithm<FG_ALGORITHM_COUNT?algorithm:(blending?FG_BLEND:FG_BALANCED);
+    int oldMode=frameGenMode.exchange(mode);
     int oldLevel=frameGenLevel.exchange(level);
-    if(oldBlending!=blending||oldLevel!=level)++frameGenGeneration;
+    if(oldMode!=mode||oldLevel!=level)++frameGenGeneration;
 }
 bool frameGenEnabled(){return frameGenLevel.load()>1;}
 int frameGenMultiplier(){return frameGenLevel.load();}
-bool frameGenUsesBlending(){return frameGenBlending.load();}
+int frameGenAlgorithm(){return frameGenMode.load();}
+bool frameGenUsesBlending(){return frameGenAlgorithm()==FG_BLEND;}
 bool prepareFrameGenGles(EGLDisplay display,EGLSurface surface,int outputFrames){
     if(outputFrames<2||!frameGenEnabled())return false;
     EGLContext context=eglGetCurrentContext();EGLint major=0,w=0,h=0;
@@ -804,7 +829,7 @@ bool prepareFrameGenGles(EGLDisplay display,EGLSurface surface,int outputFrames)
     auto& s=*state;if(s.failed)return false;
     const uint64_t now=nowNs();
     unsigned version=frameGenGeneration.load();
-    if(s.version!=version||(s.last&&now-s.last>500000000ull)){s.history=false;s.announced=false;}
+    if(s.version!=version||(s.last&&now-s.last>500000000ull)){s.history=false;s.announced=false;s.temporalValid=false;}
     s.version=version;s.last=now;
     if (copyFrameGenBackBuffer(s.frames[s.write], w, h, true) != GL_NO_ERROR) {
         s.history = false;
@@ -812,9 +837,12 @@ bool prepareFrameGenGles(EGLDisplay display,EGLSurface surface,int outputFrames)
     }
     if(!s.history){s.history=true;s.write=1-s.write;return false;}
     s.flowReady=false;
-    s.blending = frameGenBlending.load();
+    s.algorithm=frameGenAlgorithm();
+    if(s.algorithm==FG_PREDICTIVE)s.algorithm=FG_TEMPORAL;
+    s.blending=s.algorithm==FG_BLEND;
     drawFrameGen(s, 1.f / outputFrames, s.blending);
-    if(!s.announced){s.announced=true;__android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","OpenGL x%d %s active %dx%d flow=%dx%d",outputFrames,s.blending?"frame blending":"motion interpolation",w,h,s.flowWidth,s.flowHeight);}
+    if(!s.announced){s.announced=true;__android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","OpenGL x%d %s active %dx%d flow=%dx%d",outputFrames,s.blending?"frame blending":"motion interpolation",w,h,s.flowWidth,s.flowHeight);
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","GLES effective algorithm=%d",s.algorithm);}
     return true;
 }
 bool generateOffscreenFrameGles(EGLDisplay display,EGLSurface surface){
@@ -835,7 +863,7 @@ bool generateOffscreenFrameGles(EGLDisplay display,EGLSurface surface){
     auto& s=*state;if(s.failed)return false;
     const uint64_t now=nowNs();
     unsigned version=frameGenGeneration.load();
-    if(s.version!=version||(s.last&&now-s.last>500000000ull)){s.history=false;s.announced=false;}
+    if(s.version!=version||(s.last&&now-s.last>500000000ull)){s.history=false;s.announced=false;s.temporalValid=false;}
     s.version=version;s.last=now;
     GLint readBuffer=0;glGetIntegerv(GL_READ_BUFFER,&readBuffer);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,0);glReadBuffer(GL_BACK);
@@ -848,7 +876,9 @@ bool generateOffscreenFrameGles(EGLDisplay display,EGLSurface surface){
     if(!s.history){s.history=true;s.write=1-s.write;return false;}
     if(!s.offscreen){glGenTextures(1,&s.offscreen);if(!allocateFrameGenTexture(s.offscreen,w,h)){s.failed=true;__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","Offscreen texture allocation failed");return false;}}
     s.flowReady=false;
-    const bool blending=frameGenBlending.load();
+    s.algorithm=frameGenAlgorithm();
+    if(s.algorithm==FG_PREDICTIVE)s.algorithm=FG_TEMPORAL;
+    const bool blending=s.algorithm==FG_BLEND;
     drawFrameGen(s,0.5f,blending,s.offscreen);
     if(GLenum error=glGetError();error!=GL_NO_ERROR){s.failed=true;__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","Offscreen generation failed GL=0x%x",error);return false;}
     s.write=1-s.write;

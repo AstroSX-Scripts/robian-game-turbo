@@ -76,7 +76,7 @@ void refreshLiveConfig() {
     if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
     std::ifstream input(liveConfigPath);
     if (!input) return;
-    std::string line; float fps = 0.f; bool maxFps = false, blur = false, frameGen = false, blending = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
+    std::string line; float fps = 0.f; bool maxFps = false, blur = false, frameGen = false, blending = false, showFps = false, unlockFps = false; int frameGenLevel = 2, frameGenMode = -1;
     auto options = virtual_blur::settings();
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
@@ -92,6 +92,12 @@ void refreshLiveConfig() {
             frameGenLevel = level == 4 || level == 8 || level == 16 ? level : 2;
         }
         else if (key == "VIRTUAL_FRAMEGEN_BLEND") blending = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_ALGORITHM") {
+            char* end=nullptr;
+            const long mode=std::strtol(value.c_str(),&end,10);
+            if(end!=value.c_str() && *end=='\0' && mode>=0 && mode<virtual_blur::FG_ALGORITHM_COUNT)
+                frameGenMode=int(mode);
+        }
         else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
         else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_DEBUG") options.debug = value == "true";
@@ -113,7 +119,7 @@ void refreshLiveConfig() {
         lastFpsPublishNs = 0;
     }
     if (virtual_blur::enabled() != blur) virtual_blur::configure(blur);
-    virtual_blur::configureFrameGen(frameGen ? frameGenLevel : 0, blending);
+    virtual_blur::configureFrameGen(frameGen ? frameGenLevel : 0, blending, frameGenMode);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||

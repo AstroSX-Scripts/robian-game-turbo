@@ -6,7 +6,7 @@ precision highp int;
 precision highp sampler2D;
 uniform sampler2D previousFrame,currentFrame,coarseSeed;
 uniform vec2 fgExtent;
-uniform int fgReverse,fgFine;
+uniform int fgReverse,fgFine,fgMode,fgTemporalValid;
 in vec2 uv;
 out vec4 color;
 
@@ -35,16 +35,16 @@ void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius
     float rank=error+0.00008*length(candidate);
     if(rank<score) { best=candidate;cost=error;score=rank; }
 }
-vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine) {
+vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal) {
     vec2 invExtent=1.0/extent;
-    float radius=fine?2.0:8.0;
+    float radius=fine?(mode==1?3.0:2.0):8.0;
     vec3 refs[9];
     for(int i=0;i<9;++i)
         refs[i]=textureLod(source,clamp(p+taps[i]*radius*invExtent,0.5*invExtent,1.0-0.5*invExtent),0.0).rgb;
     vec2 best=vec2(0);
     float zero=patchCost(target,p,best,invExtent,radius,refs),cost=zero,score=zero;
     if(zero<0.004) return vec4(vec2(128.0/255.0),1.0,zero);
-    if(fine) {
+    if(fine || (temporal && mode>=4)) {
         // Select a coarse parent using the actual fine patch cost instead of
         // blindly interpolating across motion boundaries.
         ivec2 size=textureSize(seed,0);
@@ -55,13 +55,20 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
         }
     }
     // Coarse grid searches the large motion range; fine grid refines locally.
-    int levels=fine?5:6;
+    int levels=fine?(mode==1?4:5):6;
     for(int level=0;level<6;++level) {
         if(level>=levels || cost<0.002) break;
         float stepSize=exp2(float((fine?3:5)-level));
         vec2 center=best;
         for(int i=1;i<9;++i)
             consider(target,p,center+taps[i]*stepSize,invExtent,radius,refs,best,cost,score);
+    }
+    if(fine && mode>=2){
+        // Extra subpixel refinement, including alternatives at larger offsets.
+        vec2 center=best;
+        for(int i=1;i<9;++i) consider(target,p,center+taps[i]*2.0,invExtent,radius,refs,best,cost,score);
+        center=best;
+        for(int i=1;i<9;++i) consider(target,p,center+taps[i]*0.5,invExtent,radius,refs,best,cost,score);
     }
     float variation=0.0;
     for(int i=1;i<9;++i) variation=max(variation,difference(refs[0],refs[i]));
@@ -71,10 +78,46 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     // Vectors remain in half-resolution motion-image pixels on both grids.
     return vec4((round(best*2.0)+128.0)/255.0,confidence,clamp(cost,0.0,1.0));
 }
+float midpointCost(sampler2D a,sampler2D b,vec2 p,vec2 v,vec2 invExtent,float radius) {
+    vec2 shift=0.5*v*invExtent;
+    if(!inside(p-shift)||!inside(p+shift))return 1.0;
+    float error=0.0;
+    for(int i=0;i<9;++i){
+        vec2 at=p+taps[i]*radius*invExtent;
+        error+=difference(textureLod(a,clamp(at-shift,0.0,1.0),0.0).rgb,
+                          textureLod(b,clamp(at+shift,0.0,1.0),0.0).rgb);
+    }
+    return error/9.0;
+}
+vec4 midpoint(sampler2D a,sampler2D b,sampler2D seed,vec2 p,vec2 extent,bool fine){
+    vec2 inv=1.0/extent,best=vec2(0);
+    float radius=fine?3.0:8.0;
+    float zero=midpointCost(a,b,p,best,inv,radius),cost=zero,score=zero;
+    if(fine){
+        vec2 v=decode(textureLod(seed,p,0.0));
+        float e=midpointCost(a,b,p,v,inv,radius);
+        if(e<score){best=v;cost=e;score=e;}
+    }
+    for(int level=0;level<6;++level){
+        float stepSize=exp2(float((fine?3:5)-level));
+        vec2 center=best;
+        for(int i=1;i<9;++i){
+            vec2 v=clamp(center+taps[i]*stepSize,vec2(-63),vec2(63));
+            float e=midpointCost(a,b,p,v,inv,radius),rank=e+0.00012*length(v);
+            if(rank<score){score=rank;cost=e;best=v;}
+        }
+    }
+    float q=(1.0-smoothstep(0.025,0.14,cost))*smoothstep(0.04,0.35,(zero-cost)/max(zero,0.008));
+    return vec4((round(best*2.0)+128.0)/255.0,q,clamp(cost,0.0,1.0));
+}
+
 
 void main() {
-    if(fgReverse==0) color=estimate(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0);
-    else color=estimate(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0);
+    if(fgMode==3){
+        if(fgReverse==0)color=midpoint(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0);
+        else color=midpoint(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0);
+    }else if(fgReverse==0)color=estimate(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgMode,fgTemporalValid!=0);
+    else color=estimate(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgMode,fgTemporalValid!=0);
 }
 )FG";
 inline constexpr char frameGenResolveFragment[]=R"FG(#version 300 es
@@ -84,6 +127,7 @@ precision highp sampler2D;
 uniform sampler2D previousFrame,currentFrame,forwardFlow,backwardFlow;
 uniform vec2 fgExtent;
 uniform float fgPhase;
+uniform int fgMode;
 in vec2 uv;
 out vec4 color;
 
@@ -113,7 +157,43 @@ float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2
     float matching=1.0-smoothstep(0.045,0.17,max(f.w,r.w));
     return agreement*photometric*matching*confidence;
 }
-vec4 synthesize(vec2 uv,float t,vec2 extent) {
+// Experimental extrapolation from two observed frames. Never use a future
+// real frame, and reject positions with weak forward/backward correspondence.
+vec4 predict(vec2 uv,float t,vec2 extent) {
+    vec4 nativeColor=textureLod(currentFrame,uv,0.0);
+    vec4 b=textureLod(backwardFlow,uv,0.0);
+    vec2 pos=uv+t*decode(b)/extent;
+    if(!inside(pos))return nativeColor;
+    b=textureLod(backwardFlow,pos,0.0);
+    pos=uv+t*decode(b)/extent;
+    vec2 oldPos=pos+decode(b)/extent;
+    if(!inside(pos)||!inside(oldPos))return nativeColor;
+    vec4 f=textureLod(forwardFlow,oldPos,0.0);
+    float error=difference(sampleOld(oldPos).rgb,sampleNew(pos).rgb);
+    float consistency=length(decode(f)+decode(b));
+    float q=sqrt(max(0.0,f.z*b.z))*(1.0-smoothstep(0.03,0.13,error))*
+        (1.0-smoothstep(2.0,7.0+0.12*length(decode(b)),consistency));
+    return mix(nativeColor,textureLod(currentFrame,pos,0.0),smoothstep(0.12,0.45,q));
+}
+vec4 midpointResolve(vec2 uv,float t,vec2 extent){
+    vec4 a0=textureLod(previousFrame,uv,0.0),b0=textureLod(currentFrame,uv,0.0);
+    vec4 fallback=t<0.5?a0:b0;
+    vec2 center=uv;
+    vec4 f=textureLod(forwardFlow,center,0.0),b=textureLod(backwardFlow,center,0.0);
+    vec2 v=(decode(f)-decode(b))*0.5;
+    center=uv-(t-0.5)*v/extent;
+    if(!inside(center))return fallback;
+    f=textureLod(forwardFlow,center,0.0);b=textureLod(backwardFlow,center,0.0);
+    v=(decode(f)-decode(b))*0.5;
+    vec2 a=uv-t*v/extent,c=uv+(1.0-t)*v/extent;
+    if(!inside(a)||!inside(c))return fallback;
+    float q=sqrt(max(0.0,f.z*b.z))*(1.0-smoothstep(2.0,8.0,length(decode(f)+decode(b))))*
+        (1.0-smoothstep(0.025,0.14,difference(sampleOld(a).rgb,sampleNew(c).rgb)));
+    return mix(fallback,mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,c,0.0),t),smoothstep(0.10,0.40,q));
+}
+vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
+    if(mode==5)return predict(uv,t,extent);
+    if(mode==3)return midpointResolve(uv,t,extent);
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
     vec4 fallback=t<0.5?oldColor:newColor;
@@ -127,6 +207,17 @@ vec4 synthesize(vec2 uv,float t,vec2 extent) {
     float q2=evaluate(uv,t,extent,-decode(b),a2,b2);
     bool first=q1>=q2;
     float q=max(q1,q2);
+    // Dense quality modes test nearby cell hypotheses using local image
+    // agreement, instead of blindly interpolating vectors across edges.
+    if(mode>=2){
+        vec2 cell=1.0/vec2(textureSize(forwardFlow,0));
+        for(int i=0;i<4;++i){
+            vec2 at=clamp(uv+(i<2?vec2(i==0?-cell.x:cell.x,0):vec2(0,i==2?-cell.y:cell.y)),0.0,1.0);
+            vec2 a,bpos;
+            float candidate=evaluate(uv,t,extent,decode(textureLod(forwardFlow,at,0.0)),a,bpos);
+            if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
+        }
+    }
     if(q<0.12) return fallback;
     vec2 a=first?a1:a2,bpos=first?b1:b2;
     vec4 warped=mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,bpos,0.0),t);
@@ -134,6 +225,6 @@ vec4 synthesize(vec2 uv,float t,vec2 extent) {
     return mix(fallback,warped,smoothstep(0.12,0.42,q));
 }
 
-void main(){color=synthesize(uv,fgPhase,fgExtent);}
+void main(){color=synthesize(uv,fgPhase,fgExtent,fgMode);}
 )FG";
 }

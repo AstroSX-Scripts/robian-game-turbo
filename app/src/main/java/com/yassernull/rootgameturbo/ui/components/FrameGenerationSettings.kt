@@ -38,6 +38,19 @@ fun frameGenerationSettings(
     var level by remember(virtualMode, values[levelKey]) {
         mutableIntStateOf(configuredLevel)
     }
+    val algorithmKey = "VIRTUAL_FRAMEGEN_ALGORITHM"
+    val algorithms = listOf(
+        "Blending" to "Baseline cross-fade, no motion estimation.",
+        "Balanced" to "Hierarchical bidirectional flow.",
+        "Ultra Dense" to "Denser flow and extra local matching; high GPU cost.",
+        "Midpoint" to "Symmetric matching around the intermediate position.",
+        "Temporal" to "Uses motion from the previous real-frame pair.",
+        "Predictive" to "Experimental future-frame extrapolation.",
+    )
+    var algorithm by remember(values[algorithmKey], values[blendingKey]) {
+        mutableIntStateOf(values[algorithmKey]?.toIntOrNull()?.takeIf { it in algorithms.indices }
+            ?: if (values[blendingKey].toBoolean()) 0 else 1)
+    }
     var blendingEnabled by remember(virtualMode, values[blendingKey]) {
         mutableStateOf(values[blendingKey]?.toBoolean() ?: false)
     }
@@ -93,7 +106,24 @@ fun frameGenerationSettings(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (virtualMode) {
+            Text("Generation algorithm", style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 8.dp))
+            for (pair in algorithms.indices.chunked(2)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    for (choice in pair) {
+                        FilterChip(selected = algorithm == choice, enabled = enabled,
+                            onClick = { algorithm = choice; onSettingChange(algorithmKey, choice.toString()) },
+                            label = { Text(algorithms[choice].first) },
+                            modifier = Modifier.weight(1f).padding(end = 4.dp))
+                    }
+                }
+            }
+            Text(algorithms[algorithm].second, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (algorithm == 5) Text("Predictive requires direct GLES or compatible Vulkan; otherwise Temporal is used.",
+                style = MaterialTheme.typography.bodySmall)
+        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.frame_generation_blending), modifier = Modifier.weight(1f))
             Switch(
                 checked = blendingEnabled,

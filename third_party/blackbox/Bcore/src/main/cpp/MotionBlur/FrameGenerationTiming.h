@@ -30,6 +30,14 @@ public:
         return ((time + displayPeriodNs_ / 2) / displayPeriodNs_) * displayPeriodNs_;
     }
 
+    uint64_t predictionDeadlineAt(uint64_t base,uint64_t offset) const {
+        const uint64_t time=base+offset;
+        return displayPeriodNs_?((time+displayPeriodNs_/2)/displayPeriodNs_)*displayPeriodNs_:time;
+    }
+    uint64_t predictionDeadline(uint64_t capture,uint64_t now) const {
+        const uint64_t time=std::max(capture,now)+std::max<uint64_t>(displayPeriodNs_,1000000);
+        return predictionDeadlineAt(time,0);
+    }
     bool canSubmit(uint64_t deadlineNs, uint64_t nowNs) const {
         return deadlineNs > nowNs && deadlineNs > lastSubmittedNs_;
     }

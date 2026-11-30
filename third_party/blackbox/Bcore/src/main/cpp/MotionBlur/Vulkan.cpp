@@ -97,8 +97,10 @@ struct Chain {
     VkDescriptorPool fgPool = VK_NULL_HANDLE;
     VkDescriptorSet fgSets[6]{};
     bool fgFlowInitialized = false;
-    VkCommandBuffer phases[2][2][maxPhases - 1]{};
-    uint32_t preparedCounts[2][2]{};
+    VkCommandBuffer phases[2][FG_ALGORITHM_COUNT][maxPhases - 1]{};
+    uint32_t preparedCounts[2][FG_ALGORITHM_COUNT]{};
+    int previousAlgorithm=-1;
+    bool temporalValid=false;
     std::vector<VkCommandBuffer> copyToPresent;
     uint64_t refreshPeriod = 0, lastSource = 0, sourcePeriod = 0, lastReport = 0;
     uint64_t nextRefreshCheck = 0;
@@ -323,7 +325,7 @@ void barrier(Chain& s,VkCommandBuffer cmd,VkImage image,VkImageLayout from,VkIma
     b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=image;b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     s.device->api.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&b);
 }
-bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotion,float strength){
+bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,int algorithm,bool estimateMotion,float strength){
     auto& a=s.device->api;auto cmd=slot.command;
     if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -381,10 +383,10 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
             const Image backward=fine?s.fgBackward:s.fgCoarseBackward;
             for (auto field:{forward,backward})
                 barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
-            const float params[]={float(s.fgExtent.width),float(s.fgExtent.height),float(stage),1.f,1.f,1.f};
+            const float params[]={float(s.fgExtent.width),float(s.fgExtent.height),float(stage),float(algorithm),s.temporalValid?1.f:0.f,1.f};
             a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.fgSets[s.write+2*stage],0,nullptr);
             a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
-            const unsigned block=fine?8:32;
+            const unsigned block=fine?4:32;
             const uint32_t w=(s.fgExtent.width+block-1)/block,h=(s.fgExtent.height+block-1)/block;
             a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
             for(auto field:{forward,backward})
@@ -441,7 +443,7 @@ bool prepareFrameGeneration(Chain& s) {
     for(auto& frame:s.fgFrames)
         if(!allocate(s,frame,s.fgExtent.width,s.fgExtent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false;
     const auto usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT;
-    const uint32_t w=(s.fgExtent.width+7)/8,h=(s.fgExtent.height+7)/8;
+    const uint32_t w=(s.fgExtent.width+3)/4,h=(s.fgExtent.height+3)/4;
     const uint32_t cw=(s.fgExtent.width+31)/32,ch=(s.fgExtent.height+31)/32;
     if(!allocate(s,s.fgForward,w,h,usage)||!allocate(s,s.fgBackward,w,h,usage)||
        !allocate(s,s.fgCoarseForward,cw,ch,usage)||!allocate(s,s.fgCoarseBackward,cw,ch,usage))return false;
@@ -460,8 +462,9 @@ bool prepareFrameGeneration(Chain& s) {
         const Image writeB=coarse?s.fgCoarseBackward:s.fgBackward;
         const Image readF=coarse||resolve?s.fgForward:s.fgCoarseForward;
         const Image readB=coarse||resolve?s.fgBackward:s.fgCoarseBackward;
-        const Image currentImage=resolve?(s.raw.handle?s.raw:s.frames[current]):s.fgFrames[current];
-        Image images[]={s.fgFrames[1-current],currentImage,writeF,readF,s.output,readB,writeB,s.fgFrames[current]};
+        const Image currentImage=resolve&&s.options.scale==1?s.frames[current]:s.fgFrames[current];
+        const Image previousImage=resolve&&s.options.scale==1?s.frames[1-current]:s.fgFrames[1-current];
+        Image images[]={previousImage,currentImage,writeF,readF,s.output,readB,writeB,s.fgFrames[current]};
         VkDescriptorImageInfo infos[8]{};VkWriteDescriptorSet writes[8]{};
         for(unsigned i=0;i<8;++i){
             const bool storage=i==2||i==4||i==6;
@@ -515,13 +518,13 @@ uint32_t phaseNumber(uint32_t ordinal, uint32_t count) {
 
 // Build the commands for every possible acquisition count before acquiring any
 // WSI image. A partial batch still interpolates evenly between the two endpoints.
-bool preparePhases(Chain& s, bool motion, uint32_t requested) {
+bool preparePhases(Chain& s, int algorithm, uint32_t requested) {
     auto& api = s.device->api;
-    auto& prepared = s.preparedCounts[s.write][motion];
+    auto& prepared = s.preparedCounts[s.write][algorithm];
     for (uint32_t count = prepared + 1; count <= requested; ++count) {
         for (uint32_t index = 1; index <= count; ++index) {
             const uint32_t phase = phaseNumber(index, count);
-            auto& cmd = s.phases[s.write][motion][phase - 1];
+            auto& cmd = s.phases[s.write][algorithm][phase - 1];
             if (cmd) continue;
             if (!beginReusable(s, cmd)) return false;
             barrier(s, cmd, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
@@ -530,7 +533,7 @@ bool preparePhases(Chain& s, bool motion, uint32_t requested) {
             api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1,
                                       &s.fgSets[s.write + 4], 0, nullptr);
             const float constants[] = {float(s.extent.width), float(s.extent.height), float(phase) / maxPhases,
-                motion ? 1.f : 0.f, float(s.extent.width) / s.fgExtent.width,
+                float(algorithm), float(s.extent.width) / s.fgExtent.width,
                 float(s.extent.height) / s.fgExtent.height};
             api.CmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
             api.CmdDispatch(cmd, (s.extent.width + 7) / 8, (s.extent.height + 7) / 8, 1);
@@ -646,6 +649,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
             s->hintMultiplier = 0;
         }
         s->history = false;
+        s->temporalValid=false;
         s->lastSource = 0;
         s->sourcePeriod = 0;
         s->lastNativeDeadline = 0;
@@ -746,14 +750,18 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         requested = std::min(requested, uint32_t(displayFrames - 1));
     }
     requested = std::min(requested, uint32_t(slot.acquireSemaphores.size()));
-    const bool motion = !frameGenUsesBlending();
-    if (requested && !preparePhases(*s, motion, requested)) {
+    int algorithm=frameGenAlgorithm();
+    if(algorithm==FG_PREDICTIVE && info->pNext) algorithm=FG_TEMPORAL;
+    if(s->previousAlgorithm!=algorithm || !recent) s->temporalValid=false;
+    s->previousAlgorithm=algorithm;
+    const bool motion=algorithm!=FG_BLEND;
+    if (requested && !preparePhases(*s, algorithm, requested)) {
         s->frameGenFailed = true;
         requested = 0;
     }
     const float strength = s->options.strength *
         std::clamp(s->options.exposureMs * 1000000.f / float(delta ? delta : 16666667), 0.1f, 2.f);
-    if (!record(*s, slot, real, blurFrame, requested && motion, strength) ||
+    if (!record(*s, slot, real, blurFrame, algorithm, requested && motion, strength) ||
         api.ResetFences(device, 1, &slot.fence) != VK_SUCCESS) {
         s->failed = true;
         return original(queue, info);
@@ -794,7 +802,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     std::array<VkCommandBuffer, 2 * maxPhases - 1> commands{slot.command};
     for (uint32_t i = 0; i < count; ++i) {
         const uint32_t phase = phaseNumber(i + 1, count);
-        commands[2 * i + 1] = s->phases[s->write][motion][phase - 1];
+        commands[2 * i + 1] = s->phases[s->write][algorithm][phase - 1];
         commands[2 * i + 2] = s->copyToPresent[extras[i]];
         signals[i + 1] = s->slots[extras[i]].ready;
     }
@@ -824,6 +832,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         }
     } else {
         s->initialized = true;
+        s->temporalValid=requested&&motion;
         if (s->frameGenPrepared) s->fgFlowInitialized = true;
         s->history = true;
         s->last = now;
@@ -852,7 +861,8 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         if (next >= scheduleNow && next <= firstTime + step) firstTime = next;
     }
     s->lastNativeDeadline = count && fifo && driverTiming ? firstTime + step * count : 0;
-    auto presentImage = [&](uint32_t ordinal, const VkPresentInfoKHR& source) {
+    const bool predictive=algorithm==FG_PREDICTIVE && interpolated && count;
+    auto presentImage = [&](uint32_t ordinal, const VkPresentInfoKHR& source, bool synthetic) {
         VkPresentInfoKHR present = source;
         present.waitSemaphoreCount = 1;
         const uint64_t deadline = firstTime + step * ordinal;
@@ -873,13 +883,16 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         const uint64_t presentStart = nowNs();
         const VkResult result = original(queue, &present);
         s->presentNs += nowNs() - presentStart;
-        if (count && driverTiming && s->device->pastTiming && ordinal < count && interpolated &&
+        if (count && driverTiming && s->device->pastTiming && synthetic && interpolated &&
             (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)) {
             s->pendingTiming.emplace(time.presentID, true);
             while (s->pendingTiming.size() > 256) s->pendingTiming.erase(s->pendingTiming.begin());
         }
         return result;
     };
+    VkPresentInfoKHR native = *info;
+    native.pWaitSemaphores = &slot.ready;
+    if(predictive) status=presentImage(0,native,false);
     uint32_t generated = 0;
     for (uint32_t i = 0; i < count; ++i) {
         VkPresentInfoKHR extra{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
@@ -887,13 +900,11 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         extra.pSwapchains = &s->handle;
         extra.pImageIndices = &extras[i];
         extra.pWaitSemaphores = &signals[i + 1];
-        const VkResult result = presentImage(i, extra);
+        const VkResult result = presentImage(i+(predictive?1:0), extra,true);
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) generated += interpolated;
         else s->failed = true;
     }
-    VkPresentInfoKHR native = *info;
-    native.pWaitSemaphores = &slot.ready;
-    status = presentImage(count, native);
+    if(!predictive) status=presentImage(count,native,false);
     const bool nativeSubmitted = status == VK_SUCCESS || status == VK_SUBOPTIMAL_KHR;
     if (!nativeSubmitted) s->failed = true;
     recordVirtualFrameGenMetrics(generated, 0);
@@ -904,14 +915,14 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         if (now - s->lastReport >= 1000000000ULL) {
             const double seconds = double(now - s->lastReport) / 1e9;
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f timedGeneratedFPS=%.1f timingAvailable=%d refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu acquireMs=%.2f cpuPaceMs=%.2f presentCallMs=%.2f mode=%d",
+                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f timedGeneratedFPS=%.1f timingAvailable=%d refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu acquireMs=%.2f cpuPaceMs=%.2f presentCallMs=%.2f mode=%d algorithm=%d",
                 multiplier, s->nativeCount / seconds, s->generatedCount / seconds,
                 driverTiming && s->device->pastTiming ? s->timedGeneratedCount / seconds : -1.0,
                 driverTiming && s->device->pastTiming ? 1 : 0,
                 s->refreshPeriod ? 1e9 / s->refreshPeriod : 0.0, double(displayHz), requested, count, s->images.size(),
                 s->acquireNs / (1e6 * std::max(1u, s->nativeCount)),
                 s->paceNs / (1e6 * std::max(1u, s->nativeCount)),
-                s->presentNs / (1e6 * std::max(1u, s->nativeCount)), int(s->presentMode));
+                s->presentNs / (1e6 * std::max(1u, s->nativeCount)), int(s->presentMode),algorithm);
             s->lastReport = now;
             s->nativeCount = s->generatedCount = s->timedGeneratedCount = 0;
             s->acquireNs = s->paceNs = s->presentNs = 0;

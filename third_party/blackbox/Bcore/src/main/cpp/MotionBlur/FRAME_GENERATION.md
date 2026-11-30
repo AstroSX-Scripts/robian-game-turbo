@@ -50,3 +50,17 @@ ghosting are still possible; evaluate in actual games before increasing FG.
 The additional history/flow images consume GPU memory and the second search
 pass increases compute cost. No extrapolation or three-frame prediction is
 implemented here.
+
+## Live algorithm comparison (Virtual Mode)
+
+The floating settings panel writes VIRTUAL_FRAMEGEN_ALGORITHM: 0 Blending,
+1 Balanced, 2 Ultra Dense, 3 Midpoint, 4 Temporal, 5 Predictive.
+Explicit algorithm overrides legacy VIRTUAL_FRAMEGEN_BLEND. Choices are live.
+Dense modes use an 8-output-pixel flow grid and extra patch hypotheses.
+Midpoint uses symmetric block matching; Temporal uses the previous pair's
+flow field as a seed (three real frames indirectly, not a neural model).
+Predictive extrapolates after a real endpoint in compatible Vulkan and direct
+GLES; GLES in-game fallback and Vulkan app-specific present extensions use
+Temporal instead. Vulkan still submits one synchronous batch, so prediction
+is not proof of lower input latency. Occluded content is not reconstructed
+by a trained model. No DLSS/RIFE model or full image pyramid is included.
