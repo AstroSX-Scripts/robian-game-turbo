@@ -30,3 +30,23 @@ matching error, and pass inverse-warp convergence and photometric checks.
 Displacements above 48 output pixels and unverified or occluded regions use
 an unwarped real endpoint. This deliberately prioritizes avoiding geometric
 distortion over interpolating every pixel; rejected areas can still judder.
+
+## Two-grid motion estimation
+
+The coarse 64-output-pixel grid searches broad motion with a wide nine-tap
+patch. The fine 16-output-pixel grid selects a coarse parent using its own
+patch cost, then refines down to half a motion pixel. Both grids encode
+vectors in half-resolution motion coordinates. Vulkan uses separate
+half-resolution endpoint images; GLES estimates in the same coordinate
+space using its full-size endpoint textures. This is hierarchical flow-grid
+search, not a full image-mipmap pyramid or a dense neural flow model.
+
+Resolve evaluates coherent forward and backward displacement hypotheses
+with a local photometric patch and consistency at both endpoints. It uses
+continuous quality weighting rather than the previous hard 60%/48-pixel
+cutoff. Very unreliable pixels retain an original endpoint. Distortion and
+ghosting are still possible; evaluate in actual games before increasing FG.
+
+The additional history/flow images consume GPU memory and the second search
+pass increases compute cost. No extrapolation or three-frame prediction is
+implemented here.

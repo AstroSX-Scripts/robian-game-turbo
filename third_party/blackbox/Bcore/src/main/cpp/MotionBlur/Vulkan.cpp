@@ -92,9 +92,10 @@ struct Chain {
     bool retired = false; // protected by acquireMutex
     bool frameGenPrepared = false, frameGenFailed = false;
     VkPipeline interpolate = VK_NULL_HANDLE, estimateFlow = VK_NULL_HANDLE;
-    Image fgForward, fgBackward;
+    Image fgForward, fgBackward, fgCoarseForward, fgCoarseBackward, fgFrames[2];
+    VkExtent2D fgExtent{};
     VkDescriptorPool fgPool = VK_NULL_HANDLE;
-    VkDescriptorSet fgSets[4]{};
+    VkDescriptorSet fgSets[6]{};
     bool fgFlowInitialized = false;
     VkCommandBuffer phases[2][2][maxPhases - 1]{};
     uint32_t preparedCounts[2][2]{};
@@ -132,7 +133,7 @@ struct Chain {
         if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
         if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
         if(sampler)a.DestroySampler(d,sampler,nullptr);
-        for(auto i:{frames[0],frames[1],raw,flow,output,guide,fgForward,fgBackward}){
+        for(auto i:{frames[0],frames[1],raw,flow,output,guide,fgForward,fgBackward,fgCoarseForward,fgCoarseBackward,fgFrames[0],fgFrames[1]}){
             if(i.view)a.DestroyImageView(d,i.view,nullptr);
             if(i.handle)a.DestroyImage(d,i.handle,nullptr);
             if(i.memory)a.FreeMemory(d,i.memory,nullptr);
@@ -360,22 +361,35 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
     // Even the explicit blend path binds the flow descriptors. Give their
     // images a valid layout before any resolve dispatch, whether or not the
     // shader reads the motion branch at runtime.
-    if (s.frameGenPrepared && !s.fgFlowInitialized) {
-        for (auto flowImage : {s.fgForward, s.fgBackward})
-            barrier(s,cmd,flowImage.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
-                    VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
+    if (s.frameGenPrepared) {
+        if (!s.fgFlowInitialized) {
+            for (auto image : {s.fgForward,s.fgBackward,s.fgCoarseForward,s.fgCoarseBackward,s.fgFrames[0],s.fgFrames[1]})
+                barrier(s,cmd,image.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
+                        VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
+        }
+        auto history=s.fgFrames[s.write].handle;
+        barrier(s,cmd,history,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+        blit.dstOffsets[1]={int32_t(s.fgExtent.width),int32_t(s.fgExtent.height),1};
+        a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,history,VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_LINEAR);
+        barrier(s,cmd,history,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
     }
     if (estimateMotion) {
-        for (auto flowImage : {s.fgForward, s.fgBackward})
-            barrier(s,cmd,flowImage.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
-        const float params[] = {float(s.historyExtent.width),float(s.historyExtent.height),0.f,1.f,1.f,1.f};
         a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.estimateFlow);
-        a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.fgSets[s.write],0,nullptr);
-        a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
-        const uint32_t w=(s.historyExtent.width+7)/8,h=(s.historyExtent.height+7)/8;
-        a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
-        for (auto flowImage : {s.fgForward, s.fgBackward})
-            barrier(s,cmd,flowImage.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+        for (unsigned stage=0;stage<2;++stage) {
+            const bool fine=stage==1;
+            const Image forward=fine?s.fgForward:s.fgCoarseForward;
+            const Image backward=fine?s.fgBackward:s.fgCoarseBackward;
+            for (auto field:{forward,backward})
+                barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+            const float params[]={float(s.fgExtent.width),float(s.fgExtent.height),float(stage),1.f,1.f,1.f};
+            a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.fgSets[s.write+2*stage],0,nullptr);
+            a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
+            const unsigned block=fine?8:32;
+            const uint32_t w=(s.fgExtent.width+block-1)/block,h=(s.fgExtent.height+block-1)/block;
+            a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
+            for(auto field:{forward,backward})
+                barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+        }
     }
     if (blurFrame) {
         barrier(s,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -422,22 +436,32 @@ bool prepareFrameGeneration(Chain& s) {
     if (!originalAcquire || s.images.size() < 2 ||
         !pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate) ||
         !pipeline(s, frameGenFlowShader, sizeof(frameGenFlowShader), s.estimateFlow)) return false;
-    // Separate bidirectional fields from the motion-blur guide/flow resources.
-    const uint32_t w=(s.historyExtent.width+7)/8,h=(s.historyExtent.height+7)/8;
+    // Dedicated half-resolution history keeps FG independent of blur quality.
+    s.fgExtent={(s.extent.width+1)/2,(s.extent.height+1)/2};
+    for(auto& frame:s.fgFrames)
+        if(!allocate(s,frame,s.fgExtent.width,s.fgExtent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false;
     const auto usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT;
-    if (!allocate(s,s.fgForward,w,h,usage) || !allocate(s,s.fgBackward,w,h,usage)) return false;
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,20},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,12}};
+    const uint32_t w=(s.fgExtent.width+7)/8,h=(s.fgExtent.height+7)/8;
+    const uint32_t cw=(s.fgExtent.width+31)/32,ch=(s.fgExtent.height+31)/32;
+    if(!allocate(s,s.fgForward,w,h,usage)||!allocate(s,s.fgBackward,w,h,usage)||
+       !allocate(s,s.fgCoarseForward,cw,ch,usage)||!allocate(s,s.fgCoarseBackward,cw,ch,usage))return false;
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,30},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,18}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets=4;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
+    pool.maxSets=6;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
     if(api.CreateDescriptorPool(s.device->handle,&pool,nullptr,&s.fgPool)!=VK_SUCCESS)return false;
-    VkDescriptorSetLayout layouts[]={s.descriptors,s.descriptors,s.descriptors,s.descriptors};
+    VkDescriptorSetLayout layouts[]={s.descriptors,s.descriptors,s.descriptors,s.descriptors,s.descriptors,s.descriptors};
     VkDescriptorSetAllocateInfo sets{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    sets.descriptorPool=s.fgPool;sets.descriptorSetCount=4;sets.pSetLayouts=layouts;
+    sets.descriptorPool=s.fgPool;sets.descriptorSetCount=6;sets.pSetLayouts=layouts;
     if(api.AllocateDescriptorSets(s.device->handle,&sets,s.fgSets)!=VK_SUCCESS)return false;
-    for (unsigned n=0;n<4;++n) {
-        unsigned current=n%2;
-        Image images[]={s.frames[1-current],n>=2&&s.raw.handle?s.raw:s.frames[current],
-            s.fgForward,s.fgForward,s.output,s.fgBackward,s.fgBackward,s.frames[current]};
+    for(unsigned n=0;n<6;++n) {
+        const unsigned current=n%2;
+        const bool coarse=n<2,resolve=n>=4;
+        const Image writeF=coarse?s.fgCoarseForward:s.fgForward;
+        const Image writeB=coarse?s.fgCoarseBackward:s.fgBackward;
+        const Image readF=coarse||resolve?s.fgForward:s.fgCoarseForward;
+        const Image readB=coarse||resolve?s.fgBackward:s.fgCoarseBackward;
+        const Image currentImage=resolve?(s.raw.handle?s.raw:s.frames[current]):s.fgFrames[current];
+        Image images[]={s.fgFrames[1-current],currentImage,writeF,readF,s.output,readB,writeB,s.fgFrames[current]};
         VkDescriptorImageInfo infos[8]{};VkWriteDescriptorSet writes[8]{};
         for(unsigned i=0;i<8;++i){
             const bool storage=i==2||i==4||i==6;
@@ -504,10 +528,10 @@ bool preparePhases(Chain& s, bool motion, uint32_t requested) {
                     VK_ACCESS_SHADER_WRITE_BIT);
             api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.interpolate);
             api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1,
-                                      &s.fgSets[s.write + 2], 0, nullptr);
+                                      &s.fgSets[s.write + 4], 0, nullptr);
             const float constants[] = {float(s.extent.width), float(s.extent.height), float(phase) / maxPhases,
-                motion ? 1.f : 0.f, float(s.extent.width) / s.historyExtent.width,
-                float(s.extent.height) / s.historyExtent.height};
+                motion ? 1.f : 0.f, float(s.extent.width) / s.fgExtent.width,
+                float(s.extent.height) / s.fgExtent.height};
             api.CmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
             api.CmdDispatch(cmd, (s.extent.width + 7) / 8, (s.extent.height + 7) / 8, 1);
             barrier(s, cmd, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
@@ -716,7 +740,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     const bool recent = s->history && delta > 0 && delta <= 500000000ULL;
     const bool blurFrame = blur && recent && s->generation == configGeneration() &&
         delta <= uint64_t(s->options.timeoutMs) * 1000000;
-    uint32_t requested = allowExtra && recent ? uint32_t(multiplier - 1) : 0;
+    uint32_t requested = allowExtra && recent && s->fgFlowInitialized ? uint32_t(multiplier - 1) : 0;
     if (requested && period) {
         const auto displayFrames = std::clamp(std::lround(double(s->sourcePeriod) / period), 1L, long(maxPhases));
         requested = std::min(requested, uint32_t(displayFrames - 1));
