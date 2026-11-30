@@ -1,30 +1,66 @@
 #version 450
-layout(local_size_x = 8, local_size_y = 8) in;
-layout(binding = 0) uniform sampler2D previousFrame;
-layout(binding = 1) uniform sampler2D currentFrame;
-layout(binding = 3) uniform sampler2D flowFrame;
-layout(binding = 4, rgba8) uniform writeonly image2D outputFrame;
-layout(push_constant) uniform Params {
-    vec2 extent;
-    float phase;
-    float useMotion;
-    vec2 flowScale;
-} params;
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform sampler2D previousFrame;
+layout(binding=1) uniform sampler2D currentFrame;
+layout(binding=3) uniform sampler2D forwardFlow;
+layout(binding=4,rgba8) uniform writeonly image2D outputFrame;
+layout(binding=5) uniform sampler2D backwardFlow;
+layout(binding=7) uniform sampler2D currentHistoryFrame;
+layout(push_constant) uniform Params { vec2 extent; float phase; float useMotion; vec2 flowScale; } params;
+
+float difference(vec3 a, vec3 b) {
+    return dot(abs(a - b), vec3(0.25, 0.5, 0.25));
+}
+bool inside(vec2 p) {
+    return all(greaterThanEqual(p, vec2(0.0))) && all(lessThanEqual(p, vec2(1.0)));
+}
+vec2 decode(vec4 flow) { return (flow.xy * 255.0 - 128.0) * 0.5; }
+
+vec4 synthesize(vec2 uv, float t, vec2 motionExtent) {
+    vec4 unwarpedOld = textureLod(previousFrame, uv, 0.0);
+    vec4 unwarpedNew = textureLod(currentFrame, uv, 0.0);
+    // The flow is defined on its source endpoint, not the intermediate grid.
+    // Two inverse-warp iterations re-evaluate it at the estimated endpoint.
+    vec2 oldPos = uv, newPos = uv;
+    vec4 f = textureLod(forwardFlow, uv, 0.0);
+    vec4 b = textureLod(backwardFlow, uv, 0.0);
+    for (int i = 0; i < 2; ++i) {
+        oldPos = uv - t * decode(f) / motionExtent;
+        newPos = uv - (1.0 - t) * decode(b) / motionExtent;
+        f = textureLod(forwardFlow, clamp(oldPos, 0.0, 1.0), 0.0);
+        b = textureLod(backwardFlow, clamp(newPos, 0.0, 1.0), 0.0);
+    }
+    oldPos = uv - t * decode(f) / motionExtent;
+    newPos = uv - (1.0 - t) * decode(b) / motionExtent;
+    // Preserve unchanged regions (including stationary HUD) rather than
+    // blending a sharp endpoint with an older/downscaled history image.
+    if (length(decode(f)) < 0.75 && length(decode(b)) < 0.75 &&
+        difference(unwarpedOld.rgb, textureLod(currentHistoryFrame, uv, 0.0).rgb) < 0.015)
+        return unwarpedNew;
+    vec4 oldColor = textureLod(previousFrame, clamp(oldPos, 0.0, 1.0), 0.0);
+    vec4 newColor = textureLod(currentFrame, clamp(newPos, 0.0, 1.0), 0.0);
+    float oldWeight = inside(oldPos) ? f.z * (1.0 - smoothstep(0.04, 0.18, f.w)) : 0.0;
+    float newWeight = inside(newPos) ? b.z * (1.0 - smoothstep(0.04, 0.18, b.w)) : 0.0;
+    float consistency = length(decode(f) + decode(b));
+    float tolerance = 1.5 + 0.12 * max(length(decode(f)), length(decode(b)));
+    float disagreement = difference(oldColor.rgb, newColor.rgb);
+    // Consistent estimates interpolate normally. At occlusions or poor
+    // correspondence, prefer a reliable endpoint rather than ghosting both.
+    if (min(oldWeight, newWeight) > 0.25 && consistency <= tolerance && disagreement < 0.12)
+        return mix(oldColor, newColor, t);
+    if (max(oldWeight, newWeight) > 0.45)
+        return (oldWeight * (1.0 - t) > newWeight * t) ? oldColor : newColor;
+    return t < 0.5 ? unwarpedOld : unwarpedNew;
+}
 
 void main() {
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(pixel, imageSize(outputFrame)))) return;
-    vec2 uv = (vec2(pixel) + 0.5) / params.extent;
-    vec2 displacement = vec2(0.0);
-    if (params.useMotion > 0.5) {
-        // The motion pass encodes current-to-previous displacement in history pixels.
-        vec4 flow = textureLod(flowFrame, uv, 0.0);
-        if (flow.z >= 0.35) {
-            displacement = (flow.xy * 255.0 - 128.0) / (4.0 * flow.z)
-                         * params.flowScale / params.extent;
-        }
-    }
-    vec4 previous = textureLod(previousFrame, uv + params.phase * displacement, 0.0);
-    vec4 current = textureLod(currentFrame, uv - (1.0 - params.phase) * displacement, 0.0);
-    imageStore(outputFrame, pixel, mix(previous, current, params.phase));
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel,imageSize(outputFrame)))) return;
+    vec2 uv=(vec2(pixel)+0.5)/params.extent;
+    vec4 color;
+    if (params.useMotion > 0.5)
+        color=synthesize(uv,params.phase,params.extent/params.flowScale);
+    else
+        color=mix(textureLod(previousFrame,uv,0.0),textureLod(currentFrame,uv,0.0),params.phase);
+    imageStore(outputFrame,pixel,color);
 }

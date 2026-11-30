@@ -76,7 +76,7 @@ void refreshLiveConfig() {
     if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
     std::ifstream input(liveConfigPath);
     if (!input) return;
-    std::string line; float fps = 0.f; bool maxFps = false, blur = false, frameGen = false, blending = true, showFps = false, unlockFps = false; int frameGenLevel = 2;
+    std::string line; float fps = 0.f; bool maxFps = false, blur = false, frameGen = false, blending = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
     auto options = virtual_blur::settings();
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;

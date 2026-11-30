@@ -39,7 +39,7 @@ fun frameGenerationSettings(
         mutableIntStateOf(configuredLevel)
     }
     var blendingEnabled by remember(virtualMode, values[blendingKey]) {
-        mutableStateOf(values[blendingKey]?.toBoolean() ?: virtualMode)
+        mutableStateOf(values[blendingKey]?.toBoolean() ?: false)
     }
 
     fun saveRootGenerator(active: Boolean, selectedLevel: Int) {

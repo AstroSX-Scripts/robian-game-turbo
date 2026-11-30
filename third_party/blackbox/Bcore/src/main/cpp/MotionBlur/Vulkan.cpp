@@ -20,7 +20,10 @@ namespace virtual_blur {
 namespace {
 constexpr uint32_t maxPhases = 16;
 constexpr uint32_t frameGenShader[] =
-#include "shaders/framegen.spv.inc"
+#include <framegen.spv.inc>
+;
+constexpr uint32_t frameGenFlowShader[] =
+#include <framegen_flow.spv.inc>
 ;
 #define DEVICE_API(X) X(GetSwapchainImagesKHR) X(GetDeviceQueue) X(DeviceWaitIdle) X(QueueSubmit) \
  X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(FreeMemory) X(BindImageMemory) \
@@ -88,7 +91,11 @@ struct Chain {
     std::recursive_mutex acquireMutex;
     bool retired = false; // protected by acquireMutex
     bool frameGenPrepared = false, frameGenFailed = false;
-    VkPipeline interpolate = VK_NULL_HANDLE;
+    VkPipeline interpolate = VK_NULL_HANDLE, estimateFlow = VK_NULL_HANDLE;
+    Image fgForward, fgBackward;
+    VkDescriptorPool fgPool = VK_NULL_HANDLE;
+    VkDescriptorSet fgSets[4]{};
+    bool fgFlowInitialized = false;
     VkCommandBuffer phases[2][2][maxPhases - 1]{};
     uint32_t preparedCounts[2][2]{};
     std::vector<VkCommandBuffer> copyToPresent;
@@ -119,11 +126,13 @@ struct Chain {
         if(commands)a.DestroyCommandPool(d,commands,nullptr);
         for(auto p:pipelines)if(p)a.DestroyPipeline(d,p,nullptr);
         if(interpolate)a.DestroyPipeline(d,interpolate,nullptr);
+        if(estimateFlow)a.DestroyPipeline(d,estimateFlow,nullptr);
+        if(fgPool)a.DestroyDescriptorPool(d,fgPool,nullptr);
         if(descriptorsPool)a.DestroyDescriptorPool(d,descriptorsPool,nullptr);
         if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
         if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
         if(sampler)a.DestroySampler(d,sampler,nullptr);
-        for(auto i:{frames[0],frames[1],raw,flow,output,guide}){
+        for(auto i:{frames[0],frames[1],raw,flow,output,guide,fgForward,fgBackward}){
             if(i.view)a.DestroyImageView(d,i.view,nullptr);
             if(i.handle)a.DestroyImage(d,i.handle,nullptr);
             if(i.memory)a.FreeMemory(d,i.memory,nullptr);
@@ -333,8 +342,8 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
     blit.dstOffsets[1]={int32_t(s.historyExtent.width),int32_t(s.historyExtent.height),1};
     a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,current,VK_IMAGE_LAYOUT_GENERAL,1,&blit,s.options.scale>1?VK_FILTER_LINEAR:VK_FILTER_NEAREST);
     barrier(s,cmd,current,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
-    if(blurFrame || estimateMotion){
-        for(unsigned stage=0;stage<(blurFrame ? 3u : 2u);++stage){
+    if(blurFrame){
+        for(unsigned stage=0;stage<3u;++stage){
             float constants[]={float(stage==2?s.extent.width:s.historyExtent.width),float(stage==2?s.extent.height:s.historyExtent.height),
                 strength,s.options.debug?1.f:0.f,float(s.extent.width)/s.historyExtent.width,float(s.extent.height)/s.historyExtent.height};
             a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.sets[s.write+(stage==2?2:0)],0,nullptr);
@@ -347,6 +356,26 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
             a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
             barrier(s,cmd,out.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,stage==2?VK_ACCESS_TRANSFER_READ_BIT:VK_ACCESS_SHADER_READ_BIT);
         }
+    }
+    // Even the explicit blend path binds the flow descriptors. Give their
+    // images a valid layout before any resolve dispatch, whether or not the
+    // shader reads the motion branch at runtime.
+    if (s.frameGenPrepared && !s.fgFlowInitialized) {
+        for (auto flowImage : {s.fgForward, s.fgBackward})
+            barrier(s,cmd,flowImage.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
+                    VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
+    }
+    if (estimateMotion) {
+        for (auto flowImage : {s.fgForward, s.fgBackward})
+            barrier(s,cmd,flowImage.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+        const float params[] = {float(s.historyExtent.width),float(s.historyExtent.height),0.f,1.f,1.f,1.f};
+        a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.estimateFlow);
+        a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.fgSets[s.write],0,nullptr);
+        a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
+        const uint32_t w=(s.historyExtent.width+7)/8,h=(s.historyExtent.height+7)/8;
+        a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
+        for (auto flowImage : {s.fgForward, s.fgBackward})
+            barrier(s,cmd,flowImage.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
     }
     if (blurFrame) {
         barrier(s,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -391,7 +420,35 @@ bool beginReusable(Chain& s, VkCommandBuffer& command) {
 bool prepareFrameGeneration(Chain& s) {
     auto& api = s.device->api;
     if (!originalAcquire || s.images.size() < 2 ||
-        !pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate)) return false;
+        !pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate) ||
+        !pipeline(s, frameGenFlowShader, sizeof(frameGenFlowShader), s.estimateFlow)) return false;
+    // Separate bidirectional fields from the motion-blur guide/flow resources.
+    const uint32_t w=(s.historyExtent.width+7)/8,h=(s.historyExtent.height+7)/8;
+    const auto usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT;
+    if (!allocate(s,s.fgForward,w,h,usage) || !allocate(s,s.fgBackward,w,h,usage)) return false;
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,20},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,12}};
+    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pool.maxSets=4;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
+    if(api.CreateDescriptorPool(s.device->handle,&pool,nullptr,&s.fgPool)!=VK_SUCCESS)return false;
+    VkDescriptorSetLayout layouts[]={s.descriptors,s.descriptors,s.descriptors,s.descriptors};
+    VkDescriptorSetAllocateInfo sets{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    sets.descriptorPool=s.fgPool;sets.descriptorSetCount=4;sets.pSetLayouts=layouts;
+    if(api.AllocateDescriptorSets(s.device->handle,&sets,s.fgSets)!=VK_SUCCESS)return false;
+    for (unsigned n=0;n<4;++n) {
+        unsigned current=n%2;
+        Image images[]={s.frames[1-current],n>=2&&s.raw.handle?s.raw:s.frames[current],
+            s.fgForward,s.fgForward,s.output,s.fgBackward,s.fgBackward,s.frames[current]};
+        VkDescriptorImageInfo infos[8]{};VkWriteDescriptorSet writes[8]{};
+        for(unsigned i=0;i<8;++i){
+            const bool storage=i==2||i==4||i==6;
+            infos[i]={storage?VK_NULL_HANDLE:s.sampler,images[i].view,VK_IMAGE_LAYOUT_GENERAL};
+            writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            writes[i].dstSet=s.fgSets[n];writes[i].dstBinding=i;writes[i].descriptorCount=1;
+            writes[i].descriptorType=storage?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[i].pImageInfo=&infos[i];
+        }
+        api.UpdateDescriptorSets(s.device->handle,8,writes,0,nullptr);
+    }
     const size_t spareLimit = std::min<size_t>(s.images.size() - 1, maxPhases - 1);
     VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     s.copyToPresent.resize(s.images.size());
@@ -447,7 +504,7 @@ bool preparePhases(Chain& s, bool motion, uint32_t requested) {
                     VK_ACCESS_SHADER_WRITE_BIT);
             api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.interpolate);
             api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1,
-                                      &s.sets[s.write + 2], 0, nullptr);
+                                      &s.fgSets[s.write + 2], 0, nullptr);
             const float constants[] = {float(s.extent.width), float(s.extent.height), float(phase) / maxPhases,
                 motion ? 1.f : 0.f, float(s.extent.width) / s.historyExtent.width,
                 float(s.extent.height) / s.historyExtent.height};
@@ -743,6 +800,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         }
     } else {
         s->initialized = true;
+        if (s->frameGenPrepared) s->fgFlowInitialized = true;
         s->history = true;
         s->last = now;
         s->generation = configGeneration();

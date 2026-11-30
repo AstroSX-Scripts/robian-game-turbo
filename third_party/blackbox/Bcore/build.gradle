@@ -1,5 +1,7 @@
 apply plugin: 'com.android.library'
 
+def frameGenShaderDir = layout.buildDirectory.dir('generated/rgtFrameGenShaders')
+
 android {
     namespace 'top.niunaijun.blackbox'
     sourceSets.main.java.srcDir(rootProject.file('shared/java'))
@@ -22,6 +24,11 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        externalNativeBuild {
+            ndkBuild {
+                arguments "RGT_FRAMEGEN_SHADER_DIR=${frameGenShaderDir.get().asFile.absolutePath}"
+            }
         }
     }
 
@@ -111,4 +118,40 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test:rules:1.6.1'
+}
+
+ // Compile the exact checked-in sources, not an old embedded SPIR-V snapshot.
+def generateFrameGenShaders = tasks.register('generateFrameGenShaders') {
+    def shaderSources = ['framegen.comp', 'framegen_flow.comp'].collect {
+        file("src/main/cpp/MotionBlur/shaders/${it}")
+    }
+    inputs.files(shaderSources)
+    outputs.dir(frameGenShaderDir)
+    doLast {
+        File outputDir = frameGenShaderDir.get().asFile
+        outputDir.mkdirs()
+        String compiler = System.getenv('RGT_GLSLC')
+        if (!compiler) {
+            File ndk = androidComponents.sdkComponents.ndkDirectory.get().asFile
+            boolean windows = System.getProperty('os.name').toLowerCase().contains('windows')
+            File toolsDir = new File(ndk, 'shader-tools')
+            File[] hosts = toolsDir.listFiles()
+            // Prefer a host binary matching the OS; Termux can set RGT_GLSLC.
+            String hostPrefix = windows ? 'windows' : System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin' : 'linux'
+            File host = hosts?.find { it.name.startsWith(hostPrefix) && new File(it, windows ? 'glslc.exe' : 'glslc').isFile() }
+            compiler = host ? new File(host, windows ? 'glslc.exe' : 'glslc').absolutePath : 'glslc'
+        }
+        shaderSources.each { source ->
+            File output = new File(outputDir, source.name.replace('.comp', '.spv.inc'))
+            def process = new ProcessBuilder(compiler, '--target-env=vulkan1.0', '-O', '-mfmt=c',
+                source.absolutePath, '-o', output.absolutePath).inheritIO().start()
+            if (process.waitFor() != 0) throw new GradleException("Failed to compile ${source.name}")
+        }
+    }
+}
+tasks.configureEach {
+    if (name.startsWith('configureNdkBuild') || name.startsWith('buildNdkBuild') ||
+        (name.startsWith('externalNativeBuild') && !name.startsWith('externalNativeBuildClean'))) {
+        dependsOn(generateFrameGenShaders)
+    }
 }

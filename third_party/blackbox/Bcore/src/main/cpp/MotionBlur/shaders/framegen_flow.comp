@@ -1,0 +1,63 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform sampler2D previousFrame;
+layout(binding=1) uniform sampler2D currentFrame;
+layout(binding=2,rgba8) uniform writeonly image2D forwardOut;
+layout(binding=6,rgba8) uniform writeonly image2D backwardOut;
+layout(push_constant) uniform Params { vec2 extent; float phase; float useMotion; vec2 flowScale; } params;
+
+float difference(vec3 a, vec3 b) {
+    vec3 d = abs(a - b);
+    return dot(d, vec3(0.25, 0.5, 0.25));
+}
+bool inside(vec2 p) {
+    return all(greaterThanEqual(p, vec2(0.0))) && all(lessThanEqual(p, vec2(1.0)));
+}
+const vec2 taps[5] = vec2[](vec2(0), vec2(-4,0), vec2(4,0), vec2(0,-4), vec2(0,4));
+float patchCost(sampler2D target, vec2 p, vec2 offset, vec2 invExtent, vec3 reference[5]) {
+    if (!inside(p + offset * invExtent)) return 1.0;
+    float error = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 at = clamp(p + (taps[i] + offset) * invExtent, 0.5 * invExtent, 1.0 - 0.5 * invExtent);
+        error += difference(reference[i], textureLod(target, at, 0.0).rgb);
+    }
+    return error * 0.2;
+}
+vec4 estimate(sampler2D source, sampler2D target, vec2 p, vec2 extent) {
+    vec2 invExtent = 1.0 / extent;
+    vec3 reference[5];
+    for (int i = 0; i < 5; ++i)
+        reference[i] = textureLod(source, clamp(p + taps[i] * invExtent, 0.5 * invExtent, 1.0 - 0.5 * invExtent), 0.0).rgb;
+    vec2 best = vec2(0);
+    float zero = patchCost(target, p, best, invExtent, reference);
+    // A matching stationary patch is valid, not a failed motion estimate.
+    if (zero < 0.008) return vec4(vec2(128.0 / 255.0), 1.0, zero);
+    float cost = zero;
+    float score = zero;
+    for (int level = 0; level < 7; ++level) {
+        float stepSize = exp2(float(5 - level));
+        vec2 center = best;
+        for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+            if (x == 0 && y == 0) continue;
+            vec2 candidate = clamp(center + vec2(x,y) * stepSize, vec2(-63), vec2(63));
+            float error = patchCost(target, p, candidate, invExtent, reference);
+            float ranked = error + 0.00008 * length(candidate);
+            if (ranked < score) { best = candidate; cost = error; score = ranked; }
+        }
+        if (cost < 0.003) break;
+    }
+    float improvement = max(0.0, zero - cost) / max(zero, 0.008);
+    float confidence = (1.0 - smoothstep(0.035, 0.18, cost)) *
+                       smoothstep(0.06, 0.40, improvement);
+    // Independent vector and confidence; half-pixel precision, +/-63 pixels.
+    return vec4((round(best * 2.0) + 128.0) / 255.0, confidence, clamp(cost, 0.0, 1.0));
+}
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(forwardOut);
+    if (any(greaterThanEqual(p,size))) return;
+    vec2 uv=(vec2(p)+0.5)/vec2(size);
+    imageStore(forwardOut,p,estimate(previousFrame,currentFrame,uv,params.extent));
+    imageStore(backwardOut,p,estimate(currentFrame,previousFrame,uv,params.extent));
+}

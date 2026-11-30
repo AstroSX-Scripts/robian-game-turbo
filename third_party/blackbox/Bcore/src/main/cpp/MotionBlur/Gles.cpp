@@ -179,15 +179,15 @@ void drawGles(EGLDisplay display,EGLSurface surface) {
 }
 namespace {
 std::atomic<int> frameGenLevel{0};
-std::atomic<bool> frameGenBlending{true};
+std::atomic<bool> frameGenBlending{false};
 std::atomic<unsigned> frameGenGeneration{0};
 struct FrameGenState {
     EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},programs[3]{},vao=0,fbo=0;
     GLuint offscreen=0;
     unsigned write=0,version=0; uint64_t last=0; bool history=false,failed=false,announced=false,flowReady=false;
-    bool blending = true;
+    bool blending = false;
     // Motion is estimated on a coarse grid; resolved frames retain full surface resolution.
-    FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+31)/32),flowHeight((h+31)/32){}
+    FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+23)/24),flowHeight((h+23)/24){}
     void release(){glDeleteTextures(2,frames);glDeleteTextures(2,flow);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
 };
 std::map<Key,std::unique_ptr<FrameGenState>> frameGenStates;
