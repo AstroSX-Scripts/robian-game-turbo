@@ -1,35 +1,49 @@
 package top.niunaijun.blackbox.core;
 
+import android.util.Log;
 import top.niunaijun.blackbox.BlackBoxCore;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+/** Record uncaught Java failures without swallowing or changing their original stack. */
+public final class CrashHandler implements Thread.UncaughtExceptionHandler {
+    private final Thread.UncaughtExceptionHandler previous;
+    private final AtomicBoolean reporting = new AtomicBoolean();
 
-public class CrashHandler implements Thread.UncaughtExceptionHandler {
-    private Thread.UncaughtExceptionHandler mDefaultHandler;
-
-    public static void create() {
-        new CrashHandler();
+    public static synchronized void create() {
+        if (!(Thread.getDefaultUncaughtExceptionHandler() instanceof CrashHandler)) {
+            new CrashHandler();
+        }
     }
 
     public CrashHandler() {
-        mDefaultHandler = Thread.getDefaultUncaughtExceptionHandler();
+        previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(this);
     }
 
     @Override
-    public void uncaughtException(Thread t, Throwable e) {
-        try {
-            GuestDiagnostics.fatal(t, e);
-            if (BlackBoxCore.get().getExceptionHandler() != null) {
-                BlackBoxCore.get().getExceptionHandler().uncaughtException(t, e);
+    public void uncaughtException(Thread thread, Throwable error) {
+        if (reporting.compareAndSet(false, true)) {
+            try {
+                GuestDiagnostics.fatal(thread, error);
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
-            // Always preserve Android's original uncaught exception path.
-        } finally {
-            if (mDefaultHandler != null && mDefaultHandler != this) {
-                mDefaultHandler.uncaughtException(t, e);
-            } else {
-                android.os.Process.killProcess(android.os.Process.myPid());
+            try {
+                Thread.UncaughtExceptionHandler callback = BlackBoxCore.get().getExceptionHandler();
+                if (callback != null && callback != this && callback != previous) {
+                    callback.uncaughtException(thread, error);
+                }
+            } catch (Throwable ignored) {
             }
         }
+        try {
+            if (previous != null && previous != this) {
+                previous.uncaughtException(thread, error);
+                return;
+            }
+        } catch (Throwable failure) {
+            Log.e("RGT-Crash", "Previous uncaught exception handler failed", failure);
+        }
+        // Only a last resort when the platform handler is missing or itself failed.
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 }

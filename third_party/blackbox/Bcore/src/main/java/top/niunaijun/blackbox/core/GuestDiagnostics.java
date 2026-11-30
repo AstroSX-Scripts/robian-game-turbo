@@ -63,6 +63,46 @@ public final class GuestDiagnostics {
             writing = false;
         }
         event("BIND", "package=" + packageName + " process=" + processName, null);
+        if (target && journal != null) startTracerObservation();
+    }
+
+    // Observation only: read the kernel's reported TracerPid of our own process.
+    // Do not attach, detach, signal, modify or interfere with another process.
+    private static void startTracerObservation() {
+        try {
+            Thread watcher = new Thread(() -> {
+                String previous = null;
+                // Startup is the reported failure window. Stop after 60 seconds.
+                long deadline = SystemClock.elapsedRealtime() + 60000;
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    String tracer = readTracerPid();
+                    if (!tracer.equals(previous)) {
+                        event("TRACER_STATUS", "TracerPid=" + tracer, null);
+                        Log.i("RGT-Crash-Evidence", "pid=" + Process.myPid() + " TracerPid=" + tracer);
+                        previous = tracer;
+                    }
+                    try { Thread.sleep(500); }
+                    catch (InterruptedException interrupted) { return; }
+                }
+            }, "rgt-tracer-observer");
+            watcher.setDaemon(true);
+            watcher.start();
+        } catch (Throwable ignored) {
+            // Optional diagnostic; do not fail guest startup.
+        }
+    }
+
+    private static String readTracerPid() {
+        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/self/status"))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("TracerPid:")) {
+                    String value = line.substring("TracerPid:".length()).trim();
+                    return value.matches("[0-9]+") ? value : "unavailable";
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "unavailable";
     }
 
     public static synchronized String nativeCapturePath() {

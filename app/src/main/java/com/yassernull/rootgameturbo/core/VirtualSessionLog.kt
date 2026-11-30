@@ -193,6 +193,21 @@ object VirtualSessionLog {
                     val events = journal.readLines().takeLast(40).joinToString("\n").takeLast(24 * 1024)
                     if (events.isNotBlank()) append("\n--- Pre-crash events (context, not proof of cause) ---\n$events\n")
                 }
+                // crash_dump runs in a different PID; match the explicit target thread,
+                // rather than filtering by the log emitter PID. Only the process leader
+                // can be attributed with certainty using this pattern.
+                val attachMarker = "failed to attach to thread ${exit.pid}, already traced by "
+                val attachEvidence = runCatching {
+                    File(context.filesDir, "virtual-session.log").useLines { lines ->
+                        lines.filter { it.contains("crash_dump") && it.contains(attachMarker) }
+                            .take(8).toList()
+                    }
+                }.getOrDefault(emptyList())
+                if (attachEvidence.isNotEmpty()) {
+                    append("\n--- Android crash-dump failure (not root cause) ---\n")
+                    append(attachEvidence.joinToString("\n"))
+                    append('\n')
+                }
                 val nativeEvidence = if (exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
                     exit.reason == ApplicationExitInfo.REASON_SIGNALED) nativeEventSummary(context, startedAt, exit.pid) else null
                 if (nativeEvidence != null) {

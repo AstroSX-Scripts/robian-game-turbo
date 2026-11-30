@@ -66,7 +66,7 @@ public class CrashMonitor {
         @Override
         public String toString() {
             return "Crash[" + crashType + "] " + packageName + " - " + 
-                   (wasRecovered ? "RECOVERED" : "FAILED") + " at " + 
+                   (wasRecovered ? "RECOVERED" : "OBSERVED") + " at " + 
                    new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date(timestamp));
         }
     }
@@ -80,78 +80,22 @@ public class CrashMonitor {
     }
     
     
-    public static void initialize() {
-        if (sIsInitialized) {
-            return;
-        }
-        
-        try {
-            Slog.d(TAG, "Initializing comprehensive crash monitoring system...");
-            
-            
-            sMainHandler = new Handler(Looper.getMainLooper());
-            
-            
-            registerRecoveryStrategies();
-            
-            
-            installGlobalCrashHandlers();
-            
-            
-            startMonitoring();
-            
-            sIsInitialized = true;
-            Slog.d(TAG, "Crash monitoring system initialized successfully");
-            
-        } catch (Exception e) {
-            Slog.e(TAG, "Failed to initialize crash monitoring: " + e.getMessage(), e);
-        }
+    public static synchronized void initialize() {
+        if (sIsInitialized) return;
+        // Passive observer only: Android owns uncaught exception termination.
+        sIsInitialized = true;
+        sIsMonitoring = true;
+        Slog.d(TAG, "Crash monitoring enabled (diagnostics only)");
     }
     
     
     private static void registerRecoveryStrategies() {
-        try {
-            
-            sRecoveryStrategies.put("JavaException", new JavaExceptionRecovery());
-            
-            
-            sRecoveryStrategies.put("NativeCrash", new NativeCrashRecovery());
-            
-            
-            sRecoveryStrategies.put("DexCorruption", new DexCorruptionRecovery());
-            
-            
-            sRecoveryStrategies.put("WebViewCrash", new WebViewCrashRecovery());
-            
-            
-            sRecoveryStrategies.put("MemoryCrash", new MemoryCrashRecovery());
-            
-            Slog.d(TAG, "Registered " + sRecoveryStrategies.size() + " recovery strategies");
-            
-        } catch (Exception e) {
-            Slog.w(TAG, "Failed to register recovery strategies: " + e.getMessage());
-        }
+        // No generic recovery is safe for an uncaught exception.
     }
     
     
     private static void installGlobalCrashHandlers() {
-        try {
-            
-            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
-                @Override
-                public void uncaughtException(Thread thread, Throwable throwable) {
-                    handleCrash("JavaException", thread, throwable);
-                }
-            });
-            
-            
-            installSystemErrorHandler();
-            
-            Slog.d(TAG, "Global crash handlers installed");
-            
-        } catch (Exception e) {
-            Slog.w(TAG, "Failed to install global crash handlers: " + e.getMessage());
-        }
+        // Deliberately do not replace Android's default handler.
     }
     
     
@@ -215,45 +159,25 @@ public class CrashMonitor {
     }
     
     
-    public static void handleCrash(String crashType, Thread thread, Throwable throwable) {
+    public static synchronized void handleCrash(String crashType, Thread thread, Throwable throwable) {
         try {
             sTotalCrashes.incrementAndGet();
-            
-            
-            if (crashType.equals("JavaException")) {
-                sJavaCrashes.incrementAndGet();
-            } else if (crashType.equals("NativeCrash")) {
-                sNativeCrashes.incrementAndGet();
+            if ("JavaException".equals(crashType)) sJavaCrashes.incrementAndGet();
+            else if ("NativeCrash".equals(crashType)) sNativeCrashes.incrementAndGet();
+            CrashInfo info = createCrashInfo(crashType, thread, throwable);
+            // This method may also receive non-fatal reports; never pretend recovery.
+            sCrashHistory.put(crashType + "_" + System.currentTimeMillis(), info);
+            if (sCrashHistory.size() > 64) {
+                String oldest = null;
+                for (Map.Entry<String, CrashInfo> entry : sCrashHistory.entrySet()) {
+                    if (oldest == null || entry.getValue().timestamp < sCrashHistory.get(oldest).timestamp) oldest = entry.getKey();
+                }
+                if (oldest != null) sCrashHistory.remove(oldest);
             }
-            
-            
-            CrashInfo crashInfo = createCrashInfo(crashType, thread, throwable);
-            
-            
-            Slog.w(TAG, "Crash detected: " + crashInfo);
-            
-            
-            String crashKey = crashType + "_" + System.currentTimeMillis();
-            sCrashHistory.put(crashKey, crashInfo);
-            
-            
-            boolean recovered = attemptCrashRecovery(crashInfo);
-            
-            if (recovered) {
-                sRecoveredCrashes.incrementAndGet();
-                crashInfo = new CrashInfo(crashInfo.crashType, crashInfo.packageName, 
-                                        crashInfo.errorMessage, crashInfo.stackTrace, true);
-                sCrashHistory.put(crashKey, crashInfo);
-                Slog.d(TAG, "Crash successfully recovered");
-            } else {
-                Slog.w(TAG, "Crash recovery failed");
-            }
-            
-            
-            writeCrashLog(crashInfo);
-            
-        } catch (Exception e) {
-            Slog.e(TAG, "Error handling crash: " + e.getMessage());
+            android.util.Log.e(TAG, "Observed " + crashType + " (not recovered)", throwable);
+            writeCrashLog(info);
+        } catch (Throwable ignored) {
+            // A diagnostic failure must not replace the original exception.
         }
     }
     
@@ -305,30 +229,7 @@ public class CrashMonitor {
     
     
     private static boolean attemptCrashRecovery(CrashInfo crashInfo) {
-        try {
-            Slog.d(TAG, "Attempting crash recovery for: " + crashInfo.crashType);
-            
-            
-            for (RecoveryStrategy strategy : sRecoveryStrategies.values()) {
-                if (strategy.canHandle(crashInfo.crashType, crashInfo.errorMessage)) {
-                    Slog.d(TAG, "Trying recovery strategy: " + strategy.getName());
-                    
-                    if (strategy.attemptRecovery(crashInfo)) {
-                        Slog.d(TAG, "Recovery successful via: " + strategy.getName());
-                        return true;
-                    } else {
-                        Slog.w(TAG, "Recovery failed via: " + strategy.getName());
-                    }
-                }
-            }
-            
-            Slog.w(TAG, "No recovery strategy could handle this crash");
-            return false;
-            
-        } catch (Exception e) {
-            Slog.e(TAG, "Error during crash recovery: " + e.getMessage());
-            return false;
-        }
+        return false;
     }
     
     
@@ -455,7 +356,7 @@ public class CrashMonitor {
     }
     
     
-    public static String getStatus() {
+    public static synchronized String getStatus() {
         StringBuilder status = new StringBuilder();
         status.append("Crash Monitoring Status:\n");
         status.append("Initialized: ").append(sIsInitialized).append("\n");
@@ -468,7 +369,7 @@ public class CrashMonitor {
     }
     
     
-    public static void clearCrashHistory() {
+    public static synchronized void clearCrashHistory() {
         sCrashHistory.clear();
         sTotalCrashes.set(0);
         sJavaCrashes.set(0);
@@ -480,155 +381,4 @@ public class CrashMonitor {
     
     
     
-    private static class JavaExceptionRecovery implements RecoveryStrategy {
-        @Override
-        public String getName() {
-            return "Java Exception Recovery";
-        }
-        
-        @Override
-        public boolean canHandle(String crashType, String errorMessage) {
-            return crashType.equals("JavaException");
-        }
-        
-        @Override
-        public boolean attemptRecovery(CrashInfo crashInfo) {
-            try {
-                
-                return true; 
-            } catch (Exception e) {
-                Slog.w(TAG, "Java exception recovery failed: " + e.getMessage());
-                return false;
-            }
-        }
-        
-        @Override
-        public int getPriority() {
-            return 100;
-        }
-    }
-    
-    
-    private static class NativeCrashRecovery implements RecoveryStrategy {
-        @Override
-        public String getName() {
-            return "Native Crash Recovery";
-        }
-        
-        @Override
-        public boolean canHandle(String crashType, String errorMessage) {
-            return crashType.equals("NativeCrash");
-        }
-        
-        @Override
-        public boolean attemptRecovery(CrashInfo crashInfo) {
-            try {
-                
-                return true; 
-            } catch (Exception e) {
-                Slog.w(TAG, "Native crash recovery failed: " + e.getMessage());
-                return false;
-            }
-        }
-        
-        @Override
-        public int getPriority() {
-            return 90;
-        }
-    }
-    
-    
-    private static class DexCorruptionRecovery implements RecoveryStrategy {
-        @Override
-        public String getName() {
-            return "DEX Corruption Recovery";
-        }
-        
-        @Override
-        public boolean canHandle(String crashType, String errorMessage) {
-            return errorMessage != null && 
-                   (errorMessage.contains("classes.dex") || 
-                    errorMessage.contains("ClassNotFoundException"));
-        }
-        
-        @Override
-        public boolean attemptRecovery(CrashInfo crashInfo) {
-            try {
-                
-                return true; 
-            } catch (Exception e) {
-                Slog.w(TAG, "DEX corruption recovery failed: " + e.getMessage());
-                return false;
-            }
-        }
-        
-        @Override
-        public int getPriority() {
-            return 80;
-        }
-    }
-    
-    
-    private static class WebViewCrashRecovery implements RecoveryStrategy {
-        @Override
-        public String getName() {
-            return "WebView Crash Recovery";
-        }
-        
-        @Override
-        public boolean canHandle(String crashType, String errorMessage) {
-            return errorMessage != null && 
-                   (errorMessage.contains("WebView") || 
-                    errorMessage.contains("webview"));
-        }
-        
-        @Override
-        public boolean attemptRecovery(CrashInfo crashInfo) {
-            try {
-                
-                return true; 
-            } catch (Exception e) {
-                Slog.w(TAG, "WebView crash recovery failed: " + e.getMessage());
-                return false;
-            }
-        }
-        
-        @Override
-        public int getPriority() {
-            return 70;
-        }
-    }
-    
-    
-    private static class MemoryCrashRecovery implements RecoveryStrategy {
-        @Override
-        public String getName() {
-            return "Memory Crash Recovery";
-        }
-        
-        @Override
-        public boolean canHandle(String crashType, String errorMessage) {
-            return errorMessage != null && 
-                   (errorMessage.contains("OutOfMemoryError") || 
-                    errorMessage.contains("Memory") ||
-                    errorMessage.contains("SIGSEGV"));
-        }
-        
-        @Override
-        public boolean attemptRecovery(CrashInfo crashInfo) {
-            try {
-                
-                System.gc();
-                return true;
-            } catch (Exception e) {
-                Slog.w(TAG, "Memory crash recovery failed: " + e.getMessage());
-                return false;
-            }
-        }
-        
-        @Override
-        public int getPriority() {
-            return 60;
-        }
-    }
 }
