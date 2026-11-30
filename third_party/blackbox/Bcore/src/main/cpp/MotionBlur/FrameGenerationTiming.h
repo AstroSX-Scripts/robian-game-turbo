@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cstdint>
+
+namespace virtual_blur {
+
+class FrameGenerationTiming {
+public:
+    explicit FrameGenerationTiming(uint64_t displayPeriodNs) : displayPeriodNs_(displayPeriodNs) {}
+
+    void beginPair(uint64_t sourceIntervalNs) {
+        sourcePeriodNs_ = sourcePeriodNs_
+            ? (7 * sourcePeriodNs_ + sourceIntervalNs) / 8
+            : sourceIntervalNs;
+    }
+
+    // Keep a consistent playback delay across jittery source intervals. Round to
+    // display slots so a 30 FPS source at x2 keeps its 16.7 ms output spacing.
+    uint64_t deadline(uint64_t sourceTimeNs) const {
+        const uint64_t time = sourceTimeNs + sourcePeriodNs_ + displayPeriodNs_;
+        if (!displayPeriodNs_) return time;
+        return ((time + displayPeriodNs_ / 2) / displayPeriodNs_) * displayPeriodNs_;
+    }
+
+    bool canSubmit(uint64_t deadlineNs, uint64_t nowNs) const {
+        return deadlineNs > nowNs && deadlineNs > lastSubmittedNs_;
+    }
+
+    void submitted(uint64_t deadlineNs) { lastSubmittedNs_ = deadlineNs; }
+    void resetCadence() { sourcePeriodNs_ = 0; }
+
+private:
+    uint64_t displayPeriodNs_;
+    uint64_t sourcePeriodNs_ = 0;
+    uint64_t lastSubmittedNs_ = 0;
+};
+
+}

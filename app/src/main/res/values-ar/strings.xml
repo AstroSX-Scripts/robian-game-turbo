@@ -118,7 +118,7 @@
     <string name="frame_generation_enable">مولّد الإطارات</string>
     <string name="frame_generation_level">مستوى التوليد</string>
     <string name="frame_generation_virtual_x2">مزج الإطارات x2 (تجريبي)</string>
-    <string name="frame_generation_virtual_note">مسار OpenGL ES 3 تجريبي. يحدد شريط FPS هدف إطارات اللعبة، وتطلب مستويات x2 وx4 وx8 وx16 توليد 1 و3 و7 و15 إطاراً لكل إطار حقيقي حتى فوق تردد الشاشة. يعرض وضع الشاشة المستقلة معدل callbacks اكتمال العرض من SurfaceControl؛ أما مسار العرض داخل اللعبة وVulkan فلا يوفران هذا القياس حالياً. هذا المعدل ليس قياساً لمسح الشاشة الفعلي أو لزمن الاستجابة حتى ظهور الصورة. قد تتجاهل الشاشة الإطارات الزائدة.</string>
+    <string name="frame_generation_virtual_note">يدعم التطبيقات المتوافقة التي تستخدم Vulkan أو OpenGL ES. يحدّد شريط FPS سقف الإطارات الحقيقية. عند 30 إطارًا في الثانية يستهدف وضع x2 عرض 60 إطارًا. يعتمد عدد الإطارات المولّدة التي يمكن إرسالها على تردّد الشاشة وتوفّر مخازن العرض.</string>
     <string name="frame_generation_nullfg_x2">NullFG x2</string>
     <string name="frame_generation_nullfg_note">يستخدم x2 نظام NullFG ويحتاج قيمة FPS رقمية. تستخدم x4 وx8 وx16 نظام LSFG وتحتاج ملف DLL. مزج الإطارات متاح مع NullFG x2 فقط. أعد تشغيل اللعبة.</string>
     <string name="frame_generation_blending">مزج الإطارات</string>

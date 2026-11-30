@@ -8,6 +8,8 @@ import android.opengl.GLES30
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -62,6 +64,46 @@ class VirtualMotionBlurTest {
             reader.close()
             NativeCore.setVirtualMotionBlur(false)
             NativeCore.setVirtualMotionBlurSettings(4f, 16.667f, 1, 150, 128, false, false)
+        }
+    }
+
+    @Test
+    fun vulkanFrameGenerationCanBeEnabledAfterSwapchainCreation() {
+        System.loadLibrary("virtual_blur_test")
+        val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val config = File.createTempFile("vulkan-framegen-", ".conf", cache)
+        fun enable(value: Boolean) {
+            config.writeText("SCREEN_FPS=30\nVIRTUAL_FRAMEGEN_X2=$value\nVIRTUAL_FRAMEGEN_LEVEL=2\nVIRTUAL_FRAMEGEN_BLEND=true\nVIRTUAL_MOTION_BLUR=false\n")
+            NativeCore.setVirtualLiveConfig(config.absolutePath)
+        }
+        val reader = ImageReader.newInstance(128, 128, PixelFormat.RGBA_8888, 4)
+        var renderer = 0L
+        try {
+            enable(false)
+            NativeCore.setVirtualDisplayMaxRefreshRate(120f)
+            renderer = createVulkan(reader.surface)
+            drawVulkan(renderer, 8)
+            val original = pixels(reader, next = true)
+            assertEquals(0, softened(original))
+            enable(true)
+            drawVulkan(renderer, 0)
+            assertEquals("first source frame seeds history", 0, softened(pixels(reader, next = true)))
+            SystemClock.sleep(33)
+            drawVulkan(renderer, 8)
+            val midpoint = pixels(reader, next = true)
+            assertTrue("inverted checkerboards must produce gray", midpoint.all { (it.toInt() and 255) in 126..129 })
+            assertArrayEquals("real frame follows its midpoint", original, pixels(reader, next = true))
+            enable(false)
+            drawVulkan(renderer, 0)
+            assertEquals("disabled output stays sharp", 0, softened(pixels(reader, next = true)))
+        } finally {
+            if (renderer != 0L) destroyVulkan(renderer)
+            reader.close()
+            enable(false)
+            NativeCore.setVirtualLiveConfig("")
+            NativeCore.setVirtualScreen(0, 0, 0f)
+            NativeCore.setVirtualDisplayMaxRefreshRate(0f)
+            config.delete()
         }
     }
 
@@ -197,12 +239,13 @@ class VirtualMotionBlurTest {
         Log.i("VirtualMotionBlurTest", "$api PASS: moving pixels changed=$maximumSoftened, static and disabled sharp")
     }
 
-    private fun pixels(reader: ImageReader): ByteArray {
-        var image = reader.acquireLatestImage()
+    private fun pixels(reader: ImageReader, next: Boolean = false): ByteArray {
+        fun acquire() = if (next) reader.acquireNextImage() else reader.acquireLatestImage()
+        var image = acquire()
         val deadline = SystemClock.uptimeMillis() + 5000
         while (image == null && SystemClock.uptimeMillis() < deadline) {
             SystemClock.sleep(2)
-            image = reader.acquireLatestImage()
+            image = acquire()
         }
         assertNotNull("produced image", image)
         return image!!.use { frame ->

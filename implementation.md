@@ -1,6 +1,18 @@
-# Adaptive Frame Generation implementation status
+# Virtual Apps frame generation
 
-## Implemented in the current increment
+## Vulkan
+
+NativeActivity games can use frame generation with motion blur disabled. On a compatible SDR swapchain, the first real frame seeds history. At x2, each subsequent pair produces one midpoint using the selected blending or motion interpolation mode. The midpoint and real frame go to the game's Vulkan presentation queue in that order. Generation can be toggled after swapchain creation.
+
+The generator requests available drawables without waiting and limits the batch using the measured game cadence and display refresh. A 30 FPS source on a 120 Hz display targets 60 submissions per second at x2. The generated counter counts successful Vulkan presents. Physical display timing on the phone requires a separate measurement.
+
+## OpenGL ES
+
+Compatible window surfaces try the independent display worker immediately. It schedules candidates into display slots and drops stale or duplicate slots before rendering. GLES 3 can use in-game interpolation when the worker is unavailable. The FPS slider applies once per real frame.
+
+## Previous GLES implementation and device measurements
+
+The notes below describe the earlier adaptive trial and its device benchmarks.
 
 ### Adaptive GLES backend selection
 
@@ -34,16 +46,15 @@
 - [FrameGenerationShaders.h](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/MotionBlur/FrameGenerationShaders.h:1) — shared GLES blending and motion interpolation shader code.
 - [MotionBlur.h](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/MotionBlur/MotionBlur.h:1) — native GLES/Direct pipeline interface.
 
-## Not implemented or incomplete
+## Limitations at the time of the GLES benchmark
 
-- Rootless Vulkan Frame Generation is **not implemented**. `Bcore`'s [Vulkan.cpp](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/MotionBlur/Vulkan.cpp:291) remains its existing motion-blur path: it intercepts swapchain creation/present and adds transfer usage only after capability checks, but it does not generate intermediate frames or use a Direct SurfaceControl output stream. The Vulkan generator in `module/native/src/framegen/` belongs to the separate Zygisk/root module and does not satisfy the virtual-app requirement.
 - In-game GLES generation is still synchronous and can reduce source FPS. Adaptive selection moves to Direct after the measured trial; it does not remove that trial cost.
 - The Direct worker implements the GLES path only. It has not been validated across API 29–35, different GPU vendors, protected content, multiple windows, or every resize/context-loss lifecycle. Surface dimension changes currently fail the Direct worker and require surface recreation.
 - The current Direct generation phase count is based on actual source cadence times the selected multiplier. A game that produces fewer real frames than the configured source FPS target therefore produces fewer total frames than the slider target times multiplier; the logs expose actual rates, but this case still needs a product decision and implementation.
 - x2 and x16 were exercised on the connected GLES device. x4/x8, controlled fixed-load workloads, Vulkan, GPU execution-time counters, input-to-photon latency, and long-run leak checks were not tested.
-- Direct GLES contributes generated-submitted counts and SurfaceControl completion counts to the overlay; In-Game GLES uses the EGL display-present timestamp extension when provided by the driver. Vulkan virtual-app generation and displayed metrics remain unimplemented. The Direct metric is a transaction-completion callback rate; neither path measures input-to-photon latency.
+- Direct GLES contributes generated-submitted counts and SurfaceControl completion counts to the overlay; In-Game GLES uses the EGL display-present timestamp extension when provided by the driver. These measurements cover the GLES backends. The Direct metric is a transaction-completion callback rate; neither path measures input-to-photon latency.
 
-## Current flow
+## GLES worker flow
 
 ```mermaid
 flowchart LR
@@ -57,4 +68,4 @@ flowchart LR
   G -. remains active behind child layer .-> A
 ```
 
-Vulkan guest frames still follow the existing present/motion-blur path and do not enter this flow.
+Vulkan uses the game's swapchain as described above.

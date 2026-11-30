@@ -1,9 +1,14 @@
 #include "MotionBlur.h"
 #include "shaders.h"
 #include "../Dobby/dobby.h"
+#include "../Utils/VirtualScreen.h"
 #include <android/log.h>
 #include <dlfcn.h>
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -13,6 +18,10 @@
 
 namespace virtual_blur {
 namespace {
+constexpr uint32_t maxPhases = 16;
+constexpr uint32_t frameGenShader[] =
+#include "shaders/framegen.spv.inc"
+;
 #define DEVICE_API(X) X(GetSwapchainImagesKHR) X(GetDeviceQueue) X(DeviceWaitIdle) X(QueueSubmit) \
  X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(FreeMemory) X(BindImageMemory) \
  X(CreateImageView) X(DestroyImageView) X(CreateSampler) X(DestroySampler) X(CreateShaderModule) X(DestroyShaderModule) \
@@ -31,24 +40,38 @@ PFN_vkDestroyDevice originalDestroyDevice=nullptr;
 PFN_vkGetDeviceQueue originalGetQueue=nullptr;
 PFN_vkGetDeviceQueue2 originalGetQueue2=nullptr;
 PFN_vkDestroySwapchainKHR originalDestroySwapchain=nullptr;
+PFN_vkAcquireNextImageKHR originalAcquire = nullptr;
+PFN_vkAcquireNextImage2KHR originalAcquire2 = nullptr;
+PFN_vkEnumerateDeviceExtensionProperties enumerateExtensions = nullptr;
 PFN_vkGetDeviceProcAddr deviceProc=nullptr;
 PFN_vkGetPhysicalDeviceMemoryProperties memoryProperties=nullptr;
 PFN_vkGetPhysicalDeviceQueueFamilyProperties familyProperties=nullptr;
 PFN_vkGetPhysicalDeviceFormatProperties formatProperties=nullptr;
 PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR surfaceCaps=nullptr;
-bool installed=false;
+std::once_flag installOnce;
+std::atomic_bool installed{false};
 uint64_t nowNs(){timespec t{};clock_gettime(CLOCK_MONOTONIC,&t);return uint64_t(t.tv_sec)*1000000000+t.tv_nsec;}
 struct Device {
     VkDevice handle;VkPhysicalDevice physical;Api api;
     VkPhysicalDeviceMemoryProperties memory{};
     std::vector<VkQueueFamilyProperties> families;
     unsigned createdFamilies=0;bool protectedQueues=false,ready=false;
+    bool ownDisplayTiming = false;
+    PFN_vkGetRefreshCycleDurationGOOGLE refreshCycle = nullptr;
 };
 struct Image {VkImage handle=VK_NULL_HANDLE;VkDeviceMemory memory=VK_NULL_HANDLE;VkImageView view=VK_NULL_HANDLE;};
-struct Slot {VkCommandBuffer command=VK_NULL_HANDLE;VkFence fence=VK_NULL_HANDLE;VkSemaphore ready=VK_NULL_HANDLE;};
+struct Slot {
+    VkCommandBuffer command=VK_NULL_HANDLE;
+    VkCommandBuffer copyReal=VK_NULL_HANDLE;
+    VkFence fence=VK_NULL_HANDLE;
+    VkSemaphore ready=VK_NULL_HANDLE;
+    std::vector<VkSemaphore> acquireSemaphores;
+};
 struct Chain {
     std::shared_ptr<Device> device;
     VkSwapchainKHR handle;VkExtent2D extent,historyExtent;VkFormat format;
+    VkPresentModeKHR presentMode;
+    VkSurfaceKHR surface;
     Settings options;
     std::vector<uint32_t> sharing;
     std::vector<VkImage> images;std::vector<Slot> slots;
@@ -60,9 +83,21 @@ struct Chain {
     VkDescriptorSet sets[4]{};VkCommandPool commands=VK_NULL_HANDLE;
     uint32_t family=UINT32_MAX,write=0,generation=0;uint64_t last=0,memoryBytes=0;
     bool prepared=false,initialized=false,history=false,failed=false,announced=false;
+    VkQueue queue = VK_NULL_HANDLE;
+    std::recursive_mutex acquireMutex;
+    bool retired = false; // protected by acquireMutex
+    bool frameGenPrepared = false, frameGenFailed = false;
+    VkPipeline interpolate = VK_NULL_HANDLE;
+    VkCommandBuffer phases[2][2][maxPhases - 1]{};
+    uint32_t preparedCounts[2][2]{};
+    std::vector<VkCommandBuffer> copyToPresent;
+    uint64_t refreshPeriod = 0, lastSource = 0, sourcePeriod = 0, lastReport = 0;
+    uint64_t nextRefreshCheck = 0;
+    int hintMultiplier = 0;
+    uint32_t presentId = 0, nativeCount = 0, generatedCount = 0;
     std::mutex mutex;
     Chain(std::shared_ptr<Device> d,VkSwapchainKHR chain,const VkSwapchainCreateInfoKHR& info):
-        device(d),handle(chain),extent(info.imageExtent),format(info.imageFormat){
+        device(d),handle(chain),extent(info.imageExtent),format(info.imageFormat),presentMode(info.presentMode),surface(info.surface){
         options=settings();historyExtent={(extent.width+options.scale-1)/options.scale,(extent.height+options.scale-1)/options.scale};
         if(info.imageSharingMode==VK_SHARING_MODE_CONCURRENT&&info.pQueueFamilyIndices)
             sharing.assign(info.pQueueFamilyIndices,info.pQueueFamilyIndices+info.queueFamilyIndexCount);
@@ -72,9 +107,14 @@ struct Chain {
         auto& a=device->api;auto d=device->handle;
         // Retirement is outside the per-frame path. Drain both submissions and present waits.
         if(prepared||commands)a.DeviceWaitIdle(d);
-        for(auto& s:slots){if(s.fence)a.DestroyFence(d,s.fence,nullptr);if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);}
+        for(auto& s:slots){
+            if(s.fence)a.DestroyFence(d,s.fence,nullptr);
+            if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
+            for(auto semaphore:s.acquireSemaphores)if(semaphore)a.DestroySemaphore(d,semaphore,nullptr);
+        }
         if(commands)a.DestroyCommandPool(d,commands,nullptr);
         for(auto p:pipelines)if(p)a.DestroyPipeline(d,p,nullptr);
+        if(interpolate)a.DestroyPipeline(d,interpolate,nullptr);
         if(descriptorsPool)a.DestroyDescriptorPool(d,descriptorsPool,nullptr);
         if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
         if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
@@ -92,10 +132,46 @@ std::map<VkDevice,std::shared_ptr<Device>> devices;
 std::map<VkQueue,Queue> queues;
 std::map<VkSwapchainKHR,std::shared_ptr<Chain>> chains;
 std::shared_ptr<Device> findDevice(VkDevice device){std::lock_guard<std::mutex> lock(registry);auto i=devices.find(device);return i==devices.end()?nullptr:i->second;}
+std::shared_ptr<Chain> findChain(VkSwapchainKHR chain) {
+    std::lock_guard<std::mutex> lock(registry);
+    auto found = chains.find(chain);
+    return found == chains.end() ? nullptr : found->second;
+}
+bool canAddDisplayTiming(VkPhysicalDevice physical, const VkDeviceCreateInfo& info) {
+    bool swapchain = false;
+    for (uint32_t i = 0; i < info.enabledExtensionCount; ++i) {
+        const char* name = info.ppEnabledExtensionNames[i];
+        if (!std::strcmp(name, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME)) return false;
+        if (!std::strcmp(name, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) swapchain = true;
+    }
+    uint32_t count = 0;
+    if (!swapchain || !enumerateExtensions ||
+        enumerateExtensions(physical, nullptr, &count, nullptr) != VK_SUCCESS || !count) return false;
+    std::vector<VkExtensionProperties> available(count);
+    if (enumerateExtensions(physical, nullptr, &count, available.data()) != VK_SUCCESS) return false;
+    return std::any_of(available.begin(), available.begin() + count, [](const auto& extension) {
+        return !std::strcmp(extension.extensionName, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+    });
+}
 VkResult createdDevice(VkPhysicalDevice physical,const VkDeviceCreateInfo* info,const VkAllocationCallbacks* allocator,VkDevice* out){
-    VkResult result=originalCreateDevice(physical,info,allocator,out);
+    VkResult result = VK_ERROR_EXTENSION_NOT_PRESENT;
+    bool ownTiming = false;
+    if (info && canAddDisplayTiming(physical, *info)) {
+        std::vector<const char*> names(info->ppEnabledExtensionNames,
+                                       info->ppEnabledExtensionNames + info->enabledExtensionCount);
+        names.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+        VkDeviceCreateInfo extended = *info;
+        extended.enabledExtensionCount = uint32_t(names.size());
+        extended.ppEnabledExtensionNames = names.data();
+        result = originalCreateDevice(physical, &extended, allocator, out);
+        ownTiming = result == VK_SUCCESS;
+    }
+    if (!ownTiming) result = originalCreateDevice(physical, info, allocator, out);
     if(result!=VK_SUCCESS||!out)return result;
     auto d=std::make_shared<Device>();d->handle=*out;d->physical=physical;
+    d->ownDisplayTiming = ownTiming;
+    if (ownTiming) d->refreshCycle = reinterpret_cast<PFN_vkGetRefreshCycleDurationGOOGLE>(
+        deviceProc(*out, "vkGetRefreshCycleDurationGOOGLE"));
     bool okay=true;
 #define LOAD(name) d->api.name=reinterpret_cast<PFN_vk##name>(deviceProc(*out,"vk" #name));okay=okay&&d->api.name;
     DEVICE_API(LOAD)
@@ -115,6 +191,19 @@ void gotQueue(VkDevice device,uint32_t family,uint32_t index,VkQueue* queue){
 void gotQueue2(VkDevice device,const VkDeviceQueueInfo2* info,VkQueue* queue){
     originalGetQueue2(device,info,queue);auto d=findDevice(device);if(!d||!queue||!*queue||!info||info->flags)return;
     std::lock_guard<std::mutex> lock(registry);queues[*queue]={d,info->queueFamilyIndex};
+}
+VkResult acquiredImage(VkDevice device, VkSwapchainKHR chain, uint64_t timeout, VkSemaphore semaphore,
+                       VkFence fence, uint32_t* image) {
+    auto state = findChain(chain);
+    std::unique_lock<std::recursive_mutex> gate;
+    if (state) gate = std::unique_lock<std::recursive_mutex>(state->acquireMutex);
+    return originalAcquire(device, chain, timeout, semaphore, fence, image);
+}
+VkResult acquiredImage2(VkDevice device, const VkAcquireNextImageInfoKHR* info, uint32_t* image) {
+    auto state = info ? findChain(info->swapchain) : nullptr;
+    std::unique_lock<std::recursive_mutex> gate;
+    if (state) gate = std::unique_lock<std::recursive_mutex>(state->acquireMutex);
+    return originalAcquire2(device, info, image);
 }
 void destroyedChain(VkDevice device,VkSwapchainKHR handle,const VkAllocationCallbacks* allocator){
     std::shared_ptr<Chain> retired;
@@ -171,7 +260,7 @@ bool initialize(Chain& s,uint32_t family){
     if(s.options.scale>1&&!allocate(s,s.raw,s.extent.width,s.extent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT))return false;
     if(!allocate(s,s.flow,(s.historyExtent.width+15)/16,(s.historyExtent.height+15)/16,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT)||
        !allocate(s,s.guide,1,1,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT)||
-       !allocate(s,s.output,s.extent.width,s.extent.height,VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_STORAGE_BIT))return false;
+       !allocate(s,s.output,s.extent.width,s.extent.height,VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_STORAGE_BIT))return false;
     VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sample.minFilter=sample.magFilter=VK_FILTER_LINEAR;
     sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     if(a.CreateSampler(d,&sample,nullptr,&s.sampler)!=VK_SUCCESS)return false;
@@ -218,7 +307,7 @@ void barrier(Chain& s,VkCommandBuffer cmd,VkImage image,VkImageLayout from,VkIma
     b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=image;b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     s.device->api.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&b);
 }
-bool record(Chain& s,Slot& slot,uint32_t index,bool valid,float strength){
+bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotion,float strength){
     auto& a=s.device->api;auto cmd=slot.command;
     if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -238,8 +327,8 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool valid,float strength){
     blit.dstOffsets[1]={int32_t(s.historyExtent.width),int32_t(s.historyExtent.height),1};
     a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,current,VK_IMAGE_LAYOUT_GENERAL,1,&blit,s.options.scale>1?VK_FILTER_LINEAR:VK_FILTER_NEAREST);
     barrier(s,cmd,current,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
-    if(valid){
-        for(unsigned stage=0;stage<3;++stage){
+    if(blurFrame || estimateMotion){
+        for(unsigned stage=0;stage<(blurFrame ? 3u : 2u);++stage){
             float constants[]={float(stage==2?s.extent.width:s.historyExtent.width),float(stage==2?s.extent.height:s.historyExtent.height),
                 strength,s.options.debug?1.f:0.f,float(s.extent.width)/s.historyExtent.width,float(s.extent.height)/s.historyExtent.height};
             a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.sets[s.write+(stage==2?2:0)],0,nullptr);
@@ -252,30 +341,124 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool valid,float strength){
             a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
             barrier(s,cmd,out.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,stage==2?VK_ACCESS_TRANSFER_READ_BIT:VK_ACCESS_SHADER_READ_BIT);
         }
+    }
+    if (blurFrame) {
         barrier(s,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
         blit.dstOffsets[1]=blit.srcOffsets[1];
         a.CmdBlitImage(cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_NEAREST);
     }
-    barrier(s,cmd,image,valid?VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
+    barrier(s,cmd,image,blurFrame?VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
     return a.EndCommandBuffer(cmd)==VK_SUCCESS;
+}
+
+bool beginReusable(Chain& s, VkCommandBuffer& command) {
+    auto& api = s.device->api;
+    VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    allocate.commandPool = s.commands;
+    allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocate.commandBufferCount = 1;
+    if (api.AllocateCommandBuffers(s.device->handle, &allocate, &command) != VK_SUCCESS) return false;
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
+    return api.BeginCommandBuffer(command, &begin) == VK_SUCCESS;
+}
+
+bool prepareFrameGeneration(Chain& s) {
+    auto& api = s.device->api;
+    if (!originalAcquire || s.images.size() < 2 ||
+        !pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate)) return false;
+    const size_t spareLimit = std::min<size_t>(s.images.size() - 1, maxPhases - 1);
+    VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    s.copyToPresent.resize(s.images.size());
+    for (size_t i = 0; i < s.images.size(); ++i) {
+        auto& slot = s.slots[i];
+        slot.acquireSemaphores.resize(spareLimit);
+        for (auto& acquired : slot.acquireSemaphores) {
+            if (api.CreateSemaphore(s.device->handle, &semaphore, nullptr, &acquired) != VK_SUCCESS) return false;
+        }
+        auto& cmd = s.copyToPresent[i];
+        if (!beginReusable(s, cmd)) return false;
+        barrier(s, cmd, s.images[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT);
+        VkImageBlit blit{};
+        blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        blit.srcOffsets[1] = blit.dstOffsets[1] = {int32_t(s.extent.width), int32_t(s.extent.height), 1};
+        api.CmdBlitImage(cmd, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, s.images[i],
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+        barrier(s, cmd, s.images[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0);
+        if (api.EndCommandBuffer(cmd) != VK_SUCCESS) return false;
+        // If the driver rejects the batch, return already acquired images to
+        // WSI with a copy of the real frame instead of stranding the drawables.
+        if (!beginReusable(s, slot.copyReal)) return false;
+        auto copy = slot.copyReal;
+        barrier(s, copy, s.images[i], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_TRANSFER_READ_BIT);
+        barrier(s, copy, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT);
+        api.CmdBlitImage(copy, s.images[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s.output.handle,
+                         VK_IMAGE_LAYOUT_GENERAL, 1, &blit, VK_FILTER_NEAREST);
+        barrier(s, copy, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_READ_BIT);
+        barrier(s, copy, s.images[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0);
+        if (api.EndCommandBuffer(copy) != VK_SUCCESS) return false;
+    }
+    return true;
+}
+
+uint32_t phaseNumber(uint32_t ordinal, uint32_t count) {
+    return (ordinal * maxPhases + (count + 1) / 2) / (count + 1);
+}
+
+// Build the commands for every possible acquisition count before acquiring any
+// WSI image. A partial batch still interpolates evenly between the two endpoints.
+bool preparePhases(Chain& s, bool motion, uint32_t requested) {
+    auto& api = s.device->api;
+    auto& prepared = s.preparedCounts[s.write][motion];
+    for (uint32_t count = prepared + 1; count <= requested; ++count) {
+        for (uint32_t index = 1; index <= count; ++index) {
+            const uint32_t phase = phaseNumber(index, count);
+            auto& cmd = s.phases[s.write][motion][phase - 1];
+            if (cmd) continue;
+            if (!beginReusable(s, cmd)) return false;
+            barrier(s, cmd, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_ACCESS_SHADER_WRITE_BIT);
+            api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.interpolate);
+            api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1,
+                                      &s.sets[s.write + 2], 0, nullptr);
+            const float constants[] = {float(s.extent.width), float(s.extent.height), float(phase) / maxPhases,
+                motion ? 1.f : 0.f, float(s.extent.width) / s.historyExtent.width,
+                float(s.extent.height) / s.historyExtent.height};
+            api.CmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
+            api.CmdDispatch(cmd, (s.extent.width + 7) / 8, (s.extent.height + 7) / 8, 1);
+            barrier(s, cmd, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_ACCESS_TRANSFER_READ_BIT);
+            if (api.EndCommandBuffer(cmd) != VK_SUCCESS) return false;
+        }
+        prepared = count;
+    }
+    return true;
 }
 template<class Function>void hook(void* lib,const char* name,void* callback,Function& original){
     void* target=dlsym(lib,name);if(target&&DobbyHook(target,callback,reinterpret_cast<void**>(&original)))original=nullptr;
 }
 }
 void installVulkan(){
-    if(installed)return;installed=true;
-    void* lib=dlopen("libvulkan.so",RTLD_NOW|RTLD_LOCAL);if(!lib)return;
-    deviceProc=reinterpret_cast<PFN_vkGetDeviceProcAddr>(dlsym(lib,"vkGetDeviceProcAddr"));
-    memoryProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(dlsym(lib,"vkGetPhysicalDeviceMemoryProperties"));
-    familyProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(dlsym(lib,"vkGetPhysicalDeviceQueueFamilyProperties"));
-    formatProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(dlsym(lib,"vkGetPhysicalDeviceFormatProperties"));
-    surfaceCaps=reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(dlsym(lib,"vkGetPhysicalDeviceSurfaceCapabilitiesKHR"));
-    hook(lib,"vkCreateDevice",reinterpret_cast<void*>(createdDevice),originalCreateDevice);
-    hook(lib,"vkDestroyDevice",reinterpret_cast<void*>(destroyedDevice),originalDestroyDevice);
-    hook(lib,"vkGetDeviceQueue",reinterpret_cast<void*>(gotQueue),originalGetQueue);
-    hook(lib,"vkGetDeviceQueue2",reinterpret_cast<void*>(gotQueue2),originalGetQueue2);
-    hook(lib,"vkDestroySwapchainKHR",reinterpret_cast<void*>(destroyedChain),originalDestroySwapchain);
+    std::call_once(installOnce, [] {
+        void* lib=dlopen("libvulkan.so",RTLD_NOW|RTLD_LOCAL);if(!lib)return;
+        deviceProc=reinterpret_cast<PFN_vkGetDeviceProcAddr>(dlsym(lib,"vkGetDeviceProcAddr"));
+        memoryProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(dlsym(lib,"vkGetPhysicalDeviceMemoryProperties"));
+        familyProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(dlsym(lib,"vkGetPhysicalDeviceQueueFamilyProperties"));
+        formatProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(dlsym(lib,"vkGetPhysicalDeviceFormatProperties"));
+        surfaceCaps=reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(dlsym(lib,"vkGetPhysicalDeviceSurfaceCapabilitiesKHR"));
+        enumerateExtensions = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+            dlsym(lib, "vkEnumerateDeviceExtensionProperties"));
+        hook(lib,"vkCreateDevice",reinterpret_cast<void*>(createdDevice),originalCreateDevice);
+        hook(lib,"vkDestroyDevice",reinterpret_cast<void*>(destroyedDevice),originalDestroyDevice);
+        hook(lib,"vkGetDeviceQueue",reinterpret_cast<void*>(gotQueue),originalGetQueue);
+        hook(lib,"vkGetDeviceQueue2",reinterpret_cast<void*>(gotQueue2),originalGetQueue2);
+        hook(lib,"vkDestroySwapchainKHR",reinterpret_cast<void*>(destroyedChain),originalDestroySwapchain);
+        hook(lib,"vkAcquireNextImageKHR",reinterpret_cast<void*>(acquiredImage),originalAcquire);
+        hook(lib,"vkAcquireNextImage2KHR",reinterpret_cast<void*>(acquiredImage2),originalAcquire2);
+        installed = true;
+    });
 }
 void* routeVulkan(const char* name,void* resolved){
     if(!installed||!name||!resolved)return resolved;
@@ -285,12 +468,21 @@ void* routeVulkan(const char* name,void* resolved){
     ROUTE("vkGetDeviceQueue",originalGetQueue,gotQueue);
     ROUTE("vkGetDeviceQueue2",originalGetQueue2,gotQueue2);
     ROUTE("vkDestroySwapchainKHR",originalDestroySwapchain,destroyedChain);
+    ROUTE("vkAcquireNextImageKHR",originalAcquire,acquiredImage);
+    ROUTE("vkAcquireNextImage2KHR",originalAcquire2,acquiredImage2);
 #undef ROUTE
     return resolved;
 }
 VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,PFN_vkCreateSwapchainKHR original){
-    auto d=findDevice(device);bool eligible=enabled()&&d&&d->ready&&info&&out&&surfaceCaps&&formatProperties&&
+    auto old = info && info->oldSwapchain ? findChain(info->oldSwapchain) : nullptr;
+    if (old) {
+        std::lock_guard<std::recursive_mutex> lock(old->acquireMutex);
+        old->retired = true;
+    }
+    auto d=findDevice(device);bool eligible=d&&d->ready&&info&&out&&surfaceCaps&&formatProperties&&
         info->imageArrayLayers==1&&info->imageColorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR&&!(info->flags&VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR)&&
+        (info->presentMode==VK_PRESENT_MODE_FIFO_KHR||info->presentMode==VK_PRESENT_MODE_FIFO_RELAXED_KHR||
+         info->presentMode==VK_PRESENT_MODE_MAILBOX_KHR||info->presentMode==VK_PRESENT_MODE_IMMEDIATE_KHR)&&
         info->imageExtent.width&&info->imageExtent.height&&uint64_t(info->imageExtent.width)*info->imageExtent.height<=8388608&&
         (info->imageFormat==VK_FORMAT_R8G8B8A8_UNORM||info->imageFormat==VK_FORMAT_R8G8B8A8_SRGB||info->imageFormat==VK_FORMAT_B8G8R8A8_UNORM||info->imageFormat==VK_FORMAT_B8G8R8A8_SRGB);
     VkSwapchainCreateInfoKHR copy{};if(info)copy=*info;
@@ -302,41 +494,270 @@ VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,co
         auto features=blits|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
         eligible=surfaceCaps(d->physical,info->surface,&caps)==VK_SUCCESS&&(caps.supportedUsageFlags&transfers)==transfers&&
             (source.optimalTilingFeatures&blits)==blits&&(work.optimalTilingFeatures&features)==features;
-        if(eligible)copy.imageUsage|=transfers;
+        if(eligible) {
+            // The switch is live. Usage flags and the drawable pool are fixed
+            // at creation, including when the first frame is drawn with FG off.
+            copy.imageUsage |= transfers;
+            const uint32_t reserve = uint32_t(std::clamp(frameGenMultiplier() - 1, 1, 3));
+            const uint32_t base = std::max(info->minImageCount, caps.minImageCount);
+            uint32_t wanted = base + std::min(reserve, UINT32_MAX - base);
+            if (caps.maxImageCount) wanted = std::min(wanted, caps.maxImageCount);
+            copy.minImageCount = std::max(info->minImageCount, wanted);
+        }
     }
     VkResult result=original(device,eligible?&copy:info,allocator,out);
-    if(result==VK_SUCCESS&&eligible){std::lock_guard<std::mutex> lock(registry);chains[*out]=std::make_shared<Chain>(d,*out,copy);}
+    if (eligible && result != VK_SUCCESS && !info->oldSwapchain &&
+        (copy.imageUsage != info->imageUsage || copy.minImageCount != info->minImageCount)) {
+        return original(device, info, allocator, out);
+    }
+    if(result==VK_SUCCESS&&eligible){
+        std::lock_guard<std::mutex> lock(registry);
+        chains[*out]=std::make_shared<Chain>(d,*out,copy);
+    }
     return result;
 }
-VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original){
-    if(!enabled()||!info||info->swapchainCount!=1)return original(queue,info);
-    std::shared_ptr<Chain> s;uint32_t family=UINT32_MAX;
-    {std::lock_guard<std::mutex> lock(registry);auto c=chains.find(info->pSwapchains[0]);auto q=queues.find(queue);
-        if(c!=chains.end()&&q!=queues.end()&&q->second.device==c->second->device){s=c->second;family=q->second.family;}}
-    if(!s)return original(queue,info);
-    std::lock_guard<std::mutex> lock(s->mutex);if(s->failed)return original(queue,info);
-    // Incremental-present rectangles describe raw app damage, not the filtered image.
-    // Preserve that extension's contract until a full-region chain is implemented.
-    for(auto node=static_cast<const VkBaseInStructure*>(info->pNext);node;node=node->pNext)
-        if(node->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR){s->history=false;return original(queue,info);}
-    if(!s->prepared){s->prepared=initialize(*s,family);if(!s->prepared){s->failed=true;__android_log_print(ANDROID_LOG_WARN,"VirtualMotionBlur","Vulkan unavailable; original present retained");return original(queue,info);}}
-    uint32_t index=info->pImageIndices[0];if(index>=s->slots.size()||family!=s->family)return original(queue,info);
-    auto& a=s->device->api;auto device=s->device->handle;auto& slot=s->slots[index];
-    if(a.WaitForFences(device,1,&slot.fence,VK_TRUE,UINT64_MAX)!=VK_SUCCESS)return original(queue,info);
-    uint64_t now=nowNs(),delta=now-s->last;bool valid=s->history&&s->generation==configGeneration()&&delta>0&&delta<=uint64_t(s->options.timeoutMs)*1000000;
-    if(!record(*s,slot,index,valid,s->options.strength*std::clamp(s->options.exposureMs*1000000.f/float(delta?delta:16666667),0.1f,2.f))){s->failed=true;return original(queue,info);}
-    if(a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){s->failed=true;return original(queue,info);}
-    std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.waitSemaphoreCount=info->waitSemaphoreCount;submit.pWaitSemaphores=info->pWaitSemaphores;submit.pWaitDstStageMask=stages.data();
-    submit.commandBufferCount=1;submit.pCommandBuffers=&slot.command;submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&slot.ready;
-    VkResult submitted=a.QueueSubmit(queue,1,&submit,slot.fence);
-    if(submitted!=VK_SUCCESS){s->failed=true;return submitted;}
-    // Present waits on our completion once. Its original waits were consumed by the filter submission.
-    VkPresentInfoKHR filtered=*info;filtered.waitSemaphoreCount=1;filtered.pWaitSemaphores=&slot.ready;
-    s->initialized=true;s->history=true;s->write=1-s->write;s->last=now;s->generation=configGeneration();
-    VkResult result=original(queue,&filtered);
-    if(result!=VK_SUCCESS&&result!=VK_SUBOPTIMAL_KHR)s->history=false;
-    if(valid&&!s->announced&&s->options.log){s->announced=true;__android_log_print(ANDROID_LOG_INFO,"VirtualMotionBlur","Vulkan active %ux%u strength=%.2f exposure=%.2f history=%ux%u",s->extent.width,s->extent.height,s->options.strength,s->options.exposureMs,s->historyExtent.width,s->historyExtent.height);}
-    return result;
+
+VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original, float displayHz) {
+    if (!info || info->swapchainCount != 1 || !info->pSwapchains || !info->pImageIndices)
+        return original(queue, info);
+    auto s = findChain(info->pSwapchains[0]);
+    if (!s) return original(queue, info);
+    std::lock_guard<std::mutex> lock(s->mutex);
+    const bool blur = enabled();
+    const int multiplier = frameGenMultiplier();
+    if ((!blur && multiplier <= 1) || s->failed) {
+        if (s->hintMultiplier > 1 && multiplier <= 1) {
+            updateVirtualVulkanFrameRate(s->surface, 0.f);
+            s->hintMultiplier = 0;
+        }
+        s->history = false;
+        s->lastSource = 0;
+        s->sourcePeriod = 0;
+        return original(queue, info);
+    }
+
+    bool allowExtra = multiplier > 1 && !s->frameGenFailed;
+    const VkPresentTimesInfoGOOGLE* appTimes = nullptr;
+    for (auto node = static_cast<const VkBaseInStructure*>(info->pNext); node; node = node->pNext) {
+        if (node->sType == VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR) {
+            s->history = false;
+            return original(queue, info);
+        }
+        // Preserve per-image IDs and fences on the app's real present. Unknown
+        // extensions may describe a device mask, an image layout, or app pacing.
+        if (node->sType == VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE)
+            appTimes = reinterpret_cast<const VkPresentTimesInfoGOOGLE*>(node);
+        else if (node->sType != VK_STRUCTURE_TYPE_PRESENT_ID_KHR &&
+            node->sType != VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_EXT) allowExtra = false;
+    }
+    uint32_t family = UINT32_MAX;
+    {
+        std::lock_guard<std::mutex> registryLock(registry);
+        auto found = queues.find(queue);
+        if (found != queues.end() && found->second.device == s->device) family = found->second.family;
+    }
+    if (family == UINT32_MAX || (s->queue && s->queue != queue) || (!allowExtra && !blur)) {
+        s->history = false;
+        return original(queue, info);
+    }
+    const uint64_t now = nowNs();
+    const uint64_t previousSource = s->lastSource;
+    s->lastSource = now;
+    const uint64_t spacing = previousSource ? now - previousSource : 0;
+    if (!spacing || spacing > 500000000ULL) s->sourcePeriod = 0;
+    else s->sourcePeriod = s->sourcePeriod ? (3 * s->sourcePeriod + spacing) / 4 : spacing;
+    if (s->hintMultiplier != multiplier || now >= s->nextRefreshCheck) {
+        updateVirtualVulkanFrameRate(s->surface, s->sourcePeriod ? float(1e9 / s->sourcePeriod) : 0.f);
+        s->hintMultiplier = multiplier;
+        s->nextRefreshCheck = now + 500000000ULL;
+        if (s->device->refreshCycle) {
+            VkRefreshCycleDurationGOOGLE cycle{};
+            if (s->device->refreshCycle(s->device->handle, s->handle, &cycle) == VK_SUCCESS)
+                s->refreshPeriod = cycle.refreshDuration;
+        }
+    }
+    const uint64_t period = s->refreshPeriod ? s->refreshPeriod :
+        (displayHz > 0.f ? uint64_t(std::llround(1e9 / displayHz)) : 0);
+    if (!blur && period && s->sourcePeriod && s->sourcePeriod < period * 5 / 4) {
+        s->history = false;
+        return original(queue, info);
+    }
+    if (!s->prepared) {
+        s->prepared = initialize(*s, family);
+        if (!s->prepared) {
+            s->failed = true;
+            __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen", "Unsupported Vulkan queue or image resources");
+            return original(queue, info);
+        }
+        s->queue = queue;
+    }
+    if (allowExtra && !s->frameGenPrepared) {
+        s->frameGenPrepared = prepareFrameGeneration(*s);
+        if (!s->frameGenPrepared) {
+            s->frameGenFailed = true;
+            allowExtra = false;
+            __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen", "Cannot allocate Vulkan interpolation resources");
+            if (!blur) return original(queue, info);
+        }
+    }
+
+    const uint32_t real = info->pImageIndices[0];
+    if (real >= s->slots.size()) return original(queue, info);
+    auto& api = s->device->api;
+    const VkDevice device = s->device->handle;
+    auto& slot = s->slots[real];
+    const VkResult fenceStatus = api.WaitForFences(device, 1, &slot.fence, VK_TRUE, 0);
+    if (fenceStatus != VK_SUCCESS) {
+        s->history = false;
+        if (fenceStatus == VK_ERROR_DEVICE_LOST) {
+            if (info->pResults) info->pResults[0] = fenceStatus;
+            return fenceStatus;
+        }
+        return original(queue, info);
+    }
+    const uint64_t delta = now - s->last;
+    const bool recent = s->history && delta > 0 && delta <= 500000000ULL;
+    const bool blurFrame = blur && recent && s->generation == configGeneration() &&
+        delta <= uint64_t(s->options.timeoutMs) * 1000000;
+    uint32_t requested = allowExtra && recent ? uint32_t(multiplier - 1) : 0;
+    if (requested && period) {
+        const auto displayFrames = std::clamp(std::lround(double(s->sourcePeriod) / period), 1L, long(maxPhases));
+        requested = std::min(requested, uint32_t(displayFrames - 1));
+    }
+    requested = std::min(requested, uint32_t(slot.acquireSemaphores.size()));
+    const bool motion = !frameGenUsesBlending();
+    if (requested && !preparePhases(*s, motion, requested)) {
+        s->frameGenFailed = true;
+        requested = 0;
+    }
+    const float strength = s->options.strength *
+        std::clamp(s->options.exposureMs * 1000000.f / float(delta ? delta : 16666667), 0.1f, 2.f);
+    if (!record(*s, slot, real, blurFrame, requested && motion, strength) ||
+        api.ResetFences(device, 1, &slot.fence) != VK_SUCCESS) {
+        s->failed = true;
+        return original(queue, info);
+    }
+
+    // No allocation or command recording after acquiring a spare. The app's
+    // wait semaphores are consumed exactly once by this queue submission.
+    std::vector<VkSemaphore> waits;
+    waits.reserve(size_t(info->waitSemaphoreCount) + requested);
+    if (info->waitSemaphoreCount)
+        waits.assign(info->pWaitSemaphores, info->pWaitSemaphores + info->waitSemaphoreCount);
+    std::vector<VkPipelineStageFlags> stages(waits.size() + requested, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    std::array<uint32_t, maxPhases - 1> extras{};
+    uint32_t count = 0;
+    if (requested) {
+        std::unique_lock<std::recursive_mutex> gate(s->acquireMutex, std::try_to_lock);
+        if (gate && !s->retired) {
+            for (; count < requested; ++count) {
+                const VkResult acquired = originalAcquire(device, s->handle, 0, slot.acquireSemaphores[count],
+                                                          VK_NULL_HANDLE, &extras[count]);
+                if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) break;
+                waits.push_back(slot.acquireSemaphores[count]);
+            }
+        }
+    }
+    std::array<VkSemaphore, maxPhases> signals{slot.ready};
+    std::array<VkCommandBuffer, 2 * maxPhases - 1> commands{slot.command};
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t phase = phaseNumber(i + 1, count);
+        commands[2 * i + 1] = s->phases[s->write][motion][phase - 1];
+        commands[2 * i + 2] = s->copyToPresent[extras[i]];
+        signals[i + 1] = s->slots[extras[i]].ready;
+    }
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.waitSemaphoreCount = uint32_t(waits.size());
+    submit.pWaitSemaphores = waits.data();
+    submit.pWaitDstStageMask = stages.data();
+    submit.commandBufferCount = 1 + 2 * count;
+    submit.pCommandBuffers = commands.data();
+    submit.signalSemaphoreCount = 1 + count;
+    submit.pSignalSemaphores = signals.data();
+    VkResult status = api.QueueSubmit(queue, 1, &submit, slot.fence);
+    const bool interpolated = status == VK_SUCCESS;
+    if (!interpolated) {
+        s->failed = true;
+        s->history = false;
+        if (status == VK_ERROR_OUT_OF_HOST_MEMORY || status == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+            if (!count) return original(queue, info);
+            commands[0] = slot.copyReal;
+            for (uint32_t i = 0; i < count; ++i) commands[i + 1] = s->copyToPresent[extras[i]];
+            submit.commandBufferCount = 1 + count;
+            status = api.QueueSubmit(queue, 1, &submit, slot.fence);
+        }
+        if (status != VK_SUCCESS) {
+            if (info->pResults) info->pResults[0] = status;
+            return status;
+        }
+    } else {
+        s->initialized = true;
+        s->history = true;
+        s->last = now;
+        s->generation = configGeneration();
+        s->write = 1 - s->write;
+    }
+
+    // Separate the actual presents on drivers without presentation timestamps.
+    // MAILBOX can replace an enqueued midpoint when the endpoint follows immediately.
+    const bool driverTiming = s->device->ownDisplayTiming && !appTimes;
+    const bool paceOnCpu = !driverTiming || s->presentMode == VK_PRESENT_MODE_MAILBOX_KHR ||
+                           s->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR;
+    const uint64_t step = std::min<uint64_t>(s->sourcePeriod, 50000000) / (count + 1);
+    const uint64_t firstTime = nowNs() + (driverTiming ? period / 2 : 0);
+    auto presentImage = [&](uint32_t ordinal, const VkPresentInfoKHR& source) {
+        VkPresentInfoKHR present = source;
+        present.waitSemaphoreCount = 1;
+        const uint64_t deadline = firstTime + step * ordinal;
+        if (count && ordinal && paceOnCpu && deadline > nowNs()) {
+            const timespec at{time_t(deadline / 1000000000), long(deadline % 1000000000)};
+            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr) == EINTR) {}
+        }
+        VkPresentTimeGOOGLE time{++s->presentId, deadline};
+        VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
+        if (count && driverTiming) {
+            times.swapchainCount = 1;
+            times.pTimes = &time;
+            times.pNext = present.pNext;
+            present.pNext = &times;
+        }
+        return original(queue, &present);
+    };
+    uint32_t generated = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        VkPresentInfoKHR extra{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+        extra.swapchainCount = 1;
+        extra.pSwapchains = &s->handle;
+        extra.pImageIndices = &extras[i];
+        extra.pWaitSemaphores = &signals[i + 1];
+        const VkResult result = presentImage(i, extra);
+        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) generated += interpolated;
+        else s->failed = true;
+    }
+    VkPresentInfoKHR native = *info;
+    native.pWaitSemaphores = &slot.ready;
+    status = presentImage(count, native);
+    const bool nativeSubmitted = status == VK_SUCCESS || status == VK_SUBOPTIMAL_KHR;
+    if (!nativeSubmitted) s->failed = true;
+    recordVirtualFrameGenMetrics(generated, 0);
+    if (multiplier > 1) {
+        if (!s->lastReport) s->lastReport = now;
+        s->nativeCount += nativeSubmitted;
+        s->generatedCount += generated;
+        if (now - s->lastReport >= 1000000000ULL) {
+            const double seconds = double(now - s->lastReport) / 1e9;
+            __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
+                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f images=%zu",
+                multiplier, s->nativeCount / seconds, s->generatedCount / seconds, s->images.size());
+            s->lastReport = now;
+            s->nativeCount = s->generatedCount = 0;
+        }
+    }
+    if (blurFrame && !s->announced && s->options.log) {
+        s->announced = true;
+        __android_log_print(ANDROID_LOG_INFO, "VirtualMotionBlur", "Vulkan active %ux%u",
+                            s->extent.width, s->extent.height);
+    }
+    return status;
 }
 }

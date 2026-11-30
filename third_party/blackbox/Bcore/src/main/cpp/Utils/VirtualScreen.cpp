@@ -165,96 +165,17 @@ int64_t nowNs() {
 struct Pacer {
     std::mutex mutex;
     int64_t next = 0;
-    enum class GenerationPhase { Measure, InGameTrial, InGameActive, Direct };
-    enum class GenerationDecision { None, InGame, Direct };
-    GenerationPhase generationPhase = GenerationPhase::Measure;
-    int generationLevel = 0;
-    int generationSamples = 0;
-    int64_t generationWindowStart = 0;
-    int64_t generationLastEntry = 0;
-    int64_t generationTargetInterval = -1;
-    const int64_t generationWarmupUntil = nowNs() + 2000000000LL;
-    bool generationBypassVsync = false;
-    bool directRejected = false;
-    double nativeBaseline = 0.0;
-    GenerationDecision decideGeneration(int level) {
-        const int64_t now = nowNs();
+    int64_t lastSourceFrame = 0;
+
+    int inGameOutputFrames(int multiplier, int64_t timestamp) {
         std::lock_guard<std::mutex> lock(mutex);
-        if (level <= 1) {
-            generationLevel = 0;
-            generationPhase = GenerationPhase::Measure;
-            generationWindowStart = 0;
-            generationLastEntry = 0;
-            generationTargetInterval = -1;
-            generationBypassVsync = false;
-            generationSamples = 0;
-            nativeBaseline = 0.0;
-            directRejected = false;
-            return GenerationDecision::None;
-        }
-        // Ignore activity-start bursts and the first frames after an EGLSurface is
-        // created. A fresh per-surface baseline starts only after this warm-up.
-        if (now < generationWarmupUntil) return GenerationDecision::None;
-        const int64_t currentInterval = interval.load();
-        const bool currentBypass = bypassVsync.load();
-        if (generationPhase == GenerationPhase::Direct) {
-            generationLastEntry = now;
-            return GenerationDecision::Direct;
-        }
-        if (directRejected) return GenerationDecision::InGame;
-        if (level != generationLevel || generationTargetInterval != currentInterval ||
-            generationBypassVsync != currentBypass || !generationWindowStart ||
-            ((generationPhase == GenerationPhase::Measure || generationPhase == GenerationPhase::InGameTrial) &&
-             now - generationLastEntry > 5000000000LL)) {
-            generationLevel = level;
-            generationTargetInterval = currentInterval;
-            generationBypassVsync = currentBypass;
-            generationPhase = GenerationPhase::Measure;
-            generationWindowStart = now;
-            generationSamples = 0;
-            nativeBaseline = 0.0;
-        }
-        generationLastEntry = now;
-        ++generationSamples;
-        const int64_t elapsed = now - generationWindowStart;
-        if (generationPhase == GenerationPhase::Measure) {
-            if (elapsed < 1500000000LL || generationSamples < 12) return GenerationDecision::None;
-            nativeBaseline = double(generationSamples - 1) * 1000000000.0 / elapsed;
-            generationPhase = GenerationPhase::InGameTrial;
-            generationWindowStart = now;
-            generationSamples = 1;
-            __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                "Adaptive backend baseline %.1f source FPS; testing in-game x%d",
-                nativeBaseline, level);
-            return GenerationDecision::InGame;
-        }
-        const int64_t probe = generationPhase == GenerationPhase::InGameTrial ? 1000000000LL : 1500000000LL;
-        if (elapsed >= probe && generationSamples >= 6) {
-            const double nativeRate = double(generationSamples - 1) * 1000000000.0 / elapsed;
-            if (nativeRate < nativeBaseline * 0.92 && nativeBaseline - nativeRate > 3.0) {
-                generationPhase = GenerationPhase::Direct;
-                __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
-                    "backend transition IN_GAME->DIRECT_DISPLAY: source %.1f -> %.1f FPS with x%d; generation remains enabled",
-                    nativeBaseline, nativeRate, level);
-                return GenerationDecision::Direct;
-            }
-            nativeBaseline = std::max(nativeBaseline, nativeRate);
-            generationPhase = GenerationPhase::InGameActive;
-            generationWindowStart = now;
-            generationSamples = 1;
-        }
-        return generationPhase == GenerationPhase::Direct ? GenerationDecision::Direct : GenerationDecision::InGame;
+        const int64_t elapsed = timestamp - lastSourceFrame;
+        lastSourceFrame = timestamp;
+        const float refresh = physicalMaxRefreshRate.load();
+        if (elapsed <= 0 || elapsed > 500000000LL || refresh <= 0.f) return std::min(multiplier, 2);
+        return std::clamp(int(std::lround(refresh * (double(elapsed) / 1e9))), 1, multiplier);
     }
-    void directUnavailable(const char* reason) {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (generationPhase != GenerationPhase::Direct) return;
-        generationPhase = GenerationPhase::InGameActive;
-        directRejected = true;
-        generationWindowStart = nowNs();
-        generationSamples = 0;
-        __android_log_print(ANDROID_LOG_ERROR, "VirtualFrameGen",
-            "Direct Display unsupported (%s); keeping In-Game generation active", reason ? reason : "unknown capability");
-    }
+
     void wait() {
         int64_t step = interval.load();
         if (!step) return;
@@ -294,10 +215,8 @@ struct FrameGenTiming {
         const double elapsedSeconds = double(end - lastReport) / 1000000000.0;
         const double sourceRate = elapsedSeconds > 0.0 ? samples / elapsedSeconds : 0.0;
         const int multiplier = virtual_blur::frameGenMultiplier();
-        const double configuredSourceTarget = interval.load() > 0
-            ? 1000000000.0 / double(interval.load()) : sourceRate;
-        const double requestedTotalTarget = configuredSourceTarget * multiplier;
-        const double requestedGeneratedTarget = configuredSourceTarget * std::max(0, multiplier - 1);
+        const double requestedTotalTarget = sourceRate * multiplier;
+        const double requestedGeneratedTarget = sourceRate * std::max(0, multiplier - 1);
         const double divisor = 1000000.0 * samples;
         const double displayedRate = hasDisplayMetric
             ? displayPresented * 1000000000.0 / (end - lastReport) : -1.0;
@@ -319,7 +238,11 @@ struct Window {
     ANativeWindow* native;
     int width, height, sourceWidth, sourceHeight;
     EGLConfig eglConfig = EGL_NO_CONFIG_KHR;
+    std::mutex renderMutex;
     std::shared_ptr<virtual_blur::DirectFrameGen> directFrameGen;
+    EGLContext frameGenContext = EGL_NO_CONTEXT;
+    EGLint frameGenWidth = 0, frameGenHeight = 0, frameGenClientVersion = 0;
+    bool directUnavailable = false;
     Pacer pacer;
     struct PendingDisplayFrame { EGLuint64KHR id; };
     std::deque<PendingDisplayFrame> pendingDisplayFrames;
@@ -344,17 +267,57 @@ struct Window {
         virtual_blur::releaseDirectFrameGen(directFrameGen);
         ANativeWindow_release(native);
     }
+    void resetDirectFrameGen() {
+        virtual_blur::releaseDirectFrameGen(directFrameGen);
+        frameGenContext = EGL_NO_CONTEXT;
+        frameGenWidth = frameGenHeight = frameGenClientVersion = 0;
+        directUnavailable = false;
+    }
+    bool selectDirectFrameGen(EGLDisplay display, EGLSurface surface, EGLContext context) {
+        EGLint width = 0, height = 0;
+        if (!eglQuerySurface(display, surface, EGL_WIDTH, &width) ||
+            !eglQuerySurface(display, surface, EGL_HEIGHT, &height) || width <= 0 || height <= 0) {
+            resetDirectFrameGen();
+            return false;
+        }
+        if (context != frameGenContext || width != frameGenWidth || height != frameGenHeight) {
+            resetDirectFrameGen();
+            frameGenContext = context;
+            frameGenWidth = width;
+            frameGenHeight = height;
+            EGLint clientType = 0;
+            if (eglQueryContext(display, context, EGL_CONTEXT_CLIENT_TYPE, &clientType) &&
+                clientType == EGL_OPENGL_ES_API) {
+                eglQueryContext(display, context, EGL_CONTEXT_CLIENT_VERSION, &frameGenClientVersion);
+            }
+        }
+        if (directUnavailable || frameGenClientVersion < 2) return false;
+        if (!directFrameGen) {
+            directFrameGen = virtual_blur::createDirectFrameGen(
+                display, eglConfig, context, native, width, height, frameGenClientVersion,
+                physicalMaxRefreshRate.load());
+        }
+        if (!directFrameGen || virtual_blur::directFrameGenFailed(directFrameGen)) {
+            virtual_blur::releaseDirectFrameGen(directFrameGen);
+            directUnavailable = true;
+            __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
+                "Direct Display unavailable on GLES %d %dx%d; %s", frameGenClientVersion, width, height,
+                frameGenClientVersion >= 3 ? "using In-Game generation" : "using original presentation");
+        }
+        return bool(directFrameGen);
+    }
     void apply() {
         if (width > 0 && height > 0 && geometry) geometry(native, width, height, 0);
+        applyFrameRate(0.f);
+    }
+    void applyFrameRate(float measuredSourceHz) {
         if (!setWindowFrameRate) return;
         const int multiplier = virtual_blur::frameGenMultiplier();
         const int64_t targetInterval = interval.load();
-        // An uncapped/default game has no configured source cadence to multiply.
-        // Keep the compositor hint reset in that case; never infer a 60 Hz target
-        // from the panel or let a hint become an implicit generation limit.
-        float target = multiplier > 1 && targetInterval > 0
-            ? float(1000000000.0 / targetInterval) * multiplier
-            : 0.f;
+        const float sourceHz = targetInterval > 0 ? float(1e9 / targetInterval) : std::round(measuredSourceHz);
+        float target = multiplier > 1 ? sourceHz * multiplier : 0.f;
+        const float displayMax = physicalMaxRefreshRate.load();
+        if (displayMax > 0.f) target = std::min(target, displayMax);
         const int64_t now = nowNs();
         std::lock_guard<std::mutex> lock(frameRateMutex);
         if (target == hintedFrameRate && (target == 0.f || now - lastFrameRateHintNs < 1000000000LL)) return;
@@ -490,7 +453,7 @@ EGLBoolean swapWithDisplayMetric(const std::shared_ptr<Window>& window, EGLDispl
 void applyEglSwapInterval(EGLDisplay display, EGLSurface surface, bool force = false) {
     if (!swapIntervalEgl || surface == EGL_NO_SURFACE || !findEgl(display, surface)) return;
     EglKey key{display, surface};
-    bool uncapped = bypassVsync.load() || virtual_blur::frameGenEnabled();
+    bool uncapped = bypassVsync.load();
     EGLint requested = 1;
     {
         std::lock_guard<std::mutex> lock(registry);
@@ -517,7 +480,7 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
     bool tracked = surface != EGL_NO_SURFACE && bool(findEgl(display, surface));
     EglKey key{display, surface};
     if (tracked) { std::lock_guard<std::mutex> lock(registry); requestedSwapIntervals[key] = requested; }
-    bool uncapped = tracked && (bypassVsync.load() || virtual_blur::frameGenEnabled());
+    bool uncapped = tracked && bypassVsync.load();
     EGLBoolean result = swapIntervalEgl(display, uncapped ? 0 : requested);
     if (tracked && result == EGL_TRUE) {
         std::lock_guard<std::mutex> lock(registry);
@@ -530,8 +493,7 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
 }
 EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
     EGLBoolean result = makeCurrentEgl(display, draw, read, context);
-    if (result == EGL_TRUE && context != EGL_NO_CONTEXT &&
-        (bypassVsync.load() || virtual_blur::frameGenEnabled())) {
+    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && bypassVsync.load()) {
         applyEglSwapInterval(display, draw, true);
     }
     return result;
@@ -559,7 +521,8 @@ EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
 }
 EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
     EGLBoolean result=queryEgl(d,s,attribute,value);
-    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&virtual_blur::enabled())*value=0;
+    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&
+        (virtual_blur::enabled()||virtual_blur::frameGenEnabled()))*value=0;
     return result;
 }
 int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, int32_t format) {
@@ -600,151 +563,163 @@ EGLSurface createdPlatformExt(EGLDisplay d, EGLConfig c, void* w, const EGLint* 
     return created(d, c, static_cast<ANativeWindow*>(w), [&] { return createPlatformExt(d, c, w, a); });
 }
 EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
-    virtual_blur::releaseSurface(d,s);
-    auto window = findEgl(d,s);
-    disableEglDisplayMetric(window,d,s);
-    if(window) virtual_blur::releaseDirectFrameGen(window->directFrameGen);
-    EGLBoolean result = destroyEgl(d, s);
-    if (result) { std::lock_guard<std::mutex> lock(registry); eglWindows.erase({d, s}); eglPacers.erase({d, s}); requestedSwapIntervals.erase({d, s}); uncappedEglSurfaces.erase({d, s}); }
-    return result;
-}
-thread_local int swapDepth = 0;
-template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
-    const int64_t started = nowNs();
-    int64_t preparedNs = 0, pacedNs = 0, firstSwapNs = 0, extraDrawsNs = 0, extraSwapsNs = 0;
-    ++swapDepth;
-    if (swapDepth == 1) refreshLiveConfig();
     auto window = findEgl(d, s);
+    std::unique_lock<std::mutex> renderLock;
+    if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
+    if (!destroyEgl(d, s)) return EGL_FALSE;
+    if (window) {
+        window->displayTimestampsEnabled = false;
+        disableEglDisplayMetric(window, d, s);
+        window->resetDirectFrameGen();
+    }
+    virtual_blur::releaseSurface(d, s);
+    std::lock_guard<std::mutex> lock(registry);
+    eglWindows.erase({d, s});
+    eglPacers.erase({d, s});
+    requestedSwapIntervals.erase({d, s});
+    uncappedEglSurfaces.erase({d, s});
+    return EGL_TRUE;
+}
+thread_local bool swapping = false;
+
+template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
+    if (swapping) return call(false);
+    swapping = true;
+    const int64_t started = nowNs();
+    refreshLiveConfig();
+    auto window = findEgl(d, s);
+    std::unique_lock<std::mutex> renderLock;
+    if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
+
     std::shared_ptr<Pacer> fallbackPacer;
-    Pacer* outputPacer = nullptr;
-    if (swapDepth == 1 && s != EGL_NO_SURFACE) {
-        if (window) {
-            window->apply();
-            outputPacer = &window->pacer;
-        } else {
-            {
-                std::lock_guard<std::mutex> lock(registry);
-                auto &entry = eglPacers[{d, s}];
-                if (!entry) entry = std::make_shared<Pacer>();
-                fallbackPacer = entry;
-            }
-            outputPacer = fallbackPacer.get();
-        }
+    Pacer* pacer = window ? &window->pacer : nullptr;
+    if (window) {
+        window->apply();
+    } else if (s != EGL_NO_SURFACE) {
+        std::lock_guard<std::mutex> lock(registry);
+        auto& entry = eglPacers[{d, s}];
+        if (!entry) entry = std::make_shared<Pacer>();
+        fallbackPacer = entry;
+        pacer = fallbackPacer.get();
     }
-    if (swapDepth == 1 && window && !virtual_blur::frameGenEnabled() && window->directFrameGen)
-        virtual_blur::releaseDirectFrameGen(window->directFrameGen);
-    if(swapDepth==1&&virtual_blur::enabled()){
-        internalRendering=true;
-        virtual_blur::drawGles(d,s);
-        internalRendering=false;
+
+    const int multiplier = virtual_blur::frameGenMultiplier();
+    const bool blur = virtual_blur::enabled();
+    const bool sameReadAndDraw = (multiplier > 1 || blur) && eglGetCurrentDisplay() == d &&
+        eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentSurface(EGL_READ) == s;
+    const EGLContext context = sameReadAndDraw ? eglGetCurrentContext() : EGL_NO_CONTEXT;
+    const bool direct = window && multiplier > 1 && context != EGL_NO_CONTEXT &&
+        window->selectDirectFrameGen(d, s, context);
+    if (window && (multiplier <= 1 || context == EGL_NO_CONTEXT)) window->resetDirectFrameGen();
+    const bool scaledWindow = window && window->width > 0 && window->height > 0;
+
+    // Apply the requested cap once per real frame, before capturing it. The
+    // Direct worker schedules its output independently of this cap.
+    const int64_t paceBegan = nowNs();
+    if (pacer) pacer->wait();
+    const int64_t pacedNs = nowNs() - paceBegan;
+    applyEglSwapInterval(d, s);
+    if (blur && context != EGL_NO_CONTEXT) {
+        internalRendering = true;
+        virtual_blur::drawGles(d, s);
+        internalRendering = false;
     }
+
+    if (direct && virtual_blur::directFrameGenActive(window->directFrameGen)) {
+        disableEglDisplayMetric(window, d, s);
+    } else if (!enableEglDisplayMetric(window, d, s)) {
+        disableEglDisplayMetric(window, d, s);
+    }
+
+    if (direct) {
+        internalRendering = true;
+        virtual_blur::captureDirectFrameGen(window->directFrameGen);
+        internalRendering = false;
+        const EGLBoolean result = swapWithDisplayMetric(window, d, s, [&] { return call(blur || scaledWindow); });
+        if (result) recordFps(false);
+        swapping = false;
+        return result;
+    }
+
+    int outputFrames = 1;
     bool generated = false;
-    uint64_t generatedSubmitted = 0;
-    int multiplier = virtual_blur::frameGenMultiplier();
-    auto decision = swapDepth == 1 && outputPacer
-        ? outputPacer->decideGeneration(multiplier) : Pacer::GenerationDecision::None;
-    if (swapDepth == 1 && window) {
-        if (decision == Pacer::GenerationDecision::Direct) {
-            disableEglDisplayMetric(window, d, s);
-        } else if (!enableEglDisplayMetric(window, d, s)) {
-            disableEglDisplayMetric(window, d, s);
-        }
-    }
-    if (decision == Pacer::GenerationDecision::Direct && swapDepth == 1) {
-        if (!window || window->eglConfig == EGL_NO_CONFIG_KHR) {
-            if (outputPacer) outputPacer->directUnavailable("untracked native window or EGL config");
-            decision = Pacer::GenerationDecision::InGame;
-        } else {
-            if (!window->directFrameGen) {
-                EGLint width=0,height=0;
-                eglQuerySurface(d,s,EGL_WIDTH,&width);eglQuerySurface(d,s,EGL_HEIGHT,&height);
-                window->directFrameGen=virtual_blur::createDirectFrameGen(
-                    d,window->eglConfig,eglGetCurrentContext(),window->native,width,height,
-                    physicalMaxRefreshRate.load());
-            }
-            if (!window->directFrameGen || virtual_blur::directFrameGenFailed(window->directFrameGen)) {
-                virtual_blur::releaseDirectFrameGen(window->directFrameGen);
-                if (outputPacer) outputPacer->directUnavailable("SurfaceControl or shared-GPU resources unavailable");
-                decision = Pacer::GenerationDecision::InGame;
-            } else {
-                // Direct Display follows the game's own swap cadence. The requested FPS
-                // interval belongs to the source/backend selection and generated-output
-                // scheduling; waiting here would make the independent backend throttle the
-                // game before it captures each source frame.
-                internalRendering=true;
-                virtual_blur::captureDirectFrameGen(window->directFrameGen,d,s);
-                internalRendering=false;
-                const int64_t began=nowNs();EGLBoolean result=swapWithDisplayMetric(window,d,s,call);firstSwapNs=nowNs()-began;
-                if(result)recordFps(false);
-                --swapDepth;
-                return result;
-            }
-        }
-    }
-    if (swapDepth == 1 && window && decision == Pacer::GenerationDecision::InGame &&
-        fpsOverlayEnabled.load() && !window->displayMetricSourceActive)
-        enableEglDisplayMetric(window, d, s);
-    if (decision == Pacer::GenerationDecision::InGame) {
+    int64_t preparedNs = 0;
+    if (pacer && multiplier > 1 && context != EGL_NO_CONTEXT) {
+        outputFrames = pacer->inGameOutputFrames(multiplier, started);
         const int64_t began = nowNs();
         internalRendering = true;
-        generated = virtual_blur::prepareFrameGenGles(d, s);
+        generated = virtual_blur::prepareFrameGenGles(d, s, outputFrames);
         internalRendering = false;
         preparedNs = nowNs() - began;
     }
-    if (outputPacer) {
-        const int64_t began = nowNs();
-        // Limit native game frames once; generated frames do not consume this budget.
-        outputPacer->wait();
-        pacedNs = nowNs() - began;
-        applyEglSwapInterval(d, s);
-    }
+
+    auto present = [&](bool fullDamage) {
+        return swapWithDisplayMetric(window, d, s, [&] { return call(fullDamage || scaledWindow); });
+    };
+    uint64_t generatedSubmitted = 0;
     const int64_t firstBegan = nowNs();
-    EGLBoolean result = swapWithDisplayMetric(window,d,s,call);
-    firstSwapNs = nowNs() - firstBegan;
-    if (generated && result) { recordFps(true); ++generatedSubmitted; }
-    if (generated && result) {
-        for (int index = 2; index <= multiplier && result; ++index) {
+    EGLBoolean result = present(blur || generated);
+    const int64_t firstSwapNs = nowNs() - firstBegan;
+    int64_t extraDrawsNs = 0, extraSwapsNs = 0;
+    if (generated) {
+        for (int phase = 1; phase < outputFrames && result; ++phase) {
+            recordFps(true);
+            ++generatedSubmitted;
+            if (phase + 1 == outputFrames) break;
+
             const int64_t drawBegan = nowNs();
             internalRendering = true;
-            if (index == multiplier) virtual_blur::finishFrameGenGles(d, s);
-            else virtual_blur::drawFrameGenGles(s, float(index) / float(multiplier));
+            virtual_blur::drawFrameGenGles(s, float(phase + 1) / outputFrames);
             internalRendering = false;
             extraDrawsNs += nowNs() - drawBegan;
-            const int64_t began = nowNs();
-            result = swapWithDisplayMetric(window,d,s,call);
-            extraSwapsNs += nowNs() - began;
-            if (result) {
-                recordFps(index != multiplier);
-                if (index != multiplier) ++generatedSubmitted;
-            }
+            const int64_t swapBegan = nowNs();
+            result = present(true);
+            extraSwapsNs += nowNs() - swapBegan;
         }
-    } else if (swapDepth == 1 && result) {
-        recordFps(false);
+
+        // Return the real frame's EGL status even if an inserted swap failed.
+        // The previous presentation attempt was internal to frame generation.
+        if (!result) eglGetError();
+        const int64_t drawBegan = nowNs();
+        internalRendering = true;
+        virtual_blur::finishFrameGenGles(d, s);
+        internalRendering = false;
+        extraDrawsNs += nowNs() - drawBegan;
+        const int64_t swapBegan = nowNs();
+        result = present(true);
+        extraSwapsNs += nowNs() - swapBegan;
     }
-    if (virtual_blur::frameGenEnabled() && swapDepth == 1) {
+    if (result) recordFps(false);
+    if (multiplier > 1) {
         static thread_local FrameGenTiming timing;
         timing.record(started, preparedNs, pacedNs, firstSwapNs, extraDrawsNs, extraSwapsNs,
                       nowNs(), bool(window), false, generatedSubmitted,
                       window ? window->displayPresentSamples.exchange(0, std::memory_order_relaxed) : 0,
                       window && window->displayMetricSourceActive);
     }
-    --swapDepth;
+    swapping = false;
     return result;
 }
+
 EGLBoolean swappedEgl(EGLDisplay d, EGLSurface s) {
-    return swapped(d, s, [&] { return swapEgl(d, s); });
+    return swapped(d, s, [&](bool) { return swapEgl(d, s); });
+}
+template<class Swap>
+EGLBoolean swappedWithDamage(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint count, Swap swap) {
+    return swapped(d, s, [&](bool fullDamage) {
+        EGLint full[4] = {};
+        if (fullDamage && eglQuerySurface(d, s, EGL_WIDTH, &full[2]) &&
+            eglQuerySurface(d, s, EGL_HEIGHT, &full[3]) && full[2] > 0 && full[3] > 0) {
+            return swap(d, s, full, 1);
+        }
+        return swap(d, s, rects, count);
+    });
 }
 EGLBoolean damagedKhr(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint count) {
-    auto window = findEgl(d, s);
-    EGLint full[4] = {0, 0, window ? window->width : 0, window ? window->height : 0};
-    if(virtual_blur::enabled()||virtual_blur::frameGenEnabled()){eglQuerySurface(d,s,EGL_WIDTH,&full[2]);eglQuerySurface(d,s,EGL_HEIGHT,&full[3]);}
-    return swapped(d, s, [&] { return swapDamageKhr(d, s, full[2] ? full : rects, full[2] ? 1 : count); });
+    return swappedWithDamage(d, s, rects, count, swapDamageKhr);
 }
 EGLBoolean damagedExt(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint count) {
-    auto window = findEgl(d, s);
-    EGLint full[4] = {0, 0, window ? window->width : 0, window ? window->height : 0};
-    if(virtual_blur::enabled()||virtual_blur::frameGenEnabled()){eglQuerySurface(d,s,EGL_WIDTH,&full[2]);eglQuerySurface(d,s,EGL_HEIGHT,&full[3]);}
-    return swapped(d, s, [&] { return swapDamageExt(d, s, full[2] ? full : rects, full[2] ? 1 : count); });
+    return swappedWithDamage(d, s, rects, count, swapDamageExt);
 }
 VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSurfaceKHR* surface) {
     auto window = info && info->window ? std::make_shared<Window>(info->window) : nullptr;
@@ -789,7 +764,7 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
         pacer = entry;
     }
     pacer->wait();
-    VkResult result = virtual_blur::present(queue, info, presentVk);
+    VkResult result = virtual_blur::present(queue, info, presentVk, physicalMaxRefreshRate.load());
     if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) recordFps(false);
     return result;
 }
@@ -841,6 +816,10 @@ void recordVirtualFrameGenMetrics(uint64_t generatedSubmitted, uint64_t displaye
     generatedPresents.fetch_add(generatedSubmitted);
     displayedPresents.fetch_add(displayed);
     publishFpsIfDue();
+}
+
+void updateVirtualVulkanFrameRate(VkSurfaceKHR surface, float sourceHz) {
+    if (auto window = findVk(surface)) window->applyFrameRate(sourceHz);
 }
 
 void setVirtualFrameGenDisplayedSourceActive(bool active) {
@@ -944,6 +923,9 @@ void installVirtualPresentationHooks() {
     hook(vk, "vkGetPhysicalDeviceSurfaceCapabilities2KHR", reinterpret_cast<void*>(queried2Vk), caps2Vk);
     hook(vk, "vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainCreated), swapchainVk);
     hook(vk, "vkQueuePresentKHR", reinterpret_cast<void*>(presentedVk), presentVk);
+    // Device, queue and swapchain tracking must precede the NativeActivity,
+    // including sessions that enable frame generation after the game starts.
+    virtual_blur::installVulkan();
     installVirtualGraphicsResolvers();
     __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d", requestedWidth.load(), requestedHeight.load());
 }

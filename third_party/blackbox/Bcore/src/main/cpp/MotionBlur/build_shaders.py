@@ -41,3 +41,8 @@ for stage, operation in [('Guide', 'mbGuide()'), ('Motion', 'mbMotion(uv)'), ('R
                       ',\n'.join(','.join(hex(n) for n in values[i:i+12]) for i in range(0,len(values),12))+'\n};')
 header.append('}\n')
 (root/'shaders.h').write_text('\n'.join(header))
+
+# glslc is shipped in the Android NDK's shader-tools directory.
+subprocess.run(['glslc', '--target-env=vulkan1.0', '-O', '-mfmt=c',
+                str(root / 'shaders/framegen.comp'), '-o', str(root / 'shaders/framegen.spv.inc')],
+               check=True)

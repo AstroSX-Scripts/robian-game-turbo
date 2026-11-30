@@ -20,16 +20,15 @@ void drawGles(EGLDisplay display, EGLSurface surface);
 void configureFrameGen(int multiplier, bool blending);
 bool frameGenEnabled();
 int frameGenMultiplier();
-bool prepareFrameGenGles(EGLDisplay display, EGLSurface surface);
+bool frameGenUsesBlending();
+bool prepareFrameGenGles(EGLDisplay display, EGLSurface surface, int outputFrames);
 bool generateOffscreenFrameGles(EGLDisplay display, EGLSurface surface);
 void drawFrameGenGles(EGLSurface surface, float phase);
 void finishFrameGenGles(EGLDisplay display, EGLSurface surface);
 std::shared_ptr<DirectFrameGen> createDirectFrameGen(EGLDisplay display, EGLConfig config,
                                                      EGLContext gameContext, ANativeWindow* window,
-                                                     int width, int height, float displayHz);
-bool captureDirectFrameGen(const std::shared_ptr<DirectFrameGen>& pipeline,
-                           EGLDisplay display, EGLSurface surface);
-bool directFrameGenReady(const std::shared_ptr<DirectFrameGen>& pipeline);
+                                                     int width, int height, int clientVersion, float displayHz);
+bool captureDirectFrameGen(const std::shared_ptr<DirectFrameGen>& pipeline);
 bool directFrameGenActive(const std::shared_ptr<DirectFrameGen>& pipeline);
 bool directFrameGenFailed(const std::shared_ptr<DirectFrameGen>& pipeline);
 void releaseDirectFrameGen(std::shared_ptr<DirectFrameGen>& pipeline);
@@ -40,5 +39,5 @@ void* routeVulkan(const char* name, void* resolved);
 VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                         const VkAllocationCallbacks* allocator, VkSwapchainKHR* out,
                         PFN_vkCreateSwapchainKHR original);
-VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original);
+VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original, float displayHz);
 }
