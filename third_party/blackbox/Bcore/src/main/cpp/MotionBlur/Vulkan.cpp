@@ -58,6 +58,7 @@ struct Device {
     unsigned createdFamilies=0;bool protectedQueues=false,ready=false;
     bool ownDisplayTiming = false;
     PFN_vkGetRefreshCycleDurationGOOGLE refreshCycle = nullptr;
+    PFN_vkGetPastPresentationTimingGOOGLE pastTiming = nullptr;
 };
 struct Image {VkImage handle=VK_NULL_HANDLE;VkDeviceMemory memory=VK_NULL_HANDLE;VkImageView view=VK_NULL_HANDLE;};
 struct Slot {
@@ -95,6 +96,9 @@ struct Chain {
     uint64_t nextRefreshCheck = 0;
     int hintMultiplier = 0;
     uint32_t presentId = 0, nativeCount = 0, generatedCount = 0;
+    uint32_t timedGeneratedCount = 0;
+    std::map<uint32_t, bool> pendingTiming;
+    uint64_t acquireNs = 0, paceNs = 0, presentNs = 0, lastNativeDeadline = 0;
     std::mutex mutex;
     Chain(std::shared_ptr<Device> d,VkSwapchainKHR chain,const VkSwapchainCreateInfoKHR& info):
         device(d),handle(chain),extent(info.imageExtent),format(info.imageFormat),presentMode(info.presentMode),surface(info.surface){
@@ -172,6 +176,8 @@ VkResult createdDevice(VkPhysicalDevice physical,const VkDeviceCreateInfo* info,
     d->ownDisplayTiming = ownTiming;
     if (ownTiming) d->refreshCycle = reinterpret_cast<PFN_vkGetRefreshCycleDurationGOOGLE>(
         deviceProc(*out, "vkGetRefreshCycleDurationGOOGLE"));
+    if (ownTiming) d->pastTiming = reinterpret_cast<PFN_vkGetPastPresentationTimingGOOGLE>(
+        deviceProc(*out, "vkGetPastPresentationTimingGOOGLE"));
     bool okay=true;
 #define LOAD(name) d->api.name=reinterpret_cast<PFN_vk##name>(deviceProc(*out,"vk" #name));okay=okay&&d->api.name;
     DEVICE_API(LOAD)
@@ -349,6 +355,25 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
     }
     barrier(s,cmd,image,blurFrame?VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
     return a.EndCommandBuffer(cmd)==VK_SUCCESS;
+}
+
+// The driver reports completed presentation timestamps, not just queued images.
+void collectPresentationTiming(Chain& s) {
+    if (!s.device->pastTiming || s.pendingTiming.empty()) return;
+    uint32_t count = 0;
+    if (s.device->pastTiming(s.device->handle, s.handle, &count, nullptr) != VK_SUCCESS || !count) return;
+    // Limit per-frame host work. Unreported/evicted IDs are never counted as displayed.
+    std::array<VkPastPresentationTimingGOOGLE, 64> timings{};
+    count = std::min(count, uint32_t(timings.size()));
+    const VkResult status = s.device->pastTiming(s.device->handle, s.handle, &count, timings.data());
+    if (status != VK_SUCCESS && status != VK_INCOMPLETE) return;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& timing = timings[i];
+        auto found = s.pendingTiming.find(timing.presentID);
+        if (found == s.pendingTiming.end()) continue;
+        if (found->second && timing.actualPresentTime) ++s.timedGeneratedCount;
+        s.pendingTiming.erase(found);
+    }
 }
 
 bool beginReusable(Chain& s, VkCommandBuffer& command) {
@@ -542,6 +567,11 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         s->history = false;
         s->lastSource = 0;
         s->sourcePeriod = 0;
+        s->lastNativeDeadline = 0;
+        s->pendingTiming.clear();
+        s->timedGeneratedCount = 0;
+        s->nativeCount = s->generatedCount = 0;
+        s->lastReport = s->acquireNs = s->paceNs = s->presentNs = 0;
         return original(queue, info);
     }
 
@@ -570,6 +600,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         return original(queue, info);
     }
     const uint64_t now = nowNs();
+    collectPresentationTiming(*s);
     const uint64_t previousSource = s->lastSource;
     s->lastSource = now;
     const uint64_t spacing = previousSource ? now - previousSource : 0;
@@ -659,13 +690,13 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     if (requested) {
         std::unique_lock<std::recursive_mutex> gate(s->acquireMutex, std::try_to_lock);
         if (gate && !s->retired) {
-            // WSI images are often released asynchronously by the compositor.
-            // A zero timeout turns a temporary shortage into an immediate x4 -> x2
-            // downgrade. Bound the whole acquisition batch to less than one source
-            // interval so generation still has time to submit this frame pair.
+            // Spare images are opportunistic: never consume a source interval
+            // waiting for WSI buffers before submitting the game's frame.
+            // One small budget covers the entire batch, not each acquire.
+            const uint64_t acquireStart = nowNs();
             const uint64_t acquisitionBudget = std::min<uint64_t>(
-                s->sourcePeriod / uint64_t(requested + 1) * requested, 50000000ULL);
-            const uint64_t acquisitionDeadline = nowNs() + acquisitionBudget;
+                s->sourcePeriod / uint64_t(requested + 1) / 8, 1000000ULL);
+            const uint64_t acquisitionDeadline = acquireStart + acquisitionBudget;
             for (; count < requested; ++count) {
                 const uint64_t acquireNow = nowNs();
                 const uint64_t timeout = acquisitionDeadline > acquireNow ? acquisitionDeadline - acquireNow : 0;
@@ -675,6 +706,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
                 if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) break;
                 waits.push_back(slot.acquireSemaphores[count]);
             }
+            s->acquireNs += nowNs() - acquireStart;
         }
     }
     std::array<VkSemaphore, maxPhases> signals{slot.ready};
@@ -720,17 +752,33 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     // Separate the actual presents on drivers without presentation timestamps.
     // MAILBOX can replace an enqueued midpoint when the endpoint follows immediately.
     const bool driverTiming = s->device->ownDisplayTiming && !appTimes;
-    const bool paceOnCpu = !driverTiming || s->presentMode == VK_PRESENT_MODE_MAILBOX_KHR ||
-                           s->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR;
     const uint64_t step = std::min<uint64_t>(s->sourcePeriod, 50000000) / (count + 1);
-    const uint64_t firstTime = nowNs() + (driverTiming ? period / 2 : 0);
+    // FIFO presents one queued image per refresh. At full display cadence,
+    // submitting a FIFO batch does not need an additional sleep on the game
+    // thread. Lower output rates and mailbox/immediate retain CPU pacing
+    // when the driver cannot reliably schedule them.
+    const bool fifo = s->presentMode == VK_PRESENT_MODE_FIFO_KHR;
+    const bool fullCadence = s->refreshPeriod && step >= s->refreshPeriod * 9 / 10 &&
+                             step <= s->refreshPeriod * 11 / 10;
+    const bool paceOnCpu = !fifo || (!driverTiming && !fullCadence);
+    const uint64_t scheduleNow = nowNs();
+    uint64_t firstTime = scheduleNow + (driverTiming ? period / 2 : 0);
+    // Keep consecutive timestamped FIFO batches on a continuous timeline,
+    // but reset rather than submit a catch-up burst or build an unbounded queue.
+    if (count && fifo && driverTiming && s->lastNativeDeadline) {
+        const uint64_t next = s->lastNativeDeadline + step;
+        if (next >= scheduleNow && next <= firstTime + step) firstTime = next;
+    }
+    s->lastNativeDeadline = count && fifo && driverTiming ? firstTime + step * count : 0;
     auto presentImage = [&](uint32_t ordinal, const VkPresentInfoKHR& source) {
         VkPresentInfoKHR present = source;
         present.waitSemaphoreCount = 1;
         const uint64_t deadline = firstTime + step * ordinal;
         if (count && ordinal && paceOnCpu && deadline > nowNs()) {
+            const uint64_t sleepStart = nowNs();
             const timespec at{time_t(deadline / 1000000000), long(deadline % 1000000000)};
             while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr) == EINTR) {}
+            s->paceNs += nowNs() - sleepStart;
         }
         VkPresentTimeGOOGLE time{++s->presentId, deadline};
         VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
@@ -740,7 +788,15 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
             times.pNext = present.pNext;
             present.pNext = &times;
         }
-        return original(queue, &present);
+        const uint64_t presentStart = nowNs();
+        const VkResult result = original(queue, &present);
+        s->presentNs += nowNs() - presentStart;
+        if (count && driverTiming && s->device->pastTiming && ordinal < count && interpolated &&
+            (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)) {
+            s->pendingTiming.emplace(time.presentID, true);
+            while (s->pendingTiming.size() > 256) s->pendingTiming.erase(s->pendingTiming.begin());
+        }
+        return result;
     };
     uint32_t generated = 0;
     for (uint32_t i = 0; i < count; ++i) {
@@ -766,11 +822,17 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         if (now - s->lastReport >= 1000000000ULL) {
             const double seconds = double(now - s->lastReport) / 1e9;
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu",
+                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f timedGeneratedFPS=%.1f timingAvailable=%d refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu acquireMs=%.2f cpuPaceMs=%.2f presentCallMs=%.2f mode=%d",
                 multiplier, s->nativeCount / seconds, s->generatedCount / seconds,
-                period ? 1e9 / period : 0.0, double(displayHz), requested, count, s->images.size());
+                driverTiming && s->device->pastTiming ? s->timedGeneratedCount / seconds : -1.0,
+                driverTiming && s->device->pastTiming ? 1 : 0,
+                s->refreshPeriod ? 1e9 / s->refreshPeriod : 0.0, double(displayHz), requested, count, s->images.size(),
+                s->acquireNs / (1e6 * std::max(1u, s->nativeCount)),
+                s->paceNs / (1e6 * std::max(1u, s->nativeCount)),
+                s->presentNs / (1e6 * std::max(1u, s->nativeCount)), int(s->presentMode));
             s->lastReport = now;
-            s->nativeCount = s->generatedCount = 0;
+            s->nativeCount = s->generatedCount = s->timedGeneratedCount = 0;
+            s->acquireNs = s->paceNs = s->presentNs = 0;
         }
     }
     if (blurFrame && !s->announced && s->options.log) {
