@@ -23,11 +23,15 @@ class VirtualScreenTest {
             val resources = context.resources
             val originalConfig = Configuration(resources.configuration)
             val originalMetrics = DisplayMetrics().apply { setTo(resources.displayMetrics) }
+            val physicalSize = Point()
+            (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealSize(physicalSize)
+            val expectedWidth = if (physicalSize.x > physicalSize.y) 1584 else 720
+            val expectedHeight = if (physicalSize.x > physicalSize.y) 720 else 1584
             try {
                 val proxy = IDisplayManagerProxy()
                 proxy.injectHook()
                 assertFalse("display proxy installed", proxy.isBadEnv)
-                VirtualScreen.configure("720x1584", "30", "320", "1000x1000 30")
+                VirtualScreen.configure("720x1584", "30", "320", "1000x1000 30", false, 1)
                 val globalClass = Class.forName("android.hardware.display.DisplayManagerGlobal")
                 val global = globalClass.getMethod("getInstance").invoke(null)
                 val info = globalClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType).invoke(global, 0)
@@ -37,19 +41,19 @@ class VirtualScreenTest {
                 val display = manager.defaultDisplay
                 val size = Point()
                 display.getRealSize(size)
-                assertEquals("getRealSize width", 720, size.x)
-                assertEquals("getRealSize height", 1584, size.y)
+                assertEquals("getRealSize width", expectedWidth, size.x)
+                assertEquals("getRealSize height", expectedHeight, size.y)
                 assertEquals("getRefreshRate", 30f, display.refreshRate, 0.01f)
                 assertEquals("resource DPI", 320, resources.displayMetrics.densityDpi)
                 if (Build.VERSION.SDK_INT >= 30) {
                     val bounds = manager.maximumWindowMetrics.bounds
-                    assertEquals("maximumWindowMetrics width", 720, bounds.width())
-                    assertEquals("maximumWindowMetrics height", 1584, bounds.height())
+                    assertEquals("maximumWindowMetrics width", expectedWidth, bounds.width())
+                    assertEquals("maximumWindowMetrics height", expectedHeight, bounds.height())
                 }
             } catch (error: Throwable) {
                 failure = error
             } finally {
-                VirtualScreen.configure("", "", "", "")
+                VirtualScreen.configure("", "", "", "", false, 1)
                 resources.updateConfiguration(originalConfig, originalMetrics)
             }
         }

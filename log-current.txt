@@ -1,0 +1,69 @@
+--------- beginning of crash
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: FATAL EXCEPTION: bgExecutor #1 (v85292200)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: Process: com.android.vending:background, PID: 18752
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: java.lang.RuntimeException: Exception in BackgroundExecutor Runnable: java.util.concurrent.ThreadPoolExecutor$Worker
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at tqv.run(PG:411)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at java.lang.Thread.run(Thread.java:1119)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: Caused by: java.lang.ClassCastException: Cannot cast ssb to aucv
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at java.lang.Class.cast(Class.java:4183)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at srl.e(PG:3)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at aqjc.e(PG:3)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at com.google.android.finsky.setup.p2p.CachedPackageContentProvider.a(PG:15)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at aefe.e(PG:50)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at tqv.run(PG:324)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1156)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:651)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	at tqv.run(PG:384)
+11-30 02:31:46.505 18752 18809 E AndroidRuntime: 	... 1 more
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: FATAL EXCEPTION: bgExecutor #2 (v85292200)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: Process: com.android.vending:background, PID: 18752
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: java.lang.RuntimeException: Exception in BackgroundExecutor Runnable: java.util.concurrent.ThreadPoolExecutor$Worker
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at tqv.run(PG:411)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at java.lang.Thread.run(Thread.java:1119)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: Caused by: java.lang.ClassCastException: Cannot cast ssb to atjh
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at java.lang.Class.cast(Class.java:4183)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at srl.e(PG:3)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at aqjc.e(PG:3)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at com.google.android.finsky.securityhub.SecurityHubContentProvider.a(PG:16)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at aefe.e(PG:50)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at tqv.run(PG:324)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1156)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:651)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	at tqv.run(PG:384)
+11-30 02:31:46.505 18752 18810 E AndroidRuntime: 	... 1 more
+--------- beginning of main
+11-30 02:31:52.228 18226 18969 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=0.0 capturedFPS=0.0 generatedGpuSubmitFPS=0.0 requestedTotalFPS=0.0 submittedFPS=0.0 surfacePresentedFPS=0.0 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=88 droppedOutputBuffer=68 queue=0 x16
+11-30 02:31:52.828 18226 18369 I VirtualFrameGen: Display rate hint 1936.0 Hz for x16 output
+11-30 02:31:52.927 18226 18369 I VirtualFrameGen: Display rate hint 1936.0 Hz for x16 output
+11-30 02:31:53.454 18226 18563 I VirtualFrameGenTiming: api=GLES backend=IN_GAME sourceHookFPS=13.1 requestedTotalOutputFPS=1936.0 requestedGeneratedFPS=1815.0 generatedSubmitFPS=0.0 totalSubmitFPS=13.1 displayed=unavailable supportedDisplayMax=120.0Hz ingress=89.17ms hook=1.33ms maxHook=4.44ms prepare=0.00ms pace=0.46ms swap1=0.83ms drawExtra=0.00ms swapsExtra=0.00ms x16 tracked=1 offscreen=0
+11-30 02:31:54.010 18226 18563 I VirtualFrameGenTiming: api=GLES backend=IN_GAME sourceHookFPS=41.4 requestedTotalOutputFPS=1936.0 requestedGeneratedFPS=1815.0 generatedSubmitFPS=0.0 totalSubmitFPS=41.4 displayed=unavailable supportedDisplayMax=120.0Hz ingress=23.99ms hook=3.60ms maxHook=18.99ms prepare=0.00ms pace=2.23ms swap1=1.34ms drawExtra=0.00ms swapsExtra=0.00ms x16 tracked=1 offscreen=0
+11-30 02:31:54.513 18226 18563 I VirtualFrameGenTiming: api=GLES backend=IN_GAME sourceHookFPS=63.6 requestedTotalOutputFPS=1936.0 requestedGeneratedFPS=1815.0 generatedSubmitFPS=0.0 totalSubmitFPS=63.6 displayed=unavailable supportedDisplayMax=120.0Hz ingress=15.85ms hook=0.56ms maxHook=4.90ms prepare=0.00ms pace=0.34ms swap1=0.20ms drawExtra=0.00ms swapsExtra=0.00ms x16 tracked=1 offscreen=0
+11-30 02:31:55.027 18226 18563 I VirtualFrameGenTiming: api=GLES backend=IN_GAME sourceHookFPS=58.3 requestedTotalOutputFPS=1936.0 requestedGeneratedFPS=1815.0 generatedSubmitFPS=0.0 totalSubmitFPS=58.3 displayed=unavailable supportedDisplayMax=120.0Hz ingress=17.14ms hook=0.68ms maxHook=6.01ms prepare=0.00ms pace=0.34ms swap1=0.29ms drawExtra=0.00ms swapsExtra=0.00ms x16 tracked=1 offscreen=0
+11-30 02:31:55.548 18226 18563 I VirtualFrameGenTiming: api=GLES backend=IN_GAME sourceHookFPS=57.6 requestedTotalOutputFPS=1936.0 requestedGeneratedFPS=1815.0 generatedSubmitFPS=0.0 totalSubmitFPS=57.6 displayed=unavailable supportedDisplayMax=120.0Hz ingress=17.38ms hook=1.31ms maxHook=25.03ms prepare=0.00ms pace=1.00ms swap1=0.27ms drawExtra=0.00ms swapsExtra=0.00ms x16 tracked=1 offscreen=0
+11-30 02:31:56.052 18226 18563 I VirtualFrameGenTiming: api=GLES backend=IN_GAME sourceHookFPS=61.4 requestedTotalOutputFPS=1936.0 requestedGeneratedFPS=1815.0 generatedSubmitFPS=0.0 totalSubmitFPS=61.4 displayed=unavailable supportedDisplayMax=120.0Hz ingress=16.27ms hook=0.27ms maxHook=3.24ms prepare=0.00ms pace=0.00ms swap1=0.23ms drawExtra=0.00ms swapsExtra=0.00ms x16 tracked=1 offscreen=0
+11-30 02:31:56.449 18226 18563 I VirtualFrameGen: Adaptive backend baseline 59.1 source FPS; testing in-game x16
+11-30 02:31:56.469 18226 18563 I VirtualFrameGen: OpenGL x16 frame blending active 1920x873 flow=60x28
+11-30 02:31:56.563 18226 18563 I VirtualFrameGenTiming: api=GLES backend=IN_GAME sourceHookFPS=56.8 requestedTotalOutputFPS=1936.0 requestedGeneratedFPS=1815.0 generatedSubmitFPS=147.0 totalSubmitFPS=203.8 displayed=unavailable supportedDisplayMax=120.0Hz ingress=17.12ms hook=3.16ms maxHook=23.02ms prepare=0.23ms pace=0.00ms swap1=0.25ms drawExtra=0.30ms swapsExtra=2.36ms x16 tracked=1 offscreen=0
+11-30 02:31:57.078 18226 18563 I VirtualFrameGenTiming: api=GLES backend=IN_GAME sourceHookFPS=29.1 requestedTotalOutputFPS=1936.0 requestedGeneratedFPS=1815.0 generatedSubmitFPS=437.0 totalSubmitFPS=466.1 displayed=unavailable supportedDisplayMax=120.0Hz ingress=33.54ms hook=18.70ms maxHook=26.64ms prepare=0.13ms pace=0.00ms swap1=0.69ms drawExtra=2.78ms swapsExtra=14.99ms x16 tracked=1 offscreen=0
+11-30 02:31:57.464 18226 18563 W VirtualFrameGen: backend transition IN_GAME->DIRECT_DISPLAY: source 59.1 -> 42.4 FPS with x16; generation remains enabled
+11-30 02:31:57.472 18226 19637 I VirtualFrameGenDirect: GLES independent worker ready 1920x873 output=ASurfaceControl ring=4 refresh=120.0Hz
+11-30 02:31:58.500 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=62.2 capturedFPS=61.2 generatedGpuSubmitFPS=902.7 requestedTotalFPS=994.5 submittedFPS=94.7 surfacePresentedFPS=91.8 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=855 droppedOutputBuffer=26 queue=0 x16
+11-30 02:31:59.514 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=58.2 capturedFPS=58.2 generatedGpuSubmitFPS=872.4 requestedTotalFPS=930.6 submittedFPS=97.6 surfacePresentedFPS=100.5 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=1679 droppedOutputBuffer=47 queue=0 x16
+11-30 02:32:00.533 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=56.0 capturedFPS=56.0 generatedGpuSubmitFPS=824.8 requestedTotalFPS=895.5 submittedFPS=83.5 surfacePresentedFPS=80.5 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=2448 droppedOutputBuffer=89 queue=1 x16
+11-30 02:32:01.549 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=57.1 capturedFPS=57.1 generatedGpuSubmitFPS=841.6 requestedTotalFPS=913.5 submittedFPS=84.7 surfacePresentedFPS=87.6 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=3247 droppedOutputBuffer=116 queue=2 x16
+11-30 02:32:02.557 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=58.5 capturedFPS=58.5 generatedGpuSubmitFPS=907.5 requestedTotalFPS=936.2 submittedFPS=74.4 surfacePresentedFPS=71.4 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=4114 droppedOutputBuffer=150 queue=0 x16
+11-30 02:32:03.563 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=57.7 capturedFPS=57.7 generatedGpuSubmitFPS=835.1 requestedTotalFPS=922.6 submittedFPS=90.5 surfacePresentedFPS=93.5 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=4884 droppedOutputBuffer=185 queue=2 x16
+11-30 02:32:04.564 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=36.0 capturedFPS=36.0 generatedGpuSubmitFPS=569.4 requestedTotalFPS=575.4 submittedFPS=43.0 surfacePresentedFPS=43.0 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=5411 droppedOutputBuffer=223 queue=0 x16
+11-30 02:32:05.577 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=61.2 capturedFPS=61.2 generatedGpuSubmitFPS=918.4 requestedTotalFPS=979.6 submittedFPS=87.9 surfacePresentedFPS=84.9 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=6281 droppedOutputBuffer=256 queue=0 x16
+11-30 02:32:06.580 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=59.8 capturedFPS=59.8 generatedGpuSubmitFPS=896.8 requestedTotalFPS=956.6 submittedFPS=100.6 surfacePresentedFPS=102.6 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=7122 droppedOutputBuffer=274 queue=0 x16
+11-30 02:32:07.592 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.3 capturedFPS=60.3 generatedGpuSubmitFPS=904.0 requestedTotalFPS=964.3 submittedFPS=106.7 surfacePresentedFPS=105.7 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=7976 droppedOutputBuffer=288 queue=0 x16
+11-30 02:32:08.602 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.4 capturedFPS=60.4 generatedGpuSubmitFPS=906.0 requestedTotalFPS=966.4 submittedFPS=100.0 surfacePresentedFPS=100.0 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=8831 droppedOutputBuffer=308 queue=0 x16
+11-30 02:32:09.610 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.5 capturedFPS=60.5 generatedGpuSubmitFPS=907.9 requestedTotalFPS=968.4 submittedFPS=93.3 surfacePresentedFPS=94.3 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=9686 droppedOutputBuffer=335 queue=0 x16
+11-30 02:32:10.625 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.1 capturedFPS=60.1 generatedGpuSubmitFPS=901.4 requestedTotalFPS=961.5 submittedFPS=91.6 surfacePresentedFPS=90.6 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=10540 droppedOutputBuffer=364 queue=0 x16
+11-30 02:32:11.636 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.3 capturedFPS=60.3 generatedGpuSubmitFPS=905.2 requestedTotalFPS=965.5 submittedFPS=95.0 surfacePresentedFPS=95.0 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=11394 droppedOutputBuffer=390 queue=0 x16
+11-30 02:32:12.643 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.6 capturedFPS=60.6 generatedGpuSubmitFPS=908.8 requestedTotalFPS=969.4 submittedFPS=94.4 surfacePresentedFPS=94.4 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=12250 droppedOutputBuffer=415 queue=0 x16
+11-30 02:32:13.656 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.2 capturedFPS=60.2 generatedGpuSubmitFPS=903.6 requestedTotalFPS=963.8 submittedFPS=106.7 surfacePresentedFPS=107.6 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=13105 droppedOutputBuffer=428 queue=0 x16
+11-30 02:32:14.672 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=61.0 capturedFPS=61.0 generatedGpuSubmitFPS=900.5 requestedTotalFPS=976.3 submittedFPS=98.4 surfacePresentedFPS=96.5 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=13958 droppedOutputBuffer=451 queue=1 x16
+11-30 02:32:15.679 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=59.6 capturedFPS=59.6 generatedGpuSubmitFPS=908.5 requestedTotalFPS=953.2 submittedFPS=91.3 surfacePresentedFPS=93.3 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=14814 droppedOutputBuffer=479 queue=0 x16
+11-30 02:32:16.688 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.4 capturedFPS=60.4 generatedGpuSubmitFPS=906.6 requestedTotalFPS=967.1 submittedFPS=86.2 surfacePresentedFPS=85.2 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=15669 droppedOutputBuffer=513 queue=0 x16
+11-30 02:32:17.705 18226 19637 I VirtualFrameGenDirect: api=GLES mode=DIRECT_ACTIVE sourceHookFPS=60.0 capturedFPS=60.0 generatedGpuSubmitFPS=900.0 requestedTotalFPS=960.0 submittedFPS=95.4 surfacePresentedFPS=95.4 physicalRefresh=120.0Hz droppedCapture=0 droppedDeadline=16522 droppedOutputBuffer=539 queue=0 x16

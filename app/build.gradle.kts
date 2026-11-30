@@ -22,9 +22,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Virtual guests share this process. A debuggable host enables ART CheckJNI
+            // for release games and can abort on JNI calls they normally make successfully.
+            isDebuggable = false
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {
@@ -33,6 +39,12 @@ android {
     }
     buildFeatures {
         compose = true
+        aidl = true
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
     sourceSets["androidTest"].jniLibs.srcDir("build/virtual-blur-test-jni")
 }
@@ -53,6 +65,8 @@ dependencies {
     implementation(libs.libsu.core)
     implementation(libs.libsu.service)
     implementation(libs.libsu.nio)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

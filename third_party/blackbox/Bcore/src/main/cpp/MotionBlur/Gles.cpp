@@ -3,15 +3,27 @@
 #include "shaders.h"
 #include "../Utils/VirtualScreen.h"
 #include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
+#include <EGL/eglext.h>
 #include <jni.h>
 #include <android/log.h>
+#include <android/hardware_buffer.h>
+#include <android/native_window.h>
+#include <android/surface_control.h>
 #include <atomic>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <dlfcn.h>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <poll.h>
+#include <thread>
 #include <time.h>
+#include <unistd.h>
 
 namespace virtual_blur {
 namespace {
@@ -170,9 +182,11 @@ std::atomic<bool> frameGenBlending{true};
 std::atomic<unsigned> frameGenGeneration{0};
 struct FrameGenState {
     EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},programs[3]{},vao=0,fbo=0;
+    GLuint offscreen=0;
     unsigned write=0,version=0; uint64_t last=0; bool history=false,failed=false,announced=false,flowReady=false;
-    FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+7)/8),flowHeight((h+7)/8){}
-    void release(){glDeleteTextures(2,frames);glDeleteTextures(2,flow);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
+    // Motion is estimated on a coarse grid; resolved frames retain full surface resolution.
+    FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+31)/32),flowHeight((h+31)/32){}
+    void release(){glDeleteTextures(2,frames);glDeleteTextures(2,flow);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
 };
 std::map<Key,std::unique_ptr<FrameGenState>> frameGenStates;
 std::multimap<EGLContext,std::unique_ptr<FrameGenState>> retiredFrameGen;
@@ -183,7 +197,7 @@ bool allocateFrameGenTexture(GLuint name,int w,int h){
     return glGetError()==GL_NO_ERROR;
 }
 bool initializeFrameGen(FrameGenState& s){
-    constexpr const char* fragment="#version 300 es\nprecision highp float;uniform sampler2D previousFrame,currentFrame;uniform float fgMix;in vec2 uv;out vec4 color;void main(){color=mix(texture(previousFrame,uv),texture(currentFrame,uv),fgMix);}";
+    constexpr const char* fragment="#version 300 es\nprecision highp float;uniform sampler2D previousFrame,currentFrame;uniform float fgMix;in vec2 uv;out vec4 color;void main(){color=vec4(mix(texture(previousFrame,uv),texture(currentFrame,uv),fgMix).rgb,1.0);}";
     const char* sources[]={fragment,frameGenMotionFragment,frameGenResolveFragment};
     for(int i=0;i<3;++i){s.programs[i]=program(sources[i]);if(!s.programs[i])return false;}
     glUseProgram(s.programs[2]);
@@ -194,7 +208,7 @@ bool initializeFrameGen(FrameGenState& s){
     for(auto image:s.flow)if(!allocateFrameGenTexture(image,s.flowWidth,s.flowHeight))return false;
     return true;
 }
-void drawFrameGen(FrameGenState& s,float phase,bool blending){
+void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
     glBindVertexArray(s.vao);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,s.frames[1-s.write]);glBindSampler(0,0);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s.frames[s.write]);glBindSampler(1,0);
@@ -209,7 +223,9 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending){
         }
         s.flowReady=true;
     }
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);glViewport(0,0,s.width,s.height);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target?s.fbo:0);
+    if(target)glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
+    glViewport(0,0,s.width,s.height);
     if(blending){
         glUseProgram(s.programs[0]);glUniform1f(glGetUniformLocation(s.programs[0],"fgMix"),phase);
     }else{
@@ -221,6 +237,471 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending){
     glDrawArrays(GL_TRIANGLES,0,3);
 }
 }
+namespace {
+struct SurfaceControlApi {
+    void* library=nullptr;
+    ASurfaceControl* (*createFromWindow)(ANativeWindow*,const char*)=nullptr;
+    void (*releaseControl)(ASurfaceControl*)=nullptr;
+    ASurfaceTransaction* (*transactionCreate)()=nullptr;
+    void (*transactionDelete)(ASurfaceTransaction*)=nullptr;
+    void (*transactionApply)(ASurfaceTransaction*)=nullptr;
+    void (*setVisibility)(ASurfaceTransaction*,ASurfaceControl*,ASurfaceTransactionVisibility)=nullptr;
+    void (*setZOrder)(ASurfaceTransaction*,ASurfaceControl*,int32_t)=nullptr;
+    void (*setBuffer)(ASurfaceTransaction*,ASurfaceControl*,AHardwareBuffer*,int)=nullptr;
+    void (*setBufferWithRelease)(ASurfaceTransaction*,ASurfaceControl*,AHardwareBuffer*,int,void*,ASurfaceTransaction_OnBufferRelease)=nullptr;
+    void (*setDesiredPresentTime)(ASurfaceTransaction*,int64_t)=nullptr;
+    void (*setOnComplete)(ASurfaceTransaction*,void*,ASurfaceTransaction_OnComplete)=nullptr;
+    int (*getPresentFence)(ASurfaceTransactionStats*)=nullptr;
+    int (*getPreviousReleaseFence)(ASurfaceTransactionStats*,ASurfaceControl*)=nullptr;
+    int (*allocateBuffer)(const AHardwareBuffer_Desc*,AHardwareBuffer**)=nullptr;
+    void (*releaseBuffer)(AHardwareBuffer*)=nullptr;
+    int (*isBufferSupported)(const AHardwareBuffer_Desc*)=nullptr;
+    bool ready=false;
+    bool load(){
+        library=dlopen("libandroid.so",RTLD_NOW|RTLD_LOCAL);
+        if(!library){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","dlopen(libandroid.so) failed: %s",dlerror());return false;}
+#define LOAD(member,symbol) member=reinterpret_cast<decltype(member)>(dlsym(library,symbol));
+        LOAD(createFromWindow,"ASurfaceControl_createFromWindow")
+        LOAD(releaseControl,"ASurfaceControl_release")
+        LOAD(transactionCreate,"ASurfaceTransaction_create")
+        LOAD(transactionDelete,"ASurfaceTransaction_delete")
+        LOAD(transactionApply,"ASurfaceTransaction_apply")
+        LOAD(setVisibility,"ASurfaceTransaction_setVisibility")
+        LOAD(setZOrder,"ASurfaceTransaction_setZOrder")
+        LOAD(setBuffer,"ASurfaceTransaction_setBuffer")
+        LOAD(setBufferWithRelease,"ASurfaceTransaction_setBufferWithRelease")
+        LOAD(setDesiredPresentTime,"ASurfaceTransaction_setDesiredPresentTime")
+        LOAD(setOnComplete,"ASurfaceTransaction_setOnComplete")
+        LOAD(getPresentFence,"ASurfaceTransactionStats_getPresentFenceFd")
+        LOAD(getPreviousReleaseFence,"ASurfaceTransactionStats_getPreviousReleaseFenceFd")
+        LOAD(allocateBuffer,"AHardwareBuffer_allocate")
+        LOAD(releaseBuffer,"AHardwareBuffer_release")
+        LOAD(isBufferSupported,"AHardwareBuffer_isSupported")
+#undef LOAD
+        ready=createFromWindow&&releaseControl&&transactionCreate&&transactionDelete&&transactionApply&&
+            setVisibility&&setZOrder&&setBuffer&&setOnComplete&&getPresentFence&&
+            getPreviousReleaseFence&&allocateBuffer&&releaseBuffer&&isBufferSupported;
+        if(!ready){
+            __android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect",
+                "SurfaceControl API unavailable: create=%d release=%d txCreate=%d txDelete=%d txApply=%d visibility=%d z=%d setBuffer=%d complete=%d presentFence=%d releaseFence=%d ahbAlloc=%d ahbRelease=%d ahbSupported=%d",
+                createFromWindow!=nullptr,releaseControl!=nullptr,transactionCreate!=nullptr,transactionDelete!=nullptr,
+                transactionApply!=nullptr,setVisibility!=nullptr,setZOrder!=nullptr,setBuffer!=nullptr,setOnComplete!=nullptr,
+                getPresentFence!=nullptr,getPreviousReleaseFence!=nullptr,allocateBuffer!=nullptr,releaseBuffer!=nullptr,
+                isBufferSupported!=nullptr);
+        }
+        return ready;
+    }
+};
+SurfaceControlApi surfaceControlApi;
+std::once_flag surfaceControlApiOnce;
+bool loadSurfaceControlApi(){std::call_once(surfaceControlApiOnce,[]{surfaceControlApi.load();});return surfaceControlApi.ready;}
+using CreateImage = PFNEGLCREATEIMAGEKHRPROC;
+using DestroyImage = PFNEGLDESTROYIMAGEKHRPROC;
+using CreateSync = PFNEGLCREATESYNCKHRPROC;
+using DestroySync = PFNEGLDESTROYSYNCKHRPROC;
+using ClientWaitSync = PFNEGLCLIENTWAITSYNCKHRPROC;
+using DupNativeFence = PFNEGLDUPNATIVEFENCEFDANDROIDPROC;
+using GetNativeClientBuffer = PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC;
+using ImageTargetTexture = PFNGLEGLIMAGETARGETTEXTURE2DOESPROC;
+struct DirectCaptureSlot { GLuint texture=0; bool busy=false; EGLSyncKHR fence=EGL_NO_SYNC_KHR; uint64_t timestamp=0; };
+struct DirectOutputSlot { AHardwareBuffer* buffer=nullptr; EGLImageKHR image=EGL_NO_IMAGE_KHR; GLuint texture=0; bool busy=false,releaseNotified=false; int releaseFence=-1; };
+struct DirectReleaseContext { std::weak_ptr<DirectFrameGen> pipeline; size_t slot=0; };
+struct DirectCompleteContext { std::weak_ptr<DirectFrameGen> pipeline; int previousSlot=-1; };
+}
+
+class DirectFrameGen : public std::enable_shared_from_this<DirectFrameGen> {
+public:
+    DirectFrameGen(EGLDisplay display,EGLConfig config,EGLContext parent,ANativeWindow* window,int width,int height,float displayHz)
+        :display_(display),config_(config),parent_(parent),window_(window),width_(width),height_(height),
+         displayPeriodNs_(displayHz>0.f?int64_t(1000000000.0/double(displayHz)):0){
+        ANativeWindow_acquire(window_);
+    }
+    ~DirectFrameGen(){
+        if(control_)surfaceControlApi.releaseControl(control_);
+        if(window_)ANativeWindow_release(window_);
+    }
+    void start(){
+        auto self=shared_from_this();
+        std::thread([self]{self->run();}).detach();
+    }
+    void stop(){
+        stopping_.store(true);
+        queueCv_.notify_all();
+    }
+    bool ready()const{return ready_.load();}
+    bool active()const{return active_.load();}
+    bool failed()const{return failed_.load();}
+    bool capture(EGLDisplay display,EGLSurface surface){
+        sourceObserved_.fetch_add(1);
+        if(!ready()||failed()||stopping_.load())return false;
+        EGLint surfaceWidth=0,surfaceHeight=0;
+        if(!eglQuerySurface(display,surface,EGL_WIDTH,&surfaceWidth)||!eglQuerySurface(display,surface,EGL_HEIGHT,&surfaceHeight)||
+           surfaceWidth!=width_||surfaceHeight!=height_){setFailure("EGL surface dimensions changed; direct resources must be recreated");return false;}
+        EGLSyncKHR fence=EGL_NO_SYNC_KHR;int slotIndex=-1;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            for(size_t i=0;i<captureSlots_.size();++i)if(!captureSlots_[i].busy){
+                captureSlots_[i].busy=true;slotIndex=int(i);break;
+            }
+        }
+        if(slotIndex<0){droppedCapture_.fetch_add(1);return false;}
+        auto& slot=captureSlots_[size_t(slotIndex)];
+        GLint activeTexture=GL_TEXTURE0,texture=0,readFramebuffer=0,readBuffer=GL_BACK;
+        glGetIntegerv(GL_ACTIVE_TEXTURE,&activeTexture);glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&texture);glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&readFramebuffer);
+        glGetIntegerv(GL_READ_BUFFER,&readBuffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,0);glReadBuffer(GL_BACK);glBindTexture(GL_TEXTURE_2D,slot.texture);
+        glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,width_,height_);
+        glBindTexture(GL_TEXTURE_2D,GLuint(texture));glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(readFramebuffer));
+        glReadBuffer(GLenum(readBuffer));glActiveTexture(GLenum(activeTexture));
+        fence=createSync_(display,EGL_SYNC_FENCE_KHR,nullptr);
+        if(fence==EGL_NO_SYNC_KHR){std::lock_guard<std::mutex> lock(mutex_);slot.busy=false;setFailure("capture EGL fence creation failed");return false;}
+        glFlush();
+        const uint64_t timestamp=nowNs();
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            slot.fence=fence;slot.timestamp=timestamp;captureQueue_.push_back(size_t(slotIndex));
+        }
+        sourceCaptured_.fetch_add(1);queueCv_.notify_one();
+        return true;
+    }
+    void markReleased(size_t index,int fence){
+        std::lock_guard<std::mutex> lock(mutex_);
+        if(index>=outputSlots_.size()){if(fence>=0)close(fence);return;}
+        auto& slot=outputSlots_[index];slot.releaseNotified=true;slot.releaseFence=fence;
+        if(fence<0){slot.busy=false;slot.releaseNotified=false;}
+        queueCv_.notify_one();
+    }
+    void markPresented(){surfacePresented_.fetch_add(1);}
+    void markPreviousReleased(int index,int fence){if(index>=0)markReleased(size_t(index),fence);else if(fence>=0)close(fence);}
+private:
+    EGLDisplay display_;EGLConfig config_;EGLContext parent_;ANativeWindow* window_;int width_,height_;
+    int64_t displayPeriodNs_=0,nextDisplayDeadline_=0;
+    ASurfaceControl* control_=nullptr;EGLContext workerContext_=EGL_NO_CONTEXT;EGLSurface workerSurface_=EGL_NO_SURFACE;
+    CreateImage createImage_=nullptr;DestroyImage destroyImage_=nullptr;CreateSync createSync_=nullptr;
+    DestroySync destroySync_=nullptr;ClientWaitSync clientWaitSync_=nullptr;DupNativeFence dupNativeFence_=nullptr;
+    GetNativeClientBuffer getNativeClientBuffer_=nullptr;ImageTargetTexture imageTargetTexture_=nullptr;
+    std::array<DirectCaptureSlot,3> captureSlots_{};std::array<DirectOutputSlot,4> outputSlots_{};
+    std::deque<size_t> captureQueue_;std::mutex mutex_;std::condition_variable queueCv_;
+    std::atomic<bool> ready_{false},active_{false},failed_{false},stopping_{false};
+    bool displayedMetricRegistered_=false;
+    std::unique_ptr<FrameGenState> generator_;GLuint readFbo_=0;uint64_t previousTimestamp_=0,lastMetricNs_=0;
+    std::atomic<uint64_t> sourceObserved_{0},sourceCaptured_{0},generatedCommands_{0},generatedSubmitted_{0},submitted_{0},surfacePresented_{0};
+    std::atomic<uint64_t> droppedCapture_{0},droppedDeadline_{0},droppedOutputRing_{0},repeatedSlots_{0};
+    uint64_t lastSourceCount_=0,lastCapturedCount_=0,lastGeneratedCount_=0,lastGeneratedSubmittedCount_=0,lastSubmittedCount_=0,lastPresentedCount_=0;
+    bool surfaceVisible_=false;bool initialEndpointQueued_=false;int lastOutputSlot_=-1;
+
+    void setFailure(const char* reason){
+        if(!failed_.exchange(true))__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","backend failed: %s",reason);
+        ready_=false;queueCv_.notify_all();
+    }
+    template<class T>T eglProc(const char* name){return reinterpret_cast<T>(eglGetProcAddress(name));}
+    bool loadEgl(){
+        createImage_=eglProc<CreateImage>("eglCreateImageKHR");destroyImage_=eglProc<DestroyImage>("eglDestroyImageKHR");
+        createSync_=eglProc<CreateSync>("eglCreateSyncKHR");destroySync_=eglProc<DestroySync>("eglDestroySyncKHR");
+        clientWaitSync_=eglProc<ClientWaitSync>("eglClientWaitSyncKHR");dupNativeFence_=eglProc<DupNativeFence>("eglDupNativeFenceFDANDROID");
+        getNativeClientBuffer_=eglProc<GetNativeClientBuffer>("eglGetNativeClientBufferANDROID");
+        imageTargetTexture_=eglProc<ImageTargetTexture>("glEGLImageTargetTexture2DOES");
+        const bool okay=createImage_&&destroyImage_&&createSync_&&destroySync_&&clientWaitSync_&&dupNativeFence_&&getNativeClientBuffer_&&imageTargetTexture_;
+        if(!okay)__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect",
+            "EGL sharing/sync unavailable: createImage=%d destroyImage=%d createSync=%d destroySync=%d wait=%d nativeFenceExport=%d nativeBuffer=%d imageTarget=%d extensions=%s",
+            createImage_!=nullptr,destroyImage_!=nullptr,createSync_!=nullptr,destroySync_!=nullptr,
+            clientWaitSync_!=nullptr,dupNativeFence_!=nullptr,getNativeClientBuffer_!=nullptr,imageTargetTexture_!=nullptr,
+            eglQueryString(display_,EGL_EXTENSIONS)?eglQueryString(display_,EGL_EXTENSIONS):"<none>");
+        return okay;
+    }
+    EGLConfig workerConfig(){
+        EGLint configId=0;if(!eglQueryContext(display_,parent_,EGL_CONFIG_ID,&configId))return config_;
+        EGLint count=0;eglGetConfigs(display_,nullptr,0,&count);if(count<=0)return config_;
+        std::vector<EGLConfig> configs(static_cast<size_t>(count),EGL_NO_CONFIG_KHR);eglGetConfigs(display_,configs.data(),count,&count);
+        EGLConfig fallback=config_;
+        for(EGLint i=0;i<count;++i){EGLint id=0,surfaces=0,renderable=0;
+            eglGetConfigAttrib(display_,configs[size_t(i)],EGL_CONFIG_ID,&id);
+            eglGetConfigAttrib(display_,configs[size_t(i)],EGL_SURFACE_TYPE,&surfaces);
+            eglGetConfigAttrib(display_,configs[size_t(i)],EGL_RENDERABLE_TYPE,&renderable);
+            if(id==configId&&(surfaces&EGL_PBUFFER_BIT))return configs[size_t(i)];
+            if((surfaces&EGL_PBUFFER_BIT)&&(renderable&EGL_OPENGL_ES3_BIT_KHR))fallback=configs[size_t(i)];
+        }
+        return fallback;
+    }
+    bool makeWorkerCurrent(){
+        EGLConfig cfg=workerConfig();
+        const EGLint contextAttrs[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+        workerContext_=eglCreateContext(display_,cfg,parent_,contextAttrs);
+        if(workerContext_==EGL_NO_CONTEXT){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","eglCreateContext(shared) failed EGL error=0x%x",eglGetError());return false;}
+        const EGLint pbufferAttrs[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
+        workerSurface_=eglCreatePbufferSurface(display_,cfg,pbufferAttrs);
+        if(workerSurface_==EGL_NO_SURFACE){
+            const char* ext=eglQueryString(display_,EGL_EXTENSIONS);
+            if(!ext||!strstr(ext,"EGL_KHR_surfaceless_context")){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","eglCreatePbufferSurface failed EGL error=0x%x; no surfaceless context extension",eglGetError());return false;}
+        }
+        if(eglMakeCurrent(display_,workerSurface_,workerSurface_,workerContext_)!=EGL_TRUE){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","eglMakeCurrent(worker) failed EGL error=0x%x",eglGetError());return false;}
+        return true;
+    }
+    bool createLayer(){
+        if(!loadSurfaceControlApi())return false;
+        if(!loadEgl())return false;
+        control_=surfaceControlApi.createFromWindow(window_,"RootGameTurbo.FrameGeneration");
+        if(!control_){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","ASurfaceControl_createFromWindow failed");return false;}
+        ASurfaceTransaction* tx=surfaceControlApi.transactionCreate();if(!tx){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","ASurfaceTransaction_create failed");return false;}
+        surfaceControlApi.setVisibility(tx,control_,ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+        surfaceControlApi.setZOrder(tx,control_,1);surfaceControlApi.transactionApply(tx);surfaceControlApi.transactionDelete(tx);
+        return true;
+    }
+    bool createBuffers(){
+        AHardwareBuffer_Desc desc{};desc.width=uint32_t(width_);desc.height=uint32_t(height_);desc.layers=1;
+        desc.format=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+        desc.usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE|AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+        // AHardwareBuffer_isSupported returns 1 for a supported allocation and 0 otherwise.
+        // Some devices cannot scan out this usage combination, so retain the GPU sampled/color
+        // usage required by EGL and SurfaceControl while retrying without the optional overlay bit.
+        if(surfaceControlApi.isBufferSupported(&desc)==0){
+            desc.usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
+            if(surfaceControlApi.isBufferSupported(&desc)==0){
+                __android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","AHardwareBuffer format unsupported: %ux%u format=%u usage=0x%llx",
+                    desc.width,desc.height,desc.format,static_cast<unsigned long long>(desc.usage));
+                return false;
+            }
+        }
+        for(auto& slot:captureSlots_){
+            glGenTextures(1,&slot.texture);if(!slot.texture||!allocateFrameGenTexture(slot.texture,width_,height_))return false;
+        }
+        for(auto& slot:outputSlots_){
+            int32_t allocation=surfaceControlApi.allocateBuffer(&desc,&slot.buffer);
+            if(allocation!=0||!slot.buffer){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","AHardwareBuffer_allocate failed status=%d slot=%zu",allocation,size_t(&slot-&outputSlots_[0]));return false;}
+            EGLClientBuffer client=getNativeClientBuffer_(slot.buffer);if(!client){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","eglGetNativeClientBufferANDROID returned null");return false;}
+            const EGLint attrs[]={EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
+            slot.image=createImage_(display_,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,client,attrs);
+            if(slot.image==EGL_NO_IMAGE_KHR){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","eglCreateImageKHR(AHardwareBuffer) failed EGL error=0x%x",eglGetError());return false;}
+            glGenTextures(1,&slot.texture);glBindTexture(GL_TEXTURE_2D,slot.texture);imageTargetTexture_(GL_TEXTURE_2D,slot.image);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            GLenum error=glGetError();if(error!=GL_NO_ERROR){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","glEGLImageTargetTexture2DOES failed GL error=0x%x",error);return false;}
+        }
+        glGenFramebuffers(1,&readFbo_);
+        generator_=std::make_unique<FrameGenState>(workerContext_,width_,height_);
+        if(!initializeFrameGen(*generator_)){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","FrameGenState GLES resources/shaders failed GL error=0x%x",glGetError());return false;}
+        if(!generator_->offscreen){glGenTextures(1,&generator_->offscreen);if(!allocateFrameGenTexture(generator_->offscreen,width_,height_))return false;}
+        return true;
+    }
+    bool waitGpu(EGLSyncKHR fence){
+        for(;;){
+            EGLint result=clientWaitSync_(display_,fence,0,EGLTimeKHR(5000000));
+            if(result==EGL_CONDITION_SATISFIED_KHR)return true;
+            if(result==EGL_TIMEOUT_EXPIRED_KHR){if(stopping_.load())return false;continue;}
+            return false;
+        }
+    }
+    bool copyTexture(GLuint source,GLuint target){
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,readFbo_);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,source,0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,generator_->fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
+        if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE||
+           glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)return false;
+        glBlitFramebuffer(0,0,width_,height_,0,0,width_,height_,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        return glGetError()==GL_NO_ERROR;
+    }
+    bool copyToOutput(GLuint source,GLuint target){
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,readFbo_);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,source,0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,generator_->fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
+        if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE||
+           glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)return false;
+        // GLES texture/FBO coordinates start at the lower-left, while an Android
+        // HardwareBuffer consumed by SurfaceFlinger is interpreted from the top-left.
+        // Flip only at the independent display handoff; interpolation history remains
+        // in GLES coordinates and the in-game path is left unchanged.
+        glBlitFramebuffer(0,height_,width_,0,0,0,width_,height_,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        return glGetError()==GL_NO_ERROR;
+    }
+    void pollOutputFences(){
+        std::lock_guard<std::mutex> lock(mutex_);
+        for(auto& slot:outputSlots_)if(slot.busy&&slot.releaseNotified&&slot.releaseFence>=0){
+            pollfd pfd{slot.releaseFence,POLLIN,0};int result=poll(&pfd,1,0);
+            if(result>0&&(pfd.revents&(POLLIN|POLLHUP|POLLERR))){close(slot.releaseFence);slot.releaseFence=-1;slot.releaseNotified=false;slot.busy=false;}
+        }
+    }
+    int acquireOutput(){
+        pollOutputFences();std::lock_guard<std::mutex> lock(mutex_);
+        for(size_t i=0;i<outputSlots_.size();++i)if(!outputSlots_[i].busy){outputSlots_[i].busy=true;outputSlots_[i].releaseNotified=false;return int(i);}
+        droppedOutputRing_.fetch_add(1);return -1;
+    }
+    void onComplete(void* opaque,ASurfaceTransactionStats* stats){
+        std::unique_ptr<DirectCompleteContext> context(static_cast<DirectCompleteContext*>(opaque));
+        auto self=context->pipeline.lock();if(!self)return;
+        int presentFence=surfaceControlApi.getPresentFence(stats);if(presentFence>=0)close(presentFence);
+        self->markPresented();
+        if(context->previousSlot>=0){
+            int release=surfaceControlApi.getPreviousReleaseFence(stats,self->control_);
+            self->markPreviousReleased(context->previousSlot,release);
+        }
+    }
+    static void transactionComplete(void* opaque,ASurfaceTransactionStats* stats){
+        auto* context=static_cast<DirectCompleteContext*>(opaque);
+        if(auto self=context->pipeline.lock())self->onComplete(context,stats);else delete context;
+    }
+    static void bufferReleased(void* opaque,int releaseFence){
+        std::unique_ptr<DirectReleaseContext> context(static_cast<DirectReleaseContext*>(opaque));
+        if(auto self=context->pipeline.lock())self->markReleased(context->slot,releaseFence);else if(releaseFence>=0)close(releaseFence);
+    }
+    bool publish(GLuint source,uint64_t desiredNs,bool generatedCandidate=false){
+        const int slotIndex=acquireOutput();if(slotIndex<0)return false;
+        auto& slot=outputSlots_[size_t(slotIndex)];
+        if(!copyToOutput(source,slot.texture)){std::lock_guard<std::mutex> lock(mutex_);slot.busy=false;setFailure("output image copy failed");return false;}
+        const EGLint nativeFenceAttrs[]={EGL_SYNC_NATIVE_FENCE_FD_ANDROID,EGL_NO_NATIVE_FENCE_FD_ANDROID,EGL_NONE};
+        EGLSyncKHR fence=createSync_(display_,EGL_SYNC_NATIVE_FENCE_ANDROID,nativeFenceAttrs);
+        if(fence==EGL_NO_SYNC_KHR){std::lock_guard<std::mutex> lock(mutex_);slot.busy=false;setFailure("native output fence creation failed");return false;}
+        glFlush();int acquire=dupNativeFence_(display_,fence);destroySync_(display_,fence);
+        if(acquire<0){std::lock_guard<std::mutex> lock(mutex_);slot.busy=false;setFailure("native output fence export failed");return false;}
+        ASurfaceTransaction* tx=surfaceControlApi.transactionCreate();if(!tx){close(acquire);std::lock_guard<std::mutex> lock(mutex_);slot.busy=false;setFailure("SurfaceControl transaction allocation failed");return false;}
+        auto* complete=new(std::nothrow) DirectCompleteContext{weak_from_this(),surfaceControlApi.setBufferWithRelease?-1:lastOutputSlot_};
+        auto* release=surfaceControlApi.setBufferWithRelease
+            ? new(std::nothrow) DirectReleaseContext{weak_from_this(),size_t(slotIndex)} : nullptr;
+        if(!complete||(surfaceControlApi.setBufferWithRelease&&!release)){
+            delete complete;delete release;surfaceControlApi.transactionDelete(tx);close(acquire);
+            std::lock_guard<std::mutex> lock(mutex_);slot.busy=false;setFailure("transaction callback allocation failed");return false;
+        }
+        if(surfaceControlApi.setBufferWithRelease){
+            surfaceControlApi.setBufferWithRelease(tx,control_,slot.buffer,acquire,release,&DirectFrameGen::bufferReleased);
+        }else{
+            surfaceControlApi.setBuffer(tx,control_,slot.buffer,acquire);
+        }
+        if(surfaceControlApi.setDesiredPresentTime)surfaceControlApi.setDesiredPresentTime(tx,int64_t(desiredNs));
+        if(!surfaceVisible_)surfaceControlApi.setVisibility(tx,control_,ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+        if(!surfaceControlApi.setBufferWithRelease)lastOutputSlot_=slotIndex;
+        surfaceControlApi.setOnComplete(tx,complete,&DirectFrameGen::transactionComplete);
+        surfaceControlApi.transactionApply(tx);surfaceControlApi.transactionDelete(tx);
+        surfaceVisible_=true;active_=true;submitted_.fetch_add(1);
+        if(generatedCandidate)generatedSubmitted_.fetch_add(1);
+        return true;
+    }
+    bool candidate(uint64_t timestamp,bool generatedCandidate=false){
+        const int64_t period=displayPeriodNs_;
+        if(period<=0){if(!publish(generator_->offscreen,timestamp,generatedCandidate)){return false;}return true;}
+        if(nextDisplayDeadline_==0)nextDisplayDeadline_=int64_t(timestamp);
+        const int64_t now=int64_t(nowNs());
+        if(int64_t(timestamp)+period/2<nextDisplayDeadline_){droppedDeadline_.fetch_add(1);return false;}
+        if(int64_t(timestamp)<now-period/2){droppedDeadline_.fetch_add(1);while(nextDisplayDeadline_<=now)nextDisplayDeadline_+=period;return false;}
+        uint64_t deadline=uint64_t(nextDisplayDeadline_);
+        nextDisplayDeadline_+=period;
+        while(nextDisplayDeadline_<=now)nextDisplayDeadline_+=period;
+        if(!publish(generator_->offscreen,deadline,generatedCandidate)){return false;}
+        return true;
+    }
+    void processFrame(size_t index){
+        auto& input=captureSlots_[index];EGLSyncKHR captureFence=EGL_NO_SYNC_KHR;uint64_t timestamp=0;
+        {std::lock_guard<std::mutex> lock(mutex_);captureFence=input.fence;input.fence=EGL_NO_SYNC_KHR;timestamp=input.timestamp;}
+        if(!waitGpu(captureFence)){destroySync_(display_,captureFence);std::lock_guard<std::mutex> lock(mutex_);input.busy=false;if(!stopping_.load())setFailure("capture fence wait failed");return;}
+        destroySync_(display_,captureFence);
+        if(!generator_->history){
+            if(!copyTexture(input.texture,generator_->frames[generator_->write])){std::lock_guard<std::mutex> lock(mutex_);input.busy=false;setFailure("first source frame capture failed");return;}
+            generator_->history=true;generator_->write=1-generator_->write;previousTimestamp_=timestamp;
+        }else{
+            if(!copyTexture(input.texture,generator_->frames[generator_->write])){std::lock_guard<std::mutex> lock(mutex_);input.busy=false;setFailure("source frame history copy failed");return;}
+            const uint64_t delta=timestamp>previousTimestamp_?timestamp-previousTimestamp_:0;
+            if(delta==0||delta>500000000ULL){generator_->history=false;generator_->write=1-generator_->write;previousTimestamp_=timestamp;initialEndpointQueued_=false;std::lock_guard<std::mutex> lock(mutex_);input.busy=false;return;}
+            const int multiplier=std::max(2,frameGenMultiplier());
+            const uint64_t delay=2*delta;
+            // The child layer replaces the game surface after its first valid output.
+            // Queue that initial source endpoint once; subsequent pairs contribute only
+            // their synthetic intermediates and the new endpoint. Re-sending the previous
+            // endpoint for every pair adds an extra frame per source interval (x2 becomes
+            // 3x) and needlessly fills the bounded SurfaceControl buffer ring.
+            if(!initialEndpointQueued_){
+                drawFrameGen(*generator_,0.f,true,generator_->offscreen);
+                if(glGetError()!=GL_NO_ERROR){std::lock_guard<std::mutex> lock(mutex_);input.busy=false;setFailure("initial source endpoint render failed");return;}
+                candidate(previousTimestamp_+delay);
+                initialEndpointQueued_=true;
+            }
+            const bool blending=frameGenBlending.load();
+            for(int phase=1;phase<multiplier;++phase){
+                drawFrameGen(*generator_,float(phase)/float(multiplier),blending,generator_->offscreen);
+                if(glGetError()!=GL_NO_ERROR){std::lock_guard<std::mutex> lock(mutex_);input.busy=false;setFailure("interpolation shader failed");return;}
+                generatedCommands_.fetch_add(1);
+                candidate(previousTimestamp_+delay+(delta*uint64_t(phase))/uint64_t(multiplier),true);
+            }
+            drawFrameGen(*generator_,1.f,true,generator_->offscreen);
+            if(glGetError()!=GL_NO_ERROR){std::lock_guard<std::mutex> lock(mutex_);input.busy=false;setFailure("current endpoint render failed");return;}
+            candidate(previousTimestamp_+delay+delta);
+            generator_->write=1-generator_->write;generator_->flowReady=false;previousTimestamp_=timestamp;
+        }
+        EGLSyncKHR reuse=createSync_(display_,EGL_SYNC_FENCE_KHR,nullptr);glFlush();
+        if(reuse==EGL_NO_SYNC_KHR||!waitGpu(reuse)){if(reuse!=EGL_NO_SYNC_KHR)destroySync_(display_,reuse);std::lock_guard<std::mutex> lock(mutex_);input.busy=false;setFailure("capture buffer reuse synchronization failed");return;}
+        destroySync_(display_,reuse);{std::lock_guard<std::mutex> lock(mutex_);input.busy=false;}
+    }
+    void reportMetrics(){
+        const uint64_t now=nowNs();if(!lastMetricNs_){lastMetricNs_=now;lastGeneratedSubmittedCount_=generatedSubmitted_.load();lastPresentedCount_=surfacePresented_.load();return;}
+        if(now-lastMetricNs_<1000000000ULL)return;
+        double seconds=double(now-lastMetricNs_)/1e9;
+        uint64_t source=sourceObserved_.load(),captured=sourceCaptured_.load(),generated=generatedCommands_.load(),generatedSubmitted=generatedSubmitted_.load(),submitted=submitted_.load(),presented=surfacePresented_.load();
+        size_t queueDepth=0;{std::lock_guard<std::mutex> lock(mutex_);queueDepth=captureQueue_.size();}
+        const int multiplier=std::max(2,frameGenMultiplier());
+        recordVirtualFrameGenMetrics(generatedSubmitted-lastGeneratedSubmittedCount_,presented-lastPresentedCount_);
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenDirect",
+            "api=GLES mode=%s sourceHookFPS=%.1f capturedFPS=%.1f generatedGpuSubmitFPS=%.1f requestedTotalFPS=%.1f submittedFPS=%.1f surfacePresentedFPS=%.1f physicalRefresh=%.1fHz droppedCapture=%llu droppedDeadline=%llu droppedOutputBuffer=%llu queue=%zu x%d",
+            active_.load()?"DIRECT_ACTIVE":"DIRECT_PREPARING",double(source-lastSourceCount_)/seconds,
+            double(captured-lastCapturedCount_)/seconds,
+            double(generated-lastGeneratedCount_)/seconds,
+            double(source-lastSourceCount_)/seconds*multiplier,double(submitted-lastSubmittedCount_)/seconds,
+            double(presented-lastPresentedCount_)/seconds,double(displayPeriodNs_>0?1e9/double(displayPeriodNs_):0.0),
+            static_cast<unsigned long long>(droppedCapture_.load()),static_cast<unsigned long long>(droppedDeadline_.load()),
+            static_cast<unsigned long long>(droppedOutputRing_.load()),queueDepth,multiplier);
+        lastSourceCount_=source;lastCapturedCount_=captured;lastGeneratedCount_=generated;lastGeneratedSubmittedCount_=generatedSubmitted;lastSubmittedCount_=submitted;lastPresentedCount_=presented;lastMetricNs_=now;
+    }
+    void teardownWorker(){
+        if(displayedMetricRegistered_){setVirtualFrameGenDisplayedSourceActive(false);displayedMetricRegistered_=false;}
+        if(generator_){generator_->release();generator_.reset();}
+        if(readFbo_)glDeleteFramebuffers(1,&readFbo_);
+        for(auto& slot:captureSlots_)if(slot.texture)glDeleteTextures(1,&slot.texture);
+        for(auto& slot:outputSlots_){if(slot.texture)glDeleteTextures(1,&slot.texture);if(slot.image!=EGL_NO_IMAGE_KHR)destroyImage_(display_,slot.image);if(slot.buffer)surfaceControlApi.releaseBuffer(slot.buffer);if(slot.releaseFence>=0)close(slot.releaseFence);}
+        if(workerContext_!=EGL_NO_CONTEXT){eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);eglDestroyContext(display_,workerContext_);workerContext_=EGL_NO_CONTEXT;}
+        if(workerSurface_!=EGL_NO_SURFACE){eglDestroySurface(display_,workerSurface_);workerSurface_=EGL_NO_SURFACE;}
+        if(control_){
+            ASurfaceTransaction* tx=surfaceControlApi.transactionCreate();
+            if(tx){surfaceControlApi.setVisibility(tx,control_,ASURFACE_TRANSACTION_VISIBILITY_HIDE);surfaceControlApi.transactionApply(tx);surfaceControlApi.transactionDelete(tx);}
+            surfaceControlApi.releaseControl(control_);control_=nullptr;
+        }
+        if(window_){ANativeWindow_release(window_);window_=nullptr;}
+    }
+    void run(){
+        if(!createLayer()||!makeWorkerCurrent()||!createBuffers()){
+            setFailure("SurfaceControl, EGL sharing, native fences, or AHardwareBuffer capability unavailable");
+            if(workerContext_!=EGL_NO_CONTEXT&&eglGetCurrentContext()!=workerContext_)eglMakeCurrent(display_,workerSurface_,workerSurface_,workerContext_);
+            teardownWorker();return;
+        }
+        ready_=true;setVirtualFrameGenDisplayedSourceActive(true);displayedMetricRegistered_=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenDirect","GLES independent worker ready %dx%d output=ASurfaceControl ring=%zu refresh=%.1fHz",width_,height_,outputSlots_.size(),displayPeriodNs_>0?1e9/double(displayPeriodNs_):0.0);
+        while(!stopping_.load()&&!failed_.load()){
+            size_t index=SIZE_MAX;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                queueCv_.wait_for(lock,std::chrono::milliseconds(20),[&]{return stopping_.load()||failed_.load()||!captureQueue_.empty();});
+                if(stopping_.load()||failed_.load())break;
+                if(!captureQueue_.empty()){index=captureQueue_.front();captureQueue_.pop_front();}
+            }
+            pollOutputFences();
+            if(index!=SIZE_MAX)processFrame(index);
+            reportMetrics();
+        }
+        ready_=false;teardownWorker();
+    }
+};
+
+std::shared_ptr<DirectFrameGen> createDirectFrameGen(EGLDisplay display,EGLConfig config,EGLContext gameContext,
+                                                     ANativeWindow* window,int width,int height,float displayHz){
+    if(!window||gameContext==EGL_NO_CONTEXT||width<=0||height<=0||uint64_t(width)*uint64_t(height)>4194304)return nullptr;
+    auto pipeline=std::make_shared<DirectFrameGen>(display,config,gameContext,window,width,height,displayHz);
+    pipeline->start();return pipeline;
+}
+bool captureDirectFrameGen(const std::shared_ptr<DirectFrameGen>& pipeline,EGLDisplay display,EGLSurface surface){
+    return pipeline&&pipeline->capture(display,surface);
+}
+bool directFrameGenReady(const std::shared_ptr<DirectFrameGen>& pipeline){return pipeline&&pipeline->ready();}
+bool directFrameGenActive(const std::shared_ptr<DirectFrameGen>& pipeline){return pipeline&&pipeline->active();}
+bool directFrameGenFailed(const std::shared_ptr<DirectFrameGen>& pipeline){return pipeline&&pipeline->failed();}
+void releaseDirectFrameGen(std::shared_ptr<DirectFrameGen>& pipeline){if(pipeline)pipeline->stop();pipeline.reset();}
+
 void configureFrameGen(int multiplier,bool blending){
     int level=multiplier==16?16:multiplier==8?8:multiplier==4?4:multiplier==2?2:0;
     bool oldBlending=frameGenBlending.exchange(blending);
@@ -261,7 +742,45 @@ bool prepareFrameGenGles(EGLDisplay display,EGLSurface surface){
     s.flowReady=false;
     const bool blending=frameGenBlending.load();
     drawFrameGen(s,1.f/float(frameGenMultiplier()),blending);
-    if(!s.announced){s.announced=true;__android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","OpenGL x%d %s active %dx%d",frameGenMultiplier(),blending?"frame blending":"motion interpolation",w,h);}
+    if(!s.announced){s.announced=true;__android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","OpenGL x%d %s active %dx%d flow=%dx%d",frameGenMultiplier(),blending?"frame blending":"motion interpolation",w,h,s.flowWidth,s.flowHeight);}
+    return true;
+}
+bool generateOffscreenFrameGles(EGLDisplay display,EGLSurface surface){
+    if(frameGenMultiplier()!=2)return false;
+    EGLContext context=eglGetCurrentContext();EGLint major=0,w=0,h=0;
+    if(context==EGL_NO_CONTEXT||!eglQueryContext(display,context,EGL_CONTEXT_CLIENT_VERSION,&major)||major<3)return false;
+    if(!eglQuerySurface(display,surface,EGL_WIDTH,&w)||!eglQuerySurface(display,surface,EGL_HEIGHT,&h)||w<=0||h<=0||uint64_t(w)*h>4194304)return false;
+    GLint query=0;glGetQueryiv(GL_ANY_SAMPLES_PASSED,GL_CURRENT_QUERY,&query);if(query)return false;
+    GLboolean feedback=GL_FALSE;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);if(feedback)return false;
+    std::lock_guard<std::mutex> lock(registry);
+    auto pending=retiredFrameGen.equal_range(context);
+    for(auto it=pending.first;it!=pending.second;++it)it->second->release();
+    retiredFrameGen.erase(pending.first,pending.second);
+    Saved saved;
+    auto& state=frameGenStates[{context,surface}];
+    if(state&&(state->width!=w||state->height!=h)){state->release();state.reset();}
+    if(!state){state=std::make_unique<FrameGenState>(context,w,h);state->failed=!initializeFrameGen(*state);}
+    auto& s=*state;if(s.failed)return false;
+    const uint64_t now=nowNs();
+    unsigned version=frameGenGeneration.load();
+    if(s.version!=version||(s.last&&now-s.last>500000000ull)){s.history=false;s.announced=false;}
+    s.version=version;s.last=now;
+    GLint readBuffer=0;glGetIntegerv(GL_READ_BUFFER,&readBuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,0);glReadBuffer(GL_BACK);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.frames[s.write],0);
+    if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){s.failed=true;glBindFramebuffer(GL_READ_FRAMEBUFFER,saved.read);glReadBuffer(readBuffer);return false;}
+    glBlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    if(glGetError()!=GL_NO_ERROR){s.failed=true;glBindFramebuffer(GL_READ_FRAMEBUFFER,saved.read);glReadBuffer(readBuffer);return false;}
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,saved.read);glReadBuffer(readBuffer);
+    if(!s.history){s.history=true;s.write=1-s.write;return false;}
+    if(!s.offscreen){glGenTextures(1,&s.offscreen);if(!allocateFrameGenTexture(s.offscreen,w,h)){s.failed=true;__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","Offscreen texture allocation failed");return false;}}
+    s.flowReady=false;
+    const bool blending=frameGenBlending.load();
+    drawFrameGen(s,0.5f,blending,s.offscreen);
+    if(GLenum error=glGetError();error!=GL_NO_ERROR){s.failed=true;__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","Offscreen generation failed GL=0x%x",error);return false;}
+    s.write=1-s.write;
+    if(!s.announced){s.announced=true;__android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","OpenGL x2 offscreen generation active %dx%d flow=%dx%d; synthetic frames are computed but not displayed",w,h,s.flowWidth,s.flowHeight);}
     return true;
 }
 void drawFrameGenGles(EGLSurface surface,float phase){

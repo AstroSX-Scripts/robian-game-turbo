@@ -4,6 +4,7 @@
 
 #include "IO.h"
 #include "Log.h"
+#include "Utils/SandboxPaths.h"
 
 jmethodID getAbsolutePathMethodId;
 
@@ -106,6 +107,7 @@ void IO::addRule(const char *targetPath, const char *relocatePath) {
     info.targetPath = targetPath;
     info.relocatePath = relocatePath;
     relocate_rule.push_back(info);
+    if (strcmp(targetPath, "/sandbox") == 0) installSandboxPaths(relocatePath);
 }
 
 void IO::init(JNIEnv *env) {

@@ -1,0 +1,6 @@
+-keep class com.yassernull.rootgameturbo.ipc.** { *; }
+-keep class com.yassernull.rootgameturbo.core.ShizukuFileProxy { *; }
+-keep class rikka.shizuku.** { *; }
+-keep interface rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-dontwarn rikka.shizuku.**

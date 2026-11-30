@@ -3,10 +3,14 @@ package com.yassernull.rootgameturbo
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.Display
+import com.yassernull.rootgameturbo.core.ShizukuFileProxy
 import com.yassernull.rootgameturbo.core.VirtualCpuInfo
+import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration
@@ -23,18 +27,36 @@ class RootGameTurboApplication : Application() {
 
         runCatching {
             val core = BlackBoxCore.get()
+            core.setExceptionHandler { thread, error ->
+                VirtualSessionLog.recordJavaCrash(base, thread, error)
+            }
             val configDirectory = File(base.filesDir, "config")
             core.addAppLifecycleCallback(object : AppLifecycleCallback() {
                 override fun beforeCreateApplication(packageName: String, processName: String, context: Context, userId: Int) {
+                    val trackedPackage = base.getSharedPreferences(
+                        "virtual_session_diagnostics",
+                        Context.MODE_PRIVATE,
+                    ).getString("package", null)
+                    if (packageName == trackedPackage) {
+                        val nativeCrashFile = File(base.filesDir, "virtual-native-crash-${android.os.Process.myPid()}.log")
+                        NativeCore.installVirtualCrashCapture(nativeCrashFile.absolutePath)
+                    }
                     val config = Properties()
                     val file = File(configDirectory, packageName)
                     NativeCore.setVirtualLiveConfig(file.absolutePath)
+                    val display = (base.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
+                        ?.getDisplay(Display.DEFAULT_DISPLAY)
+                    NativeCore.setVirtualDisplayMaxRefreshRate(
+                        display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f,
+                    )
                     if (file.isFile) file.inputStream().use(config::load)
                     VirtualScreen.configure(
                         config.getProperty("SCREEN_RESOLUTION", ""),
                         config.getProperty("SCREEN_FPS", ""),
                         config.getProperty("SCREEN_DPI", ""),
                         config.getProperty("SCREEN_MODES", ""),
+                        config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean(),
+                        config.getProperty("VIRTUAL_FRAMEGEN_LEVEL", "2").toIntOrNull() ?: 2,
                     )
                     VirtualScreen.configureRenderer()
                     NativeCore.setVirtualMotionBlurSettings(
@@ -106,6 +128,10 @@ class RootGameTurboApplication : Application() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         runCatching { BlackBoxCore.get().doCreate() }
             .onFailure { Log.e(TAG, "Could not start virtual environment services", it) }
+        if (BlackBoxCore.get().isMainProcess()) {
+            runCatching { ShizukuFileProxy.init(this) }
+                .onFailure { Log.w(TAG, "Could not initialize Shizuku file proxy", it) }
+        }
     }
 
     private companion object {

@@ -1,4 +1,4 @@
-# Install script for directory: /data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/native/third_party/lsplant/lsplant/src/main/jni
+# Install script for directory: /data/data/com.termux/files/home/root-game-turbo/module/native/third_party/lsplant/lsplant/src/main/jni
 
 # Set the install prefix
 if(NOT DEFINED CMAKE_INSTALL_PREFIX)
@@ -44,13 +44,13 @@ endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for each subdirectory.
-  include("/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/arm64-v8a/third_party/lsplant/lsplant/src/main/jni/external/dex_builder/cmake_install.cmake")
+  include("/data/data/com.termux/files/home/root-game-turbo/module/my_build/release/arm64-v8a/third_party/lsplant/lsplant/src/main/jni/external/dex_builder/cmake_install.cmake")
 
 endif()
 
 string(REPLACE ";" "\n" CMAKE_INSTALL_MANIFEST_CONTENT
        "${CMAKE_INSTALL_MANIFEST_FILES}")
 if(CMAKE_INSTALL_LOCAL_ONLY)
-  file(WRITE "/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/arm64-v8a/third_party/lsplant/lsplant/src/main/jni/install_local_manifest.txt"
+  file(WRITE "/data/data/com.termux/files/home/root-game-turbo/module/my_build/release/arm64-v8a/third_party/lsplant/lsplant/src/main/jni/install_local_manifest.txt"
      "${CMAKE_INSTALL_MANIFEST_CONTENT}")
 endif()

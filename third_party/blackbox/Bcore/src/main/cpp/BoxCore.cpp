@@ -14,7 +14,12 @@
 #include <Hook/DexFileHook.h>
 #include <Hook/RuntimeHook.h>
 #include "Utils/HexDump.h"
+#include "Utils/VirtualCrashCapture.h"
+#include "FsProxy/FsProxyClient.h"
 #include "hidden_api.h"
+
+#include <string>
+#include <vector>
 
 struct {
     JavaVM *vm;
@@ -168,6 +173,44 @@ static jint readNativeInt(JNIEnv *env, jclass, jlong address) {
     return *reinterpret_cast<jint *>(address);
 }
 
+static void setExternalDataProxy(JNIEnv* env, jclass, jstring socketName, jstring storageRoot, jobjectArray roots) {
+    if (socketName == nullptr || storageRoot == nullptr || roots == nullptr) return;
+    const char* socket = env->GetStringUTFChars(socketName, nullptr);
+    const char* storage = env->GetStringUTFChars(storageRoot, nullptr);
+    if (socket == nullptr || storage == nullptr) {
+        if (socket != nullptr) env->ReleaseStringUTFChars(socketName, socket);
+        if (storage != nullptr) env->ReleaseStringUTFChars(storageRoot, storage);
+        return;
+    }
+    std::vector<std::string> values;
+    const jsize count = env->GetArrayLength(roots);
+    for (jsize i = 0; i < count; ++i) {
+        jstring value = static_cast<jstring>(env->GetObjectArrayElement(roots, i));
+        if (value == nullptr) continue;
+        const char* text = env->GetStringUTFChars(value, nullptr);
+        if (text != nullptr) {
+            values.emplace_back(text);
+            env->ReleaseStringUTFChars(value, text);
+        }
+        env->DeleteLocalRef(value);
+    }
+    installFsProxy(socket, storage, values);
+    env->ReleaseStringUTFChars(socketName, socket);
+    env->ReleaseStringUTFChars(storageRoot, storage);
+}
+
+static void clearExternalDataProxy(JNIEnv*, jclass) {
+    clearFsProxy();
+}
+
+static void installCrashCapture(JNIEnv* env, jclass, jstring path) {
+    if (!path) return;
+    const char* value = env->GetStringUTFChars(path, nullptr);
+    if (!value) return;
+    installVirtualCrashCapture(value);
+    env->ReleaseStringUTFChars(path, value);
+}
+
 static JNINativeMethod gMethods[] = {
         {"disableHiddenApi",    "()Z",                               (void *) disableHiddenApi},
         {"disableResourceLoading", "()Z",                            (void *) disableResourceLoading},
@@ -177,6 +220,9 @@ static JNINativeMethod gMethods[] = {
         {"init",                "(I)V",                              (void *) init},
         {"getArtMethodPtr",     "(Ljava/lang/reflect/Method;)J",     (void *) getArtMethodPtr},
         {"readNativeInt",       "(J)I",                              (void *) readNativeInt},
+        {"installVirtualCrashCapture", "(Ljava/lang/String;)V",       (void *) installCrashCapture},
+        {"setExternalDataProxy", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V", (void *) setExternalDataProxy},
+        {"clearExternalDataProxy", "()V",                            (void *) clearExternalDataProxy},
 };
 
 int registerNativeMethods(JNIEnv *env, const char *className,

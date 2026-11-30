@@ -1,0 +1,347 @@
+------- beginning of main
+11-29 23:35:30.627 26429 26429 I VirtualRender: Hook ANativeWindow_setBuffersGeometry result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglCreateWindowSurface result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglCreatePlatformWindowSurface result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglDestroySurface result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglDestroyContext result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglMakeCurrent result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglSwapInterval result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglQuerySurface result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglSwapBuffers result=0
+11-29 23:35:30.628 26429 26429 I VirtualRender: Hook eglSwapBuffersWithDamageKHR result=0
+11-29 23:35:30.633 26429 26429 I VirtualRender: Hook vkCreateAndroidSurfaceKHR result=0
+11-29 23:35:30.633 26429 26429 I VirtualRender: Hook vkDestroySurfaceKHR result=0
+11-29 23:35:30.633 26429 26429 I VirtualRender: Hook vkGetPhysicalDeviceSurfaceCapabilitiesKHR result=0
+11-29 23:35:30.633 26429 26429 I VirtualRender: Hook vkCreateSwapchainKHR result=0
+11-29 23:35:30.633 26429 26429 I VirtualRender: Hook vkQueuePresentKHR result=0
+11-29 23:35:30.636 26429 26429 I VirtualRender: Presentation hooks enabled resolution=0x0
+11-29 23:35:31.156 26500 26500 I VirtualRender: Hook ANativeWindow_setBuffersGeometry result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglCreateWindowSurface result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglCreatePlatformWindowSurface result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglDestroySurface result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglDestroyContext result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglMakeCurrent result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglSwapInterval result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglQuerySurface result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglSwapBuffers result=0
+11-29 23:35:31.157 26500 26500 I VirtualRender: Hook eglSwapBuffersWithDamageKHR result=0
+11-29 23:35:31.162 26500 26500 I VirtualRender: Hook vkCreateAndroidSurfaceKHR result=0
+11-29 23:35:31.162 26500 26500 I VirtualRender: Hook vkDestroySurfaceKHR result=0
+11-29 23:35:31.162 26500 26500 I VirtualRender: Hook vkGetPhysicalDeviceSurfaceCapabilitiesKHR result=0
+11-29 23:35:31.162 26500 26500 I VirtualRender: Hook vkCreateSwapchainKHR result=0
+11-29 23:35:31.162 26500 26500 I VirtualRender: Hook vkQueuePresentKHR result=0
+11-29 23:35:31.166 26500 26500 I VirtualRender: Presentation hooks enabled resolution=0x0
+11-29 23:35:31.301 26635 26635 I VirtualRender: Hook ANativeWindow_setBuffersGeometry result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglCreateWindowSurface result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglCreatePlatformWindowSurface result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglDestroySurface result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglDestroyContext result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglMakeCurrent result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglSwapInterval result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglQuerySurface result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglSwapBuffers result=0
+11-29 23:35:31.302 26635 26635 I VirtualRender: Hook eglSwapBuffersWithDamageKHR result=0
+11-29 23:35:31.308 26635 26635 I VirtualRender: Hook vkCreateAndroidSurfaceKHR result=0
+11-29 23:35:31.308 26635 26635 I VirtualRender: Hook vkDestroySurfaceKHR result=0
+11-29 23:35:31.308 26635 26635 I VirtualRender: Hook vkGetPhysicalDeviceSurfaceCapabilitiesKHR result=0
+11-29 23:35:31.308 26635 26635 I VirtualRender: Hook vkCreateSwapchainKHR result=0
+11-29 23:35:31.308 26635 26635 I VirtualRender: Hook vkQueuePresentKHR result=0
+11-29 23:35:31.316 26635 26635 I VirtualRender: Presentation hooks enabled resolution=0x0
+11-29 23:35:31.701 26429 26579 I VirtualFrameGen: Display rate hint 120.0 Hz for x2 output
+11-29 23:35:31.701 26429 26579 I VirtualRender: EGL window buffer requested=0x0
+11-29 23:35:32.152 26866 26866 I VirtualRender: Hook ANativeWindow_setBuffersGeometry result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglCreateWindowSurface result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglCreatePlatformWindowSurface result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglDestroySurface result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglDestroyContext result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglMakeCurrent result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglSwapInterval result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglQuerySurface result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglSwapBuffers result=0
+11-29 23:35:32.153 26866 26866 I VirtualRender: Hook eglSwapBuffersWithDamageKHR result=0
+11-29 23:35:32.158 26866 26866 I VirtualRender: Hook vkCreateAndroidSurfaceKHR result=0
+11-29 23:35:32.158 26866 26866 I VirtualRender: Hook vkDestroySurfaceKHR result=0
+11-29 23:35:32.158 26866 26866 I VirtualRender: Hook vkGetPhysicalDeviceSurfaceCapabilitiesKHR result=0
+11-29 23:35:32.158 26866 26866 I VirtualRender: Hook vkCreateSwapchainKHR result=0
+11-29 23:35:32.158 26866 26866 I VirtualRender: Hook vkQueuePresentKHR result=0
+11-29 23:35:32.162 26866 26866 I VirtualRender: Presentation hooks enabled resolution=0x0
+11-29 23:35:33.259 26429 26728 I VirtualFrameGen: Native 1303.2 FPS exceeds display maximum 120.0 Hz; x2 generating offscreen without extra display swaps
+11-29 23:35:33.282 26429 26728 I VirtualFrameGen: OpenGL x2 offscreen generation active 2376x1080 flow=75x34; synthetic frames are computed but not displayed
+11-29 23:35:33.780 26429 26728 I VirtualFrameGenTiming: real=273.8/s ingress=3.66ms hook=2.77ms maxHook=4.68ms prepare=0.13ms pace=0.00ms swap1=2.63ms drawExtra=0.00ms swapsExtra=0.00ms x2 tracked=1 offscreen=1
+11-29 23:35:34.009 26429 26728 W VirtualFrameGen: Generated frames suspended: native 1303.2 -> 265.3 FPS with x2; real frames take priority
+11-29 23:35:37.169 26429 26579 I VirtualFrameGen: Display rate hint 120.0 Hz for x2 output
+11-29 23:35:37.169 26429 26579 I VirtualRender: EGL window buffer requested=0x0
+11-29 23:35:37.222 26429 26579 I VirtualFrameGen: Display rate hint 120.0 Hz for x2 output
+11-29 23:35:37.222 26429 26579 I VirtualRender: EGL window buffer requested=0x0
+11-29 23:35:38.742 26429 26728 I VirtualFrameGen: Native-only baseline 43.5 FPS; testing x2 without dividing native cadence
+11-29 23:35:38.755 26429 26728 I VirtualFrameGen: OpenGL x2 motion interpolation active 1920x873 flow=60x28
+11-29 23:35:39.256 26429 26728 I VirtualFrameGenTiming: real=51.8/s ingress=19.47ms hook=15.65ms maxHook=27.82ms prepare=0.19ms pace=0.00ms swap1=0.75ms drawExtra=0.35ms swapsExtra=14.33ms x2 tracked=1 offscreen=0
+11-29 23:35:39.769 26429 26728 I VirtualFrameGenTiming: real=52.7/s ingress=18.99ms hook=15.52ms maxHook=26.08ms prepare=0.16ms pace=0.00ms swap1=0.60ms drawExtra=0.37ms swapsExtra=14.36ms x2 tracked=1 offscreen=0
+11-29 23:35:40.285 26429 26728 I VirtualFrameGenTiming: real=58.1/s ingress=17.20ms hook=14.56ms maxHook=15.65ms prepare=0.13ms pace=0.00ms swap1=0.32ms drawExtra=0.21ms swapsExtra=13.87ms x2 tracked=1 offscreen=0
+11-29 23:35:40.799 26429 26728 I VirtualFrameGenTiming: real=46.7/s ingress=21.40ms hook=15.22ms maxHook=17.79ms prepare=0.18ms pace=0.00ms swap1=0.81ms drawExtra=0.40ms swapsExtra=13.82ms x2 tracked=1 offscreen=0
+11-29 23:35:41.305 26429 26728 I VirtualFrameGenTiming: real=49.4/s ingress=20.20ms hook=15.63ms maxHook=18.58ms prepare=0.18ms pace=0.00ms swap1=0.76ms drawExtra=0.34ms swapsExtra=14.31ms x2 tracked=1 offscreen=0
+11-29 23:35:41.524 26429 26728 W VirtualFrameGen: Generated frames suspended: native 55.4 -> 48.3 FPS with x2; real frames take priority
+11-29 23:35:55.932 26429 26728 I VirtualFrameGen: Display rate hint 0.0 Hz for x0 output
+11-29 23:35:56.694 26429 26728 I VirtualFrameGen: Display rate hint 120.0 Hz for x2 output
+11-29 23:35:58.200 26429 26728 I VirtualFrameGen: Native-only baseline 60.4 FPS; testing x2 without dividing native cadence
+11-29 23:35:58.211 26429 26728 I VirtualFrameGen: OpenGL x2 frame blending active 1920x873 flow=60x28
+11-29 23:35:58.723 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.84ms hook=6.15ms maxHook=7.59ms prepare=0.10ms pace=0.00ms swap1=0.37ms drawExtra=0.34ms swapsExtra=5.29ms x2 tracked=1 offscreen=0
+11-29 23:35:59.231 26429 26728 I VirtualFrameGenTiming: real=61.1/s ingress=16.40ms hook=6.36ms maxHook=7.32ms prepare=0.18ms pace=0.00ms swap1=0.42ms drawExtra=0.49ms swapsExtra=5.23ms x2 tracked=1 offscreen=0
+11-29 23:35:59.737 26429 26728 I VirtualFrameGenTiming: real=59.2/s ingress=16.76ms hook=6.59ms maxHook=10.16ms prepare=0.11ms pace=0.00ms swap1=0.41ms drawExtra=0.47ms swapsExtra=5.55ms x2 tracked=1 offscreen=0
+11-29 23:36:00.243 26429 26728 I VirtualFrameGenTiming: real=61.3/s ingress=16.33ms hook=9.03ms maxHook=10.42ms prepare=0.10ms pace=0.00ms swap1=0.34ms drawExtra=0.35ms swapsExtra=8.23ms x2 tracked=1 offscreen=0
+11-29 23:36:00.752 26429 26728 I VirtualFrameGenTiming: real=57.0/s ingress=17.45ms hook=10.71ms maxHook=12.84ms prepare=0.12ms pace=0.00ms swap1=0.48ms drawExtra=0.43ms swapsExtra=9.56ms x2 tracked=1 offscreen=0
+11-29 23:36:01.263 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.58ms hook=10.48ms maxHook=12.35ms prepare=0.11ms pace=0.00ms swap1=0.50ms drawExtra=0.48ms swapsExtra=9.37ms x2 tracked=1 offscreen=0
+11-29 23:36:01.764 26429 26728 I VirtualFrameGenTiming: real=61.9/s ingress=16.28ms hook=9.39ms maxHook=12.13ms prepare=0.12ms pace=0.00ms swap1=0.45ms drawExtra=0.50ms swapsExtra=8.27ms x2 tracked=1 offscreen=0
+11-29 23:36:02.279 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.61ms hook=6.57ms maxHook=8.43ms prepare=0.11ms pace=0.00ms swap1=0.44ms drawExtra=0.41ms swapsExtra=5.60ms x2 tracked=1 offscreen=0
+11-29 23:36:02.784 26429 26728 I VirtualFrameGenTiming: real=59.4/s ingress=16.71ms hook=6.76ms maxHook=8.47ms prepare=0.13ms pace=0.00ms swap1=0.48ms drawExtra=0.52ms swapsExtra=5.58ms x2 tracked=1 offscreen=0
+11-29 23:36:03.292 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.49ms hook=6.28ms maxHook=8.52ms prepare=0.12ms pace=0.00ms swap1=0.38ms drawExtra=0.34ms swapsExtra=5.42ms x2 tracked=1 offscreen=0
+11-29 23:36:03.819 26429 26728 I VirtualFrameGenTiming: real=58.8/s ingress=17.01ms hook=6.79ms maxHook=8.15ms prepare=0.14ms pace=0.00ms swap1=0.50ms drawExtra=0.44ms swapsExtra=5.63ms x2 tracked=1 offscreen=0
+11-29 23:36:04.323 26429 26728 I VirtualFrameGenTiming: real=61.5/s ingress=16.23ms hook=6.23ms maxHook=7.98ms prepare=0.11ms pace=0.00ms swap1=0.40ms drawExtra=0.42ms swapsExtra=5.29ms x2 tracked=1 offscreen=0
+11-29 23:36:04.831 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.39ms hook=6.56ms maxHook=8.11ms prepare=0.11ms pace=0.00ms swap1=0.47ms drawExtra=0.39ms swapsExtra=5.55ms x2 tracked=1 offscreen=0
+11-29 23:36:05.344 26429 26728 I VirtualFrameGenTiming: real=58.5/s ingress=17.13ms hook=6.88ms maxHook=9.87ms prepare=0.19ms pace=0.00ms swap1=0.53ms drawExtra=0.50ms swapsExtra=5.63ms x2 tracked=1 offscreen=0
+11-29 23:36:05.849 26429 26728 I VirtualFrameGenTiming: real=61.4/s ingress=16.26ms hook=7.01ms maxHook=8.31ms prepare=0.13ms pace=0.00ms swap1=0.66ms drawExtra=0.50ms swapsExtra=5.64ms x2 tracked=1 offscreen=0
+11-29 23:36:06.365 26429 26728 I VirtualFrameGenTiming: real=60.1/s ingress=16.62ms hook=6.90ms maxHook=10.08ms prepare=0.15ms pace=0.00ms swap1=0.57ms drawExtra=0.61ms swapsExtra=5.52ms x2 tracked=1 offscreen=0
+11-29 23:36:06.866 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.75ms hook=6.88ms maxHook=8.54ms prepare=0.18ms pace=0.00ms swap1=0.64ms drawExtra=0.63ms swapsExtra=5.38ms x2 tracked=1 offscreen=0
+11-29 23:36:07.376 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.35ms hook=7.32ms maxHook=11.52ms prepare=0.17ms pace=0.00ms swap1=0.66ms drawExtra=0.48ms swapsExtra=5.98ms x2 tracked=1 offscreen=0
+11-29 23:36:07.886 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.50ms hook=7.33ms maxHook=8.75ms prepare=0.16ms pace=0.00ms swap1=0.61ms drawExtra=0.65ms swapsExtra=5.84ms x2 tracked=1 offscreen=0
+11-29 23:36:08.402 26429 26728 I VirtualFrameGenTiming: real=60.1/s ingress=16.64ms hook=7.35ms maxHook=9.22ms prepare=0.13ms pace=0.00ms swap1=0.57ms drawExtra=0.39ms swapsExtra=6.22ms x2 tracked=1 offscreen=0
+11-29 23:36:08.923 26429 26728 I VirtualFrameGenTiming: real=59.5/s ingress=16.81ms hook=7.68ms maxHook=9.48ms prepare=0.16ms pace=0.00ms swap1=0.58ms drawExtra=0.45ms swapsExtra=6.45ms x2 tracked=1 offscreen=0
+11-29 23:36:09.438 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.62ms hook=7.67ms maxHook=9.16ms prepare=0.13ms pace=0.00ms swap1=0.59ms drawExtra=0.69ms swapsExtra=6.19ms x2 tracked=1 offscreen=0
+11-29 23:36:09.945 26429 26728 I VirtualFrameGenTiming: real=61.1/s ingress=16.32ms hook=8.05ms maxHook=9.04ms prepare=0.16ms pace=0.00ms swap1=0.65ms drawExtra=0.50ms swapsExtra=6.69ms x2 tracked=1 offscreen=0
+11-29 23:36:10.452 26429 26728 I VirtualFrameGenTiming: real=61.2/s ingress=16.37ms hook=7.26ms maxHook=9.83ms prepare=0.11ms pace=0.00ms swap1=0.38ms drawExtra=0.37ms swapsExtra=6.37ms x2 tracked=1 offscreen=0
+11-29 23:36:10.966 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.62ms hook=6.96ms maxHook=8.13ms prepare=0.09ms pace=0.00ms swap1=0.31ms drawExtra=0.27ms swapsExtra=6.26ms x2 tracked=1 offscreen=0
+11-29 23:36:11.482 26429 26728 I VirtualFrameGenTiming: real=60.1/s ingress=16.61ms hook=7.53ms maxHook=12.56ms prepare=0.12ms pace=0.00ms swap1=0.38ms drawExtra=0.33ms swapsExtra=6.67ms x2 tracked=1 offscreen=0
+11-29 23:36:11.985 26429 26728 I VirtualFrameGenTiming: real=59.6/s ingress=16.71ms hook=7.49ms maxHook=10.59ms prepare=0.10ms pace=0.00ms swap1=0.59ms drawExtra=0.42ms swapsExtra=6.34ms x2 tracked=1 offscreen=0
+11-29 23:36:12.489 26429 26728 I VirtualFrameGenTiming: real=59.6/s ingress=16.80ms hook=8.32ms maxHook=12.34ms prepare=0.14ms pace=0.00ms swap1=0.65ms drawExtra=0.56ms swapsExtra=6.94ms x2 tracked=1 offscreen=0
+11-29 23:36:12.998 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.41ms hook=8.44ms maxHook=10.96ms prepare=0.14ms pace=0.00ms swap1=0.90ms drawExtra=0.45ms swapsExtra=6.88ms x2 tracked=1 offscreen=0
+11-29 23:36:13.501 26429 26728 I VirtualFrameGenTiming: real=61.6/s ingress=16.31ms hook=7.28ms maxHook=12.46ms prepare=0.10ms pace=0.00ms swap1=0.48ms drawExtra=0.36ms swapsExtra=6.30ms x2 tracked=1 offscreen=0
+11-29 23:36:14.002 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.68ms hook=7.26ms maxHook=12.03ms prepare=0.14ms pace=0.00ms swap1=0.35ms drawExtra=0.39ms swapsExtra=6.35ms x2 tracked=1 offscreen=0
+11-29 23:36:14.514 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.56ms hook=6.13ms maxHook=8.40ms prepare=0.08ms pace=0.00ms swap1=0.30ms drawExtra=0.26ms swapsExtra=5.46ms x2 tracked=1 offscreen=0
+11-29 23:36:15.018 26429 26728 I VirtualFrameGenTiming: real=59.6/s ingress=16.76ms hook=6.50ms maxHook=8.34ms prepare=0.16ms pace=0.00ms swap1=0.53ms drawExtra=0.41ms swapsExtra=5.37ms x2 tracked=1 offscreen=0
+11-29 23:36:15.528 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.45ms hook=6.99ms maxHook=9.44ms prepare=0.13ms pace=0.00ms swap1=0.48ms drawExtra=0.48ms swapsExtra=5.84ms x2 tracked=1 offscreen=0
+11-29 23:36:16.042 26429 26728 I VirtualFrameGenTiming: real=60.4/s ingress=16.60ms hook=7.28ms maxHook=10.39ms prepare=0.21ms pace=0.00ms swap1=0.74ms drawExtra=0.52ms swapsExtra=5.76ms x2 tracked=1 offscreen=0
+11-29 23:36:16.553 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.51ms hook=6.28ms maxHook=8.41ms prepare=0.19ms pace=0.00ms swap1=0.80ms drawExtra=0.52ms swapsExtra=4.72ms x2 tracked=1 offscreen=0
+11-29 23:36:17.068 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.61ms hook=6.43ms maxHook=8.56ms prepare=0.17ms pace=0.00ms swap1=0.55ms drawExtra=0.53ms swapsExtra=5.11ms x2 tracked=1 offscreen=0
+11-29 23:36:17.582 26429 26728 I VirtualFrameGenTiming: real=60.4/s ingress=16.56ms hook=5.91ms maxHook=8.06ms prepare=0.13ms pace=0.00ms swap1=0.53ms drawExtra=0.48ms swapsExtra=4.73ms x2 tracked=1 offscreen=0
+11-29 23:36:18.097 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.61ms hook=6.22ms maxHook=8.49ms prepare=0.16ms pace=0.00ms swap1=0.63ms drawExtra=0.67ms swapsExtra=4.72ms x2 tracked=1 offscreen=0
+11-29 23:36:18.607 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.48ms hook=5.97ms maxHook=8.53ms prepare=0.16ms pace=0.00ms swap1=0.69ms drawExtra=0.47ms swapsExtra=4.53ms x2 tracked=1 offscreen=0
+11-29 23:36:19.123 26429 26728 I VirtualFrameGenTiming: real=60.1/s ingress=16.61ms hook=6.34ms maxHook=8.60ms prepare=0.15ms pace=0.00ms swap1=0.69ms drawExtra=0.54ms swapsExtra=4.92ms x2 tracked=1 offscreen=0
+11-29 23:36:19.638 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.61ms hook=5.78ms maxHook=8.49ms prepare=0.19ms pace=0.00ms swap1=0.55ms drawExtra=0.50ms swapsExtra=4.48ms x2 tracked=1 offscreen=0
+11-29 23:36:20.144 26429 26728 I VirtualFrameGenTiming: real=61.2/s ingress=16.40ms hook=5.61ms maxHook=9.31ms prepare=0.11ms pace=0.00ms swap1=0.57ms drawExtra=0.47ms swapsExtra=4.42ms x2 tracked=1 offscreen=0
+11-29 23:36:20.662 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.66ms hook=5.34ms maxHook=7.23ms prepare=0.13ms pace=0.00ms swap1=0.44ms drawExtra=0.38ms swapsExtra=4.34ms x2 tracked=1 offscreen=0
+11-29 23:36:21.173 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.49ms hook=5.96ms maxHook=7.39ms prepare=0.13ms pace=0.00ms swap1=0.44ms drawExtra=0.41ms swapsExtra=4.93ms x2 tracked=1 offscreen=0
+11-29 23:36:21.676 26429 26728 I VirtualFrameGenTiming: real=59.6/s ingress=16.72ms hook=6.55ms maxHook=9.02ms prepare=0.12ms pace=0.00ms swap1=0.45ms drawExtra=0.43ms swapsExtra=5.50ms x2 tracked=1 offscreen=0
+11-29 23:36:22.182 26429 26728 I VirtualFrameGenTiming: real=61.2/s ingress=16.39ms hook=6.63ms maxHook=8.20ms prepare=0.11ms pace=0.00ms swap1=0.47ms drawExtra=0.44ms swapsExtra=5.56ms x2 tracked=1 offscreen=0
+11-29 23:36:22.684 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.65ms hook=6.87ms maxHook=8.21ms prepare=0.11ms pace=0.00ms swap1=0.44ms drawExtra=0.44ms swapsExtra=5.83ms x2 tracked=1 offscreen=0
+11-29 23:36:23.195 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.55ms hook=6.47ms maxHook=7.49ms prepare=0.15ms pace=0.00ms swap1=0.57ms drawExtra=0.41ms swapsExtra=5.31ms x2 tracked=1 offscreen=0
+11-29 23:36:23.711 26429 26728 I VirtualFrameGenTiming: real=60.1/s ingress=16.59ms hook=6.46ms maxHook=8.22ms prepare=0.13ms pace=0.00ms swap1=0.48ms drawExtra=0.47ms swapsExtra=5.33ms x2 tracked=1 offscreen=0
+11-29 23:36:24.222 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.53ms hook=7.03ms maxHook=8.40ms prepare=0.12ms pace=0.00ms swap1=0.43ms drawExtra=0.46ms swapsExtra=5.97ms x2 tracked=1 offscreen=0
+11-29 23:36:24.724 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.63ms hook=7.61ms maxHook=9.40ms prepare=0.12ms pace=0.00ms swap1=0.48ms drawExtra=0.45ms swapsExtra=6.51ms x2 tracked=1 offscreen=0
+11-29 23:36:25.234 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.56ms hook=6.95ms maxHook=8.71ms prepare=0.13ms pace=0.00ms swap1=0.45ms drawExtra=0.46ms swapsExtra=5.87ms x2 tracked=1 offscreen=0
+11-29 23:36:25.735 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.61ms hook=7.29ms maxHook=8.93ms prepare=0.12ms pace=0.00ms swap1=0.49ms drawExtra=0.50ms swapsExtra=6.11ms x2 tracked=1 offscreen=0
+11-29 23:36:26.244 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.49ms hook=7.25ms maxHook=8.43ms prepare=0.12ms pace=0.00ms swap1=0.42ms drawExtra=0.46ms swapsExtra=6.22ms x2 tracked=1 offscreen=0
+11-29 23:36:26.745 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.62ms hook=7.80ms maxHook=9.54ms prepare=0.12ms pace=0.00ms swap1=0.49ms drawExtra=0.47ms swapsExtra=6.69ms x2 tracked=1 offscreen=0
+11-29 23:36:27.255 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.54ms hook=7.22ms maxHook=10.97ms prepare=0.10ms pace=0.00ms swap1=0.36ms drawExtra=0.33ms swapsExtra=6.41ms x2 tracked=1 offscreen=0
+11-29 23:36:27.770 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.52ms hook=6.89ms maxHook=9.33ms prepare=0.10ms pace=0.00ms swap1=0.32ms drawExtra=0.30ms swapsExtra=6.14ms x2 tracked=1 offscreen=0
+11-29 23:36:28.284 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.65ms hook=7.12ms maxHook=9.72ms prepare=0.11ms pace=0.00ms swap1=0.35ms drawExtra=0.28ms swapsExtra=6.35ms x2 tracked=1 offscreen=0
+11-29 23:36:28.798 26429 26728 I VirtualFrameGenTiming: real=58.3/s ingress=16.96ms hook=8.59ms maxHook=12.60ms prepare=0.12ms pace=0.00ms swap1=0.48ms drawExtra=0.50ms swapsExtra=7.44ms x2 tracked=1 offscreen=0
+11-29 23:36:29.311 26429 26728 I VirtualFrameGenTiming: real=62.4/s ingress=16.21ms hook=7.77ms maxHook=11.36ms prepare=0.13ms pace=0.00ms swap1=0.42ms drawExtra=0.23ms swapsExtra=6.97ms x2 tracked=1 offscreen=0
+11-29 23:36:29.823 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.50ms hook=6.50ms maxHook=8.50ms prepare=0.09ms pace=0.00ms swap1=0.28ms drawExtra=0.25ms swapsExtra=5.84ms x2 tracked=1 offscreen=0
+11-29 23:36:30.335 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.53ms hook=6.83ms maxHook=11.67ms prepare=0.11ms pace=0.00ms swap1=0.33ms drawExtra=0.26ms swapsExtra=6.11ms x2 tracked=1 offscreen=0
+11-29 23:36:30.838 26429 26728 I VirtualFrameGenTiming: real=59.7/s ingress=16.68ms hook=7.90ms maxHook=17.53ms prepare=0.13ms pace=0.00ms swap1=0.44ms drawExtra=0.32ms swapsExtra=6.96ms x2 tracked=1 offscreen=0
+11-29 23:36:31.349 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.54ms hook=6.99ms maxHook=9.15ms prepare=0.10ms pace=0.00ms swap1=0.41ms drawExtra=0.38ms swapsExtra=6.07ms x2 tracked=1 offscreen=0
+11-29 23:36:31.852 26429 26728 I VirtualFrameGenTiming: real=59.6/s ingress=16.66ms hook=8.38ms maxHook=9.86ms prepare=0.13ms pace=0.00ms swap1=0.43ms drawExtra=0.50ms swapsExtra=7.28ms x2 tracked=1 offscreen=0
+11-29 23:36:32.360 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.46ms hook=7.38ms maxHook=12.46ms prepare=0.13ms pace=0.00ms swap1=0.40ms drawExtra=0.47ms swapsExtra=6.36ms x2 tracked=1 offscreen=0
+11-29 23:36:32.869 26429 26728 I VirtualFrameGenTiming: real=58.9/s ingress=16.91ms hook=7.18ms maxHook=10.48ms prepare=0.10ms pace=0.00ms swap1=0.41ms drawExtra=0.32ms swapsExtra=6.32ms x2 tracked=1 offscreen=0
+11-29 23:36:33.374 26429 26728 I VirtualFrameGenTiming: real=61.3/s ingress=16.38ms hook=8.23ms maxHook=10.82ms prepare=0.16ms pace=0.00ms swap1=0.59ms drawExtra=0.51ms swapsExtra=6.91ms x2 tracked=1 offscreen=0
+11-29 23:36:33.878 26429 26728 I VirtualFrameGenTiming: real=59.5/s ingress=16.68ms hook=9.33ms maxHook=11.95ms prepare=0.17ms pace=0.00ms swap1=0.82ms drawExtra=0.67ms swapsExtra=7.60ms x2 tracked=1 offscreen=0
+11-29 23:36:34.379 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.79ms hook=8.53ms maxHook=11.97ms prepare=0.19ms pace=0.00ms swap1=0.82ms drawExtra=0.52ms swapsExtra=6.97ms x2 tracked=1 offscreen=0
+11-29 23:36:34.893 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.49ms hook=9.30ms maxHook=11.92ms prepare=0.29ms pace=0.00ms swap1=0.91ms drawExtra=0.45ms swapsExtra=7.52ms x2 tracked=1 offscreen=0
+11-29 23:36:35.411 26429 26728 I VirtualFrameGenTiming: real=61.8/s ingress=16.28ms hook=7.74ms maxHook=11.02ms prepare=0.17ms pace=0.00ms swap1=0.57ms drawExtra=0.38ms swapsExtra=6.58ms x2 tracked=1 offscreen=0
+11-29 23:36:35.920 26429 26728 I VirtualFrameGenTiming: real=60.9/s ingress=16.48ms hook=7.07ms maxHook=10.31ms prepare=0.11ms pace=0.00ms swap1=0.39ms drawExtra=0.38ms swapsExtra=6.15ms x2 tracked=1 offscreen=0
+11-29 23:36:36.440 26429 26728 I VirtualFrameGenTiming: real=59.6/s ingress=16.73ms hook=5.88ms maxHook=7.81ms prepare=0.10ms pace=0.00ms swap1=0.33ms drawExtra=0.29ms swapsExtra=5.14ms x2 tracked=1 offscreen=0
+11-29 23:36:36.953 26429 26728 I VirtualFrameGenTiming: real=60.4/s ingress=16.54ms hook=6.29ms maxHook=8.46ms prepare=0.12ms pace=0.00ms swap1=0.44ms drawExtra=0.42ms swapsExtra=5.27ms x2 tracked=1 offscreen=0
+11-29 23:36:37.468 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.65ms hook=6.07ms maxHook=9.44ms prepare=0.11ms pace=0.00ms swap1=0.41ms drawExtra=0.40ms swapsExtra=5.12ms x2 tracked=1 offscreen=0
+11-29 23:36:37.976 26429 26728 I VirtualFrameGenTiming: real=60.9/s ingress=16.44ms hook=5.93ms maxHook=7.65ms prepare=0.13ms pace=0.00ms swap1=0.45ms drawExtra=0.45ms swapsExtra=4.86ms x2 tracked=1 offscreen=0
+11-29 23:36:38.478 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.65ms hook=6.20ms maxHook=8.21ms prepare=0.11ms pace=0.00ms swap1=0.49ms drawExtra=0.47ms swapsExtra=5.10ms x2 tracked=1 offscreen=0
+11-29 23:36:38.992 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.57ms hook=6.75ms maxHook=8.17ms prepare=0.22ms pace=0.00ms swap1=0.62ms drawExtra=0.51ms swapsExtra=5.36ms x2 tracked=1 offscreen=0
+11-29 23:36:39.506 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.53ms hook=6.43ms maxHook=9.27ms prepare=0.16ms pace=0.00ms swap1=0.59ms drawExtra=0.44ms swapsExtra=5.19ms x2 tracked=1 offscreen=0
+11-29 23:36:40.021 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.73ms hook=6.35ms maxHook=7.57ms prepare=0.21ms pace=0.00ms swap1=0.62ms drawExtra=0.50ms swapsExtra=4.97ms x2 tracked=1 offscreen=0
+11-29 23:36:40.530 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.39ms hook=5.65ms maxHook=9.61ms prepare=0.22ms pace=0.00ms swap1=0.61ms drawExtra=0.39ms swapsExtra=4.33ms x2 tracked=1 offscreen=0
+11-29 23:36:41.045 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.61ms hook=6.07ms maxHook=6.74ms prepare=0.13ms pace=0.00ms swap1=0.51ms drawExtra=0.46ms swapsExtra=4.91ms x2 tracked=1 offscreen=0
+11-29 23:36:41.562 26429 26728 I VirtualFrameGenTiming: real=60.0/s ingress=16.63ms hook=5.66ms maxHook=8.11ms prepare=0.12ms pace=0.00ms swap1=0.43ms drawExtra=0.36ms swapsExtra=4.69ms x2 tracked=1 offscreen=0
+11-29 23:36:42.072 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.50ms hook=6.11ms maxHook=8.01ms prepare=0.12ms pace=0.00ms swap1=0.49ms drawExtra=0.50ms swapsExtra=4.96ms x2 tracked=1 offscreen=0
+11-29 23:36:42.587 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.62ms hook=5.72ms maxHook=7.77ms prepare=0.12ms pace=0.00ms swap1=0.42ms drawExtra=0.38ms swapsExtra=4.76ms x2 tracked=1 offscreen=0
+11-29 23:36:43.094 26429 26728 I VirtualFrameGenTiming: real=61.1/s ingress=16.39ms hook=6.36ms maxHook=7.57ms prepare=0.11ms pace=0.00ms swap1=0.47ms drawExtra=0.45ms swapsExtra=5.32ms x2 tracked=1 offscreen=0
+11-29 23:36:43.596 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.69ms hook=5.67ms maxHook=6.81ms prepare=0.10ms pace=0.00ms swap1=0.35ms drawExtra=0.32ms swapsExtra=4.85ms x2 tracked=1 offscreen=0
+11-29 23:36:44.088 26429 26728 I VirtualFrameGen: Display rate hint 120.0 Hz for x4 output
+11-29 23:36:45.598 26429 26728 I VirtualFrameGen: Native-only baseline 60.3 FPS; testing x4 without dividing native cadence
+11-29 23:36:45.616 26429 26728 I VirtualFrameGen: OpenGL x4 frame blending active 1920x873 flow=60x28
+11-29 23:36:46.122 26429 26728 I VirtualFrameGenTiming: real=61.2/s ingress=16.56ms hook=9.70ms maxHook=13.04ms prepare=0.13ms pace=0.00ms swap1=0.84ms drawExtra=0.89ms swapsExtra=7.78ms x4 tracked=1 offscreen=0
+11-29 23:36:46.636 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.56ms hook=8.49ms maxHook=11.46ms prepare=0.13ms pace=0.00ms swap1=0.55ms drawExtra=0.79ms swapsExtra=6.98ms x4 tracked=1 offscreen=0
+11-29 23:36:47.147 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.54ms hook=9.51ms maxHook=14.38ms prepare=0.16ms pace=0.00ms swap1=0.62ms drawExtra=0.92ms swapsExtra=7.78ms x4 tracked=1 offscreen=0
+11-29 23:36:47.659 26429 26728 I VirtualFrameGenTiming: real=58.7/s ingress=16.92ms hook=9.10ms maxHook=12.44ms prepare=0.10ms pace=0.00ms swap1=0.51ms drawExtra=0.86ms swapsExtra=7.58ms x4 tracked=1 offscreen=0
+11-29 23:36:48.160 26429 26728 I VirtualFrameGenTiming: real=61.8/s ingress=16.34ms hook=9.57ms maxHook=11.76ms prepare=0.14ms pace=0.00ms swap1=0.57ms drawExtra=0.93ms swapsExtra=7.89ms x4 tracked=1 offscreen=0
+11-29 23:36:48.676 26429 26728 I VirtualFrameGenTiming: real=60.1/s ingress=16.54ms hook=9.64ms maxHook=12.86ms prepare=0.11ms pace=0.00ms swap1=0.47ms drawExtra=0.75ms swapsExtra=8.27ms x4 tracked=1 offscreen=0
+11-29 23:36:49.188 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.59ms hook=9.49ms maxHook=14.23ms prepare=0.14ms pace=0.00ms swap1=0.55ms drawExtra=1.02ms swapsExtra=7.75ms x4 tracked=1 offscreen=0
+11-29 23:36:49.695 26429 26728 I VirtualFrameGenTiming: real=61.1/s ingress=16.38ms hook=8.72ms maxHook=10.98ms prepare=0.12ms pace=0.00ms swap1=0.43ms drawExtra=0.66ms swapsExtra=7.47ms x4 tracked=1 offscreen=0
+11-29 23:36:50.197 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.70ms hook=8.73ms maxHook=11.25ms prepare=0.10ms pace=0.00ms swap1=0.43ms drawExtra=0.65ms swapsExtra=7.51ms x4 tracked=1 offscreen=0
+11-29 23:36:50.714 26429 26728 I VirtualFrameGenTiming: real=60.0/s ingress=16.59ms hook=8.32ms maxHook=13.83ms prepare=0.10ms pace=0.00ms swap1=0.41ms drawExtra=0.65ms swapsExtra=7.13ms x4 tracked=1 offscreen=0
+11-29 23:36:51.235 26429 26728 I VirtualFrameGenTiming: real=59.5/s ingress=16.90ms hook=8.60ms maxHook=11.55ms prepare=0.11ms pace=0.00ms swap1=0.48ms drawExtra=0.82ms swapsExtra=7.13ms x4 tracked=1 offscreen=0
+11-29 23:36:51.736 26429 26728 I VirtualFrameGenTiming: real=61.8/s ingress=16.13ms hook=8.86ms maxHook=11.79ms prepare=0.11ms pace=0.00ms swap1=0.60ms drawExtra=0.63ms swapsExtra=7.49ms x4 tracked=1 offscreen=0
+11-29 23:36:52.245 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.48ms hook=8.00ms maxHook=11.07ms prepare=0.10ms pace=0.00ms swap1=0.40ms drawExtra=0.60ms swapsExtra=6.86ms x4 tracked=1 offscreen=0
+11-29 23:36:52.751 26429 26728 I VirtualFrameGenTiming: real=59.3/s ingress=16.78ms hook=9.08ms maxHook=11.92ms prepare=0.10ms pace=0.00ms swap1=0.35ms drawExtra=0.75ms swapsExtra=7.85ms x4 tracked=1 offscreen=0
+11-29 23:36:53.261 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.54ms hook=8.00ms maxHook=12.16ms prepare=0.09ms pace=0.00ms swap1=0.34ms drawExtra=0.55ms swapsExtra=6.99ms x4 tracked=1 offscreen=0
+11-29 23:36:53.776 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.52ms hook=8.46ms maxHook=10.03ms prepare=0.11ms pace=0.00ms swap1=0.37ms drawExtra=0.64ms swapsExtra=7.30ms x4 tracked=1 offscreen=0
+11-29 23:36:54.286 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.50ms hook=9.25ms maxHook=12.11ms prepare=0.10ms pace=0.00ms swap1=0.46ms drawExtra=0.67ms swapsExtra=7.99ms x4 tracked=1 offscreen=0
+11-29 23:36:54.786 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.63ms hook=9.78ms maxHook=12.26ms prepare=0.12ms pace=0.00ms swap1=0.47ms drawExtra=1.05ms swapsExtra=8.09ms x4 tracked=1 offscreen=0
+11-29 23:36:55.295 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.51ms hook=8.76ms maxHook=10.99ms prepare=0.11ms pace=0.00ms swap1=0.52ms drawExtra=0.76ms swapsExtra=7.33ms x4 tracked=1 offscreen=0
+11-29 23:36:55.801 26429 26728 I VirtualFrameGenTiming: real=59.2/s ingress=16.78ms hook=9.12ms maxHook=12.25ms prepare=0.13ms pace=0.00ms swap1=0.51ms drawExtra=0.98ms swapsExtra=7.43ms x4 tracked=1 offscreen=0
+11-29 23:36:56.310 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.43ms hook=9.50ms maxHook=11.62ms prepare=0.12ms pace=0.00ms swap1=0.46ms drawExtra=0.87ms swapsExtra=7.99ms x4 tracked=1 offscreen=0
+11-29 23:36:56.813 26429 26728 I VirtualFrameGenTiming: real=59.7/s ingress=16.72ms hook=9.13ms maxHook=12.24ms prepare=0.14ms pace=0.00ms swap1=0.56ms drawExtra=0.85ms swapsExtra=7.51ms x4 tracked=1 offscreen=0
+11-29 23:36:57.325 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.47ms hook=9.57ms maxHook=11.38ms prepare=0.12ms pace=0.00ms swap1=0.42ms drawExtra=0.87ms swapsExtra=8.13ms x4 tracked=1 offscreen=0
+11-29 23:36:57.838 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.64ms hook=9.34ms maxHook=11.59ms prepare=0.17ms pace=0.00ms swap1=0.81ms drawExtra=0.80ms swapsExtra=7.49ms x4 tracked=1 offscreen=0
+11-29 23:36:58.356 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.70ms hook=8.98ms maxHook=11.63ms prepare=0.13ms pace=0.00ms swap1=0.62ms drawExtra=0.87ms swapsExtra=7.32ms x4 tracked=1 offscreen=0
+11-29 23:36:58.867 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.47ms hook=9.33ms maxHook=14.20ms prepare=0.13ms pace=0.00ms swap1=0.67ms drawExtra=0.98ms swapsExtra=7.49ms x4 tracked=1 offscreen=0
+11-29 23:36:59.380 26429 26728 I VirtualFrameGenTiming: real=60.4/s ingress=16.51ms hook=9.02ms maxHook=12.40ms prepare=0.10ms pace=0.00ms swap1=0.43ms drawExtra=0.77ms swapsExtra=7.70ms x4 tracked=1 offscreen=0
+11-29 23:36:59.882 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.79ms hook=10.06ms maxHook=14.23ms prepare=0.12ms pace=0.00ms swap1=0.48ms drawExtra=0.83ms swapsExtra=8.58ms x4 tracked=1 offscreen=0
+11-29 23:37:00.383 26429 26728 I VirtualFrameGenTiming: real=61.9/s ingress=16.22ms hook=8.75ms maxHook=14.49ms prepare=0.16ms pace=0.00ms swap1=0.57ms drawExtra=0.80ms swapsExtra=7.16ms x4 tracked=1 offscreen=0
+11-29 23:37:00.896 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.53ms hook=8.41ms maxHook=16.05ms prepare=0.09ms pace=0.00ms swap1=0.37ms drawExtra=0.72ms swapsExtra=7.19ms x4 tracked=1 offscreen=0
+11-29 23:37:01.396 26429 26728 I VirtualFrameGenTiming: real=60.0/s ingress=16.64ms hook=8.45ms maxHook=11.22ms prepare=0.10ms pace=0.00ms swap1=0.40ms drawExtra=0.72ms swapsExtra=7.19ms x4 tracked=1 offscreen=0
+11-29 23:37:01.896 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.67ms hook=9.36ms maxHook=10.91ms prepare=0.10ms pace=0.00ms swap1=0.40ms drawExtra=0.77ms swapsExtra=8.04ms x4 tracked=1 offscreen=0
+11-29 23:37:02.401 26429 26728 I VirtualFrameGenTiming: real=61.4/s ingress=16.38ms hook=7.62ms maxHook=10.26ms prepare=0.08ms pace=0.00ms swap1=0.30ms drawExtra=0.54ms swapsExtra=6.68ms x4 tracked=1 offscreen=0
+11-29 23:37:02.907 26429 26728 I VirtualFrameGenTiming: real=59.4/s ingress=16.77ms hook=8.01ms maxHook=9.77ms prepare=0.10ms pace=0.00ms swap1=0.42ms drawExtra=0.70ms swapsExtra=6.76ms x4 tracked=1 offscreen=0
+11-29 23:37:03.425 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.64ms hook=8.28ms maxHook=11.22ms prepare=0.14ms pace=0.00ms swap1=0.46ms drawExtra=0.95ms swapsExtra=6.69ms x4 tracked=1 offscreen=0
+11-29 23:37:03.935 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.50ms hook=8.53ms maxHook=10.74ms prepare=0.12ms pace=0.00ms swap1=0.69ms drawExtra=0.84ms swapsExtra=6.82ms x4 tracked=1 offscreen=0
+11-29 23:37:04.448 26429 26728 I VirtualFrameGenTiming: real=60.4/s ingress=16.53ms hook=8.45ms maxHook=10.70ms prepare=0.14ms pace=0.00ms swap1=0.66ms drawExtra=0.95ms swapsExtra=6.64ms x4 tracked=1 offscreen=0
+11-29 23:37:04.963 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.63ms hook=9.00ms maxHook=13.19ms prepare=0.14ms pace=0.00ms swap1=0.60ms drawExtra=1.03ms swapsExtra=7.15ms x4 tracked=1 offscreen=0
+11-29 23:37:05.479 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.65ms hook=8.66ms maxHook=11.42ms prepare=0.14ms pace=0.00ms swap1=0.52ms drawExtra=1.00ms swapsExtra=6.95ms x4 tracked=1 offscreen=0
+11-29 23:37:05.992 26429 26728 I VirtualFrameGenTiming: real=60.4/s ingress=16.51ms hook=9.33ms maxHook=11.77ms prepare=0.12ms pace=0.00ms swap1=0.60ms drawExtra=0.92ms swapsExtra=7.63ms x4 tracked=1 offscreen=0
+11-29 23:37:06.510 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.63ms hook=9.74ms maxHook=12.22ms prepare=0.13ms pace=0.00ms swap1=0.45ms drawExtra=1.00ms swapsExtra=8.12ms x4 tracked=1 offscreen=0
+11-29 23:37:07.020 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.54ms hook=9.49ms maxHook=12.81ms prepare=0.16ms pace=0.00ms swap1=0.65ms drawExtra=0.93ms swapsExtra=7.70ms x4 tracked=1 offscreen=0
+11-29 23:37:07.533 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.57ms hook=9.34ms maxHook=12.48ms prepare=0.12ms pace=0.00ms swap1=0.43ms drawExtra=0.95ms swapsExtra=7.80ms x4 tracked=1 offscreen=0
+11-29 23:37:08.037 26429 26728 I VirtualFrameGenTiming: real=59.5/s ingress=16.75ms hook=9.98ms maxHook=12.10ms prepare=0.13ms pace=0.00ms swap1=0.59ms drawExtra=0.97ms swapsExtra=8.22ms x4 tracked=1 offscreen=0
+11-29 23:37:08.545 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.43ms hook=9.85ms maxHook=11.79ms prepare=0.11ms pace=0.00ms swap1=0.57ms drawExtra=0.81ms swapsExtra=8.22ms x4 tracked=1 offscreen=0
+11-29 23:37:09.057 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.49ms hook=9.74ms maxHook=13.81ms prepare=0.16ms pace=0.00ms swap1=0.56ms drawExtra=0.88ms swapsExtra=8.06ms x4 tracked=1 offscreen=0
+11-29 23:37:09.575 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.69ms hook=8.97ms maxHook=11.07ms prepare=0.14ms pace=0.00ms swap1=0.70ms drawExtra=0.80ms swapsExtra=7.28ms x4 tracked=1 offscreen=0
+11-29 23:37:10.083 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.45ms hook=8.34ms maxHook=10.49ms prepare=0.11ms pace=0.00ms swap1=0.42ms drawExtra=0.59ms swapsExtra=7.16ms x4 tracked=1 offscreen=0
+11-29 23:37:10.583 26429 26728 I VirtualFrameGenTiming: real=60.0/s ingress=16.57ms hook=8.71ms maxHook=11.28ms prepare=0.12ms pace=0.00ms swap1=0.48ms drawExtra=0.58ms swapsExtra=7.49ms x4 tracked=1 offscreen=0
+11-29 23:37:11.091 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.53ms hook=8.25ms maxHook=10.45ms prepare=0.09ms pace=0.00ms swap1=0.35ms drawExtra=0.65ms swapsExtra=7.14ms x4 tracked=1 offscreen=0
+11-29 23:37:11.610 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.65ms hook=8.10ms maxHook=11.20ms prepare=0.10ms pace=0.00ms swap1=0.38ms drawExtra=0.65ms swapsExtra=6.94ms x4 tracked=1 offscreen=0
+11-29 23:37:12.118 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.43ms hook=8.29ms maxHook=10.88ms prepare=0.15ms pace=0.00ms swap1=0.40ms drawExtra=0.68ms swapsExtra=7.02ms x4 tracked=1 offscreen=0
+11-29 23:37:12.619 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.66ms hook=7.76ms maxHook=10.49ms prepare=0.10ms pace=0.00ms swap1=0.40ms drawExtra=0.69ms swapsExtra=6.54ms x4 tracked=1 offscreen=0
+11-29 23:37:13.128 26429 26728 I VirtualFrameGenTiming: real=60.9/s ingress=16.52ms hook=8.40ms maxHook=10.92ms prepare=0.11ms pace=0.00ms swap1=0.47ms drawExtra=0.68ms swapsExtra=7.10ms x4 tracked=1 offscreen=0
+11-29 23:37:13.631 26429 26728 I VirtualFrameGenTiming: real=59.7/s ingress=16.70ms hook=7.73ms maxHook=9.95ms prepare=0.12ms pace=0.00ms swap1=0.44ms drawExtra=0.65ms swapsExtra=6.49ms x4 tracked=1 offscreen=0
+11-29 23:37:14.131 26429 26728 I VirtualFrameGenTiming: real=60.0/s ingress=16.53ms hook=8.04ms maxHook=12.39ms prepare=0.11ms pace=0.00ms swap1=0.41ms drawExtra=0.78ms swapsExtra=6.70ms x4 tracked=1 offscreen=0
+11-29 23:37:14.644 26429 26728 I VirtualFrameGenTiming: real=60.4/s ingress=16.63ms hook=8.55ms maxHook=10.83ms prepare=0.25ms pace=0.00ms swap1=0.65ms drawExtra=0.88ms swapsExtra=6.72ms x4 tracked=1 offscreen=0
+11-29 23:37:15.144 26429 26728 I VirtualFrameGenTiming: real=60.0/s ingress=16.71ms hook=8.35ms maxHook=13.77ms prepare=0.17ms pace=0.00ms swap1=0.86ms drawExtra=0.84ms swapsExtra=6.42ms x4 tracked=1 offscreen=0
+11-29 23:37:15.655 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.41ms hook=8.18ms maxHook=11.97ms prepare=0.12ms pace=0.00ms swap1=0.48ms drawExtra=0.84ms swapsExtra=6.70ms x4 tracked=1 offscreen=0
+11-29 23:37:16.160 26429 26728 I VirtualFrameGenTiming: real=61.3/s ingress=16.39ms hook=9.44ms maxHook=12.05ms prepare=0.12ms pace=0.00ms swap1=0.53ms drawExtra=0.81ms swapsExtra=7.86ms x4 tracked=1 offscreen=0
+11-29 23:37:16.668 26429 26728 I VirtualFrameGenTiming: real=59.0/s ingress=16.82ms hook=8.68ms maxHook=12.42ms prepare=0.16ms pace=0.00ms swap1=0.59ms drawExtra=0.88ms swapsExtra=7.01ms x4 tracked=1 offscreen=0
+11-29 23:37:17.172 26429 26728 I VirtualFrameGenTiming: real=61.6/s ingress=16.37ms hook=9.57ms maxHook=11.85ms prepare=0.09ms pace=0.00ms swap1=0.38ms drawExtra=0.58ms swapsExtra=8.48ms x4 tracked=1 offscreen=0
+11-29 23:37:17.676 26429 26728 I VirtualFrameGenTiming: real=59.5/s ingress=16.67ms hook=9.47ms maxHook=11.13ms prepare=0.10ms pace=0.00ms swap1=0.40ms drawExtra=0.62ms swapsExtra=8.31ms x4 tracked=1 offscreen=0
+11-29 23:37:18.186 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.56ms hook=9.17ms maxHook=12.16ms prepare=0.10ms pace=0.00ms swap1=0.36ms drawExtra=0.68ms swapsExtra=7.99ms x4 tracked=1 offscreen=0
+11-29 23:37:18.699 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.55ms hook=7.60ms maxHook=10.53ms prepare=0.09ms pace=0.00ms swap1=0.32ms drawExtra=0.49ms swapsExtra=6.65ms x4 tracked=1 offscreen=0
+11-29 23:37:19.207 26429 26728 I VirtualFrameGenTiming: real=59.1/s ingress=17.04ms hook=7.33ms maxHook=11.12ms prepare=0.12ms pace=0.00ms swap1=0.44ms drawExtra=0.75ms swapsExtra=6.00ms x4 tracked=1 offscreen=0
+11-29 23:37:19.721 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.56ms hook=5.38ms maxHook=8.79ms prepare=0.13ms pace=0.00ms swap1=0.46ms drawExtra=0.79ms swapsExtra=3.86ms x4 tracked=1 offscreen=0
+11-29 23:37:20.233 26429 26728 I VirtualFrameGenTiming: real=60.4/s ingress=16.57ms hook=5.19ms maxHook=8.45ms prepare=0.14ms pace=0.00ms swap1=0.50ms drawExtra=0.78ms swapsExtra=3.75ms x4 tracked=1 offscreen=0
+11-29 23:37:20.745 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.48ms hook=5.11ms maxHook=7.97ms prepare=0.15ms pace=0.00ms swap1=0.43ms drawExtra=0.82ms swapsExtra=3.64ms x4 tracked=1 offscreen=0
+11-29 23:37:21.245 26429 26728 I VirtualFrameGenTiming: real=46.0/s ingress=21.74ms hook=5.37ms maxHook=14.10ms prepare=0.16ms pace=0.00ms swap1=0.55ms drawExtra=0.93ms swapsExtra=3.70ms x4 tracked=1 offscreen=0
+11-29 23:37:21.721 26429 26728 W VirtualFrameGen: Generated frames suspended: native 61.2 -> 53.2 FPS with x4; real frames take priority
+11-29 23:37:41.765 26429 26728 I VirtualFrameGen: Display rate hint 0.0 Hz for x0 output
+11-29 23:37:42.560 26429 26728 I VirtualFrameGen: Display rate hint 120.0 Hz for x4 output
+11-29 23:37:44.068 26429 26728 I VirtualFrameGen: Native-only baseline 60.4 FPS; testing x4 without dividing native cadence
+11-29 23:37:44.084 26429 26728 I VirtualFrameGen: OpenGL x4 frame blending active 1920x873 flow=60x28
+11-29 23:37:44.592 26429 26728 I VirtualFrameGenTiming: real=61.0/s ingress=16.55ms hook=8.39ms maxHook=13.26ms prepare=0.12ms pace=0.00ms swap1=0.51ms drawExtra=0.95ms swapsExtra=6.75ms x4 tracked=1 offscreen=0
+11-29 23:37:45.106 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.76ms hook=8.46ms maxHook=11.30ms prepare=0.14ms pace=0.00ms swap1=0.55ms drawExtra=0.88ms swapsExtra=6.84ms x4 tracked=1 offscreen=0
+11-29 23:37:45.619 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.47ms hook=8.29ms maxHook=11.34ms prepare=0.11ms pace=0.00ms swap1=0.50ms drawExtra=0.77ms swapsExtra=6.87ms x4 tracked=1 offscreen=0
+11-29 23:37:46.134 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.49ms hook=8.48ms maxHook=11.85ms prepare=0.14ms pace=0.00ms swap1=0.47ms drawExtra=0.83ms swapsExtra=6.97ms x4 tracked=1 offscreen=0
+11-29 23:37:46.640 26429 26728 I VirtualFrameGenTiming: real=61.2/s ingress=16.48ms hook=7.63ms maxHook=12.01ms prepare=0.13ms pace=0.00ms swap1=0.61ms drawExtra=0.84ms swapsExtra=5.99ms x4 tracked=1 offscreen=0
+11-29 23:37:47.140 26429 26728 I VirtualFrameGenTiming: real=60.0/s ingress=16.63ms hook=8.84ms maxHook=10.80ms prepare=0.15ms pace=0.00ms swap1=0.51ms drawExtra=1.01ms swapsExtra=7.13ms x4 tracked=1 offscreen=0
+11-29 23:37:47.642 26429 26728 I VirtualFrameGenTiming: real=59.8/s ingress=16.80ms hook=7.58ms maxHook=13.17ms prepare=0.19ms pace=0.00ms swap1=0.70ms drawExtra=0.88ms swapsExtra=5.77ms x4 tracked=1 offscreen=0
+11-29 23:37:48.148 26429 26728 I VirtualFrameGenTiming: real=61.2/s ingress=16.31ms hook=8.64ms maxHook=11.88ms prepare=0.13ms pace=0.00ms swap1=0.55ms drawExtra=0.92ms swapsExtra=6.98ms x4 tracked=1 offscreen=0
+11-29 23:37:48.651 26429 26728 I VirtualFrameGenTiming: real=59.7/s ingress=16.65ms hook=7.95ms maxHook=10.28ms prepare=0.11ms pace=0.00ms swap1=0.49ms drawExtra=0.78ms swapsExtra=6.53ms x4 tracked=1 offscreen=0
+11-29 23:37:49.154 26429 26728 I VirtualFrameGenTiming: real=61.7/s ingress=16.37ms hook=9.03ms maxHook=11.71ms prepare=0.14ms pace=0.00ms swap1=0.46ms drawExtra=0.91ms swapsExtra=7.47ms x4 tracked=1 offscreen=0
+11-29 23:37:49.654 26429 26728 I VirtualFrameGenTiming: real=60.0/s ingress=16.63ms hook=8.43ms maxHook=11.27ms prepare=0.13ms pace=0.00ms swap1=0.49ms drawExtra=0.80ms swapsExtra=6.96ms x4 tracked=1 offscreen=0
+11-29 23:37:50.158 26429 26728 I VirtualFrameGenTiming: real=59.5/s ingress=16.82ms hook=8.56ms maxHook=12.52ms prepare=0.17ms pace=0.00ms swap1=0.59ms drawExtra=1.04ms swapsExtra=6.71ms x4 tracked=1 offscreen=0
+11-29 23:37:50.670 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.44ms hook=6.59ms maxHook=11.95ms prepare=0.08ms pace=0.00ms swap1=0.31ms drawExtra=0.57ms swapsExtra=5.60ms x4 tracked=1 offscreen=0
+11-29 23:37:51.180 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.52ms hook=7.24ms maxHook=10.75ms prepare=0.09ms pace=0.00ms swap1=0.38ms drawExtra=0.59ms swapsExtra=6.14ms x4 tracked=1 offscreen=0
+11-29 23:37:51.681 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.60ms hook=7.98ms maxHook=10.79ms prepare=0.12ms pace=0.00ms swap1=0.40ms drawExtra=0.71ms swapsExtra=6.69ms x4 tracked=1 offscreen=0
+11-29 23:37:52.189 26429 26728 I VirtualFrameGenTiming: real=61.1/s ingress=16.46ms hook=8.81ms maxHook=12.86ms prepare=0.14ms pace=0.00ms swap1=0.49ms drawExtra=0.94ms swapsExtra=7.19ms x4 tracked=1 offscreen=0
+11-29 23:37:52.690 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.68ms hook=8.11ms maxHook=11.37ms prepare=0.11ms pace=0.00ms swap1=0.50ms drawExtra=0.77ms swapsExtra=6.69ms x4 tracked=1 offscreen=0
+11-29 23:37:53.202 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.58ms hook=8.21ms maxHook=10.71ms prepare=0.12ms pace=0.00ms swap1=0.45ms drawExtra=0.71ms swapsExtra=6.90ms x4 tracked=1 offscreen=0
+11-29 23:37:53.706 26429 26728 I VirtualFrameGenTiming: real=59.6/s ingress=16.69ms hook=8.64ms maxHook=10.76ms prepare=0.12ms pace=0.00ms swap1=0.51ms drawExtra=0.86ms swapsExtra=7.12ms x4 tracked=1 offscreen=0
+11-29 23:37:54.208 26429 26728 I VirtualFrameGenTiming: real=61.7/s ingress=16.33ms hook=8.97ms maxHook=11.61ms prepare=0.13ms pace=0.00ms swap1=0.43ms drawExtra=0.95ms swapsExtra=7.42ms x4 tracked=1 offscreen=0
+11-29 23:37:54.716 26429 26728 I VirtualFrameGenTiming: real=59.0/s ingress=16.82ms hook=8.35ms maxHook=10.57ms prepare=0.12ms pace=0.00ms swap1=0.56ms drawExtra=0.89ms swapsExtra=6.73ms x4 tracked=1 offscreen=0
+11-29 23:37:55.228 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.47ms hook=7.75ms maxHook=12.20ms prepare=0.12ms pace=0.00ms swap1=0.40ms drawExtra=0.90ms swapsExtra=6.31ms x4 tracked=1 offscreen=0
+11-29 23:37:55.737 26429 26728 I VirtualFrameGenTiming: real=60.9/s ingress=16.50ms hook=7.62ms maxHook=11.11ms prepare=0.09ms pace=0.00ms swap1=0.40ms drawExtra=0.54ms swapsExtra=6.55ms x4 tracked=1 offscreen=0
+11-29 23:37:56.249 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.55ms hook=7.65ms maxHook=11.53ms prepare=0.10ms pace=0.00ms swap1=0.33ms drawExtra=0.54ms swapsExtra=6.65ms x4 tracked=1 offscreen=0
+11-29 23:37:58.108 26429 26728 I VirtualFrameGen: Native-only baseline 60.1 FPS; testing x8 without dividing native cadence
+11-29 23:37:58.120 26429 26728 I VirtualFrameGen: OpenGL x8 frame blending active 1920x873 flow=60x28
+11-29 23:37:58.632 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.75ms hook=10.31ms maxHook=14.68ms prepare=0.11ms pace=0.00ms swap1=0.37ms drawExtra=0.93ms swapsExtra=8.88ms x8 tracked=1 offscreen=0
+11-29 23:37:59.144 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.52ms hook=9.86ms maxHook=11.94ms prepare=0.12ms pace=0.00ms swap1=0.58ms drawExtra=1.13ms swapsExtra=7.95ms x8 tracked=1 offscreen=0
+11-29 23:37:59.659 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.58ms hook=9.67ms maxHook=11.56ms prepare=0.13ms pace=0.00ms swap1=0.51ms drawExtra=1.09ms swapsExtra=7.93ms x8 tracked=1 offscreen=0
+11-29 23:38:00.170 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.51ms hook=9.99ms maxHook=12.29ms prepare=0.11ms pace=0.00ms swap1=0.39ms drawExtra=1.08ms swapsExtra=8.34ms x8 tracked=1 offscreen=0
+11-29 23:38:00.686 26429 26728 I VirtualFrameGenTiming: real=60.1/s ingress=16.59ms hook=9.92ms maxHook=12.11ms prepare=0.11ms pace=0.00ms swap1=0.46ms drawExtra=1.03ms swapsExtra=8.30ms x8 tracked=1 offscreen=0
+11-29 23:38:01.189 26429 26728 I VirtualFrameGenTiming: real=61.6/s ingress=16.31ms hook=10.05ms maxHook=21.17ms prepare=0.10ms pace=0.00ms swap1=0.36ms drawExtra=0.99ms swapsExtra=8.53ms x8 tracked=1 offscreen=0
+11-29 23:38:01.696 26429 26728 I VirtualFrameGenTiming: real=59.2/s ingress=16.80ms hook=11.00ms maxHook=13.72ms prepare=0.16ms pace=0.00ms swap1=0.42ms drawExtra=1.20ms swapsExtra=9.20ms x8 tracked=1 offscreen=0
+11-29 23:38:02.208 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.51ms hook=11.04ms maxHook=13.53ms prepare=0.12ms pace=0.00ms swap1=0.30ms drawExtra=1.25ms swapsExtra=9.29ms x8 tracked=1 offscreen=0
+11-29 23:38:02.710 26429 26728 I VirtualFrameGenTiming: real=59.7/s ingress=16.76ms hook=11.02ms maxHook=14.33ms prepare=0.13ms pace=0.00ms swap1=0.44ms drawExtra=1.36ms swapsExtra=9.06ms x8 tracked=1 offscreen=0
+11-29 23:38:03.222 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.58ms hook=11.46ms maxHook=14.85ms prepare=0.20ms pace=0.00ms swap1=0.42ms drawExtra=1.32ms swapsExtra=9.46ms x8 tracked=1 offscreen=0
+11-29 23:38:03.735 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.43ms hook=11.47ms maxHook=14.65ms prepare=0.13ms pace=0.00ms swap1=0.40ms drawExtra=1.36ms swapsExtra=9.55ms x8 tracked=1 offscreen=0
+11-29 23:38:04.238 26429 26728 I VirtualFrameGenTiming: real=61.6/s ingress=16.41ms hook=11.03ms maxHook=14.44ms prepare=0.12ms pace=0.00ms swap1=0.35ms drawExtra=1.25ms swapsExtra=9.19ms x8 tracked=1 offscreen=0
+11-29 23:38:04.746 26429 26728 I VirtualFrameGenTiming: real=59.0/s ingress=16.80ms hook=11.62ms maxHook=13.61ms prepare=0.13ms pace=0.00ms swap1=0.44ms drawExtra=1.36ms swapsExtra=9.67ms x8 tracked=1 offscreen=0
+11-29 23:38:04.940 26429 26728 W VirtualFrameGen: Generated frames suspended: native 60.8 -> 50.4 FPS with x8; real frames take priority
+11-29 23:38:15.822 26429 26728 I VirtualFrameGen: Native-only baseline 60.2 FPS; testing x16 without dividing native cadence
+11-29 23:38:15.837 26429 26728 I VirtualFrameGen: OpenGL x16 frame blending active 1920x873 flow=60x28
+11-29 23:38:16.339 26429 26728 I VirtualFrameGenTiming: real=55.7/s ingress=18.16ms hook=13.41ms maxHook=16.50ms prepare=0.11ms pace=0.00ms swap1=0.35ms drawExtra=1.48ms swapsExtra=11.42ms x16 tracked=1 offscreen=0
+11-29 23:38:16.584 26429 26728 W VirtualFrameGen: Generated frames suspended: native 60.2 -> 55.1 FPS with x16; real frames take priority
+11-29 23:38:22.265 26429 26728 I VirtualFrameGen: Display rate hint 120.0 Hz for x2 output
+11-29 23:38:23.778 26429 26728 I VirtualFrameGen: Native-only baseline 60.2 FPS; testing x2 without dividing native cadence
+11-29 23:38:23.793 26429 26728 I VirtualFrameGen: OpenGL x2 frame blending active 1920x873 flow=60x28
+11-29 23:38:24.311 26429 26728 I VirtualFrameGenTiming: real=61.7/s ingress=16.55ms hook=6.24ms maxHook=9.04ms prepare=0.15ms pace=0.00ms swap1=0.58ms drawExtra=0.54ms swapsExtra=4.91ms x2 tracked=1 offscreen=0
+11-29 23:38:24.812 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.67ms hook=6.70ms maxHook=10.24ms prepare=0.17ms pace=0.00ms swap1=0.74ms drawExtra=0.60ms swapsExtra=5.16ms x2 tracked=1 offscreen=0
+11-29 23:38:25.324 26429 26728 I VirtualFrameGenTiming: real=60.5/s ingress=16.54ms hook=6.32ms maxHook=7.57ms prepare=0.16ms pace=0.00ms swap1=0.71ms drawExtra=0.43ms swapsExtra=4.94ms x2 tracked=1 offscreen=0
+11-29 23:38:25.825 26429 26728 I VirtualFrameGenTiming: real=59.9/s ingress=16.69ms hook=6.54ms maxHook=9.47ms prepare=0.19ms pace=0.00ms swap1=0.59ms drawExtra=0.49ms swapsExtra=5.24ms x2 tracked=1 offscreen=0
+11-29 23:38:26.336 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.47ms hook=6.14ms maxHook=8.00ms prepare=0.12ms pace=0.00ms swap1=0.64ms drawExtra=0.40ms swapsExtra=4.92ms x2 tracked=1 offscreen=0
+11-29 23:38:26.851 26429 26728 I VirtualFrameGenTiming: real=58.3/s ingress=17.18ms hook=5.89ms maxHook=8.19ms prepare=0.15ms pace=0.00ms swap1=0.69ms drawExtra=0.58ms swapsExtra=4.43ms x2 tracked=1 offscreen=0
+11-29 23:38:27.362 26429 26728 I VirtualFrameGenTiming: real=60.6/s ingress=16.49ms hook=6.13ms maxHook=9.77ms prepare=0.13ms pace=0.00ms swap1=0.50ms drawExtra=0.51ms swapsExtra=4.91ms x2 tracked=1 offscreen=0
+11-29 23:38:27.873 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.51ms hook=6.28ms maxHook=11.35ms prepare=0.14ms pace=0.00ms swap1=0.63ms drawExtra=0.49ms swapsExtra=4.99ms x2 tracked=1 offscreen=0
+11-29 23:38:28.384 26429 26728 I VirtualFrameGenTiming: real=58.7/s ingress=17.11ms hook=3.43ms maxHook=6.23ms prepare=0.18ms pace=0.00ms swap1=0.59ms drawExtra=0.41ms swapsExtra=2.20ms x2 tracked=1 offscreen=0
+11-29 23:38:28.904 26429 26728 I VirtualFrameGenTiming: real=59.6/s ingress=16.67ms hook=3.58ms maxHook=6.26ms prepare=0.19ms pace=0.00ms swap1=0.56ms drawExtra=0.58ms swapsExtra=2.24ms x2 tracked=1 offscreen=0
+11-29 23:38:29.409 26429 26728 I VirtualFrameGenTiming: real=61.4/s ingress=16.37ms hook=3.57ms maxHook=4.67ms prepare=0.21ms pace=0.00ms swap1=0.65ms drawExtra=0.54ms swapsExtra=2.10ms x2 tracked=1 offscreen=0
+11-29 23:38:30.056 26429 26728 I VirtualFrameGenTiming: real=44.9/s ingress=22.07ms hook=4.16ms maxHook=10.23ms prepare=0.24ms pace=0.00ms swap1=0.71ms drawExtra=0.79ms swapsExtra=2.39ms x2 tracked=1 offscreen=0
+11-29 23:38:30.571 26429 26728 I VirtualFrameGenTiming: real=62.1/s ingress=16.28ms hook=3.48ms maxHook=4.84ms prepare=0.18ms pace=0.00ms swap1=0.52ms drawExtra=0.54ms swapsExtra=2.17ms x2 tracked=1 offscreen=0
+11-29 23:38:30.601 26429 26728 W VirtualFrameGen: Generated frames suspended: native 60.8 -> 51.3 FPS with x2; real frames take priority
+11-29 23:38:50.579 26429 26728 I VirtualFrameGen: Display rate hint 0.0 Hz for x0 output
+11-29 23:38:50.840 26429 26728 I VirtualFrameGen: Display rate hint 120.0 Hz for x2 output
+11-29 23:38:52.352 26429 26728 I VirtualFrameGen: Native-only baseline 60.2 FPS; testing x2 without dividing native cadence
+11-29 23:38:52.370 26429 26728 I VirtualFrameGen: OpenGL x2 frame blending active 1920x873 flow=60x28
+11-29 23:38:52.888 26429 26728 I VirtualFrameGenTiming: real=50.2/s ingress=20.30ms hook=10.60ms maxHook=12.09ms prepare=0.21ms pace=0.00ms swap1=0.82ms drawExtra=0.52ms swapsExtra=8.91ms x2 tracked=1 offscreen=0
+11-29 23:38:53.106 26429 26728 W VirtualFrameGen: Generated frames suspended: native 60.2 -> 49.1 FPS with x2; real frames take priority
+11-29 23:38:59.414 26429 26728 I VirtualFrameGen: Display rate hint 120.0 Hz for x4 output
+11-29 23:39:00.918 26429 26728 I VirtualFrameGen: Native-only baseline 60.5 FPS; testing x4 without dividing native cadence
+11-29 23:39:00.937 26429 26728 I VirtualFrameGen: OpenGL x4 frame blending active 1920x873 flow=60x28
+11-29 23:39:01.442 26429 26728 I VirtualFrameGenTiming: real=59.4/s ingress=17.07ms hook=10.51ms maxHook=13.99ms prepare=0.11ms pace=0.00ms swap1=0.45ms drawExtra=0.66ms swapsExtra=9.22ms x4 tracked=1 offscreen=0
+11-29 23:39:01.948 26429 26728 I VirtualFrameGenTiming: real=57.3/s ingress=17.43ms hook=10.80ms maxHook=13.96ms prepare=0.11ms pace=0.00ms swap1=0.44ms drawExtra=0.67ms swapsExtra=9.56ms x4 tracked=1 offscreen=0
+11-29 23:39:02.312 26429 26728 I VirtualFrameGen: Display rate hint 0.0 Hz for x0 output
+11-29 23:39:02.840 26429 26728 I VirtualFrameGen: Display rate hint 120.0 Hz for x4 output
+11-29 23:39:04.349 26429 26728 I VirtualFrameGen: Native-only baseline 60.3 FPS; testing x4 without dividing native cadence
+11-29 23:39:04.366 26429 26728 I VirtualFrameGen: OpenGL x4 frame blending active 1920x873 flow=60x28
+11-29 23:39:04.878 26429 26728 I VirtualFrameGenTiming: real=58.6/s ingress=17.35ms hook=10.63ms maxHook=13.37ms prepare=0.13ms pace=0.00ms swap1=0.51ms drawExtra=0.61ms swapsExtra=9.35ms x4 tracked=1 offscreen=0
+11-29 23:39:05.394 26429 26728 I VirtualFrameGenTiming: real=58.2/s ingress=17.09ms hook=10.59ms maxHook=13.56ms prepare=0.12ms pace=0.00ms swap1=0.42ms drawExtra=0.59ms swapsExtra=9.41ms x4 tracked=1 offscreen=0
+11-29 23:39:05.904 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.49ms hook=10.15ms maxHook=12.41ms prepare=0.12ms pace=0.00ms swap1=0.49ms drawExtra=0.66ms swapsExtra=8.86ms x4 tracked=1 offscreen=0
+11-29 23:39:06.414 26429 26728 I VirtualFrameGenTiming: real=60.8/s ingress=16.48ms hook=9.72ms maxHook=13.93ms prepare=0.10ms pace=0.00ms swap1=0.50ms drawExtra=0.62ms swapsExtra=8.43ms x4 tracked=1 offscreen=0
+11-29 23:39:06.929 26429 26728 I VirtualFrameGenTiming: real=60.2/s ingress=16.58ms hook=10.13ms maxHook=11.74ms prepare=0.10ms pace=0.00ms swap1=0.38ms drawExtra=0.60ms swapsExtra=9.00ms x4 tracked=1 offscreen=0
+11-29 23:39:07.440 26429 26728 I VirtualFrameGenTiming: real=60.7/s ingress=16.59ms hook=9.46ms maxHook=15.08ms prepare=0.10ms pace=0.00ms swap1=0.37ms drawExtra=0.59ms swapsExtra=8.36ms x4 tracked=1 offscreen=0
+11-29 23:39:07.943 26429 26728 I VirtualFrameGenTiming: real=59.7/s ingress=16.67ms hook=9.33ms maxHook=11.73ms prepare=0.10ms pace=0.00ms swap1=0.40ms drawExtra=0.61ms swapsExtra=8.19ms x4 tracked=1 offscreen=0
+11-29 23:39:08.456 26429 26728 I VirtualFrameGenTiming: real=60.3/s ingress=16.64ms hook=9.72ms maxHook=12.24ms prepare=0.10ms pace=0.00ms swap1=0.43ms drawExtra=0.58ms swapsExtra=8.57ms x4 tracked=1 offscreen=0
+11-29 23:39:08.965 26429 26728 I VirtualFrameGenTiming: real=60.9/s ingress=16.41ms hook=10.17ms maxHook=12.75ms prepare=0.10ms pace=0.00ms swap1=0.39ms drawExtra=0.63ms swapsExtra=9.00ms x4 tracked=1 offscreen=0
+11-29 23:39:09.470 26429 26728 I VirtualFrameGenTiming: real=61.5/s ingress=16.35ms hook=6.84ms maxHook=12.56ms prepare=0.08ms pace=0.00ms swap1=0.28ms drawExtra=0.47ms swapsExtra=5.97ms x4 tracked=1 offscreen=0
+11-29 23:39:09.991 26429 26728 I VirtualFrameGenTiming: real=59.5/s ingress=16.68ms hook=8.11ms maxHook=9.98ms prepare=0.11ms pace=0.00ms swap1=0.44ms drawExtra=0.69ms swapsExtra=6.81ms x4 tracked=1 offscreen=0
+11-29 23:39:10.512 26429 26728 I VirtualFrameGenTiming: real=59.5/s ingress=16.84ms hook=8.99ms maxHook=11.48ms prepare=0.10ms pace=0.00ms swap1=0.39ms drawExtra=0.61ms swapsExtra=7.87ms x4 tracked=1 offscreen=0
+11-29 23:39:11.019 26429 26728 I VirtualFrameGenTiming: real=61.1/s ingress=16.38ms hook=9.51ms maxHook=12.60ms prepare=0.10ms pace=0.00ms swap1=0.41ms drawExtra=0.63ms swapsExtra=8.30ms x4 tracked=1 offscreen=0
+11-29 23:39:11.524 26429 26728 I VirtualFrameGenTiming: real=57.5/s ingress=17.31ms hook=10.38ms maxHook=24.12ms prepare=0.09ms pace=0.00ms swap1=0.33ms drawExtra=0.53ms swapsExtra=9.42ms x4 tracked=1 offscreen=0
+11-29 23:39:12.029 26429 26728 I VirtualFrameGenTiming: real=53.4/s ingress=18.65ms hook=11.96ms maxHook=15.44ms prepare=0.14ms pace=0.00ms swap1=0.49ms drawExtra=0.55ms swapsExtra=10.73ms x4 tracked=1 offscreen=0
+11-29 23:39:12.159 26429 26728 W VirtualFrameGen: Generated frames suspended: native 60.6 -> 54.8 FPS with x4; real frames take priority
+^C⏎

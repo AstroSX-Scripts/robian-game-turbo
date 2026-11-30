@@ -38,6 +38,9 @@ Hook/FileSystemHook.cpp \
 Utils/VirtualSpoof.cpp \
 Utils/VirtualGpu.cpp \
 Utils/VirtualScreen.cpp \
+Utils/SandboxPaths.cpp \
+Utils/VirtualCrashCapture.cpp \
+FsProxy/FsProxyClient.cpp \
 MotionBlur/Gles.cpp \
 MotionBlur/Vulkan.cpp \
 Utils/HexDump.cpp \
@@ -58,4 +61,12 @@ LOCAL_ARM_MODE := arm
 LOCAL_CPP_FEATURES := exceptions
 LOCAL_STATIC_LIBRARIES := libdobby xdl
 LOCAL_LDLIBS := -llog -landroid -lz -ldl -lEGL -lGLESv3
+include $(BUILD_SHARED_LIBRARY)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE := fsproxy
+LOCAL_SRC_FILES := FsProxy/FsProxyServer.cpp
+LOCAL_C_INCLUDES := $(LOCAL_PATH)
+LOCAL_CPPFLAGS += -std=c++17 -fexceptions -frtti
+LOCAL_LDLIBS := -llog
 include $(BUILD_SHARED_LIBRARY)

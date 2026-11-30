@@ -358,9 +358,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 }
             }
 
-            // Phase 2 / Fix 10: For Play Integrity service binds, wrap the IServiceConnection
-            // so ServiceConnectionDelegate.connected() intercepts when the service connects.
-            // The wrapped connected() will proxy the IBinder to bridge nonces → WaEnhancer.
+            // The WhatsApp-specific bridge wraps its Play Integrity service connection.
             if (intent != null) {
                 ComponentName comp = intent.getComponent();
                 String action  = intent.getAction();
@@ -373,7 +371,10 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     (action != null && (
                         action.contains("expressintegrityservice") ||
                         action.contains("IntegrityService")));
-                if (isIntegrity && connection != null) {
+                // IntegrityProxy bridges tokens only for virtual WhatsApp. Wrapping
+                // other apps' Play Integrity binders changes their IPC contract.
+                if (isIntegrity && connection != null
+                        && "com.whatsapp".equals(BActivityThread.getAppPackageName())) {
                     Slog.d(TAG, "Phase 2: Wrapping integrity service connection for bridge");
                     IServiceConnection proxy =
                         top.niunaijun.blackbox.hooks.IntegrityProxy.createConnectionProxy(
@@ -629,6 +630,15 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     args[i] = null;
                 }
             }
+            // Guests share the host Android user. A guest's USER_ALL broadcast cannot
+            // be forwarded as user -1 because the host app has no cross-user privilege.
+            int userIndex = args.length - 1;
+            if (userIndex > intentIndex
+                    && method.getParameterTypes()[userIndex] == int.class
+                    && args[userIndex] instanceof Integer
+                    && (Integer) args[userIndex] == -1) {
+                args[userIndex] = BlackBoxCore.getHostUserId();
+            }
             return method.invoke(who, args);
         }
 
@@ -818,27 +828,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             MethodParameterUtils.replaceLastUid(args);
-            String permission = (String) args[0];
-            if (permission.equals(Manifest.permission.ACCOUNT_MANAGER)
-                    || permission.equals(Manifest.permission.SEND_SMS)) {
-                return PackageManager.PERMISSION_GRANTED;
-            }
-            if (Manifest.permission.ACCESS_WIFI_STATE.equals(permission)) {
-                return PackageManager.PERMISSION_GRANTED;
-            }
-            
-            
-            if (isAudioPermission(permission)) {
-                Slog.d(TAG, "ActivityManager checkPermission: Granting audio permission: " + permission);
-                return PackageManager.PERMISSION_GRANTED;
-            }
-
-            
-            if (isStorageOrMediaPermission(permission)) {
-                Slog.d(TAG, "ActivityManager checkPermission: Granting storage/media permission: " + permission);
-                return PackageManager.PERMISSION_GRANTED;
-            }
-            
+            // The system checks the host UID after the replacement above.
             return method.invoke(who, args);
         }
     }

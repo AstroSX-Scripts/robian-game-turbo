@@ -3,11 +3,19 @@ package com.yassernull.rootgameturbo.core
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import com.yassernull.rootgameturbo.service.VirtualOverlayService
 import top.niunaijun.blackbox.BlackBoxCore
 import java.io.File
 
 internal object VirtualAppLauncher {
+    private const val TAG = "VirtualAppLauncher"
+    private val googlePackages = listOf(
+        "com.google.android.gsf",
+        "com.google.android.gms",
+        "com.android.vending",
+    )
+
     // Installation and launch can block on the virtual service; call from a worker thread.
     fun launch(packageName: String) {
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) { "Virtual mode requires Android 7 or newer" }
@@ -19,6 +27,33 @@ internal object VirtualAppLauncher {
         // Query the virtual service so a real installation cannot skip cloning.
         val packageManager = checkNotNull(BlackBoxCore.getBPackageManager().getServiceWithFallback()) {
             "Virtual package service is unavailable"
+        }
+        // Google APIs query these packages through the virtual package manager.
+        // The host installations are intentionally hidden from guest apps because
+        // their services cannot authenticate a process running under the host UID.
+        val availableGooglePackages = googlePackages.filter { googlePackage ->
+            runCatching { hostContext.packageManager.getApplicationInfo(googlePackage, 0) }.isSuccess
+        }
+        if (availableGooglePackages.size == googlePackages.size) {
+            for (googlePackage in googlePackages) {
+                if (!packageManager.isInstalled(googlePackage, userId) ||
+                    packageManager.getPackageInfo(googlePackage, 0, userId) == null
+                ) {
+                    val installed = core.installPackageAsUser(googlePackage, userId)
+                    check(installed.success) {
+                        "Virtual Google service $googlePackage could not be installed: ${installed.msg ?: "unknown error"}"
+                    }
+                    Log.i(TAG, "Installed $googlePackage in virtual user $userId")
+                }
+                check(
+                    packageManager.isInstalled(googlePackage, userId) &&
+                        packageManager.getPackageInfo(googlePackage, 0, userId) != null,
+                ) {
+                    "Virtual Google service $googlePackage was not registered"
+                }
+            }
+        } else {
+            Log.w(TAG, "Google Play services are unavailable on the host; virtual Google setup skipped")
         }
         if (!packageManager.isInstalled(packageName, userId)) {
             val installed = core.installPackageAsUser(packageName, userId)
@@ -41,6 +76,12 @@ internal object VirtualAppLauncher {
         File(hostContext.filesDir, "config").listFiles { file ->
             file.name.startsWith("$packageName.fps.")
         }?.forEach(File::delete)
+        VirtualSessionLog.start(hostContext, packageName)
+        if (ShizukuFileProxy.ensureStarted(hostContext, packageName)) {
+            Log.i(TAG, "Shizuku external-data proxy is active for $packageName")
+        } else {
+            Log.w(TAG, "Shizuku external-data proxy unavailable: ${ShizukuFileProxy.error()}")
+        }
         val result = BlackBoxCore.getBActivityManager().startActivityAms(userId, intent, null, null, null, -1, 0, null)
         check(result >= 0) { "Virtual activity could not start (code $result)" }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(hostContext)) {

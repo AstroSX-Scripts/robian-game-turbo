@@ -1,5 +1,7 @@
 package com.yassernull.rootgameturbo.ui.activities
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Point
@@ -91,10 +93,14 @@ import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.Preferences
 import com.yassernull.rootgameturbo.core.VirtualAppLauncher
+import com.yassernull.rootgameturbo.core.VirtualPermissionGate
+import com.yassernull.rootgameturbo.core.VirtualSessionLog
+import com.yassernull.rootgameturbo.core.shareVirtualDiagnostics
 import com.yassernull.rootgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
+import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
 import com.yassernull.rootgameturbo.utils.applyStatusBarColor
@@ -111,6 +117,8 @@ private data class InstalledApp(val packageName: String, val label: String, val 
 private const val MAX_LSFG_DLL_BYTES = 32 * 1024 * 1024L
 
 class MainActivity : ComponentActivity() {
+    private lateinit var virtualPermissionGate: VirtualPermissionGate
+    private var pendingVirtualCrash by mutableStateOf<String?>(null)
     private var currentLanguage = "en"
     private var currentVirtualMode = false
 
@@ -122,6 +130,7 @@ class MainActivity : ComponentActivity() {
         currentLanguage = Preferences.getSettings(this).language
         currentVirtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
         super.onCreate(savedInstanceState)
+        virtualPermissionGate = VirtualPermissionGate(this)
         setContent {
             rootGameTurboTheme {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
@@ -129,7 +138,25 @@ class MainActivity : ComponentActivity() {
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                     onVirtualApps = { startActivity(Intent(this, VirtualAppsActivity::class.java)) },
                     onCheckModule = { onResult -> checkModule(onResult) },
+                    onLaunchVirtualApp = { packageName, onReady, onError ->
+                        virtualPermissionGate.request(packageName, onReady, onError)
+                    },
+                    onShareDiagnostics = { shareVirtualDiagnostics(this) },
                 )
+                pendingVirtualCrash?.let { report ->
+                    virtualCrashDialog(
+                        report = report,
+                        onCopy = {
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Virtual crash diagnostics", report))
+                        },
+                        onShare = { shareVirtualDiagnostics(this) },
+                        onDismiss = {
+                            VirtualSessionLog.markCrashShown(applicationContext)
+                            pendingVirtualCrash = null
+                        },
+                    )
+                }
             }
         }
     }
@@ -137,7 +164,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val virtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
-        if (Preferences.getSettings(this).language != currentLanguage || virtualMode != currentVirtualMode) recreate()
+        if (Preferences.getSettings(this).language != currentLanguage || virtualMode != currentVirtualMode) {
+            recreate()
+            return
+        }
+        Thread {
+            repeat(4) { attempt ->
+                if (attempt > 0) Thread.sleep(500)
+                val report = runCatching { VirtualSessionLog.pendingCrash(applicationContext) }.getOrNull()
+                if (report != null) {
+                    runOnUiThread { if (!isDestroyed) pendingVirtualCrash = report }
+                    return@Thread
+                }
+            }
+        }.start()
     }
 
     private fun checkModule(onResult: (Boolean) -> Unit) {
@@ -156,7 +196,13 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun mainScreen(onSettings: () -> Unit, onVirtualApps: () -> Unit, onCheckModule: (onResult: (Boolean) -> Unit) -> Unit) {
+private fun mainScreen(
+    onSettings: () -> Unit,
+    onVirtualApps: () -> Unit,
+    onCheckModule: (onResult: (Boolean) -> Unit) -> Unit,
+    onLaunchVirtualApp: (String, () -> Unit, (String) -> Unit) -> Unit,
+    onShareDiagnostics: () -> Unit,
+) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE) }
     var selected by remember { mutableStateOf(prefs.getStringSet("selected_apps", emptySet()).orEmpty().toSet()) }
@@ -170,6 +216,7 @@ private fun mainScreen(onSettings: () -> Unit, onVirtualApps: () -> Unit, onChec
     var showModuleMissingDialog by remember { mutableStateOf(false) }
     var virtualAppStarting by remember { mutableStateOf(false) }
     var virtualAppError by remember { mutableStateOf<String?>(null) }
+    var sessionLog by remember { mutableStateOf<String?>(null) }
     val virtualMode = prefs.getBoolean("virtual_mode_enabled", false)
     var menuOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
@@ -280,6 +327,26 @@ private fun mainScreen(onSettings: () -> Unit, onVirtualApps: () -> Unit, onChec
 
     LaunchedEffect(Unit) {
         onCheckModule { installed -> showModuleMissingDialog = !installed && !virtualMode }
+    }
+
+    sessionLog?.let { log ->
+        AlertDialog(
+            onDismissRequest = { sessionLog = null },
+            title = { Text(stringResource(R.string.virtual_session_log)) },
+            text = { Text(log.ifBlank { "No session log yet." }, Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Virtual session log", log))
+                }) { Text(stringResource(R.string.virtual_crash_copy)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = onShareDiagnostics) { Text(stringResource(R.string.virtual_crash_share)) }
+                    TextButton(onClick = { sessionLog = null }) { Text(stringResource(R.string.virtual_crash_close)) }
+                }
+            },
+        )
     }
 
     ModalNavigationDrawer(
@@ -549,18 +616,28 @@ private fun mainScreen(onSettings: () -> Unit, onVirtualApps: () -> Unit, onChec
                             val packageName = activeApp?.packageName ?: return@Button
                             virtualAppStarting = true
                             virtualAppError = null
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    runCatching { VirtualAppLauncher.launch(packageName) }
+                            onLaunchVirtualApp(packageName, {
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching { VirtualAppLauncher.launch(packageName) }
+                                    }
+                                    virtualAppStarting = false
+                                    virtualAppError = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
                                 }
+                            }, { message ->
                                 virtualAppStarting = false
-                                virtualAppError = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
-                            }
+                                virtualAppError = message
+                            })
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(if (virtualAppStarting) R.string.virtual_app_starting else R.string.virtual_app_launch))
                     }
+                    TextButton(onClick = {
+                        scope.launch {
+                            sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
+                        }
+                    }) { Text(stringResource(R.string.virtual_session_log)) }
                     virtualAppError?.let { error ->
                         Text(stringResource(R.string.virtual_app_error, error), color = MaterialTheme.colorScheme.error)
                     }

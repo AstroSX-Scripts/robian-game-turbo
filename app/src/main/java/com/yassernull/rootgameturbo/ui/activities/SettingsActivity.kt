@@ -16,7 +16,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,7 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +41,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.Preferences
+import com.yassernull.rootgameturbo.core.ShizukuFileProxy
+import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.ui.dialogs.languagePickerDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
@@ -43,6 +51,7 @@ import com.yassernull.rootgameturbo.utils.LocaleHelper
 class SettingsActivity : ComponentActivity() {
     private var currentLanguage = "en"
     private var currentVirtualMode = false
+    private var refreshShizukuStatus: (() -> Unit)? = null
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrap(newBase))
     }
@@ -56,6 +65,10 @@ class SettingsActivity : ComponentActivity() {
                 var language by remember { mutableStateOf(Preferences.getSettings(this).language) }
                 var virtualMode by remember { mutableStateOf(currentVirtualMode) }
                 var showLanguagePicker by remember { mutableStateOf(false) }
+                var showPathLog by remember { mutableStateOf(false) }
+                var shizukuStatus by remember { mutableStateOf(shizukuStatus()) }
+                var pathLog by remember { mutableStateOf("") }
+                LaunchedEffect(Unit) { refreshShizukuStatus = { shizukuStatus = shizukuStatus() } }
                 Scaffold(topBar = {
                     TopAppBar(
                         title = { Text(stringResource(R.string.menu_settings)) },
@@ -74,6 +87,49 @@ class SettingsActivity : ComponentActivity() {
                                     getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE)
                                         .edit().putBoolean("virtual_mode_enabled", enabled).apply()
                                 })
+                            },
+                        )
+                        Text(stringResource(R.string.settings_shizuku_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_shizuku_title)) },
+                            supportingContent = { Text(shizukuStatus) },
+                            leadingContent = { Icon(Icons.Default.Security, null) },
+                            trailingContent = {
+                                Button(onClick = {
+                                    if (!ShizukuFileProxy.isAvailable()) {
+                                        openShizukuManager()
+                                    } else if (ShizukuFileProxy.hasPermission()) {
+                                        shizukuStatus = shizukuStatus()
+                                    } else {
+                                        ShizukuFileProxy.requestPermission { granted ->
+                                            runOnUiThread {
+                                                shizukuStatus = shizukuStatus()
+                                                if (!granted) shizukuStatus = getString(R.string.settings_shizuku_denied)
+                                            }
+                                        }
+                                    }
+                                }) {
+                                    Text(
+                                        stringResource(
+                                            if (ShizukuFileProxy.hasPermission()) {
+                                                R.string.settings_shizuku_ready
+                                            } else if (ShizukuFileProxy.isAvailable()) {
+                                                R.string.settings_shizuku_grant
+                                            } else {
+                                                R.string.settings_shizuku_open
+                                            },
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_path_log_title)) },
+                            supportingContent = { Text(stringResource(R.string.settings_path_log_summary)) },
+                            leadingContent = { Icon(Icons.Default.FolderOpen, null) },
+                            modifier = Modifier.clickable {
+                                pathLog = VirtualSessionLog.readPathRedirectLog(this@SettingsActivity)
+                                showPathLog = true
                             },
                         )
                         Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
@@ -99,17 +155,37 @@ class SettingsActivity : ComponentActivity() {
                         recreate()
                     }, onDismiss = { showLanguagePicker = false })
                 }
+                if (showPathLog) {
+                    AlertDialog(
+                        onDismissRequest = { showPathLog = false },
+                        title = { Text(stringResource(R.string.settings_path_log_title)) },
+                        text = { Text(pathLog.ifBlank { stringResource(R.string.settings_path_log_empty) }) },
+                        confirmButton = { TextButton(onClick = { showPathLog = false }) { Text(stringResource(R.string.virtual_crash_close)) } },
+                    )
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        refreshShizukuStatus?.invoke()
         val virtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
         if (Preferences.getSettings(this).language != currentLanguage || virtualMode != currentVirtualMode) recreate()
     }
 
     private fun openUrl(id: Int) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(id)))) }
+    }
+
+    private fun shizukuStatus(): String = when {
+        !ShizukuFileProxy.isAvailable() -> getString(R.string.settings_shizuku_not_running)
+        ShizukuFileProxy.hasPermission() -> getString(R.string.settings_shizuku_permission_granted)
+        else -> getString(R.string.settings_shizuku_permission_missing)
+    }
+
+    private fun openShizukuManager() {
+        val intent = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+        if (intent != null) runCatching { startActivity(intent) }
     }
 }

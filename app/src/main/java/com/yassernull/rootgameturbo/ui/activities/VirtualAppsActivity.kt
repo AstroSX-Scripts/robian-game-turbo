@@ -44,23 +44,43 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.VirtualAppLauncher
+import com.yassernull.rootgameturbo.core.VirtualPermissionGate
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
+import com.yassernull.rootgameturbo.core.shareVirtualDiagnostics
 import com.yassernull.rootgameturbo.service.VirtualOverlayService
+import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 
 private data class VirtualAppCandidate(val packageName: String, val label: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 class VirtualAppsActivity : ComponentActivity() {
+    private lateinit var virtualPermissionGate: VirtualPermissionGate
+    private var pendingVirtualCrash by mutableStateOf<String?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        virtualPermissionGate = VirtualPermissionGate(this)
         val candidates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) loadCandidates(this) else emptyList()
         setContent {
             rootGameTurboTheme {
+                pendingVirtualCrash?.let { report ->
+                    virtualCrashDialog(
+                        report = report,
+                        onCopy = {
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Virtual crash diagnostics", report))
+                        },
+                        onShare = { shareVirtualDiagnostics(this) },
+                        onDismiss = {
+                            VirtualSessionLog.markCrashShown(applicationContext)
+                            pendingVirtualCrash = null
+                        },
+                    )
+                }
                 var startingPackage by remember { mutableStateOf<String?>(null) }
                 var error by remember { mutableStateOf<String?>(null) }
                 var showLog by remember { mutableStateOf(false) }
-                var sessionLog by remember { mutableStateOf(VirtualSessionLog.read(this@VirtualAppsActivity)) }
+                var sessionLog by remember { mutableStateOf("") }
 
                 Scaffold(topBar = {
                     TopAppBar(
@@ -106,8 +126,11 @@ class VirtualAppsActivity : ComponentActivity() {
                         )
                         Row(Modifier.padding(horizontal = 16.dp)) {
                             Button(onClick = {
-                                sessionLog = VirtualSessionLog.read(this@VirtualAppsActivity)
                                 showLog = true
+                                Thread {
+                                    val log = VirtualSessionLog.read(this@VirtualAppsActivity)
+                                    runOnUiThread { sessionLog = log }
+                                }.start()
                             }) { Text("Session log") }
                             Spacer(Modifier.width(8.dp))
                             OutlinedButton(onClick = {
@@ -133,10 +156,15 @@ class VirtualAppsActivity : ComponentActivity() {
                                                 Button(onClick = {
                                                     startingPackage = app.packageName
                                                     error = null
-                                                    startVirtualApp(app.packageName) { result ->
+                                                    virtualPermissionGate.request(app.packageName, {
+                                                        startVirtualApp(app.packageName) { result ->
+                                                            startingPackage = null
+                                                            error = result
+                                                        }
+                                                    }, { reason ->
                                                         startingPackage = null
-                                                        error = result
-                                                    }
+                                                        error = reason
+                                                    })
                                                 }) { Text(stringResource(R.string.virtual_app_start)) }
                                             }
                                         },
@@ -158,10 +186,23 @@ class VirtualAppsActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        Thread {
+            repeat(4) { attempt ->
+                if (attempt > 0) Thread.sleep(500)
+                val report = runCatching { VirtualSessionLog.pendingCrash(applicationContext) }.getOrNull()
+                if (report != null) {
+                    runOnUiThread { if (!isDestroyed) pendingVirtualCrash = report }
+                    return@Thread
+                }
+            }
+        }.start()
+    }
+
     private fun startVirtualApp(packageName: String, onComplete: (String?) -> Unit) {
         Thread {
             val result = runCatching {
-                VirtualSessionLog.start(applicationContext, packageName)
                 VirtualAppLauncher.launch(packageName)
                 null
             }.getOrElse { it.message ?: it.javaClass.simpleName }

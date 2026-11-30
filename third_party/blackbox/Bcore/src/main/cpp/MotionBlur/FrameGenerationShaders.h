@@ -68,9 +68,9 @@ void main() {
     float consistency = length(decode(forward) + decode(backward));
     float disagreement = dot(abs(oldColor.rgb - newColor.rgb), vec3(0.25, 0.5, 0.25));
     if (min(forward.z, backward.z) < 0.35 || consistency > 5.0 || disagreement > 0.18) {
-        color = mix(textureLod(previousFrame, uv, 0.0), textureLod(currentFrame, uv, 0.0), fgPhase);
+        color = vec4(mix(textureLod(previousFrame, uv, 0.0), textureLod(currentFrame, uv, 0.0), fgPhase).rgb, 1.0);
     } else {
-        color = mix(oldColor, newColor, fgPhase);
+        color = vec4(mix(oldColor, newColor, fgPhase).rgb, 1.0);
     }
 }
 )FG";

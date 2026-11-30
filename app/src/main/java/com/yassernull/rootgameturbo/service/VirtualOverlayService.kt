@@ -44,6 +44,8 @@ import java.util.Properties
 import kotlin.math.abs
 
 class VirtualOverlayService : Service() {
+    private data class FpsMetrics(val native: Int, val generated: Int, val offscreen: Int, val displayed: Int)
+
     private lateinit var window: WindowManager
     private var bubble: ImageView? = null
     private var bubbleAttached = false
@@ -163,11 +165,17 @@ class VirtualOverlayService : Service() {
             return
         }
         val view = fpsCounter ?: return
-        val (native, generated) = readFpsMetrics()
-        val fpsText = "${native + generated} ${getString(com.yassernull.rootgameturbo.R.string.fps_counter_native)}"
+        val metrics = readFpsMetrics()
+        val fpsText = "${metrics.native + metrics.generated} ${getString(com.yassernull.rootgameturbo.R.string.fps_counter_native)}" +
+            if (metrics.offscreen > 0) " ${getString(com.yassernull.rootgameturbo.R.string.fps_counter_internal)}" else ""
         val showGenerated = config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()
         if (showGenerated) {
-            val text = "$fpsText  ·  $generated ${getString(com.yassernull.rootgameturbo.R.string.fps_counter_generated)}"
+            val displayed = if (metrics.displayed >= 0) {
+                getString(com.yassernull.rootgameturbo.R.string.fps_counter_displayed, metrics.displayed)
+            } else {
+                getString(com.yassernull.rootgameturbo.R.string.fps_counter_displayed_unavailable)
+            }
+            val text = "$fpsText  ·  ${metrics.generated} ${getString(com.yassernull.rootgameturbo.R.string.fps_counter_generated)}\n$displayed"
             val styled = SpannableString(text)
             styled.setSpan(ForegroundColorSpan(Color.rgb(130, 220, 255)), fpsText.length + 5, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             view.text = styled
@@ -192,11 +200,14 @@ class VirtualOverlayService : Service() {
         }
     }
 
-    private fun readFpsMetrics(): Pair<Int, Int> {
-        val config = configFile() ?: return 0 to 0
+    private fun readFpsMetrics(): FpsMetrics {
+        val config = configFile() ?: return FpsMetrics(0, 0, 0, -1)
         val now = System.currentTimeMillis()
         var native = 0
         var generated = 0
+        var offscreen = 0
+        var displayed = 0
+        var hasDisplayedMetric = false
         config.parentFile?.listFiles { file ->
             file.name.startsWith("${config.name}.fps.") && !file.name.endsWith(".tmp")
         }?.forEach { file ->
@@ -205,8 +216,16 @@ class VirtualOverlayService : Service() {
             if (parts.size < 2) return@forEach
             native += parts[0].toIntOrNull()?.coerceAtLeast(0) ?: 0
             generated += parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            if (parts.size > 2) offscreen += parts[2].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            if (parts.size > 3) {
+                val processDisplayed = parts[3].toIntOrNull() ?: -1
+                if (processDisplayed >= 0) {
+                    displayed += processDisplayed
+                    hasDisplayedMetric = true
+                }
+            }
         }
-        return native to generated
+        return FpsMetrics(native, generated, offscreen, if (hasDisplayedMetric) displayed else -1)
     }
 
     private fun hideFpsCounter() {

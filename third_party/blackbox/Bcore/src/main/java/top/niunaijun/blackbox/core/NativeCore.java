@@ -84,7 +84,10 @@ public class NativeCore {
 
     public static native void setVirtualGpuConfig(String[] keys, String[] values);
 
+    public static native void installVirtualCrashCapture(String path);
+
     public static native void setVirtualScreen(int width, int height, float fps);
+    public static native void setVirtualDisplayMaxRefreshRate(float fps);
     public static native void setVirtualLiveConfig(String path);
     public static native void setVirtualMotionBlur(boolean enabled);
     public static native void setVirtualMotionBlurSettings(float strength, float exposureMs, int historyScale, int timeoutMs, int memoryMb, boolean debug, boolean log);
@@ -94,6 +97,10 @@ public class NativeCore {
     public static native void enableIO();
 
     public static native void addIORule(String targetPath, String relocatePath);
+
+    public static native void setExternalDataProxy(String socketName, String storageRoot, String[] roots);
+
+    public static native void clearExternalDataProxy();
 
     public static native void hideXposed();
 

@@ -10,11 +10,10 @@ import android.text.TextUtils;
 
 import java.io.File;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 
@@ -26,6 +25,7 @@ import top.niunaijun.blackbox.utils.TrieTree;
 @SuppressLint("SdCardPath")
 public class IOCore {
     public static final String TAG = "IOCore";
+    private static final String EXTERNAL_DATA_PROXY_CONFIG = "external_data_proxy.conf";
 
     private static final IOCore sIOCore = new IOCore();
     private static final TrieTree mTrieTree = new TrieTree();
@@ -70,8 +70,8 @@ public class IOCore {
 
         
         String key = mTrieTree.search(path);
-        if (!TextUtils.isEmpty(key))
-            path = path.replace(key, Objects.requireNonNull(mRedirectMap.get(key)));
+        if (!TextUtils.isEmpty(key) && (path.length() == key.length() || path.charAt(key.length()) == '/'))
+            path = Objects.requireNonNull(mRedirectMap.get(key)) + path.substring(key.length());
 
         return path;
     }
@@ -89,8 +89,8 @@ public class IOCore {
 
         
         String key = mTrieTree.search(path);
-        if (!TextUtils.isEmpty(key))
-            path = path.replace(key, Objects.requireNonNull(rule.get(key)));
+        if (!TextUtils.isEmpty(key) && (path.length() == key.length() || path.charAt(key.length()) == '/'))
+            path = Objects.requireNonNull(rule.get(key)) + path.substring(key.length());
 
         return path;
     }
@@ -106,8 +106,21 @@ public class IOCore {
 
     public void enableRedirect(Context context) {
         Map<String, String> rule = new LinkedHashMap<>();
-        Set<String> blackRule = new HashSet<>();
         String packageName = context.getPackageName();
+        ExternalDataProxyConfig proxy = null;
+        List<String> proxyRoots = null;
+        try {
+            File configFile = new File(BlackBoxCore.getContext().getFilesDir(), EXTERNAL_DATA_PROXY_CONFIG);
+            ExternalDataProxyConfig candidate = ExternalDataProxyConfig.read(configFile);
+            if (candidate != null && candidate.isAlive() && candidate.hasPackage(packageName)) {
+                List<String> roots = candidate.rootsFor(packageName);
+                if (!roots.isEmpty()) {
+                    proxy = candidate;
+                    proxyRoots = roots;
+                }
+            }
+        } catch (Exception ignored) {
+        }
 
         try {
             ApplicationInfo packageInfo = BlackBoxCore.getBPackageManager().getApplicationInfo(packageName, PackageManager.GET_META_DATA, BlackBoxCore.getUserId());
@@ -117,6 +130,12 @@ public class IOCore {
 
             rule.put(String.format("/data/data/%s", packageName), packageInfo.dataDir);
             rule.put(String.format("/data/user/%d/%s", systemUserId, packageName), packageInfo.dataDir);
+
+            if ("site.fivestarport.app".equals(packageName)) {
+                File sandbox = new File(BEnvironment.getDataDir(packageName, BlackBoxCore.getUserId()), "sandbox");
+                FileUtils.mkdirs(sandbox.getAbsolutePath());
+                rule.put("/sandbox", sandbox.getAbsolutePath());
+            }
 
             
             File profilesRoot = new File(BEnvironment.getVirtualRoot(), "profiles");
@@ -132,14 +151,20 @@ public class IOCore {
             rule.put(String.format("/data/misc/profiles/ref/%d/%s", BlackBoxCore.getUserId(), packageName), profilesRefDir.getAbsolutePath());
 
             if (BlackBoxCore.getContext().getExternalCacheDir() != null && context.getExternalCacheDir() != null) {
-                File external = BEnvironment.getExternalUserDir(BlackBoxCore.getUserId());
-
-                
-                rule.put("/sdcard", external.getAbsolutePath());
-                rule.put(String.format("/storage/emulated/%d", systemUserId), external.getAbsolutePath());
-
-                blackRule.add("/sdcard/Pictures");
-                blackRule.add(String.format("/storage/emulated/%d/Pictures", systemUserId));
+                // Share ordinary phone storage with the real app. Android still blocks
+                // the host UID from another app's Android/data and Android/obb folders,
+                // so keep only this guest's app-specific folders in its virtual space.
+                // When Shizuku file proxying is active, those folders are served by the
+                // privileged user service instead of being redirected into the host.
+                if (proxy == null) {
+                    String[] roots = {"/sdcard", String.format("/storage/emulated/%d", systemUserId)};
+                    String externalData = BEnvironment.getExternalDataDir(packageName, BlackBoxCore.getUserId()).getAbsolutePath();
+                    String externalObb = BEnvironment.getExternalObbDir(packageName, BlackBoxCore.getUserId()).getAbsolutePath();
+                    for (String root : roots) {
+                        rule.put(root + "/Android/data/" + packageName, externalData);
+                        rule.put(root + "/Android/obb/" + packageName, externalObb);
+                    }
+                }
             }
             if (BlackBoxCore.get().isHideRoot()) {
                 hideRoot(rule);
@@ -151,10 +176,11 @@ public class IOCore {
         for (String key : rule.keySet()) {
             get().addRedirect(key, rule.get(key));
         }
-        for (String s : blackRule) {
-            get().addBlackRedirect(s);
-        }
         NativeCore.enableIO();
+        if (proxy != null && proxyRoots != null) {
+            NativeCore.setExternalDataProxy(proxy.socketName, proxy.storageRoot,
+                    proxyRoots.toArray(new String[0]));
+        }
     }
 
     private void hideRoot(Map<String, String> rule) {

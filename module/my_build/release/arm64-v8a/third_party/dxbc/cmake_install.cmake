@@ -1,4 +1,4 @@
-# Install script for directory: /data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/native/third_party/dxbc
+# Install script for directory: /data/data/com.termux/files/home/root-game-turbo/module/native/third_party/dxbc
 
 # Set the install prefix
 if(NOT DEFINED CMAKE_INSTALL_PREFIX)
@@ -45,6 +45,6 @@ endif()
 string(REPLACE ";" "\n" CMAKE_INSTALL_MANIFEST_CONTENT
        "${CMAKE_INSTALL_MANIFEST_FILES}")
 if(CMAKE_INSTALL_LOCAL_ONLY)
-  file(WRITE "/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/arm64-v8a/third_party/dxbc/install_local_manifest.txt"
+  file(WRITE "/data/data/com.termux/files/home/root-game-turbo/module/my_build/release/arm64-v8a/third_party/dxbc/install_local_manifest.txt"
      "${CMAKE_INSTALL_MANIFEST_CONTENT}")
 endif()
