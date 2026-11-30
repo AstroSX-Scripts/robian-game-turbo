@@ -6,6 +6,8 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.util.AtomicFile
+import java.util.Properties
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -31,6 +33,23 @@ object VirtualSessionLog {
             .putLong("crash_at", 0L)
             .putLong("shown_at", 0L)
             .commit()
+        // Atomic file, not SharedPreferences: guest processes read this before IO hooks.
+        val marker = AtomicFile(File(app.filesDir, "virtual-diagnostic-session"))
+        val stream = marker.startWrite()
+        try {
+            stream.write("$startedAt\n$packageName\n".toByteArray(Charsets.UTF_8))
+            marker.finishWrite(stream)
+        } catch (error: Exception) {
+            marker.failWrite(stream)
+            throw error
+        }
+        val directories = File(app.filesDir, "virtual-diagnostics")
+        File(directories, startedAt.toString()).mkdirs()
+        // Keep the current and two previous sessions. Old running guests use their own paths.
+        directories.listFiles()?.filter { it.isDirectory && it.name.toLongOrNull() != null }
+            ?.sortedByDescending { it.name.toLong() }?.drop(3)?.forEach { it.deleteRecursively() }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("processed_exits").commit()
         File(app.filesDir, "virtual-java-crash.log").delete()
         File(app.filesDir, "virtual-tombstone.pb").delete()
         File(app.filesDir, "virtual-crash-report.log").delete()
@@ -42,7 +61,7 @@ object VirtualSessionLog {
         val token = ++generation
         Thread({
             try {
-                val child = ProcessBuilder("logcat", "-v", "threadtime", "-T", "1")
+                val child = ProcessBuilder("logcat", "-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime", "-T", "1")
                     .redirectErrorStream(true).start()
                 synchronized(this) {
                     if (generation == token) process = child else child.destroy()
@@ -68,9 +87,10 @@ object VirtualSessionLog {
             var absentChecks = 0
             while (generation == token) {
                 Thread.sleep(500)
-                val exists = manager.runningAppProcesses.orEmpty().any {
-                    it.processName.startsWith("${app.packageName}:p")
-                }
+                // Poll exits even while a different guest/service stays alive.
+                refresh(app)
+                val targetPids = sessionIdentities(app, startedAt).filterValues { it.guest == packageName }.keys
+                val exists = manager.runningAppProcesses.orEmpty().any { it.pid in targetPids }
                 if (exists) {
                     seen = true
                     absentChecks = 0
@@ -81,9 +101,13 @@ object VirtualSessionLog {
                     break
                 }
             }
-            if (generation == token) {
-                stop()
-                refresh(app)
+            // Exit records may arrive late. UI refresh also queries them.
+            Thread.sleep(2000)
+            synchronized(this) {
+                if (generation == token) {
+                    refresh(app)
+                    stop()
+                }
             }
         }, "virtual-session-watch").apply {
             isDaemon = true
@@ -121,19 +145,21 @@ object VirtualSessionLog {
             appendTail(File(context.filesDir, "virtual-session.log"), "Exit lookup failed: ${it.message}\n")
             return
         }
-        val lastExitAt = prefs.getLong("last_exit_at", 0L)
+        val processed = prefs.getStringSet("processed_exits", emptySet()).orEmpty().toMutableSet()
+        val identities = sessionIdentities(context, startedAt)
+        fun exitKey(exit: ApplicationExitInfo) = "${exit.pid}:${exit.timestamp}:${exit.reason}"
         val guestExits = exits.filter {
-            it.timestamp >= startedAt &&
-                it.timestamp > lastExitAt &&
-                (
-                    it.processName.startsWith("${context.packageName}:p") ||
-                        it.processName == guestPackage ||
-                        it.processName.startsWith("$guestPackage:")
-                    )
+            val identity = identities[it.pid]
+            it.timestamp >= startedAt && exitKey(it) !in processed &&
+                identity != null && identity.boundAt <= it.timestamp
         }.sortedBy { it.timestamp }
         for (exit in guestExits) {
+            val identity = identities.getValue(exit.pid)
+            val target = identity.guest == guestPackage
             val report = buildString {
-                append("Virtual app: $guestPackage\n")
+                append("Virtual app: ${identity.guest}\n")
+                append("Guest process: ${identity.process}\n")
+                append("Role: ${if (target) "target game" else "other guest/service"}\n")
                 append("Process: ${exit.processName} (PID ${exit.pid})\n")
                 append("Exit time: ${exit.timestamp}\n")
                 append("Reason: ${reasonName(exit.reason)} (${exit.reason})\n")
@@ -146,19 +172,29 @@ object VirtualSessionLog {
                 if (exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && Build.VERSION.SDK_INT >= 31) {
                     val saved = runCatching {
                         exit.traceInputStream?.use { input ->
-                            File(context.filesDir, "virtual-tombstone.pb").outputStream().use { output -> input.copyTo(output) }
+                            File(sessionDirectory(context, startedAt), "${exit.pid}.tombstone.pb").outputStream().use { output -> input.copyTo(output) }
                         }
                     }.getOrNull()
-                    if (saved != null) append("Native tombstone saved (protobuf): virtual-tombstone.pb\n")
+                    if (saved != null) append("Native tombstone saved (protobuf): ${exit.pid}.tombstone.pb\n")
                 }
-                File(context.filesDir, "virtual-java-crash.log").takeIf(File::isFile)?.let {
-                    val stack = it.readText()
+                val crashFile = File(sessionDirectory(context, startedAt), "${exit.pid}.java")
+                if (crashFile.isFile && crashFile.length() in 1L..(256L * 1024)) {
+                    val stack = crashFile.readText()
                     if (stack.contains("PID: ${exit.pid}\n")) {
+                        val cause = stack.lineSequence().filter { it.trimStart().startsWith("Caused by:") }.lastOrNull()
+                            ?: stack.lineSequence().dropWhile { !it.startsWith("Time: ") }.drop(1).firstOrNull()
+                        cause?.let { append("Recorded Java exception: ${it.trim()}\n") }
                         append("\nJava stack trace:\n")
                         append(stack.take(64 * 1024))
                     }
                 }
-                val nativeEvidence = nativeEventSummary(context, exit.pid)
+                val journal = File(sessionDirectory(context, startedAt), "${exit.pid}.events")
+                if (journal.isFile && journal.length() in 1L..(256L * 1024)) {
+                    val events = journal.readLines().takeLast(40).joinToString("\n").takeLast(24 * 1024)
+                    if (events.isNotBlank()) append("\n--- Pre-crash events (context, not proof of cause) ---\n$events\n")
+                }
+                val nativeEvidence = if (exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                    exit.reason == ApplicationExitInfo.REASON_SIGNALED) nativeEventSummary(context, startedAt, exit.pid) else null
                 if (nativeEvidence != null) {
                     append("\n--- Native process evidence ---\n")
                     append(nativeEvidence)
@@ -169,10 +205,16 @@ object VirtualSessionLog {
             }
             appendTail(File(context.filesDir, "virtual-session.log"), "\n--- PROCESS EXIT ---\n$report\n")
             if (isAbnormal(exit)) {
-                File(context.filesDir, "virtual-crash-report.log").writeText(report)
-                prefs.edit().putLong("crash_at", exit.timestamp).apply()
+                // Log the short conclusion separately; detailed evidence remains in the export.
+                val summary = report.lineSequence().take(10).joinToString("\n").take(3000)
+                Log.e("RGT-Crash", summary)
+                if (target) {
+                    File(context.filesDir, "virtual-crash-report.log").writeText(report)
+                    prefs.edit().putLong("crash_at", exit.timestamp).apply()
+                }
             }
-            prefs.edit().putLong("last_exit_at", exit.timestamp).commit()
+            processed.add(exitKey(exit))
+            prefs.edit().putStringSet("processed_exits", processed.toSet()).commit()
         }
     }
 
@@ -253,6 +295,13 @@ object VirtualSessionLog {
                 zip.closeEntry()
             }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val session = sessionDirectory(context, prefs.getLong("started_at", 0L))
+            session.listFiles()?.filter { it.isFile && it.length() in 1L..(16L * 1024 * 1024) }
+                ?.sortedByDescending(File::lastModified)?.take(64)?.forEach { source ->
+                    zip.putNextEntry(ZipEntry("processes/${source.name}"))
+                    source.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
             val guestPackage = prefs.getString("package", null)
             if (!guestPackage.isNullOrBlank()) {
                 val hostData = context.cacheDir.parentFile ?: context.filesDir
@@ -283,8 +332,27 @@ object VirtualSessionLog {
         else -> false
     }
 
-    private fun nativeEventSummary(context: Context, pid: Int): String? {
-        val file = File(context.filesDir, "virtual-native-crash-$pid.log")
+    private data class GuestIdentity(val guest: String, val process: String, val boundAt: Long)
+
+    private fun sessionDirectory(context: Context, startedAt: Long): File =
+        File(context.filesDir, "virtual-diagnostics/$startedAt")
+
+    private fun sessionIdentities(context: Context, startedAt: Long): Map<Int, GuestIdentity> =
+        sessionDirectory(context, startedAt).listFiles { f -> f.name.endsWith(".identity") }
+            .orEmpty().mapNotNull { file ->
+                runCatching {
+                    val pid = file.name.substringBefore('.').toInt()
+                    val props = Properties().apply { file.inputStream().use { load(it) } }
+                    val guest = requireNotNull(props.getProperty("package"))
+                    val process = requireNotNull(props.getProperty("process"))
+                    val bound = requireNotNull(props.getProperty("bound_at")).toLong()
+                    require(bound >= startedAt)
+                    pid to GuestIdentity(guest, process, bound)
+                }.getOrNull()
+            }.toMap()
+
+    private fun nativeEventSummary(context: Context, startedAt: Long, pid: Int): String? {
+        val file = File(sessionDirectory(context, startedAt), "$pid.native")
         if (!file.isFile || file.length() !in 1L..(2L * 1024 * 1024)) return null
         val event = runCatching {
             val events = file.readText().split("--- NATIVE EVENT ---").drop(1)

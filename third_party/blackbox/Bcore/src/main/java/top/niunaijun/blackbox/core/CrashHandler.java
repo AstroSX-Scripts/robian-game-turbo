@@ -17,9 +17,19 @@ public class CrashHandler implements Thread.UncaughtExceptionHandler {
 
     @Override
     public void uncaughtException(Thread t, Throwable e) {
-        if (BlackBoxCore.get().getExceptionHandler() != null) {
-            BlackBoxCore.get().getExceptionHandler().uncaughtException(t, e);
+        try {
+            GuestDiagnostics.fatal(t, e);
+            if (BlackBoxCore.get().getExceptionHandler() != null) {
+                BlackBoxCore.get().getExceptionHandler().uncaughtException(t, e);
+            }
+        } catch (Throwable ignored) {
+            // Always preserve Android's original uncaught exception path.
+        } finally {
+            if (mDefaultHandler != null && mDefaultHandler != this) {
+                mDefaultHandler.uncaughtException(t, e);
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
         }
-        mDefaultHandler.uncaughtException(t, e);
     }
 }

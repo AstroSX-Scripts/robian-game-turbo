@@ -63,6 +63,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback;
 import top.niunaijun.blackbox.app.dispatcher.AppServiceDispatcher;
 import top.niunaijun.blackbox.core.CrashHandler;
+import top.niunaijun.blackbox.core.GuestDiagnostics;
 import top.niunaijun.blackbox.core.IBActivityThread;
 import top.niunaijun.blackbox.core.IOCore;
 import top.niunaijun.blackbox.core.NativeCore;
@@ -358,6 +359,7 @@ public class BActivityThread extends IBActivityThread.Stub {
     public synchronized void handleBindApplication(String packageName, String processName) {
         if (isInit())
             return;
+        GuestDiagnostics.start(BlackBoxCore.getContext(), packageName, processName);
         try {
             CrashHandler.create();
         } catch (Throwable ignored) {
@@ -399,7 +401,17 @@ public class BActivityThread extends IBActivityThread.Stub {
             BRCompatibility.get().setTargetSdkVersion(applicationInfo.targetSdkVersion);
         }
 
+        GuestDiagnostics.event("NATIVE_INIT", "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
+        String capturePath = GuestDiagnostics.nativeCapturePath();
+        if (capturePath != null) {
+            try {
+                NativeCore.installVirtualCrashCapture(capturePath);
+            } catch (Throwable error) {
+                GuestDiagnostics.event("NATIVE_CAPTURE_FAILED", "Unable to install native capture", error);
+            }
+        }
+        GuestDiagnostics.event("IO_REDIRECT", "Enabling guest IO redirection", null);
         assert packageContext != null;
         IOCore.get().enableRedirect(packageContext);
 
@@ -425,6 +437,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
         Application application;
         try {
+            GuestDiagnostics.event("BEFORE_APPLICATION", "Configuring guest application", null);
             onBeforeCreateApplication(packageName, processName, packageContext);
             
             
@@ -472,10 +485,13 @@ public class BActivityThread extends IBActivityThread.Stub {
             BRActivityThread.get(BlackBoxCore.mainThread())._set_mInitialApplication(mInitialApplication);
             ContextCompat.fix((Context) BRActivityThread.get(BlackBoxCore.mainThread()).getSystemContext());
             ContextCompat.fix(mInitialApplication);
+            GuestDiagnostics.event("INSTALL_PROVIDERS", "count=" + bindData.providers.size(), null);
             installProviders(mInitialApplication, bindData.processName, bindData.providers);
 
             onBeforeApplicationOnCreate(packageName, processName, application);
+            GuestDiagnostics.event("APPLICATION_ON_CREATE", application.getClass().getName(), null);
             AppInstrumentation.get().callApplicationOnCreate(application);
+            GuestDiagnostics.event("APPLICATION_READY", application.getClass().getName(), null);
             onAfterApplicationOnCreate(packageName, processName, application);
 
             HookManager.get().checkEnv(HCallbackProxy.class);

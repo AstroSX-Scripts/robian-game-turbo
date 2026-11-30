@@ -10,7 +10,6 @@ import android.util.Log
 import android.view.Display
 import com.yassernull.rootgameturbo.core.ShizukuFileProxy
 import com.yassernull.rootgameturbo.core.VirtualCpuInfo
-import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration
@@ -27,20 +26,9 @@ class RootGameTurboApplication : Application() {
 
         runCatching {
             val core = BlackBoxCore.get()
-            core.setExceptionHandler { thread, error ->
-                VirtualSessionLog.recordJavaCrash(base, thread, error)
-            }
             val configDirectory = File(base.filesDir, "config")
             core.addAppLifecycleCallback(object : AppLifecycleCallback() {
                 override fun beforeCreateApplication(packageName: String, processName: String, context: Context, userId: Int) {
-                    val trackedPackage = base.getSharedPreferences(
-                        "virtual_session_diagnostics",
-                        Context.MODE_PRIVATE,
-                    ).getString("package", null)
-                    if (packageName == trackedPackage) {
-                        val nativeCrashFile = File(base.filesDir, "virtual-native-crash-${android.os.Process.myPid()}.log")
-                        NativeCore.installVirtualCrashCapture(nativeCrashFile.absolutePath)
-                    }
                     val config = Properties()
                     val file = File(configDirectory, packageName)
                     NativeCore.setVirtualLiveConfig(file.absolutePath)
