@@ -46,6 +46,11 @@ fun frameGenerationSettings(
         "Midpoint" to "Symmetric matching around the intermediate position.",
         "Temporal" to "Uses motion from the previous real-frame pair.",
         "Predictive" to "Experimental future-frame extrapolation.",
+        "Camera" to "Coherent screen-space camera translation with local residual checks.",
+        "UI Animation" to "Motion-aligned fades and local scale/translation.",
+        "Layer-aware" to "Inferred local motion regions, not actual game layers.",
+        "Hybrid" to "Camera, local motion and fade-aware synthesis.",
+        "Debug" to "Synthetic frames only: green motion, blue fade, red fallback.",
     )
     var algorithm by remember(values[algorithmKey], values[blendingKey]) {
         mutableIntStateOf(values[algorithmKey]?.toIntOrNull()?.takeIf { it in algorithms.indices }
@@ -121,6 +126,8 @@ fun frameGenerationSettings(
             }
             Text(algorithms[algorithm].second, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Neural FG: unavailable (no inference runtime/model installed).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (algorithm == 5) Text("Predictive requires direct GLES or compatible Vulkan; otherwise Temporal is used.",
                 style = MaterialTheme.typography.bodySmall)
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

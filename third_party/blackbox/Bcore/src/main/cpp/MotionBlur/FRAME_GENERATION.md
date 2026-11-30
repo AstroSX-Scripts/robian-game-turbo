@@ -64,3 +64,24 @@ GLES; GLES in-game fallback and Vulkan app-specific present extensions use
 Temporal instead. Vulkan still submits one synchronous batch, so prediction
 is not proof of lower input latency. Occluded content is not reconstructed
 by a trained model. No DLSS/RIFE model or full image pyramid is included.
+
+## Camera / UI / Layer-aware / Hybrid / Debug
+
+Live modes 6–10 add a global translation consensus pass, local affine
+motion approximation, contrast-based fade matching and a per-pixel
+choice between camera and local hypotheses. They operate only on final
+composited images: no true UI alpha, depth, camera matrices or separate
+engine layers are available. Debug colors generated frames green for
+accepted motion, blue for fade fallback and red for endpoint fallback;
+a yellow corner marker identifies synthetic frames even if motion fails.
+Native endpoints are not tinted. Record the display with a high-speed
+external camera to distinguish actual presentation from submission counts.
+The GLES in-game fallback now spaces swaps using absolute monotonic
+deadlines; this is host submission pacing, not proof of display cadence,
+and can reduce the source rate when the render thread is blocked.
+Neural FG is explicitly unavailable until a model and runtime are integrated.
+
+When EGL display timestamps are available, VirtualFrameGenCadence reports
+native vs synthetic actually timestamped presentations, min/mean/max frame
+intervals, and invalid timestamp count. This metric applies to in-game GLES;
+Direct SurfaceControl and Vulkan use their existing backend-specific logs.

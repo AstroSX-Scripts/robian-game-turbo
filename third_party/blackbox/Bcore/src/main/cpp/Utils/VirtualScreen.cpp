@@ -173,16 +173,21 @@ struct Pacer {
     std::mutex mutex;
     int64_t next = 0;
     int64_t lastSourceFrame = 0;
+    int64_t fgStep = 0;
 
     int inGameOutputFrames(int multiplier, int64_t timestamp) {
         std::lock_guard<std::mutex> lock(mutex);
         const int64_t elapsed = timestamp - lastSourceFrame;
         lastSourceFrame = timestamp;
         const float refresh = physicalMaxRefreshRate.load();
-        if (elapsed <= 0 || elapsed > 500000000LL || refresh <= 0.f) return std::min(multiplier, 2);
-        return std::clamp(int(std::lround(refresh * (double(elapsed) / 1e9))), 1, multiplier);
+        const int64_t cap=interval.load();
+        const int64_t source=cap>0?cap:((elapsed>0&&elapsed<=500000000LL)?elapsed:33333333);
+        const int output=refresh>0.f?std::clamp(int(std::lround(refresh*double(source)/1e9)),1,multiplier):std::min(multiplier,2);
+        fgStep=std::clamp(source/output,int64_t(1000000),int64_t(50000000));
+        return output;
     }
 
+    int64_t outputStep(){std::lock_guard<std::mutex> lock(mutex);return fgStep;}
     void wait() {
         int64_t step = interval.load();
         if (!step) return;
@@ -251,13 +256,15 @@ struct Window {
     EGLint frameGenWidth = 0, frameGenHeight = 0, frameGenClientVersion = 0;
     bool directUnavailable = false;
     Pacer pacer;
-    struct PendingDisplayFrame { EGLuint64KHR id; };
+    struct PendingDisplayFrame { EGLuint64KHR id; bool synthetic; };
     std::deque<PendingDisplayFrame> pendingDisplayFrames;
     bool displayTimestampSupportChecked = false;
     bool displayTimestampSupported = false;
     bool displayTimestampsEnabled = false;
     bool displayMetricSourceActive = false;
     std::atomic<uint64_t> displayPresentSamples{0};
+    int64_t lastDisplayNs=0, displayReportNs=0, displayGapSum=0, displayGapMin=0, displayGapMax=0;
+    unsigned displayGapCount=0, syntheticDisplayed=0, nativeDisplayed=0, displayInvalid=0;
     std::mutex frameRateMutex;
     float hintedFrameRate = 0.f;
     int64_t lastFrameRateHintNs = 0;
@@ -381,13 +388,15 @@ void disableEglDisplayMetric(const std::shared_ptr<Window>& window, EGLDisplay d
         setVirtualFrameGenDisplayedSourceActive(false);
     }
     window->pendingDisplayFrames.clear();
+    window->lastDisplayNs=window->displayReportNs=window->displayGapSum=window->displayGapMin=window->displayGapMax=0;
+    window->displayGapCount=window->syntheticDisplayed=window->nativeDisplayed=window->displayInvalid=0;
     if (window->displayTimestampsEnabled && surfaceAttribEgl) {
         surfaceAttribEgl(display, surface, EGL_TIMESTAMPS_ANDROID, EGL_FALSE);
         window->displayTimestampsEnabled = false;
     }
 }
 bool enableEglDisplayMetric(const std::shared_ptr<Window>& window, EGLDisplay display, EGLSurface surface) {
-    if (!window || !fpsOverlayEnabled.load()) return false;
+    if (!window || (!fpsOverlayEnabled.load() && !virtual_blur::frameGenEnabled())) return false;
     if (!window->displayTimestampSupportChecked) {
         window->displayTimestampSupportChecked = true;
         const char* extensions = queryStringEgl ? queryStringEgl(display, EGL_EXTENSIONS) : nullptr;
@@ -421,14 +430,14 @@ bool enableEglDisplayMetric(const std::shared_ptr<Window>& window, EGLDisplay di
 }
 template<class Call>
 EGLBoolean swapWithDisplayMetric(const std::shared_ptr<Window>& window, EGLDisplay display,
-                                 EGLSurface surface, Call call) {
+                                 EGLSurface surface, Call call, bool synthetic=false) {
     EGLuint64KHR frameId = 0;
     const bool haveFrameId = window && window->displayTimestampsEnabled &&
         getNextFrameIdAndroid && getNextFrameIdAndroid(display, surface, &frameId) == EGL_TRUE;
     const EGLBoolean result = call();
     if (!result || !haveFrameId || !window->displayMetricSourceActive) return result;
 
-    window->pendingDisplayFrames.push_back({frameId});
+    window->pendingDisplayFrames.push_back({frameId,synthetic});
     constexpr size_t maximumPendingFrames = 96;
     if (window->pendingDisplayFrames.size() > maximumPendingFrames)
         window->pendingDisplayFrames.pop_front();
@@ -448,11 +457,39 @@ EGLBoolean swapWithDisplayMetric(const std::shared_ptr<Window>& window, EGLDispl
             if (queriedTimestamp == EGL_TRUE && recordUniqueDisplayTimestamp(presentTime)) {
                 displayedPresents.fetch_add(1, std::memory_order_relaxed);
                 window->displayPresentSamples.fetch_add(1, std::memory_order_relaxed);
+                if(it->synthetic)++window->syntheticDisplayed;else ++window->nativeDisplayed;
+                if(window->lastDisplayNs>0&&presentTime>window->lastDisplayNs){
+                    const int64_t gap=presentTime-window->lastDisplayNs;
+                    if(gap<1000000000LL){
+                        window->displayGapSum+=gap;
+                        window->displayGapMin=window->displayGapCount?std::min(window->displayGapMin,gap):gap;
+                        window->displayGapMax=std::max(window->displayGapMax,gap);
+                        ++window->displayGapCount;
+                    }
+                }
+                window->lastDisplayNs=std::max(window->lastDisplayNs,int64_t(presentTime));
+            } else if(queriedTimestamp==EGL_TRUE && presentTime==EGL_TIMESTAMP_INVALID_ANDROID) {
+                ++window->displayInvalid;
             }
             it = window->pendingDisplayFrames.erase(it);
         } else {
             ++it;
         }
+    }
+    const int64_t reportNow=nowNs();
+    if(!window->displayReportNs)window->displayReportNs=reportNow;
+    if(reportNow-window->displayReportNs>=1000000000LL){
+        const double seconds=double(reportNow-window->displayReportNs)/1e9;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenCadence",
+            "api=GLES backend=IN_GAME nativeDisplayedFPS=%.1f syntheticDisplayedFPS=%.1f gapAvgMs=%.2f gapMinMs=%.2f gapMaxMs=%.2f gapSamples=%u invalidTimestamp=%u algorithm=%d",
+            window->nativeDisplayed/seconds,window->syntheticDisplayed/seconds,
+            window->displayGapCount?window->displayGapSum/(1e6*window->displayGapCount):-1.0,
+            window->displayGapCount?window->displayGapMin/1e6:-1.0,
+            window->displayGapCount?window->displayGapMax/1e6:-1.0,
+            window->displayGapCount,window->displayInvalid,virtual_blur::frameGenAlgorithm());
+        window->displayReportNs=reportNow;
+        window->displayGapSum=window->displayGapMin=window->displayGapMax=0;
+        window->displayGapCount=window->syntheticDisplayed=window->nativeDisplayed=window->displayInvalid=0;
     }
     publishFpsIfDue();
     return result;
@@ -660,12 +697,20 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         preparedNs = nowNs() - began;
     }
 
-    auto present = [&](bool fullDamage) {
-        return swapWithDisplayMetric(window, d, s, [&] { return call(fullDamage || scaledWindow); });
+    auto present = [&](bool fullDamage,bool synthetic=false) {
+        return swapWithDisplayMetric(window, d, s, [&] { return call(fullDamage || scaledWindow); },synthetic);
     };
     uint64_t generatedSubmitted = 0;
     const int64_t firstBegan = nowNs();
-    EGLBoolean result = present(blur || generated);
+    const int64_t outputStep=generated&&pacer?pacer->outputStep():0;
+    auto paceOutput=[&](int ordinal){
+        if(!outputStep)return;
+        const int64_t target=firstBegan+outputStep*ordinal;
+        if(target<=nowNs())return;
+        timespec deadline{time_t(target/1000000000LL),long(target%1000000000LL)};
+        while(clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&deadline,nullptr)==EINTR){}
+    };
+    EGLBoolean result = present(blur || generated,generated);
     const int64_t firstSwapNs = nowNs() - firstBegan;
     int64_t extraDrawsNs = 0, extraSwapsNs = 0;
     if (generated) {
@@ -679,8 +724,9 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
             virtual_blur::drawFrameGenGles(s, float(phase + 1) / outputFrames);
             internalRendering = false;
             extraDrawsNs += nowNs() - drawBegan;
+            paceOutput(phase);
             const int64_t swapBegan = nowNs();
-            result = present(true);
+            result = present(true,true);
             extraSwapsNs += nowNs() - swapBegan;
         }
 
@@ -692,6 +738,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         virtual_blur::finishFrameGenGles(d, s);
         internalRendering = false;
         extraDrawsNs += nowNs() - drawBegan;
+        paceOutput(outputFrames-1);
         const int64_t swapBegan = nowNs();
         result = present(true);
         extraSwapsNs += nowNs() - swapBegan;

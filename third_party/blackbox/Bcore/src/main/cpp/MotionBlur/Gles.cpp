@@ -182,7 +182,7 @@ std::atomic<int> frameGenLevel{0};
 std::atomic<int> frameGenMode{FG_BALANCED};
 std::atomic<unsigned> frameGenGeneration{0};
 struct FrameGenState {
-    EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},coarse[2]{},programs[3]{},vao=0,fbo=0;
+    EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},coarse[2]{},global[2]{},programs[3]{},vao=0,fbo=0;
     GLuint offscreen=0;
     unsigned write=0,version=0; uint64_t last=0; bool history=false,failed=false,announced=false,flowReady=false;
     bool blending = false;
@@ -190,7 +190,7 @@ struct FrameGenState {
     bool temporalValid=false;
     // Motion is estimated on a coarse grid; resolved frames retain full surface resolution.
     FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+7)/8),flowHeight((h+7)/8){}
-    void release(){glDeleteTextures(2,frames);glDeleteTextures(2,flow);glDeleteTextures(2,coarse);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
+    void release(){glDeleteTextures(2,frames);glDeleteTextures(2,flow);glDeleteTextures(2,coarse);glDeleteTextures(2,global);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
 };
 std::map<Key,std::unique_ptr<FrameGenState>> frameGenStates;
 std::multimap<EGLContext,std::unique_ptr<FrameGenState>> retiredFrameGen;
@@ -232,10 +232,12 @@ bool initializeFrameGen(FrameGenState& s){
     glUseProgram(s.programs[2]);
     glUniform1i(glGetUniformLocation(s.programs[2],"forwardFlow"),2);
     glUniform1i(glGetUniformLocation(s.programs[2],"backwardFlow"),3);
-    glGenVertexArrays(1,&s.vao);glGenFramebuffers(1,&s.fbo);glGenTextures(2,s.frames);glGenTextures(2,s.flow);glGenTextures(2,s.coarse);
+    glUniform1i(glGetUniformLocation(s.programs[2],"globalFlow"),4);
+    glGenVertexArrays(1,&s.vao);glGenFramebuffers(1,&s.fbo);glGenTextures(2,s.frames);glGenTextures(2,s.flow);glGenTextures(2,s.coarse);glGenTextures(2,s.global);
     for(auto frame:s.frames)if(!allocateFrameGenTexture(frame,s.width,s.height))return false;
     for(auto image:s.flow)if(!allocateFrameGenTexture(image,s.flowWidth,s.flowHeight))return false;
     for(auto image:s.coarse)if(!allocateFrameGenTexture(image,(s.width+63)/64,(s.height+63)/64))return false;
+    for(auto image:s.global)if(!allocateFrameGenTexture(image,1,1))return false;
     return true;
 }
 void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
@@ -247,13 +249,13 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         glUniform1i(glGetUniformLocation(s.programs[1],"fgMode"),s.algorithm);
         glUniform1i(glGetUniformLocation(s.programs[1],"fgTemporalValid"),s.temporalValid?1:0);
         glUniform2f(glGetUniformLocation(s.programs[1],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
-        for(int stage=0;stage<2;++stage){
+        for(int stage=0;stage<(s.algorithm>=FG_CAMERA?3:2);++stage){
             glUniform1i(glGetUniformLocation(s.programs[1],"fgFine"),stage);
-            glViewport(0,0,stage?s.flowWidth:(s.width+63)/64,stage?s.flowHeight:(s.height+63)/64);
+            glViewport(0,0,stage==2?1:(stage?s.flowWidth:(s.width+63)/64),stage==2?1:(stage?s.flowHeight:(s.height+63)/64));
             for(int i=0;i<2;++i){
                 glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,stage?s.coarse[i]:s.flow[i]);glBindSampler(2,0);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
-                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,stage?s.flow[i]:s.coarse[i],0);
+                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,stage==2?s.global[i]:(stage?s.flow[i]:s.coarse[i]),0);
                 glUniform1i(glGetUniformLocation(s.programs[1],"fgReverse"),i);
                 glDrawArrays(GL_TRIANGLES,0,3);
             }
@@ -276,6 +278,7 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         glUseProgram(s.programs[2]);glUniform2f(glGetUniformLocation(s.programs[2],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
         glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s.flow[0]);glBindSampler(2,0);
         glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,s.flow[1]);glBindSampler(3,0);
+        glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,s.global[0]);glBindSampler(4,0);
         glUniform1f(glGetUniformLocation(s.programs[2],"fgPhase"),phase);
         glUniform1i(glGetUniformLocation(s.programs[2],"fgMode"),s.algorithm);
     }

@@ -17,6 +17,31 @@ bool inside(vec2 p) {
     return all(greaterThanEqual(p,vec2(0))) && all(lessThanEqual(p,vec2(1)));
 }
 vec2 decode(vec4 v) { return (v.xy*255.0-128.0)*0.5; }
+
+ // Estimate one coherent translation from a sparse set of coarse field votes.
+ // Score all candidates by consensus, rather than averaging foreground outliers.
+vec4 globalMotion(sampler2D field) {
+    vec4 votes[25];
+    for(int i=0;i<25;++i) votes[i]=textureLod(field,(vec2(i%5,i/5)+0.5)/5.0,0.0);
+    float bestScore=0.0;vec2 best=vec2(0);
+    for(int i=0;i<25;++i) {
+        vec2 v=decode(votes[i]);
+        float score=0.0;
+        for(int j=0;j<25;++j) {
+            float dist=length(v-decode(votes[j]));
+            score+=votes[j].z*(1.0-smoothstep(2.0,5.0,dist));
+        }
+        if(score>bestScore){bestScore=score;best=v;}
+    }
+    vec2 sum=vec2(0);float total=0.0;
+    for(int j=0;j<25;++j) {
+        float weight=votes[j].z*(1.0-smoothstep(2.0,5.0,length(best-decode(votes[j]))));
+        sum+=weight*decode(votes[j]);total+=weight;
+    }
+    if(total>0.001)best=sum/total;
+    return vec4((round(best*2.0)+128.0)/255.0,clamp(bestScore/25.0,0.0,1.0),0.0);
+}
+
 const vec2 taps[9]=vec2[](vec2(0),vec2(-1,0),vec2(1,0),vec2(0,-1),vec2(0,1),
                         vec2(-1,-1),vec2(1,-1),vec2(-1,1),vec2(1,1));
 float patchCost(sampler2D target,vec2 p,vec2 offset,vec2 invExtent,float radius,vec3 refs[9]) {
@@ -44,7 +69,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     vec2 best=vec2(0);
     float zero=patchCost(target,p,best,invExtent,radius,refs),cost=zero,score=zero;
     if(zero<0.004) return vec4(vec2(128.0/255.0),1.0,zero);
-    if(fine || (temporal && mode>=4)) {
+    if(fine || (temporal && (mode==4||mode==5))) {
         // Select a coarse parent using the actual fine patch cost instead of
         // blindly interpolating across motion boundaries.
         ivec2 size=textureSize(seed,0);
@@ -113,6 +138,7 @@ vec4 midpoint(sampler2D a,sampler2D b,sampler2D seed,vec2 p,vec2 extent,bool fin
 
 
 void main() {
+    if(fgFine==2){color=globalMotion(coarseSeed);return;}
     if(fgMode==3){
         if(fgReverse==0)color=midpoint(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0);
         else color=midpoint(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0);
@@ -124,7 +150,7 @@ inline constexpr char frameGenResolveFragment[]=R"FG(#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-uniform sampler2D previousFrame,currentFrame,forwardFlow,backwardFlow;
+uniform sampler2D previousFrame,currentFrame,forwardFlow,backwardFlow,globalFlow;
 uniform vec2 fgExtent;
 uniform float fgPhase;
 uniform int fgMode;
@@ -191,7 +217,87 @@ vec4 midpointResolve(vec2 uv,float t,vec2 extent){
         (1.0-smoothstep(0.025,0.14,difference(sampleOld(a).rgb,sampleNew(c).rgb)));
     return mix(fallback,mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,c,0.0),t),smoothstep(0.10,0.40,q));
 }
+
+ // Image-only animation approximation. Fit a local affine displacement from
+ // nearby flow samples, and test it in both endpoint images.
+vec2 affineVector(vec2 uv,vec2 extent) {
+    ivec2 sz=textureSize(forwardFlow,0);
+    vec2 cell=1.0/vec2(sz);
+    vec2 center=(floor(uv*vec2(sz))+0.5)*cell;
+    vec2 v=decode(textureLod(forwardFlow,center,0.0));
+    vec2 dx=(decode(textureLod(forwardFlow,center+vec2(cell.x,0),0.0))-
+             decode(textureLod(forwardFlow,center-vec2(cell.x,0),0.0)))*0.5;
+    vec2 dy=(decode(textureLod(forwardFlow,center+vec2(0,cell.y),0.0))-
+             decode(textureLod(forwardFlow,center-vec2(0,cell.y),0.0)))*0.5;
+    vec2 offset=(uv-center)/cell;
+    return clamp(v+dx*offset.x+dy*offset.y,vec2(-63),vec2(63));
+}
+float fadeError(vec2 a,vec2 b,vec2 extent) {
+    // Compare local contrast rather than absolute brightness: a fading
+    // composited menu can retain edge shape while its RGB values change.
+    vec3 ca=sampleOld(a).rgb,cb=sampleNew(b).rgb;
+    vec2 px=2.0/extent;
+    vec3 ax=sampleOld(a+vec2(px.x,0)).rgb-ca,bx=sampleNew(b+vec2(px.x,0)).rgb-cb;
+    vec3 ay=sampleOld(a+vec2(0,px.y)).rgb-ca,by=sampleNew(b+vec2(0,px.y)).rgb-cb;
+    float na=length(ax)+length(ay),nb=length(bx)+length(by);
+    if(max(na,nb)<0.018)return 0.12;
+    float gain=clamp(nb/max(na,0.001),0.2,5.0);
+    return (difference(ax*gain,bx)+difference(ay*gain,by))*0.5;
+}
+float coherentQuality(vec2 uv,float t,vec2 extent,vec2 v,bool fade,out vec2 a,out vec2 b) {
+    a=uv-t*v/extent;b=uv+(1.0-t)*v/extent;
+    if(!inside(a)||!inside(b))return 0.0;
+    vec4 f=textureLod(forwardFlow,a,0.0),r=textureLod(backwardFlow,b,0.0);
+    float residual=length(decode(f)-v)+length(decode(r)+v);
+    float consistency=1.0-smoothstep(3.0,12.0+0.25*length(v),residual);
+    float error=difference(sampleOld(a).rgb,sampleNew(b).rgb);
+    float photo=1.0-smoothstep(0.025,0.16,error);
+    if(fade)photo=max(photo,0.85*(1.0-smoothstep(0.012,0.09,fadeError(a,b,extent))));
+    return photo*consistency*sqrt(max(0.0,f.z*r.z));
+}
+vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
+    vec4 oldColor=sampleOld(uv),newColor=sampleNew(uv);
+    vec4 nativeColor=t<0.5?oldColor:newColor;
+    vec4 crossfade=mix(oldColor,newColor,t);
+    vec4 global=texelFetch(globalFlow,ivec2(0),0);
+    vec2 camera=decode(global),local=affineVector(uv,extent);
+    bool fade=mode==7||mode==8||mode==9||mode==10;
+    vec2 a,b,ca,cb,la,lb;
+    float qLocal=coherentQuality(uv,t,extent,local,fade,la,lb);
+    float qCamera=coherentQuality(uv,t,extent,camera,false,ca,cb);
+    // Camera motion may be supported by global consensus even when individual
+    // fine blocks are weak. Still require actual aligned color agreement.
+    if(inside(ca)&&inside(cb)){
+        float e=difference(sampleOld(ca).rgb,sampleNew(cb).rgb);
+        float globalQ=smoothstep(0.30,0.65,global.z)*(1.0-smoothstep(0.025,0.12,e));
+        qCamera=max(qCamera,globalQ);
+    }
+    bool useCamera=mode==6?qCamera>0.12:(mode!=7&&qCamera>qLocal);
+    float q=useCamera?qCamera:qLocal;
+    a=useCamera?ca:la;b=useCamera?cb:lb;
+    float change=difference(oldColor.rgb,newColor.rgb);
+    // True flat fades are visible at intermediate RGB even if the flow fails.
+    // For non-UI modes keep the real endpoint in uncertain geometry.
+    float fadeWeight=mode==7?1.0:(fade?0.65*(1.0-smoothstep(0.02,0.10,fadeError(uv,uv,extent))):0.0);
+    vec4 fallback=mix(nativeColor,crossfade,fadeWeight);
+    if(change<0.004 && length(local)<0.75 && mode!=10)return newColor;
+    float motionWeight=smoothstep(0.10,0.48,q);
+    vec4 result=fallback;
+    if(q>0.10 && inside(a)&&inside(b))
+        result=mix(fallback,mix(sampleOld(a),sampleNew(b),t),motionWeight);
+    if(mode==10){
+        // Debug frames are intentionally unmistakable. Native endpoints are
+        // never tinted; red is fallback, blue fade, green accepted warp.
+        vec3 mask=mix(vec3(1,0.04,0.04),vec3(0.05,0.35,1),fadeWeight);
+        mask=mix(mask,vec3(0.04,1,0.12),motionWeight);
+        result=vec4(mix(result.rgb,mask,0.55),1.0);
+        if(uv.x<0.09 && uv.y<0.025)result=vec4(1,0.9,0,1);
+    }
+    return result;
+}
+
 vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
+    if(mode>=6)return specialized(uv,t,extent,mode);
     if(mode==5)return predict(uv,t,extent);
     if(mode==3)return midpointResolve(uv,t,extent);
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
