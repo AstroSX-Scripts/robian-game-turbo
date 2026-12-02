@@ -93,13 +93,13 @@ def texture(unit, data):
     gl("TexImage2D", None, U, I, I, I, I, I, U, U, P)(
         0x0DE1, 0, 0x8058, data.shape[1], data.shape[0], 0, 0x1908, 0x1401, data.ctypes.data)
 
-def render(p, width, height, phase=0, temporal=0):
+def render(p, width, height, phase=0, temporal=0, fine=2):
     gl("UseProgram", None, U)(p)
     location = gl("GetUniformLocation", I, U, C.c_char_p)
     ui = gl("Uniform1i", None, I, I)
     for key, unit in ((b"previousFrame", 0), (b"currentFrame", 1), (b"coarseSeed", 2),
                       (b"forwardFlow", 2), (b"backwardFlow", 3), (b"globalFlow", 4),
-                      (b"fgFine", 2), (b"fgMode", 1), (b"fgReverse", 0),
+                      (b"fgFine", fine), (b"fgMode", 1), (b"fgReverse", 0),
                       (b"previousIsolated", 4), (b"fgTemporalValid", temporal)):
         ui(location(p, key), unit)
     gl("Uniform2f", None, I, F, F)(location(p, b"fgExtent"), 128, 64)
@@ -119,12 +119,12 @@ def frame(x, y, width=40, height=40):
 
 texture(2, np.full((8, 16, 4), (128, 128, 0, 0), np.uint8))
 texture(3, np.full((8, 16, 4), (128, 128, 0, 0), np.uint8))
-texture(4, np.zeros((1, 2, 4), np.uint8))
+texture(4, np.zeros((1, 4, 4), np.uint8))
 for dx, dy in ((-96, 0), (96, 0), (24, 16), (-24, -16)):
     x, y = (106 if dx < 0 else 30), (55 if dy < 0 else 30)
     texture(0, frame(x, y))
     texture(1, frame(x+dx, y+dy))
-    metadata = render(isolated, 2, 1)
+    metadata = render(isolated, 4, 1)
     assert np.any(metadata[0, 1]), (dx, dy, "translation rejected")
     texture(4, metadata)
     for i in range(1, 8):
@@ -135,7 +135,7 @@ for dx, dy in ((-96, 0), (96, 0), (24, 16), (-24, -16)):
     print(f"PASS {dx:+d},{dy:+d}: all seven intermediate images")
 texture(0, frame(30, 30))
 texture(1, frame(60, 30, 60, 40))
-assert not np.any(render(isolated, 2, 1)[0, 1])
+assert not np.any(render(isolated, 4, 1)[0, 1])
 print("PASS changing silhouette rejected")
 # A foreground remains rigid even when only part of it is visible.
 for x, y, dx, dy in ((8, 40, -16, 0), (-8, 40, 16, 0),
@@ -145,7 +145,7 @@ for x, y, dx, dy in ((8, 40, -16, 0), (-8, 40, 16, 0),
                       (8, 8, -16, -16), (-8, -8, 16, 16)):
     texture(0, frame(x, y))
     texture(1, frame(x+dx, y+dy))
-    metadata = render(isolated, 2, 1)
+    metadata = render(isolated, 4, 1)
     assert np.any(metadata[0, 1]), (x, y, dx, dy, "clipped translation rejected")
     texture(4, metadata)
     for i in range(1, 8):
@@ -157,19 +157,19 @@ for x, y, dx, dy in ((8, 40, -16, 0), (-8, 40, 16, 0),
 # A discontinuous opposite-edge reappearance is not a known rigid motion.
 texture(0, frame(-24, 40))
 texture(1, frame(240, 40))
-assert not np.any(render(isolated, 2, 1)[0, 1])
+assert not np.any(render(isolated, 4, 1)[0, 1])
 print("PASS discontinuous jump rejected")
 
 # The first visible frame is already inside the screen. Reuse a known
 # positive 48-pixel displacement from an earlier, valid pair.
 texture(0, frame(40, 40))
 texture(1, frame(88, 40))
-prior = render(isolated, 2, 1)
+prior = render(isolated, 4, 1)
 assert np.any(prior[0, 1])
 texture(4, prior)
 texture(0, frame(-40, 40))
 texture(1, frame(8, 40))
-metadata = render(isolated, 2, 1, temporal=1)
+metadata = render(isolated, 4, 1, temporal=1)
 assert metadata[0, 1, 0] >= 128, "expected temporal entry flag"
 texture(4, metadata)
 for i in range(1, 8):
@@ -177,3 +177,86 @@ for i in range(1, 8):
     expected = frame(-40+48*i//8, 40)
     assert np.abs(pixels.astype(int)-expected.astype(int)).max() <= 2, i
 print("PASS temporal entry from empty endpoint")
+
+# At 5 FPS x16 each of the fifteen images must advance 3 pixels for a
+# 48-pixel source displacement. Exact screen contact used to reject valid
+# vectors and hold the old endpoint for phases 1..7, then jump at phase 8.
+for x in (0, 1, 167, 168, 169):
+    texture(0, frame(x, 40))
+    texture(1, frame(x+48, 40))
+    metadata = render(isolated, 4, 1)
+    assert np.any(metadata[0, 1]), (x, "exact screen contact rejected")
+    texture(4, metadata)
+    for i in range(1, 16):
+        pixels = render(resolve, 256, 128, i/16)
+        assert np.abs(pixels.astype(int)-frame(x+3*i,40).astype(int)).max() <= 2, (x,i)
+print("PASS 5 FPS x16: all 15 phases at exact screen boundaries")
+
+# Inject detector failure while running the actual production consistency
+# checks, encoding and resolver. This must recover only from image evidence.
+failed_detector = program(sources[2].replace(
+    "vec4 measureIsolated(sampler2D a,sampler2D b,vec2 extent){",
+    "vec4 measureIsolated(sampler2D a,sampler2D b,vec2 extent){return vec4(0);"))
+texture(0, frame(20,40)); texture(1, frame(68,40))
+prior = render(isolated,4,1)
+for age in (1,2):
+    texture(4,prior)
+    texture(0,frame(20+age*48,40));texture(1,frame(68+age*48,40))
+    prior=render(failed_detector,4,1,temporal=1)
+    assert np.any(prior[0,1]) and prior[0,2,2]==255 and prior[0,2,3]==age
+    texture(4,prior)
+    for i in range(1,16):
+        actual=render(resolve,256,128,i/16)
+        assert np.abs(actual.astype(int)-frame(20+age*48+3*i,40).astype(int)).max()<=2
+texture(0,frame(164,40));texture(1,frame(212,40))
+assert not np.any(render(failed_detector,4,1,temporal=1)[0,1])
+print("PASS intermittent failure recovery, fifteen phases, bounded history age")
+
+texture(0,frame(40,40));texture(1,frame(88,40))
+prior=render(isolated,4,1);texture(4,prior)
+for dx in (-48,24,72):
+    texture(0,frame(88,40));texture(1,frame(88+dx,40))
+    assert not np.any(render(failed_detector,4,1,temporal=1)[0,1]), dx
+    measured=render(isolated,4,1,temporal=1)
+    assert np.any(measured[0,1]) and measured[0,2,2]==0
+    texture(4,measured)
+    for i in range(1,16):
+        # Fractional pixels are covered by the earlier diagonal tests;
+        # integer phases here allow a strict no-ghosting image comparison.
+        if dx*i%16: continue
+        actual=render(resolve,256,128,i/16)
+        assert np.abs(actual.astype(int)-frame(88+dx*i//16,40).astype(int)).max()<=2
+    texture(4,prior)
+print("PASS abrupt reversal and acceleration reject stale vectors and use fresh motion")
+texture(0,frame(40,40))
+changed=frame(88,40);changed[8:24,180:200,:3]=255
+texture(1,changed)
+assert not np.any(render(failed_detector,4,1,temporal=1)[0,1])
+texture(1,np.full((128,256,4),255,np.uint8))
+assert not np.any(render(failed_detector,4,1,temporal=1)[0,1])
+print("PASS unrelated object appearance and scene cut reject recovery")
+
+# Both APIs share the recovery/measurement body exactly.
+vk=(header.parent/'shaders/framegen_isolated.comp').read_text()
+gles_source=sources[2]
+a=gles_source[gles_source.index('vec4 diagnostics='):gles_source.index('\n\nvoid main()')]
+b=vk[vk.index('vec4 diagnostics='):vk.index('\nvoid main()')]
+assert a.strip()==b.replace('params.flowScale.x>0.5','fgTemporalValid!=0').replace('imageLoad(forwardOut,ivec2(1,0))','texelFetch(currentIsolated,ivec2(1,0),0)').replace('imageLoad(forwardOut,ivec2(2,0))','texelFetch(currentIsolated,ivec2(2,0),0)').replace('imageLoad(forwardOut,ivec2(3,0))','texelFetch(currentIsolated,ivec2(3,0),0)').strip()
+print("PASS Vulkan/GLES recovery source parity")
+
+# Textured scenes exercise local recovery independently of the flat-background
+# fast path. A known historical candidate must pass the current patch cost.
+rng=np.random.default_rng(7)
+textured=rng.integers(0,256,(128,256,4),dtype=np.uint8)
+textured[:,:,3]=255
+shifted=np.zeros_like(textured);shifted[:,:,3]=255
+shifted[:,48:]=textured[:,:-48]
+texture(0,textured);texture(1,shifted)
+texture(2,np.full((8,16,4),(176,128,255,0),np.uint8))
+field=render(motion,16,8,temporal=1,fine=0)
+assert tuple(field[4,5,:2])==(176,128) and field[4,5,2]>200, field[4,5]
+# Stale positive motion must lose to the negative translation in current data.
+texture(0,shifted);texture(1,textured)
+reversed_field=render(motion,16,8,temporal=1,fine=0)
+assert not (tuple(reversed_field[4,5,:2])==(176,128) and reversed_field[4,5,2]>128)
+print("PASS local temporal recovery on textured scene and stale-direction rejection")

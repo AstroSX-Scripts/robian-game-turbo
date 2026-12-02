@@ -67,14 +67,24 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     vec2 best=vec2(0);
     float zero=patchCost(target,p,best,invExtent,radius,refs),cost=zero,score=zero;
     if(zero<0.004) return vec4(vec2(128.0/255.0),1.0,zero);
-    if(fine || (temporal && (mode==4||mode==5))) {
+    if(fine || temporal) {
         // Select a coarse parent using the actual fine patch cost instead of
         // blindly interpolating across motion boundaries.
         ivec2 size=textureSize(seed,0);
         ivec2 cell=ivec2(floor(p*vec2(size)-0.5));
         for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
             vec4 v=texelFetch(seed,clamp(cell+ivec2(x,y),ivec2(0),size-1),0);
-            consider(target,p,decode(v),invExtent,radius,refs,best,cost,score);
+            if(fine || v.z>=0.5){
+                consider(target,p,decode(v),invExtent,radius,refs,best,cost,score);
+                if(!fine){
+                    // Transport forward history to its new source position.
+                    vec2 at=p-decode(v)*invExtent;
+                    if(inside(at)){
+                        vec4 advected=textureLod(seed,at,0.0);
+                        if(advected.z>=0.5)consider(target,p,decode(advected),invExtent,radius,refs,best,cost,score);
+                    }
+                }
+            }
         }
     }
     // Coarse grid searches the large motion range; fine grid refines locally.

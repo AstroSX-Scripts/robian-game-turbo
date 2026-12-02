@@ -183,6 +183,7 @@ vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
     return result;
 }
 
+float diagnosticFallback=0.0,diagnosticQuality=1.0;
 vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     vec4 isolated;
     if(mode>=1&&mode<=4&&isolatedResolve(uv,t,extent,isolated))return isolated;
@@ -227,7 +228,8 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
             if(q>=0.42)break;
         }
     }
-    if(q<0.18) return fallback;
+    diagnosticQuality=q;
+    if(q<0.18){diagnosticFallback=1.0;return fallback;}
     vec2 a=first?a1:a2,bpos=first?b1:b2;
     vec4 warped=mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,bpos,0.0),t);
     return warped;
@@ -236,8 +238,11 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
 void main() {
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
     if(any(greaterThanEqual(pixel,imageSize(outputFrame)))) return;
-    vec2 uv=(vec2(pixel)+0.5)/params.extent;
-    vec4 color=params.useMotion>0.5?synthesize(uv,params.phase,params.extent/params.flowScale,int(params.useMotion+0.5)):
+    bool diagnostic=params.phase<0.0;
+    if(diagnostic&&any(greaterThanEqual(pixel,ivec2(32,18))))return;
+    vec2 uv=(vec2(pixel)+0.5)/(diagnostic?vec2(32,18):params.extent);
+    vec4 color=params.useMotion>0.5?synthesize(uv,abs(params.phase),params.extent/params.flowScale,int(params.useMotion+0.5)):
         mix(textureLod(previousFrame,uv,0.0),textureLod(currentFrame,uv,0.0),params.phase);
+    if(diagnostic)color=vec4(diagnosticFallback,diagnosticQuality,0,1);
     imageStore(outputFrame,pixel,color);
 }

@@ -69,14 +69,24 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     vec2 best=vec2(0);
     float zero=patchCost(target,p,best,invExtent,radius,refs),cost=zero,score=zero;
     if(zero<0.004) return vec4(vec2(128.0/255.0),1.0,zero);
-    if(fine || (temporal && (mode==4||mode==5))) {
+    if(fine || temporal) {
         // Select a coarse parent using the actual fine patch cost instead of
         // blindly interpolating across motion boundaries.
         ivec2 size=textureSize(seed,0);
         ivec2 cell=ivec2(floor(p*vec2(size)-0.5));
         for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
             vec4 v=texelFetch(seed,clamp(cell+ivec2(x,y),ivec2(0),size-1),0);
-            consider(target,p,decode(v),invExtent,radius,refs,best,cost,score);
+            if(fine || v.z>=0.5){
+                consider(target,p,decode(v),invExtent,radius,refs,best,cost,score);
+                if(!fine){
+                    // Transport forward history to its new source position.
+                    vec2 at=p-decode(v)*invExtent;
+                    if(inside(at)){
+                        vec4 advected=textureLod(seed,at,0.0);
+                        if(advected.z>=0.5)consider(target,p,decode(advected),invExtent,radius,refs,best,cost,score);
+                    }
+                }
+            }
         }
     }
     // Coarse grid searches the large motion range; fine grid refines locally.
@@ -336,6 +346,7 @@ vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
     return result;
 }
 
+float diagnosticFallback=0.0,diagnosticQuality=1.0;
 vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     vec4 isolated;
     if(mode>=1&&mode<=4&&isolatedResolve(uv,t,extent,isolated))return isolated;
@@ -380,19 +391,22 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
             if(q>=0.42)break;
         }
     }
-    if(q<0.18) return fallback;
+    diagnosticQuality=q;
+    if(q<0.18){diagnosticFallback=1.0;return fallback;}
     vec2 a=first?a1:a2,bpos=first?b1:b2;
     vec4 warped=mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,bpos,0.0),t);
     return warped;
 }
 
-void main(){color=synthesize(uv,fgPhase,fgExtent,fgMode);}
+void main(){color=synthesize(uv,abs(fgPhase),fgExtent,fgMode);
+    if(fgPhase<0.0)color=vec4(diagnosticFallback,diagnosticQuality,0,1);
+}
 )FG";
 inline constexpr char frameGenIsolatedFragment[]=R"FG(#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-uniform sampler2D previousFrame,currentFrame,previousIsolated;
+uniform sampler2D previousFrame,currentFrame,previousIsolated,currentIsolated;
 uniform int fgTemporalValid;
 uniform vec2 fgExtent;
 in vec2 uv;
@@ -405,6 +419,8 @@ bool inside(vec2 p){return all(greaterThanEqual(p,vec2(0)))&&all(lessThanEqual(p
 bool foreground(sampler2D image,vec2 p,vec3 bg){
     return difference(textureLod(image,p,0.0).rgb,bg)>0.075;
 }
+vec4 diagnostics=vec4(0);
+vec4 priorDiagnostic=vec4(0);
 vec3 isolatedBackground(sampler2D a,sampler2D b){
     // A foreground entering at one corner must not become the background.
     vec3 samples[8];
@@ -476,6 +492,7 @@ vec4 packIsolated(vec2 d,vec2 extent,bool separate){
 bool previousDisplacement(vec2 extent,out vec2 d){
     d=vec2(0);
     if(!(fgTemporalValid!=0))return false;
+    if(texelFetch(previousIsolated,ivec2(2,0),0).w*255.0>=2.0)return false;
     vec4 bytes=round(texelFetch(previousIsolated,ivec2(1,0),0)*255.0);
     vec2 code=bytes.xy*256.0+bytes.zw;
     code.x=mod(code.x,32768.0);
@@ -504,7 +521,7 @@ bool temporalEdge(vec2 d,vec2 alo,vec2 ahi,vec2 blo,vec2 bhi,bool hasA,bool hasB
     }
     return true;
 }
-vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
+vec4 measureIsolated(sampler2D a,sampler2D b,vec2 extent){
     vec3 bg=isolatedBackground(a,b);
     // Allow a foreground to cover edge samples, but require a clear
     // majority of the perimeter to remain the same stable background.
@@ -515,7 +532,7 @@ vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
         if(difference(textureLod(a,p,0.0).rgb,bg)<0.02&&
            difference(textureLod(b,p,0.0).rgb,bg)<0.02)++stable;
     }
-    if(stable<5)return vec4(0);
+    if(stable<5){diagnostics.x=1.0/255.0;return vec4(0);}
     vec2 alo,ahi,blo,bhi;
     bool emptyA,emptyB;
     bool hasA=isolatedBounds(a,bg,alo,ahi,emptyA);
@@ -525,7 +542,7 @@ vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
     if(!hasA||!hasB){
         // Only a genuinely empty sampled image can be reconstructed from
         // the other endpoint; ambiguous/complex silhouettes remain rejected.
-        if((!hasA&&!emptyA)||(!hasB&&!emptyB)||!havePrior)return vec4(0);
+        if((!hasA&&!emptyA)||(!hasB&&!emptyB)||!havePrior){diagnostics.x=2.0/255.0;return vec4(0);}
         return temporalEdge(prior,alo,ahi,blo,bhi,hasA,hasB,extent)?
             packIsolated(prior,extent,true):vec4(0);
     }
@@ -540,27 +557,28 @@ vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
     for(int axis=0;axis<2;++axis){
         bool lower=alo[axis]>0.0&&blo[axis]>0.0;
         bool upper=ahi[axis]<1.0&&bhi[axis]<1.0;
-        if(!lower&&!upper)return vec4(0);
+        if(!lower&&!upper){diagnostics.x=3.0/255.0;return vec4(0);}
         float dl=blo[axis]-alo[axis],dh=bhi[axis]-ahi[axis];
         float tolerance=max(1.5,(ahi[axis]-alo[axis])*extent[axis]*0.035);
-        if(lower&&upper&&abs(dl-dh)*extent[axis]>tolerance)return vec4(0);
+        if(lower&&upper&&abs(dl-dh)*extent[axis]>tolerance){diagnostics.x=4.0/255.0;return vec4(0);}
         d[axis]=lower?(upper?(dl+dh)*0.5:dl):dh;
         // Verify that the shifted visible bounds agree after clipping.
         // This rejects most changes in silhouette and opposite-edge jumps.
-        if(abs(clamp(alo[axis]+d[axis],0.0,1.0)-blo[axis])*extent[axis]>tolerance&&alo[axis]>0.0)return vec4(0);
-        if(abs(clamp(ahi[axis]+d[axis],0.0,1.0)-bhi[axis])*extent[axis]>tolerance&&ahi[axis]<1.0)return vec4(0);
-        if(abs(clamp(blo[axis]-d[axis],0.0,1.0)-alo[axis])*extent[axis]>tolerance&&blo[axis]>0.0)return vec4(0);
-        if(abs(clamp(bhi[axis]-d[axis],0.0,1.0)-ahi[axis])*extent[axis]>tolerance&&bhi[axis]<1.0)return vec4(0);
+        if(abs(clamp(alo[axis]+d[axis],0.0,1.0)-blo[axis])*extent[axis]>tolerance&&alo[axis]>0.0){diagnostics.x=5.0/255.0;return vec4(0);}
+        if(abs(clamp(ahi[axis]+d[axis],0.0,1.0)-bhi[axis])*extent[axis]>tolerance&&ahi[axis]<1.0){diagnostics.x=6.0/255.0;return vec4(0);}
+        if(abs(clamp(blo[axis]-d[axis],0.0,1.0)-alo[axis])*extent[axis]>tolerance&&blo[axis]>0.0){diagnostics.x=7.0/255.0;return vec4(0);}
+        if(abs(clamp(bhi[axis]-d[axis],0.0,1.0)-ahi[axis])*extent[axis]>tolerance&&bhi[axis]<1.0){diagnostics.x=8.0/255.0;return vec4(0);}
     }
-    if(length(d*extent)<0.25||any(greaterThan(abs(d),vec2(0.45))))return vec4(0);
+    if(length(d*extent)<0.25||any(greaterThan(abs(d),vec2(0.45)))){diagnostics.x=9.0/255.0;return vec4(0);}
     // Compare only pixels whose corresponding point exists in both images.
     // Include a small background margin to validate edges, not just color.
-    vec2 lo=max(min(alo,blo-d),max(vec2(0),-d));
-    vec2 hi=min(max(ahi,bhi-d),min(vec2(1),1.0-d));
-    if(any(lessThanEqual(hi,lo)))return vec4(0);
+    vec2 inset=0.5/vec2(textureSize(a,0));
+    vec2 lo=max(min(alo,blo-d),max(inset,inset-d));
+    vec2 hi=min(max(ahi,bhi-d),min(1.0-inset,1.0-inset-d));
+    if(any(lessThanEqual(hi,lo))){diagnostics.x=10.0/255.0;return vec4(0);}
     vec2 margin=(hi-lo)*0.1;
-    lo=max(lo-margin,max(vec2(0),-d));
-    hi=min(hi+margin,min(vec2(1),1.0-d));
+    lo=max(lo-margin,max(inset,inset-d));
+    hi=min(hi+margin,min(1.0-inset,1.0-inset-d));
     float err=0.0;int mismatches=0;int visible=0;
     for(int y=0;y<13;++y)for(int x=0;x<13;++x){
         vec2 p=mix(lo,hi,vec2(x,y)/12.0);
@@ -569,12 +587,71 @@ vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
         if(e>0.12)++mismatches;
         if(difference(ca,bg)>0.075&&difference(cb,bg)>0.075)++visible;
     }
-    if(visible<9||err/169.0>0.025||mismatches>8)return vec4(0);
+    if(visible<9||err/169.0>0.025||mismatches>8){diagnostics.x=11.0/255.0;return vec4(0);}
     return packIsolated(d,extent,false);
 }
 
+// Recovery never trusts historical confidence alone. Check both directions
+// over the current images, including foreground-to-background edges. A flat
+// patch or an unrelated new object cannot validate a historical vector.
+bool recoverTranslation(sampler2D a,sampler2D b,vec2 d,vec3 bg){
+    int evidence=0, mismatch=0;
+    // Runtime bound avoids pathological loop expansion in mobile GLSL linkers.
+    int grid=clamp(textureSize(a,0).x,16,64);
+    for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
+        vec2 p=(vec2(x,y)+0.5)/float(grid);
+        vec3 ca=textureLod(a,p,0.0).rgb,cb=textureLod(b,p,0.0).rgb;
+        if(difference(ca,bg)>0.075){
+            if(!inside(p+d))continue;
+            if(difference(ca,textureLod(b,p+d,0.0).rgb)>0.06)++mismatch;
+            else ++evidence;
+        }
+        if(difference(cb,bg)>0.075){
+            if(!inside(p-d))continue;
+            if(difference(cb,textureLod(a,p-d,0.0).rgb)>0.06)++mismatch;
+            else ++evidence;
+        }
+    }
+    diagnostics.y=float(evidence)/max(1.0,float(evidence+mismatch));
+    return evidence>=12&&mismatch==0;
+}
+vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
+#ifdef FG_RECOVERY_PASS
+    vec4 measured=texelFetch(currentIsolated,ivec2(1,0),0);
+    diagnostics=texelFetch(currentIsolated,ivec2(2,0),0);priorDiagnostic=texelFetch(currentIsolated,ivec2(3,0),0);
+    if(any(greaterThan(measured,vec4(0))))return measured;
+#else
+    vec4 measured=measureIsolated(a,b,extent);
+#endif
+    vec2 prior;
+    bool valid=previousDisplacement(extent,prior);
+    if(valid)priorDiagnostic=texelFetch(previousIsolated,ivec2(1,0),0);
+    if(any(greaterThan(measured,vec4(0)))){
+        diagnostics.y=1.0;
+        // Independent entry/exit reconstruction consumes the same bounded
+        // recovery budget as a failed detector, rather than renewing it.
+        if(measured.x>=128.0/255.0){
+            diagnostics.z=1.0;diagnostics.w=(texelFetch(previousIsolated,ivec2(2,0),0).w*255.0+1.0)/255.0;
+        }
+        return measured;
+    }
+#ifndef FG_MEASURE_PASS
+    if(diagnostics.x!=1.0/255.0&&valid&&recoverTranslation(a,b,prior,isolatedBackground(a,b))){
+        diagnostics.z=1.0;
+        diagnostics.w=(texelFetch(previousIsolated,ivec2(2,0),0).w*255.0+1.0)/255.0;
+        return packIsolated(prior,extent,false);
+    }
+#endif
+    return vec4(0);
+}
 
-void main(){color=isolatedMotion(previousFrame,currentFrame,fgExtent);}
+
+void main(){
+#ifdef FG_RECOVERY_PASS
+    if(gl_FragCoord.x<1.0){color=texelFetch(currentIsolated,ivec2(0),0);return;}
+#endif
+    vec4 motion=isolatedMotion(previousFrame,currentFrame,fgExtent);
+    color=gl_FragCoord.x<2.0?motion:(gl_FragCoord.x<3.0?diagnostics:priorDiagnostic);}
 )FG";
 inline constexpr char frameGenCompatResolveFragment[]=R"FG(#version 300 es
 precision highp float;

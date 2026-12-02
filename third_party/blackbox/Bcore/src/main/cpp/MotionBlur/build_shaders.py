@@ -45,5 +45,8 @@ header.append('}\n')
 # glslc is shipped in the Android NDK's shader-tools directory.
 for name in ('framegen', 'framegen_flow', 'framegen_isolated', 'framegen_compat'):
     subprocess.run(['glslc', '--target-env=vulkan1.0', '-O', '-mfmt=c',
-                    str(root / f'shaders/{name}.comp'), '-o', str(root / f'shaders/{name}.spv.inc')],
+                    *(['-DFG_MEASURE_PASS'] if name == 'framegen_isolated' else []), str(root / f'shaders/{name}.comp'), '-o', str(root / f'shaders/{name}.spv.inc')],
                    check=True)
+
+subprocess.run(['glslc', '--target-env=vulkan1.0', '-O', '-mfmt=c', '-DFG_RECOVERY_PASS',
+                str(root / 'shaders/framegen_isolated.comp'), '-o', str(root / 'shaders/framegen_recovery.spv.inc')], check=True)

@@ -144,8 +144,13 @@ def generateFrameGenShaders = tasks.register('generateFrameGenShaders') {
         shaderSources.each { source ->
             File output = new File(outputDir, source.name.replace('.comp', '.spv.inc'))
             def process = new ProcessBuilder(compiler, '--target-env=vulkan1.0', '-O', '-mfmt=c',
-                source.absolutePath, '-o', output.absolutePath).inheritIO().start()
+                source.name == 'framegen_isolated.comp' ? '-DFG_MEASURE_PASS' : '-DRGT_DEFAULT_PASS', source.absolutePath, '-o', output.absolutePath).inheritIO().start()
             if (process.waitFor() != 0) throw new GradleException("Failed to compile ${source.name}")
+            if (source.name == 'framegen_isolated.comp') {
+                def recovery = new ProcessBuilder(compiler, '--target-env=vulkan1.0', '-O', '-mfmt=c', '-DFG_RECOVERY_PASS',
+                    source.absolutePath, '-o', new File(outputDir, 'framegen_recovery.spv.inc').absolutePath).inheritIO().start()
+                if (recovery.waitFor() != 0) throw new GradleException('Failed to compile temporal motion recovery')
+            }
         }
     }
 }

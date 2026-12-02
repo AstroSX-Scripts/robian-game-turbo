@@ -1,6 +1,7 @@
 #include "MotionBlur.h"
 #include "FrameGenerationShaders.h"
 #include "FrameGenerationTiming.h"
+#include "FrameGenerationDiagnostics.h"
 #include "shaders.h"
 #include "../Utils/VirtualScreen.h"
 #include <GLES3/gl3.h>
@@ -23,6 +24,7 @@
 #include <mutex>
 #include <poll.h>
 #include <set>
+#include <string>
 #include <sys/ioctl.h>
 #if __has_include(<linux/sync_file.h>)
 #include <linux/sync_file.h>
@@ -191,15 +193,16 @@ std::atomic<int> frameGenLevel{0};
 std::atomic<int> frameGenMode{FG_BALANCED};
 std::atomic<unsigned> frameGenGeneration{0};
 struct FrameGenState {
-    EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},coarse[2]{},global[2]{},programs[4]{},vao=0,fbo=0;
-    GLuint offscreen=0;
+    EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},coarse[2]{},global[2]{},programs[5]{},vao=0,fbo=0;
+    GLuint offscreen=0,diagnosticTexture=0,recoveryTexture=0;
+    bool compatibilityResolve=false;
     unsigned write=0,version=0; uint64_t last=0; bool history=false,failed=false,announced=false,flowReady=false;
     bool blending = false;
     int algorithm=FG_BALANCED, previousAlgorithm=-1;
     bool temporalValid=false;
     // Motion is estimated on a coarse grid; resolved frames retain full surface resolution.
     FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+7)/8),flowHeight((h+7)/8){}
-    void release(){glDeleteTextures(2,frames);glDeleteTextures(2,flow);glDeleteTextures(2,coarse);glDeleteTextures(2,global);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
+    void release(){glDeleteTextures(2,frames);glDeleteTextures(2,flow);glDeleteTextures(2,coarse);glDeleteTextures(2,global);if(recoveryTexture)glDeleteTextures(1,&recoveryTexture);if(diagnosticTexture)glDeleteTextures(1,&diagnosticTexture);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
 };
 std::map<Key,std::unique_ptr<FrameGenState>> frameGenStates;
 std::multimap<EGLContext,std::unique_ptr<FrameGenState>> retiredFrameGen;
@@ -241,14 +244,24 @@ bool initializeFrameGen(FrameGenState& s){
         if(!s.programs[i]){
             __android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","GLES program %s failed",names[i]);
             if(i==2){
-                s.programs[i]=program(frameGenCompatResolveFragment);
+                s.programs[i]=program(frameGenCompatResolveFragment);s.compatibilityResolve=true;
                 if(s.programs[i])__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","GLES using compatibility resolve");
             }
             if(!s.programs[i])return false;
         }
         __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","GLES program %s ready",names[i]);
     }
-    s.programs[3]=program(sources[3]);
+    // Keep the second scan out of the measurement program: Adreno 750
+    // silently fails to link the combined shader, even though it compiles.
+    std::string measureSource=sources[3],recoverSource=sources[3];
+    measureSource.insert(measureSource.find('\n')+1,"#define FG_MEASURE_PASS\n");
+    recoverSource.insert(recoverSource.find('\n')+1,"#define FG_RECOVERY_PASS\n");
+    s.programs[3]=program(measureSource.c_str());
+    s.programs[4]=program(recoverSource.c_str());
+    if(s.programs[4]){
+        glGenTextures(1,&s.recoveryTexture);
+        if(!allocateFrameGenTexture(s.recoveryTexture,4,1)){glDeleteTextures(1,&s.recoveryTexture);s.recoveryTexture=0;glDeleteProgram(s.programs[4]);s.programs[4]=0;}
+    }
     __android_log_print(s.programs[3]?ANDROID_LOG_INFO:ANDROID_LOG_WARN,"VirtualFrameGen",
         "GLES program %s %s",names[3],s.programs[3]?"ready":"failed; local flow remains available");
     glUseProgram(s.programs[1]);
@@ -261,7 +274,7 @@ bool initializeFrameGen(FrameGenState& s){
     for(auto frame:s.frames)if(!allocateFrameGenTexture(frame,s.width,s.height))return false;
     for(auto image:s.flow)if(!allocateFrameGenTexture(image,s.flowWidth,s.flowHeight))return false;
     for(auto image:s.coarse)if(!allocateFrameGenTexture(image,(s.width+63)/64,(s.height+63)/64))return false;
-    for(auto image:s.global)if(!allocateFrameGenTexture(image,2,1))return false;
+    for(auto image:s.global)if(!allocateFrameGenTexture(image,4,1))return false;
     return true;
 }
 void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
@@ -275,7 +288,7 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         glUniform2f(glGetUniformLocation(s.programs[1],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
         for(int stage=0;stage<3;++stage){
             glUniform1i(glGetUniformLocation(s.programs[1],"fgFine"),stage);
-            glViewport(0,0,stage==2?2:(stage?s.flowWidth:(s.width+63)/64),stage==2?1:(stage?s.flowHeight:(s.height+63)/64));
+            glViewport(0,0,stage==2?4:(stage?s.flowWidth:(s.width+63)/64),stage==2?1:(stage?s.flowHeight:(s.height+63)/64));
             for(int i=0;i<(stage==2?1:2);++i){
                 glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,stage?s.coarse[i]:s.flow[i]);glBindSampler(2,0);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
@@ -294,9 +307,55 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
             glUniform1i(glGetUniformLocation(s.programs[3],"previousIsolated"),4);
             glUniform1i(glGetUniformLocation(s.programs[3],"fgTemporalValid"),s.temporalValid?1:0);
             glUniform2f(glGetUniformLocation(s.programs[3],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
-            glViewport(1,0,1,1);
+            glViewport(1,0,3,1);
             glDrawArrays(GL_TRIANGLES,0,3);
         }
+        if(s.programs[3]&&s.programs[4]&&s.algorithm>=FG_BALANCED&&s.algorithm<=FG_TEMPORAL){
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.recoveryTexture,0);
+            glUseProgram(s.programs[4]);
+            glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,s.global[s.write]);
+            glUniform1i(glGetUniformLocation(s.programs[4],"currentIsolated"),3);
+            glUniform1i(glGetUniformLocation(s.programs[4],"previousIsolated"),4);
+            glUniform1i(glGetUniformLocation(s.programs[4],"fgTemporalValid"),s.temporalValid?1:0);
+            glUniform2f(glGetUniformLocation(s.programs[4],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
+            glViewport(0,0,4,1);glDrawArrays(GL_TRIANGLES,0,3);
+            GLint readFbo=0;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&readFbo);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,s.fbo);
+            glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,4,1);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(readFbo));
+        }
+        uint8_t metadata[16]{},samples[32*18*4]{};
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.global[s.write],0);
+        GLint readFbo=0,packBuffer=0,packState[4]{};
+        const GLenum packKeys[]={GL_PACK_ALIGNMENT,GL_PACK_ROW_LENGTH,GL_PACK_SKIP_ROWS,GL_PACK_SKIP_PIXELS};
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&readFbo);
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&packBuffer);glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+        for(int i=0;i<4;++i){glGetIntegerv(packKeys[i],&packState[i]);glPixelStorei(packKeys[i],i==0?1:0);}
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,s.fbo);
+        glReadPixels(0,0,4,1,GL_RGBA,GL_UNSIGNED_BYTE,metadata);
+        if(!s.compatibilityResolve){
+            if(!s.diagnosticTexture){
+                glGenTextures(1,&s.diagnosticTexture);
+                if(!allocateFrameGenTexture(s.diagnosticTexture,32,18)){glDeleteTextures(1,&s.diagnosticTexture);s.diagnosticTexture=0;}
+            }
+            if(s.diagnosticTexture){
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.diagnosticTexture,0);
+            glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s.flow[0]);
+            glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,s.flow[1]);
+            glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,s.global[s.write]);
+            glUseProgram(s.programs[2]);
+            glUniform2f(glGetUniformLocation(s.programs[2],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
+            glUniform1i(glGetUniformLocation(s.programs[2],"fgMode"),s.algorithm);
+            glUniform1f(glGetUniformLocation(s.programs[2],"fgPhase"),-0.5f);
+            glViewport(0,0,32,18);glDrawArrays(GL_TRIANGLES,0,3);
+            glReadPixels(0,0,32,18,GL_RGBA,GL_UNSIGNED_BYTE,samples);
+            }
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(readFbo));
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,GLuint(packBuffer));
+        for(int i=0;i<4;++i)glPixelStorei(packKeys[i],packState[i]);
+        reportMotion("GLES",metadata,samples,s.compatibilityResolve||!s.diagnosticTexture||!(s.algorithm==1||s.algorithm==2||s.algorithm==4)?0:32*18);
         s.flowReady=true;
         s.temporalValid=true;
     }
@@ -319,6 +378,7 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         glUniform1f(glGetUniformLocation(s.programs[2],"fgPhase"),phase);
         glUniform1i(glGetUniformLocation(s.programs[2],"fgMode"),s.algorithm);
     }
+    __android_log_print(ANDROID_LOG_DEBUG,"VirtualFrameGenPhase","api=GLES phase=%.6f temporalValid=%d",phase,s.temporalValid);
     glDrawArrays(GL_TRIANGLES,0,3);
     if (!target && previousDrawBuffer != GL_BACK) {
         const GLenum buffer = GLenum(previousDrawBuffer);
