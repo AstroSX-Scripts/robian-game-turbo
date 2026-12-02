@@ -1,66 +1,93 @@
-#include "../../main/cpp/MotionBlur/FrameGenerationTiming.h"
+#include "../../main/cpp/MotionBlur/FrameGenerationScheduler.h"
 #include <cassert>
+#include <deque>
+#include <vector>
+#include <algorithm>
 using namespace virtual_blur;
-int main(){
-    static_assert(frameGenDirectCaptureSlots==8);
-    static_assert(frameGenDirectOutputSlots==24);
-    constexpr uint64_t r=11111111,phase=1234567,source=33333333;
-    FrameGenerationTiming t(8333333);t.updateDisplay(r,phase);t.beginPair(source);
-    // 30 native FPS x2 on 90 Hz needs 60 outputs, not a 45 FPS rounded step.
-    uint64_t first=0,last=0;unsigned outputs=0;
-    for(unsigned pair=0;pair<300;++pair){
-        const uint64_t capture=1000000000+pair*source;
-        const auto plan=t.planPlayback(capture,capture,2);
-        for(unsigned i=0;i<2;++i){
-            const auto at=t.phaseDeadline(plan,i);
-            assert((at-phase)%r==0);
-            assert(!last||at>last);
-            if(!first)first=at;
-            last=at;++outputs;t.submitted(at);
+struct Output {FrameGenReadyFrame frame;uint64_t readyAt;};
+// Fake hardware completion times; production clock/selection/admission are used.
+void continuous(unsigned multiplier,bool stalls,uint64_t refresh){
+    constexpr uint64_t source=33333333,start=1000000000;
+    FrameGenerationTiming timing(refresh);timing.beginPair(source,source);
+    assert(timing.playbackDelay()==160000000);
+    FrameGenerationPresenter presenter;
+    std::vector<Output> pending;unsigned captured=0,published=0,natives=0;
+    uint64_t first=0,last=0,lastNative=0,maxGap=0;size_t maxPending=0;
+    const unsigned count=unsigned(timing.outputCount(int(multiplier)));
+    for(uint64_t now=start;now<start+120*source+timing.playbackDelay()+2*refresh;now+=500000){
+        while(captured<120&&now>=start+captured*source){
+            auto at=start+captured*source;
+            pending.push_back({{at,false,true,true},at+1000000});
+            if(captured){
+                for(unsigned phase=1;phase<count;++phase){
+                    auto logical=at-source+source*phase/count;
+                    // Some old synthetic fences finish far after newer native
+                    // frames. This must neither block the queue nor reset time.
+                    auto gpu=at+(stalls&&captured%7==0?240000000:8000000);
+                    pending.push_back({{logical,false,true,false},gpu});
+                }
+            }
+            ++captured;
         }
+        presenter.slot(now,refresh,0);
+        if(!presenter.due(now))continue;
+        std::vector<FrameGenReadyFrame> frames;
+        for(auto& f:pending){f.frame.ready=now>=f.readyAt;frames.push_back(f.frame);}
+        int best=frameGenSelectReady(frames.data(),frames.size(),presenter.cursor(),presenter.target(timing.playbackDelay()));
+        if(best>=0){
+            auto f=frames[size_t(best)];
+            assert(presenter.publish(f.logical));assert(f.logical>last);
+            if(last)maxGap=std::max(maxGap,f.logical-last);
+            if(!first)first=f.logical;last=f.logical;++published;
+            if(f.native){assert(f.logical>lastNative);lastNative=f.logical;++natives;}
+            pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& x){return x.frame.logical<=presenter.cursor();}),pending.end());
+        }
+        maxPending=std::max(maxPending,pending.size());
+        presenter.finish(0);
     }
-    const double fps=(outputs-1)*1e9/(last-first);
-    assert(fps>59.8&&fps<60.2);
-    // Fractional 5 FPS x16 phases must spread across the full 200 ms interval.
-    FrameGenerationTiming slow(8333333);slow.beginPair(200000000);
+    assert(natives>=118); // native baseline is never stuck behind an old fence
+    assert(maxGap<=source+2);assert(maxPending<frameGenDirectOutputSlots);
+    const double fps=(published-1)*1e9/(last-first);
+    if(!stalls){const double expected=std::min(30.0*multiplier,1e9/refresh);assert(fps>expected*0.98&&fps<expected*1.02);}
+    else assert(fps>=29.9);
+    assert(timing.playbackDelay()==160000000);
+}
+int main(){
+    static_assert(frameGenDirectCaptureSlots==8&&frameGenDirectOutputSlots==24);
+    continuous(2,false,8333333);continuous(4,false,8333333);
+    continuous(2,false,11111111);continuous(4,false,11111111);
+    continuous(4,true,8333333);continuous(2,true,8333333);
+    // Arbitrary worker backlog cannot change a frame's original deadline.
+    FrameGenerationTiming t(8333333);t.beginPair(33333333,33333333);
+    auto onTime=t.planPlayback(1000000000,1000000000,4);
+    auto late=t.planPlayback(1000000000,9000000000,4);
+    assert(onTime.first==late.first&&t.playbackDelay()==160000000);
+    for(unsigned i=1;i<16;++i){t.beginPair(200000000,33333333);assert(t.playbackDelay()==160000000);}
+    t.resetPresentation();assert(t.playbackDelay()==160000000);
+    FrameGenerationTiming slow(8333333);slow.beginPair(200000000,200000000);
+    assert(slow.playbackDelay()>=200000000&&slow.playbackDelay()<=320000000);
     auto p=slow.planPlayback(1000000000,1000000000,16);
-    auto a=slow.phaseDeadline(p,0),b=slow.phaseDeadline(p,15);
-    assert(b-a>=180000000&&b-a<=200000000);
     for(unsigned i=1;i<16;++i)assert(slow.phaseDeadline(p,i)>slow.phaseDeadline(p,i-1));
-    // Fast adaptation to a loaded GPU, slow recovery to avoid delay oscillation.
-    const auto base=t.playbackDelay();t.observePipeline(80000000,true);
-    assert(t.playbackDelay()>base+60000000);
-    const auto loaded=t.playbackDelay();t.observePipeline(10000000,false);
-    assert(t.playbackDelay()<loaded&&loaded-t.playbackDelay()<r);
-    t.updateDisplay(16666667,7000000);auto changed=t.planPlayback(last+source,last+source,2);
-    assert((t.phaseDeadline(changed,0)-7000000)%16666667==0);
-    // Reanchoring discards retired presentation deadlines, preserving the
-    // measured GPU budget and source history used for subsequent playback.
-    const auto delay=t.playbackDelay();t.submitted(last+5000000000ULL);t.resetPresentation();
-    auto reset=t.planPlayback(last+source,last+source,2);
-    assert(t.playbackDelay()==delay&&reset.first<last+1000000000ULL);
-    // A missed capture must not compress 66 ms of camera motion into a
-    // smoothed 37 ms interval. Keep phases on the actual observed span.
-    FrameGenerationTiming skipped(8333333);skipped.beginPair(33333333);skipped.beginPair(66666666);
-    assert(skipped.outputCount(8)==8);
-    auto gap=skipped.planPlayback(1000000000,1000000000,8);
-    assert(gap.step>=8333333&&gap.step<=8333334);
-    // GPU work may be queued without completion. Never let it block native visibility.
-    FrameGenPresentState f;f.now=1000000000;f.deadline=f.now-2*r;f.refresh=r;
-    assert(frameGenPresentationDecision(f).action==FrameGenPresentAction::RevealNative);
-    f.visible=false;f.resumeFloor=100;f.logical=90;f.gpuReady=true;
-    assert(frameGenPresentationDecision(f).action==FrameGenPresentAction::Retire);
-    f.synthetic=false;f.logical=110;
-    auto resume=frameGenPresentationDecision(f);
-    assert(resume.action==FrameGenPresentAction::Wait&&resume.retimed);
-    // Once retimed, poll toward that fixed deadline rather than chasing vsync forever.
-    f.deadline=resume.deadline;f.now=resume.deadline-r/2;
-    assert(frameGenPresentationDecision(f).action==FrameGenPresentAction::Publish);
-    f.current=false;assert(frameGenPresentationDecision(f).action==FrameGenPresentAction::Retire);
-    f.current=true;f.expired=true;assert(frameGenPresentationDecision(f).action==FrameGenPresentAction::Retire);
-    assert(frameGenLayerStale(2000000000,1800000000,source,r));
-    assert(!frameGenLayerStale(2000000000,1990000000,source,r));
-    // A logical native endpoint is not publishable while its GPU fence is pending.
-    f.expired=false;f.visible=true;f.gpuReady=false;f.deadline=f.now+r;f.lateReported=false;
-    assert(frameGenPresentationDecision(f).action==FrameGenPresentAction::Wait);
+    // An explicit source-cadence change may select a new bounded profile;
+    // a lone slow frame or a larger worker capture gap cannot do so.
+    FrameGenerationTiming change(8333333);change.beginPair(33333333,33333333);
+    change.beginPair(200000000,200000000);assert(change.playbackDelay()==160000000);
+    change.beginPair(33333333,33333333);assert(change.playbackDelay()==160000000);
+    for(unsigned i=0;i<3;++i)change.beginPair(200000000,200000000);
+    assert(change.playbackDelay()==slow.playbackDelay());
+    // Saturation discards only still-queued history, never an in-flight reader.
+    std::deque<size_t> queue;std::vector<size_t> dropped;
+    frameGenAdmitCapture(queue,0,[&](size_t x){dropped.push_back(x);});queue.pop_front(); // reader owns 0
+    for(size_t i=1;i<1000;++i){frameGenAdmitCapture(queue,i,[&](size_t x){dropped.push_back(x);});assert(queue.size()<=2);}
+    assert(queue.front()==998&&queue.back()==999);
+    assert(std::find(dropped.begin(),dropped.end(),0)==dropped.end());
+    // Explicit head-of-line and native/estimated tie cases.
+    FrameGenReadyFrame f[]={{100,false,true,false},{110,true,true,false},{110,true,true,true},{120,true,true,false}};
+    assert(frameGenSelectReady(f,4,90,110)==2);
+    assert(frameGenSelectReady(f,4,110,120)==3);
+    assert(frameGenSelectReady(f,4,120,130)==-1);
+    // Physical cadence may change, but source time never rolls back.
+    FrameGenerationPresenter clock;
+    auto a=clock.slot(1000000000,8333333,0);assert(clock.publish(900000000));clock.finish(0);
+    auto b=clock.slot(a+100000000,16666667,3000000);assert(b>a);assert(!clock.publish(800000000));
 }

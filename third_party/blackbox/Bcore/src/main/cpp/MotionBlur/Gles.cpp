@@ -1,6 +1,7 @@
 #include "MotionBlur.h"
 #include "FrameGenerationShaders.h"
 #include "FrameGenerationTiming.h"
+#include "FrameGenerationScheduler.h"
 #include "FrameGenerationDisplayClock.h"
 #include "FrameGenerationReadback.h"
 #include "FrameGenerationDiagnostics.h"
@@ -28,6 +29,7 @@
 #include <set>
 #include <string>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #if __has_include(<linux/sync_file.h>)
 #include <linux/sync_file.h>
 #endif
@@ -445,6 +447,7 @@ struct SurfaceControlApi {
     int (*allocateBuffer)(const AHardwareBuffer_Desc*,AHardwareBuffer**)=nullptr;
     void (*releaseBuffer)(AHardwareBuffer*)=nullptr;
     int (*isBufferSupported)(const AHardwareBuffer_Desc*)=nullptr;
+    void (*setFrameRate)(ASurfaceTransaction*,ASurfaceControl*,float,int8_t)=nullptr;
     bool ready=false;
     bool load(){
         library=dlopen("libandroid.so",RTLD_NOW|RTLD_LOCAL);
@@ -460,6 +463,7 @@ struct SurfaceControlApi {
         LOAD(setBuffer,"ASurfaceTransaction_setBuffer")
         LOAD(setBufferWithRelease,"ASurfaceTransaction_setBufferWithRelease")
         LOAD(setDesiredPresentTime,"ASurfaceTransaction_setDesiredPresentTime")
+        LOAD(setFrameRate,"ASurfaceTransaction_setFrameRate")
         LOAD(setOnComplete,"ASurfaceTransaction_setOnComplete")
         LOAD(getPresentFence,"ASurfaceTransactionStats_getPresentFenceFd")
         LOAD(getPreviousReleaseFence,"ASurfaceTransactionStats_getPreviousReleaseFenceFd")
@@ -492,11 +496,15 @@ using ClientWaitSync = PFNEGLCLIENTWAITSYNCKHRPROC;
 using DupNativeFence = PFNEGLDUPNATIVEFENCEFDANDROIDPROC;
 using GetNativeClientBuffer = PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC;
 using ImageTargetTexture = PFNGLEGLIMAGETARGETTEXTURE2DOESPROC;
-struct DirectCaptureSlot { GLuint texture=0; bool busy=false; EGLSyncKHR fence=EGL_NO_SYNC_KHR,reuse=EGL_NO_SYNC_KHR; uint64_t timestamp=0; };
+struct DirectCaptureSlot {
+    GLuint texture=0;bool busy=false,historyPending=false,nativePending=false;
+    EGLSyncKHR fence=EGL_NO_SYNC_KHR,reuse=EGL_NO_SYNC_KHR,nativeReuse=EGL_NO_SYNC_KHR;
+    uint64_t timestamp=0;unsigned version=0;
+};
 struct DirectOutputSlot { AHardwareBuffer* buffer=nullptr; EGLImageKHR image=EGL_NO_IMAGE_KHR; GLuint texture=0; bool busy=false,releaseNotified=false,gpuObserved=false,synthetic=false;uint64_t gpuStarted=0; int releaseFence=-1; };
 struct DirectReleaseContext { std::weak_ptr<DirectFrameGen> pipeline; size_t slot=0; };
 struct DirectCompleteContext { std::weak_ptr<DirectFrameGen> pipeline; int previousSlot=-1; uint64_t deadline=0; bool synthetic=false; };
-struct PreparedOutput { int slot=-1, fence=-1; uint64_t deadline=0; unsigned version=0; bool synthetic=false; uint64_t source=0,logical=0,readyAt=0,gpuStarted=0,expires=0; bool lateReported=false;unsigned epoch=0; };
+struct PreparedOutput { int slot=-1, fence=-1; uint64_t deadline=0; unsigned version=0; bool synthetic=false; uint64_t source=0,logical=0,readyAt=0; };
 struct PresentFeedback { int fence=-1; uint64_t deadline=0, received=0; bool synthetic=false; };
 // Linux sync-file timestamps are actual fence signal times, not polling times.
 // If unavailable, report the fence completion separately without inventing a timestamp.
@@ -527,7 +535,7 @@ public:
         :display_(display),config_(config),parent_(parent),window_(window),width_(width),height_(height),
          sourceGles3_(clientVersion >= 3),
          displayPeriodNs_(displayHz > 0.f ? uint64_t(std::llround(1e9 / displayHz)) : 0),
-         timing_(displayPeriodNs_),displayClock_(displayPeriodNs_) {
+         timing_(displayPeriodNs_),displayClock_(displayPeriodNs_),maxDisplayHz_(displayHz) {
         ANativeWindow_acquire(window_);
     }
     ~DirectFrameGen(){
@@ -551,8 +559,10 @@ public:
         std::lock_guard<std::mutex> captureLock(captureMutex_);
         if(!ready()||failed()||stopping_.load())return false;
         const uint64_t timestamp = nowNs();
-        if(previousSwapTimestamp_&&timestamp>previousSwapTimestamp_&&timestamp-previousSwapTimestamp_<=500000000ULL)
+        if(previousSwapTimestamp_&&timestamp>previousSwapTimestamp_&&timestamp-previousSwapTimestamp_<=500000000ULL){
+            sourceSwapSampleNs_=timestamp-previousSwapTimestamp_;
             sourceSwapPeriodNs_=(7*sourceSwapPeriodNs_.load()+timestamp-previousSwapTimestamp_)/8;
+        }
         previousSwapTimestamp_=timestamp;
         // Fast, unlocked render loops can swap several times per display slot.
         // Leave headroom for normal source jitter without copying every swap.
@@ -560,11 +570,7 @@ public:
         EGLSyncKHR fence=EGL_NO_SYNC_KHR;int slotIndex=-1;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            for(auto& candidate:captureSlots_)if(candidate.busy&&candidate.reuse!=EGL_NO_SYNC_KHR){
-                if(clientWaitSync_(display_,candidate.reuse,0,0)==EGL_CONDITION_SATISFIED_KHR){
-                    destroySync_(display_,candidate.reuse);candidate.reuse=EGL_NO_SYNC_KHR;candidate.busy=false;
-                }
-            }
+            recycleCapturesLocked();
             for(size_t i=0;i<captureSlots_.size();++i)if(!captureSlots_[i].busy){
                 captureSlots_[i].busy=true;slotIndex=int(i);break;
             }
@@ -586,7 +592,10 @@ public:
         latestCaptureNs_.store(timestamp);
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            slot.fence=fence;slot.timestamp=timestamp;captureQueue_.push_back(size_t(slotIndex));
+            slot.fence=fence;slot.timestamp=timestamp;slot.version=frameGenGeneration.load();
+            slot.historyPending=slot.nativePending=true;
+            frameGenAdmitCapture(captureQueue_,size_t(slotIndex),[&](size_t old){captureSlots_[old].historyPending=false;++captureAgeDrops_;});
+            frameGenAdmitCapture(nativeQueue_,size_t(slotIndex),[&](size_t old){captureSlots_[old].nativePending=false;++nativeInputDrops_;});
             atomicMax(captureHighWater_,unsigned(captureQueue_.size()));
         }
         sourceCaptured_.fetch_add(1);queueCv_.notify_all();
@@ -612,6 +621,7 @@ private:
     std::atomic<uint64_t> displayPeriodNs_;
     FrameGenerationTiming timing_;
     FrameGenerationDisplayClock displayClock_;
+    float maxDisplayHz_=0,lastRateVote_=0;
     uint64_t lastCaptureNs_ = 0;
     unsigned captureErrors_ = 0;
     std::mutex captureMutex_;
@@ -623,7 +633,13 @@ private:
     std::deque<size_t> captureQueue_;std::mutex mutex_;std::condition_variable queueCv_;
     std::deque<PreparedOutput> prepared_;
     std::deque<PresentFeedback> feedback_;
-    std::thread presenter_;
+    std::thread presenter_,nativeWorker_;
+    std::deque<size_t> nativeQueue_;
+    EGLConfig sharedConfig_=nullptr;
+    GLsync batchFence_=nullptr;
+    FrameGenerationPresenter presentation_;
+    std::atomic<uint64_t> displayedLogical_{0};
+    std::atomic<uint64_t> admissionSkipped_{0},superseded_{0},nativeCopies_{0},nativeInputDrops_{0},contentAgeMaxNs_{0},nativeGpuMaxNs_{0};
     std::atomic<uint64_t> missingPresentFence_{0}, signaledNoTimestamp_{0}, gpuLate_{0}, queueExpired_{0};
     // Cadence counters protected by mutex_, exact fence timestamps only.
     uint64_t lastFenceNs_=0,gapSum_=0,gapMin_=0,gapMax_=0,lateSum_=0;
@@ -641,21 +657,19 @@ private:
     uint64_t lastSourceCount_=0,lastCapturedCount_=0,lastGeneratedCount_=0,lastGeneratedSubmittedCount_=0,lastSubmittedCount_=0,lastPresentedCount_=0;
     bool surfaceVisible_=false;int lastOutputSlot_=-1;
     std::atomic<uint64_t> latestCaptureNs_{0};
-    std::atomic<uint64_t> playbackDelayNs_{0},lastCompletionNs_{0},sourceSwapPeriodNs_{33333333};
-    std::atomic<unsigned> playbackEpoch_{0},timelineReanchors_{0};std::atomic<bool> reanchorPlayback_{false};
+    std::atomic<uint64_t> playbackDelayNs_{160000000},lastCompletionNs_{0},sourceSwapPeriodNs_{33333333},sourceSwapSampleNs_{33333333};
+    std::atomic<unsigned> timelineReanchors_{0};
     uint64_t previousSwapTimestamp_=0;
-    std::atomic<uint64_t> nativePeriodNs_{33333333},pipelineAgeNs_{0},deadlineMissNs_{0};
     std::atomic<uint64_t> outputBackpressure_{0},gpuCompleted_{0},syntheticGpuCompleted_{0};
     std::atomic<uint64_t> captureFencePending_{0},captureAgeDrops_{0},captureWaitMax_{0},gpuCompleteMax_{0},retimed_{0},layerBypass_{0};
     std::atomic<unsigned> captureHighWater_{0},outputHighWater_{0},preparedHighWater_{0};
-    uint64_t pairGpuStartedNs_=0,currentPairTimestamp_=0,currentLogical_=0,lastPublishedNs_=0,lastDeadline_=0,resumeFloor_=0;
-        template<class T>static void atomicMax(std::atomic<T>& out,T value){T old=out.load();while(old<value&&!out.compare_exchange_weak(old,value)){} }
+    uint64_t pairGpuStartedNs_=0,currentPairTimestamp_=0,currentLogical_=0;
+    template<class T>static void atomicMax(std::atomic<T>& out,T value){T old=out.load();while(old<value&&!out.compare_exchange_weak(old,value)){} }
 
 
     void setFailure(const char* reason){
         if(!failed_.exchange(true))__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","backend failed: %s",reason);
         ready_=false;queueCv_.notify_all();
-        displayClock_.stop();
     }
     template<class T>T eglProc(const char* name){return reinterpret_cast<T>(eglGetProcAddress(name));}
     bool loadEgl(){
@@ -688,9 +702,12 @@ private:
         return fallback;
     }
     bool makeWorkerCurrent(){
-        EGLConfig cfg=workerConfig();
+        EGLConfig cfg=workerConfig();sharedConfig_=cfg;
         const EGLint contextAttrs[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
-        workerContext_=eglCreateContext(display_,cfg,parent_,contextAttrs);
+        const char* extensions=eglQueryString(display_,EGL_EXTENSIONS);
+        const EGLint low[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_CONTEXT_PRIORITY_LEVEL_IMG,EGL_CONTEXT_PRIORITY_LOW_IMG,EGL_NONE};
+        if(extensions&&strstr(extensions,"EGL_IMG_context_priority"))workerContext_=eglCreateContext(display_,cfg,parent_,low);
+        if(workerContext_==EGL_NO_CONTEXT)workerContext_=eglCreateContext(display_,cfg,parent_,contextAttrs);
         if(workerContext_==EGL_NO_CONTEXT){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","eglCreateContext(shared) failed EGL error=0x%x",eglGetError());return false;}
         const EGLint pbufferAttrs[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
         workerSurface_=eglCreatePbufferSurface(display_,cfg,pbufferAttrs);
@@ -788,11 +805,87 @@ private:
     }
     // mutex_ protects each ownership epoch; count a fence completion once,
     // including work retired before it could become a presentation candidate.
+    bool captureFenceReady(EGLSyncKHR fence){return fence!=EGL_NO_SYNC_KHR&&clientWaitSync_(display_,fence,0,0)==EGL_CONDITION_SATISFIED_KHR;}
+    void recycleCapturesLocked(){
+        for(auto& c:captureSlots_){
+            if(!c.busy||c.historyPending||c.nativePending)continue;
+            if(!captureFenceReady(c.fence)||(c.reuse!=EGL_NO_SYNC_KHR&&!captureFenceReady(c.reuse))||
+               (c.nativeReuse!=EGL_NO_SYNC_KHR&&!captureFenceReady(c.nativeReuse)))continue;
+            destroySync_(display_,c.fence);c.fence=EGL_NO_SYNC_KHR;
+            if(c.reuse!=EGL_NO_SYNC_KHR)destroySync_(display_,c.reuse);
+            if(c.nativeReuse!=EGL_NO_SYNC_KHR)destroySync_(display_,c.nativeReuse);
+            c.reuse=c.nativeReuse=EGL_NO_SYNC_KHR;c.busy=false;
+        }
+    }
+    // A separate, optionally high-priority GL context only copies native frames.
+    // Its commands and fences never depend on the motion-estimation command queue.
+    void nativeLoop(){
+        setpriority(PRIO_PROCESS,0,-4); // Optional foreground copy priority; permission failure is harmless.
+        EGLContext context=EGL_NO_CONTEXT;EGLSurface surface=EGL_NO_SURFACE;
+        const EGLint normal[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+        const EGLint high[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_CONTEXT_PRIORITY_LEVEL_IMG,EGL_CONTEXT_PRIORITY_HIGH_IMG,EGL_NONE};
+        const char* extensions=eglQueryString(display_,EGL_EXTENSIONS);
+        if(extensions&&strstr(extensions,"EGL_IMG_context_priority"))context=eglCreateContext(display_,sharedConfig_,workerContext_,high);
+        if(context==EGL_NO_CONTEXT)context=eglCreateContext(display_,sharedConfig_,workerContext_,normal);
+        const EGLint attrs[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
+        if(context!=EGL_NO_CONTEXT)surface=eglCreatePbufferSurface(display_,sharedConfig_,attrs);
+        if(context==EGL_NO_CONTEXT||!eglMakeCurrent(display_,surface,surface,context)){
+            setFailure("native copy shared context unavailable");
+            if(context!=EGL_NO_CONTEXT)eglDestroyContext(display_,context);
+            if(surface!=EGL_NO_SURFACE)eglDestroySurface(display_,surface);return;
+        }
+        GLuint fbos[2]{};glGenFramebuffers(2,fbos);
+        while(!stopping_&&!failed()){
+            size_t index=SIZE_MAX;int output=-1;uint64_t selectedSource=0;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                for(auto it=nativeQueue_.begin();it!=nativeQueue_.end();){
+                    auto& c=captureSlots_[*it];
+                    if(c.version!=frameGenGeneration.load()||c.timestamp+playbackDelayNs_.load()<=nowNs()){
+                        c.nativePending=false;it=nativeQueue_.erase(it);++nativeInputDrops_;continue;
+                    }
+                    if(captureFenceReady(c.fence)){index=*it;selectedSource=c.timestamp;break;}
+                    ++it;
+                }
+                if(index==SIZE_MAX){queueCv_.wait_for(lock,std::chrono::milliseconds(1));continue;}
+            }
+            output=acquireOutput(false);
+            if(output<0){std::unique_lock<std::mutex> lock(mutex_);queueCv_.wait_for(lock,std::chrono::milliseconds(1));continue;}
+            // Remove only after reserving output; pending ownership protects the
+            // capture texture across producer coalescing and this unlocked blit.
+            uint64_t source=0;unsigned version=0;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto it=std::find(nativeQueue_.begin(),nativeQueue_.end(),index);
+                if(it==nativeQueue_.end()||captureSlots_[index].timestamp!=selectedSource||!captureFenceReady(captureSlots_[index].fence)){outputSlots_[size_t(output)].busy=false;continue;}
+                nativeQueue_.erase(it);source=captureSlots_[index].timestamp;version=captureSlots_[index].version;
+            }
+            const auto started=nowNs();
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,fbos[0]);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,captureSlots_[index].texture,0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbos[1]);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,outputSlots_[size_t(output)].texture,0);
+            if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE||glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){setFailure("native copy framebuffer unavailable");break;}
+            glBlitFramebuffer(0,height_,width_,0,0,0,width_,height_,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            auto reuse=createSync_(display_,EGL_SYNC_FENCE_KHR,nullptr);glFlush();
+            if(reuse==EGL_NO_SYNC_KHR||glGetError()!=GL_NO_ERROR){setFailure("native copy/fence failed");break;}
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                captureSlots_[index].nativeReuse=reuse;captureSlots_[index].nativePending=false;
+            }
+            const auto deadline=frameGenAlignDisplay(source+playbackDelayNs_.load(),displayClock_.period(),displayClock_.phase());
+            if(!enqueueOutput(output,deadline,false,version,source,source,started))break;
+            ++nativeCopies_;
+        }
+        glDeleteFramebuffers(2,fbos);
+        eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+        eglDestroyContext(display_,context);if(surface!=EGL_NO_SURFACE)eglDestroySurface(display_,surface);
+    }
     void observeOutputGpu(size_t index,uint64_t signal){
         auto& slot=outputSlots_[index];if(slot.gpuObserved)return;
         slot.gpuObserved=true;++gpuCompleted_;if(slot.synthetic)++syntheticGpuCompleted_;
         const auto age=signal>slot.gpuStarted?signal-slot.gpuStarted:0;
-        atomicMax(pipelineAgeNs_,age);atomicMax(gpuCompleteMax_,age);
+        atomicMax(gpuCompleteMax_,age);if(!slot.synthetic)atomicMax(nativeGpuMaxNs_,age);
     }
     void pollOutputFences(){
         std::lock_guard<std::mutex> lock(mutex_);
@@ -806,10 +899,11 @@ private:
     int acquireOutput(bool synthetic){
         pollOutputFences();std::lock_guard<std::mutex> lock(mutex_);
         const auto free=std::count_if(outputSlots_.begin(),outputSlots_.end(),[](const auto& s){return !s.busy;});
-        // Reserve one slot for the native endpoint of each interpolation pair.
-        if(free>(synthetic?1:0))
+        // Reserve the fixed-delay native window and compositor release slack.
+        const unsigned reserve=frameGenNativeReserve(playbackDelayNs_.load(),sourceSwapPeriodNs_.load(),displayClock_.period());
+        if(free>std::max<unsigned>(2,synthetic?reserve:2))
             for(size_t i=0;i<outputSlots_.size();++i)if(!outputSlots_[i].busy){outputSlots_[i].busy=true;outputSlots_[i].releaseNotified=false;outputSlots_[i].gpuObserved=false;atomicMax(outputHighWater_,unsigned(outputSlots_.size()-free+1));return int(i);}
-        droppedOutputRing_.fetch_add(1);return -1;
+        ++outputBackpressure_;return -1;
     }
     static void transactionComplete(void* opaque,ASurfaceTransactionStats* stats){
         std::unique_ptr<DirectCompleteContext> context(static_cast<DirectCompleteContext*>(opaque));
@@ -839,21 +933,24 @@ private:
         slot.releaseFence=frame.fence;slot.releaseNotified=true;
         if(frame.fence<0){slot.busy=false;slot.releaseNotified=false;}
     }
-    bool queuePrepared(int slotIndex,uint64_t desiredNs,bool generatedCandidate,unsigned version){
-        auto& slot=outputSlots_[size_t(slotIndex)];
-        if(!copyToOutput(generator_->offscreen,slot.texture)){setFailure("output image copy failed");return false;}
+    bool enqueueOutput(int slotIndex,uint64_t deadline,bool synthetic,unsigned version,uint64_t source,uint64_t logical,uint64_t gpuStarted){
         const EGLint attrs[]={EGL_SYNC_NATIVE_FENCE_FD_ANDROID,EGL_NO_NATIVE_FENCE_FD_ANDROID,EGL_NONE};
-        EGLSyncKHR fence=createSync_(display_,EGL_SYNC_NATIVE_FENCE_ANDROID,attrs);
-        if(fence==EGL_NO_SYNC_KHR){setFailure("native output fence creation failed");return false;}
-        glFlush();int acquire=dupNativeFence_(display_,fence);destroySync_(display_,fence);
-        if(acquire<0){setFailure("native output fence export failed");return false;}
+        auto fence=createSync_(display_,EGL_SYNC_NATIVE_FENCE_ANDROID,attrs);
+        if(fence==EGL_NO_SYNC_KHR){setFailure("output fence creation failed");return false;}
+        glFlush();int fd=dupNativeFence_(display_,fence);destroySync_(display_,fence);
+        if(fd<0){setFailure("output fence export failed");return false;}
+        PreparedOutput f;f.slot=slotIndex;f.fence=fd;f.deadline=deadline;f.version=version;
+        f.synthetic=synthetic;f.source=source;f.logical=logical;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            slot.synthetic=generatedCandidate;slot.gpuStarted=pairGpuStartedNs_;
-            prepared_.push_back({slotIndex,acquire,desiredNs,version,generatedCandidate,currentPairTimestamp_,currentLogical_,0,pairGpuStartedNs_,currentPairTimestamp_+std::max<uint64_t>(nativePeriodNs_.load()+250000000ULL,playbackDelayNs_.load()+2*displayClock_.period()),false,playbackEpoch_.load()});
-            atomicMax(preparedHighWater_,unsigned(prepared_.size()));
+            auto& slot=outputSlots_[size_t(slotIndex)];slot.synthetic=synthetic;slot.gpuStarted=gpuStarted;
+            prepared_.push_back(f);atomicMax(preparedHighWater_,unsigned(prepared_.size()));
         }
         queueCv_.notify_all();return true;
+    }
+    bool queuePrepared(int slot,uint64_t deadline,bool generated,unsigned version){
+        if(!copyToOutput(generator_->offscreen,outputSlots_[size_t(slot)].texture)){setFailure("output copy failed");return false;}
+        return enqueueOutput(slot,deadline,generated,version,currentPairTimestamp_,currentLogical_,pairGpuStartedNs_);
     }
     bool publishPrepared(const PreparedOutput& frame){
         const int slotIndex=frame.slot,acquire=frame.fence;
@@ -873,21 +970,34 @@ private:
             surfaceControlApi.setBuffer(tx,control_,slot.buffer,acquire);
         }
         surfaceControlApi.setDesiredPresentTime(tx, int64_t(desiredNs));
+        const float vote=std::min(maxDisplayHz_>0?maxDisplayHz_:float(1e9/displayClock_.period()),float(1e9/sourceSwapPeriodNs_.load())*std::max(1,frameGenMultiplier()));
+        if(surfaceControlApi.setFrameRate&&std::abs(vote-lastRateVote_)>1.f){surfaceControlApi.setFrameRate(tx,control_,vote,0);lastRateVote_=vote;}
         if(!surfaceVisible_){lastCompletionNs_=nowNs();surfaceControlApi.setVisibility(tx,control_,ASURFACE_TRANSACTION_VISIBILITY_SHOW);}
         if(!surfaceControlApi.setBufferWithRelease)lastOutputSlot_=slotIndex;
         surfaceControlApi.setOnComplete(tx,complete,&DirectFrameGen::transactionComplete);
         surfaceControlApi.transactionApply(tx);surfaceControlApi.transactionDelete(tx);
-        surfaceVisible_=true;active_=true;lastPublishedNs_=nowNs();lastDeadline_=desiredNs;submitted_.fetch_add(1);
+        if(desiredNs>frame.logical)atomicMax(contentAgeMaxNs_,desiredNs-frame.logical);
+        surfaceVisible_=true;active_=true;submitted_.fetch_add(1);
         if(generatedCandidate)generatedSubmitted_.fetch_add(1);
         return true;
     }
     bool candidate(uint64_t deadline, float phase, bool blending, bool generated) {
-        if (!timing_.canSubmit(deadline, nowNs())) {
-            droppedDeadline_.fetch_add(1);
-            return false;
+        // Never spend GPU time on obsolete output or queue work far ahead.
+        while(!stopping_&&!failed()){
+            const auto now=nowNs();
+            if(deadline<=now||currentLogical_<=displayedLogical_.load()){
+                if(deadline<=now){++queueExpired_;++droppedDeadline_;}
+                ++admissionSkipped_;return false;
+            }
+            if(deadline<=now+frameGenRenderLeadNs)break;
+            std::unique_lock<std::mutex> lock(mutex_);queueCv_.wait_for(lock,std::chrono::milliseconds(1));
         }
-        const int slot = acquireOutput(generated);
-        if (slot < 0) return false;
+        int slot=-1;
+        while(!stopping_&&!failed()&&nowNs()<deadline){
+            slot=acquireOutput(generated);if(slot>=0)break;
+            std::unique_lock<std::mutex> lock(mutex_);queueCv_.wait_for(lock,std::chrono::microseconds(500));
+        }
+        if(slot<0){++admissionSkipped_;++droppedOutputRing_;return false;}
         if(generated)drawFrameGen(*generator_,phase,blending,generator_->offscreen);
         else if(!copyTexture(generator_->frames[generator_->write],generator_->offscreen)){
             setFailure("native endpoint copy failed");return false;
@@ -899,7 +1009,7 @@ private:
         }
         if (generated) generatedCommands_.fetch_add(1);
         if (!queuePrepared(slot, deadline, generated, pairVersion_)) return false;
-        timing_.submitted(deadline);
+
         if(generated && generator_->algorithm!=FG_DEBUG) sampleMotion();
         return true;
     }
@@ -981,7 +1091,7 @@ private:
         if(!tx)return;
         surfaceControlApi.setVisibility(tx,control_,ASURFACE_TRANSACTION_VISIBILITY_HIDE);
         surfaceControlApi.transactionApply(tx);surfaceControlApi.transactionDelete(tx);
-        surfaceVisible_=false;active_=false;resumeFloor_=latestCaptureNs_.load();lastDeadline_=0;reanchorPlayback_=true;++layerBypass_;
+        surfaceVisible_=false;active_=false;++layerBypass_;
         if(displayedMetricRegistered_){setVirtualFrameGenDisplayedSourceActive(false);displayedMetricRegistered_=false;}
     }
     void pollPreparedGpu(){
@@ -991,73 +1101,61 @@ private:
             pollfd fd{f.fence,POLLIN,0};
             if(poll(&fd,1,0)>0&&(fd.revents&POLLIN)&&!(fd.revents&POLLERR)){
                 f.readyAt=fenceSignalNs(f.fence);if(!f.readyAt)f.readyAt=nowNs();
+                if(f.readyAt>f.deadline)++gpuLate_;
                 observeOutputGpu(size_t(f.slot),f.readyAt);
             }
         }
     }
     void presentLoop(){
-        while(!stopping_.load()&&!failed_.load()){
+        setpriority(PRIO_PROCESS,0,-4);
+        while(!stopping_&&!failed()){
             pollFeedback();pollOutputFences();pollPreparedGpu();
-            const uint64_t refresh=displayClock_.period();
-            const uint64_t now=nowNs(),latest=latestCaptureNs_.load();
-            // Uncover the live native surface when the generated layer makes
-            // no progress. Computation/capture continue at the requested mode.
-            if((latest&&now>latest+500000000ULL)||
-               (latest&&frameGenLayerStale(now,lastPublishedNs_,sourceSwapPeriodNs_.load(),refresh))||
-               (surfaceVisible_&&lastCompletionNs_.load()&&now>lastCompletionNs_.load()+std::max(4*refresh,2*sourceSwapPeriodNs_.load())))revealNative();
-            PreparedOutput frame;bool retire=false,blocked=false;
+            const auto now=nowNs(),refresh=displayClock_.period();
+            const auto latest=latestCaptureNs_.load();
+            // Hide only for stream inactivity/lifecycle, never for an individual
+            // late synthetic frame or delayed compositor timing callback.
+            if(latest&&now>latest+500000000ULL)revealNative();
+            const auto slot=presentation_.slot(now,refresh,displayClock_.phase());
+            if(!presentation_.due(now)){
+                std::unique_lock<std::mutex> lock(mutex_);queueCv_.wait_for(lock,std::chrono::microseconds(500));continue;
+            }
+            PreparedOutput selected;std::vector<PreparedOutput> retired;
             {
-                std::unique_lock<std::mutex> lock(mutex_);
-                if(prepared_.empty()){
-                    queueCv_.wait_for(lock,std::chrono::milliseconds(1));continue;
+                std::lock_guard<std::mutex> lock(mutex_);
+                std::array<FrameGenReadyFrame,frameGenDirectOutputSlots> frames{};
+                for(size_t i=0;i<prepared_.size();++i){
+                    const auto& f=prepared_[i];frames[i]={f.logical,f.readyAt!=0,f.version==frameGenGeneration.load(),!f.synthetic};
                 }
-                auto& front=prepared_.front();
-                FrameGenPresentState state;
-                state.now=now;state.deadline=front.deadline;state.lastDeadline=lastDeadline_;
-                state.refresh=refresh;state.phase=displayClock_.phase();state.logical=front.logical;state.resumeFloor=resumeFloor_;
-                state.current=front.version==frameGenGeneration.load()&&front.epoch==playbackEpoch_.load();state.expired=now>front.expires;
-                state.visible=surfaceVisible_;state.synthetic=front.synthetic;state.gpuReady=front.readyAt!=0;state.lateReported=front.lateReported;
-                const auto decision=frameGenPresentationDecision(state);
-                if(decision.retimed&&!front.lateReported){
-                    ++retimed_;front.lateReported=true;
-                    atomicMax(deadlineMissNs_,front.readyAt>front.gpuStarted?front.readyAt-front.gpuStarted:0);
-                }
-                front.deadline=decision.deadline;
-                switch(decision.action){
-                    case FrameGenPresentAction::Retire:
-                        frame=front;prepared_.pop_front();retire=true;break;
-                    case FrameGenPresentAction::RevealNative:
-                        front.lateReported=true;++gpuLate_;
-                        atomicMax(deadlineMissNs_,now>front.gpuStarted?now-front.gpuStarted:0);blocked=true;break;
-                    case FrameGenPresentAction::Wait:
-                        queueCv_.wait_for(lock,std::chrono::microseconds(500));break;
-                    case FrameGenPresentAction::Publish:
-                        frame=front;prepared_.pop_front();break;
+                const int best=frameGenSelectReady(frames.data(),prepared_.size(),presentation_.cursor(),presentation_.target(playbackDelayNs_.load()));
+                if(best>=0)selected=prepared_[size_t(best)];
+                const auto cursor=best>=0?selected.logical:presentation_.cursor();
+                for(auto it=prepared_.begin();it!=prepared_.end();){
+                    if(it->slot==selected.slot){it=prepared_.erase(it);continue;}
+                    if(it->version!=frameGenGeneration.load()||it->logical<=cursor){retired.push_back(*it);it=prepared_.erase(it);}
+                    else ++it;
                 }
             }
-            if(blocked){revealNative();continue;}
-            if(frame.slot<0)continue;
-            if(retire||frame.epoch!=playbackEpoch_.load()){++queueExpired_;retirePrepared(frame);continue;}
-            if(!publishPrepared(frame))break;
+            for(auto& f:retired){++superseded_;retirePrepared(f);}
+            if(selected.slot>=0){
+                selected.deadline=slot;
+                if(!publishPrepared(selected))break;
+                presentation_.publish(selected.logical);displayedLogical_=selected.logical;
+            }
+            presentation_.finish(displayClock_.phase());
         }
         revealNative();
-        // The worker joins this thread before freeing GL/AHardwareBuffer state.
         std::lock_guard<std::mutex> lock(mutex_);
-        for(auto& f:prepared_)if(f.fence>=0)close(f.fence);
-        prepared_.clear();
-        for(auto& f:feedback_)if(f.fence>=0)close(f.fence);
-        feedback_.clear();
+        for(auto& f:prepared_)if(f.fence>=0)close(f.fence);prepared_.clear();
+        for(auto& f:feedback_)if(f.fence>=0)close(f.fence);feedback_.clear();
     }
     void processFrame(size_t index){
         auto& input=captureSlots_[index];EGLSyncKHR captureFence=EGL_NO_SYNC_KHR;uint64_t timestamp=0;
-        {std::lock_guard<std::mutex> lock(mutex_);captureFence=input.fence;input.fence=EGL_NO_SYNC_KHR;timestamp=input.timestamp;}
+        {std::lock_guard<std::mutex> lock(mutex_);captureFence=input.fence;timestamp=input.timestamp;}
         if(clientWaitSync_(display_,captureFence,0,0)!=EGL_CONDITION_SATISFIED_KHR){
-            if(captureFence!=EGL_NO_SYNC_KHR)destroySync_(display_,captureFence);
             // Do not hand an unsynchronized texture back to the producer.
             if(!stopping_.load()&&!failed_.load())setFailure("capture fence wait failed");
             return;
         }
-        destroySync_(display_,captureFence);
         pairGpuStartedNs_=nowNs();
         if (!copyTexture(input.texture, generator_->frames[generator_->write])) {
             setFailure("source frame history copy failed");
@@ -1073,17 +1171,11 @@ private:
             return;
         }
         glFlush();
-        {std::lock_guard<std::mutex> lock(mutex_);input.reuse=reuse;}
+        {std::lock_guard<std::mutex> lock(mutex_);input.reuse=reuse;input.historyPending=false;}
         if(stopping_.load()||failed_.load())return;
         const uint64_t delta = timestamp > previousTimestamp_ ? timestamp - previousTimestamp_ : 0;
-        if(reanchorPlayback_.exchange(false)){
-            timing_.resetPresentation();++playbackEpoch_;++timelineReanchors_;
-        }
         currentPairTimestamp_=timestamp;
-        displayPeriodNs_=displayClock_.period();
-        timing_.updateDisplay(displayClock_.period(),displayClock_.phase());
-        const auto cost=pipelineAgeNs_.exchange(0),miss=deadlineMissNs_.exchange(0);
-        if(cost||miss)timing_.observePipeline(std::max(cost,miss),miss>0);
+        displayPeriodNs_=displayClock_.period();timing_.updateDisplay(displayClock_.period(),displayClock_.phase());
         const int multiplier = frameGenMultiplier();
         const int mode=frameGenAlgorithm();
         const unsigned version=frameGenGeneration.load();
@@ -1093,42 +1185,27 @@ private:
         if(generator_->previousAlgorithm!=mode) generator_->temporalValid=false;
         generator_->previousAlgorithm=mode;
         if (generator_->history && delta > 0 && delta <= 500000000ULL && multiplier > 1) {
-            timing_.beginPair(delta);nativePeriodNs_=delta;
+            timing_.beginPair(delta,sourceSwapSampleNs_.load());
             playbackDelayNs_=timing_.playbackDelay();
             const int output=timing_.outputCount(multiplier);
-            if(mode==FG_PREDICTIVE){
-                const uint64_t nativeTime=timing_.predictionDeadline(timestamp,nowNs());
-                currentLogical_=timestamp;const bool nativeQueued=candidate(nativeTime,1.f,true,false);
-                for(int phase=1;nativeQueued&&phase<output&&!failed()&&!stopping_.load();++phase){
-                    const uint64_t deadline=timing_.predictionDeadlineAt(nativeTime,delta*phase/output);
-                    if(deadline>=timing_.predictionDeadlineAt(nativeTime,delta))break;
-                    currentLogical_=timestamp+delta*uint64_t(phase)/uint64_t(output);candidate(deadline,float(phase)/output,false,true);
-                }
-            }else{
-                const auto plan=timing_.planPlayback(timestamp,nowNs(),output);
-                playbackDelayNs_=timing_.phaseDeadline(plan,unsigned(output-1))-timestamp;
-                for(int phase=1;phase<output&&!failed()&&!stopping_.load();++phase){
-                    currentLogical_=previousTimestamp_+delta*uint64_t(phase)/uint64_t(output);
-                    candidate(timing_.phaseDeadline(plan,unsigned(phase-1)),float(phase)/output,mode==FG_BLEND,true);
-                }
-                if(!failed()&&!stopping_.load())
-                    {currentLogical_=timestamp;candidate(timing_.phaseDeadline(plan,unsigned(output-1)),1.f,true,false);}
+            for(int phase=1;phase<output&&!failed()&&!stopping_.load();++phase){
+                currentLogical_=(mode==FG_PREDICTIVE?timestamp:previousTimestamp_)+delta*uint64_t(phase)/uint64_t(output);
+                const auto deadline=timing_.align(currentLogical_+playbackDelayNs_.load());
+                candidate(deadline,float(phase)/output,mode==FG_BLEND,true);
             }
             if(!generator_->flowReady) generator_->temporalValid=false;
         } else {
             timing_.resetCadence();
             generator_->temporalValid=false;
-            // Keep the original endpoint visible after a pause or a history reset.
-            if(multiplier>1&&!failed()&&!stopping_.load()){
-                const auto plan=timing_.planPlayback(timestamp,nowNs(),1);
-                playbackDelayNs_=timing_.phaseDeadline(plan,0)-timestamp;
-                currentLogical_=timestamp;candidate(timing_.phaseDeadline(plan,0),1.f,true,false);
-            }
+            // Native endpoints are always copied by the independent context.
+
         }
         generator_->history = true;
         generator_->write = 1 - generator_->write;
         generator_->flowReady = false;
         previousTimestamp_ = timestamp;
+        batchFence_=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);glFlush();
+        if(!batchFence_)setFailure("batch completion fence failed");
 
     }
     void reportMetrics(){
@@ -1162,10 +1239,10 @@ private:
         }
         const auto completion=lastCompletionNs_.load();
         __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenPipeline",
-            "pipeline=%p captureQueueHigh=%u/%zu outputBusyHigh=%u/%zu preparedHigh=%u captureFencePendingPolls=%llu captureAgeDrops=%llu captureWaitMaxMs=%.2f gpuCompletionMaxMs=%.2f playbackDelayMs=%.2f deadlineRetimed=%llu layerNativeBypass=%llu displayClock=%d actualRefreshHz=%.3f detailedDiagnostics=%d outputBackpressurePolls=%llu completionCallbackAgeMs=%.2f timelineReanchors=%u nativeSwapPeriodMs=%.2f gpuCompleted=%llu syntheticGpuCompleted=%llu",
+            "pipeline=%p captureQueueHigh=%u/%zu outputBusyHigh=%u/%zu preparedHigh=%u captureFencePendingPolls=%llu captureAgeDrops=%llu captureWaitMaxMs=%.2f gpuQueueCompletionMaxMs=%.2f playbackDelayMs=%.2f deadlineRetimed=%llu layerNativeBypass=%llu displayClock=%d actualRefreshHz=%.3f detailedDiagnostics=%d outputBackpressurePolls=%llu completionCallbackAgeMs=%.2f timelineReanchors=%u nativeSwapPeriodMs=%.2f gpuCompleted=%llu syntheticGpuCompleted=%llu nativeCopies=%llu nativeInputDrops=%llu admissionSkipped=%llu superseded=%llu targetContentAgeMaxMs=%.2f nativeCopyGpuMaxMs=%.2f",
             static_cast<void*>(this),captureHighWater_.exchange(0),captureSlots_.size(),outputHighWater_.exchange(0),outputSlots_.size(),preparedHighWater_.exchange(0),
             (unsigned long long)captureFencePending_.load(),(unsigned long long)captureAgeDrops_.load(),captureWaitMax_.exchange(0)/1e6,gpuCompleteMax_.exchange(0)/1e6,playbackDelayNs_.load()/1e6,
-            (unsigned long long)retimed_.load(),(unsigned long long)layerBypass_.load(),displayClock_.source(),1e9/displayClock_.period(),detailedMotionDiagnostics(),(unsigned long long)outputBackpressure_.load(),completion?(now>completion?(now-completion)/1e6:0.0):-1.0,timelineReanchors_.load(),sourceSwapPeriodNs_.load()/1e6,(unsigned long long)gpuCompleted_.load(),(unsigned long long)syntheticGpuCompleted_.load());
+            (unsigned long long)retimed_.load(),(unsigned long long)layerBypass_.load(),displayClock_.source(),1e9/displayClock_.period(),detailedMotionDiagnostics(),(unsigned long long)outputBackpressure_.load(),completion?(now>completion?(now-completion)/1e6:0.0):-1.0,timelineReanchors_.load(),sourceSwapPeriodNs_.load()/1e6,(unsigned long long)gpuCompleted_.load(),(unsigned long long)syntheticGpuCompleted_.load(),(unsigned long long)nativeCopies_.load(),(unsigned long long)nativeInputDrops_.load(),(unsigned long long)admissionSkipped_.load(),(unsigned long long)superseded_.load(),contentAgeMaxNs_.exchange(0)/1e6,nativeGpuMaxNs_.exchange(0)/1e6);
         lastSourceCount_=source;lastCapturedCount_=captured;lastGeneratedCount_=generated;lastGeneratedSubmittedCount_=generatedSubmitted;lastSubmittedCount_=submitted;lastPresentedCount_=presented;lastMetricNs_=now;
     }
     void teardownWorker(){
@@ -1183,6 +1260,7 @@ private:
         for (auto& slot : captureSlots_) {
             if (slot.fence != EGL_NO_SYNC_KHR) destroySync_(display_, slot.fence);
             if (slot.reuse != EGL_NO_SYNC_KHR) destroySync_(display_, slot.reuse);
+            if (slot.nativeReuse != EGL_NO_SYNC_KHR) destroySync_(display_, slot.nativeReuse);
             if (slot.texture) glDeleteTextures(1, &slot.texture);
         }
         for (auto& slot : outputSlots_) {
@@ -1209,6 +1287,7 @@ private:
         if(window_){ANativeWindow_release(window_);window_=nullptr;}
     }
     void run(){
+        setpriority(PRIO_PROCESS,0,2); // Do not compete with native delivery for CPU time.
         if(!createLayer()||!makeWorkerCurrent()||!createBuffers()){
             setFailure("SurfaceControl, EGL sharing, native fences, or AHardwareBuffer capability unavailable");
             if(workerContext_!=EGL_NO_CONTEXT&&eglGetCurrentContext()!=workerContext_)eglMakeCurrent(display_,workerSurface_,workerSurface_,workerContext_);
@@ -1216,6 +1295,7 @@ private:
         }
         displayClock_.start();
         presenter_=std::thread([this]{presentLoop();});
+        nativeWorker_=std::thread([this]{nativeLoop();});
         ready_=true;
         __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenDirect","GLES independent worker ready pipeline=%p %dx%d output=ASurfaceControl ring=%zu refresh=%.1fHz",static_cast<void*>(this),width_,height_,outputSlots_.size(),displayPeriodNs_>0?1e9/double(displayPeriodNs_):0.0);
         while(!stopping_.load()&&!failed_.load()){
@@ -1224,27 +1304,28 @@ private:
                 std::unique_lock<std::mutex> lock(mutex_);
                 queueCv_.wait_for(lock,std::chrono::milliseconds(20),[&]{return stopping_.load()||failed_.load()||!captureQueue_.empty();});
                 if(stopping_.load()||failed_.load())break;
-                if(!captureQueue_.empty()){
-                    const auto next=captureQueue_.front();auto& input=captureSlots_[next];
-                    const auto age=nowNs()-input.timestamp;
-                    if(age>std::max<uint64_t>(250000000,nativePeriodNs_.load()*2)){
-                        // Retire using the producer fence, never reuse an unfinished copy.
-                        input.reuse=input.fence;input.fence=EGL_NO_SYNC_KHR;captureQueue_.pop_front();++captureAgeDrops_;
-                    }else{
-                        const auto status=clientWaitSync_(display_,input.fence,0,0);
-                        const unsigned free=unsigned(std::count_if(outputSlots_.begin(),outputSlots_.end(),[](const auto& out){return !out.busy;}));
-                        const auto nextDelta=previousTimestamp_&&input.timestamp>previousTimestamp_?input.timestamp-previousTimestamp_:0;
-                        const unsigned count=nextDelta?unsigned(std::clamp<long>(std::lround(double(nextDelta)/displayClock_.period()),1,std::max(1,frameGenMultiplier()))):1;
-                        const unsigned needed=count+1;
-                        if(status==EGL_CONDITION_SATISFIED_KHR&&free>=std::min<unsigned>(needed,outputSlots_.size())){
-                            index=next;captureQueue_.pop_front();atomicMax(captureWaitMax_,age);
-                        }else{
-                            if(status==EGL_TIMEOUT_EXPIRED_KHR)++captureFencePending_;
-                            if(free<std::min<unsigned>(needed,outputSlots_.size()))++outputBackpressure_;
-                            queueCv_.wait_for(lock,std::chrono::milliseconds(1));
-                        }
-                    }
+                recycleCapturesLocked();
+                bool gpuBusy=false;
+                if(batchFence_){
+                    const auto status=glClientWaitSync(batchFence_,0,0);
+                    if(status==GL_ALREADY_SIGNALED||status==GL_CONDITION_SATISFIED){glDeleteSync(batchFence_);batchFence_=nullptr;}
+                    else if(status==GL_WAIT_FAILED){setFailure("batch fence poll failed");break;}
+                    else gpuBusy=true;
                 }
+                if(!gpuBusy&&!captureQueue_.empty()){
+                    const auto next=captureQueue_.front();auto& input=captureSlots_[next];
+                    const auto refresh=displayClock_.period();
+                    const auto delta=previousTimestamp_&&input.timestamp>previousTimestamp_?input.timestamp-previousTimestamp_:0;
+                    const auto count=delta?unsigned(std::clamp<long>(std::lround(double(delta)/refresh),1,std::max(1,frameGenMultiplier()))):1;
+                    const auto firstLogical=delta?previousTimestamp_+delta/count:input.timestamp;
+                    const auto firstDeadline=firstLogical+playbackDelayNs_.load();
+                    if(input.version!=frameGenGeneration.load()||input.timestamp+playbackDelayNs_.load()<=nowNs()){
+                        input.historyPending=false;captureQueue_.pop_front();++captureAgeDrops_;
+                    }else if(firstDeadline<=nowNs()+frameGenRenderLeadNs&&clientWaitSync_(display_,input.fence,0,0)==EGL_CONDITION_SATISFIED_KHR){
+                        index=next;captureQueue_.pop_front();atomicMax(captureWaitMax_,nowNs()-input.timestamp);
+                    }else if(!captureFenceReady(input.fence))++captureFencePending_;
+                }
+                if(index==SIZE_MAX)queueCv_.wait_for(lock,std::chrono::milliseconds(1));
             }
             pollOutputFences();
             if(index!=SIZE_MAX)processFrame(index);
@@ -1253,7 +1334,9 @@ private:
         }
         ready_=false;queueCv_.notify_all();
         displayClock_.stop();
+        if(nativeWorker_.joinable())nativeWorker_.join();
         if(presenter_.joinable())presenter_.join();
+        if(batchFence_){glDeleteSync(batchFence_);batchFence_=nullptr;}
         // A worker may have queued a final image after the presenter exited.
         {std::lock_guard<std::mutex> lock(mutex_);for(auto& f:prepared_)if(f.fence>=0)close(f.fence);prepared_.clear();}
         teardownWorker();
