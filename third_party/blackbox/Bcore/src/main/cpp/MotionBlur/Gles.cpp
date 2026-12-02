@@ -983,7 +983,7 @@ private:
     bool candidate(uint64_t deadline, float phase, bool blending, bool generated) {
         // Never spend GPU time on obsolete output or queue work far ahead.
         const auto admissionNow=nowNs();
-        if(deadline<=admissionNow||currentLogical_<=displayedLogical_.load()){
+        if(!frameGenCanAdmit(deadline,admissionNow,currentLogical_,displayedLogical_.load())){
             if(deadline<=admissionNow){++queueExpired_;++droppedDeadline_;}
             ++admissionSkipped_;return false;
         }

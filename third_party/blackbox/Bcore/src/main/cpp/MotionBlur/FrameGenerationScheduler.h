@@ -1,6 +1,9 @@
 #pragma once
 #include "FrameGenerationTiming.h"
 namespace virtual_blur {
+inline bool frameGenCanAdmit(uint64_t deadline,uint64_t now,uint64_t logical,uint64_t cursor){
+    return deadline>now&&logical>cursor;
+}
 template<class Queue,class Drop>
 void frameGenAdmitCapture(Queue& queue,size_t index,Drop drop){
     while(queue.size()>=frameGenPendingCaptures){const auto old=queue.front();queue.pop_front();drop(old);}

@@ -83,6 +83,9 @@ int main(){
     // Capture admission can feed overlapping source pairs to the ordered GL
     // stream; it must not wait for a whole prior synthesis batch fence.
     assert(frameGenPendingCaptures==4&&frameGenRenderLeadNs==0);
+    assert(frameGenCanAdmit(1160000000,1000000000,1050000000,1000000000));
+    assert(!frameGenCanAdmit(1000000000,1000000000,1050000000,1000000000));
+    assert(!frameGenCanAdmit(1160000000,1000000000,1000000000,1000000000));
     assert(std::find(dropped.begin(),dropped.end(),0)==dropped.end());
     // Explicit head-of-line and native/estimated tie cases.
     FrameGenReadyFrame f[]={{100,false,true,false},{110,true,true,false},{110,true,true,true},{120,true,true,false}};
