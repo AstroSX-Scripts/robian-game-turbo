@@ -167,3 +167,12 @@ pixel. Both GLES and Vulkan use the same rule. Fully invisible objects and
 discontinuous opposite-edge reappearances remain ambiguous with only two
 source frames; the detector rejects these rather than inventing motion.
 The optional Vulkan pipeline and existing compatibility fallback are retained.
+
+## GLES driver recovery
+
+The foreground detector is compiled as an optional fragment program, separate
+from the local-flow program. Its failure no longer prevents initialization of
+ordinary motion interpolation. A previously working compact resolve is tried
+if the advanced resolve fails. Named program messages and driver link logs
+identify the failing stage. The global pass clears isolated metadata before
+each pair, including when the optional program is unavailable.

@@ -76,8 +76,8 @@ def program(source):
 
 header = Path(__file__).resolve().parents[2] / "main/cpp/MotionBlur/FrameGenerationShaders.h"
 sources = re.findall(r'R"FG\((.*?)\)FG"', header.read_text(), re.S)
-assert len(sources) == 2
-motion, resolve = map(program, sources)
+assert len(sources) == 4
+motion, resolve, isolated, compat = map(program, sources)
 
 textures = {}
 def texture(unit, data):
@@ -123,7 +123,7 @@ for dx, dy in ((-96, 0), (96, 0), (24, 16), (-24, -16)):
     x, y = (106 if dx < 0 else 30), (55 if dy < 0 else 30)
     texture(0, frame(x, y))
     texture(1, frame(x+dx, y+dy))
-    metadata = render(motion, 2, 1)
+    metadata = render(isolated, 2, 1)
     assert np.any(metadata[0, 1]), (dx, dy, "translation rejected")
     texture(4, metadata)
     for i in range(1, 8):
@@ -134,7 +134,7 @@ for dx, dy in ((-96, 0), (96, 0), (24, 16), (-24, -16)):
     print(f"PASS {dx:+d},{dy:+d}: all seven intermediate images")
 texture(0, frame(30, 30))
 texture(1, frame(60, 30, 60, 40))
-assert not np.any(render(motion, 2, 1)[0, 1])
+assert not np.any(render(isolated, 2, 1)[0, 1])
 print("PASS changing silhouette rejected")
 # A foreground remains rigid even when only part of it is visible.
 for x, y, dx, dy in ((8, 40, -16, 0), (-8, 40, 16, 0),
@@ -144,7 +144,7 @@ for x, y, dx, dy in ((8, 40, -16, 0), (-8, 40, 16, 0),
                       (8, 8, -16, -16), (-8, -8, 16, 16)):
     texture(0, frame(x, y))
     texture(1, frame(x+dx, y+dy))
-    metadata = render(motion, 2, 1)
+    metadata = render(isolated, 2, 1)
     assert np.any(metadata[0, 1]), (x, y, dx, dy, "clipped translation rejected")
     texture(4, metadata)
     for i in range(1, 8):
@@ -156,6 +156,6 @@ for x, y, dx, dy in ((8, 40, -16, 0), (-8, 40, 16, 0),
 # A discontinuous opposite-edge reappearance is not a known rigid motion.
 texture(0, frame(-24, 40))
 texture(1, frame(240, 40))
-assert not np.any(render(motion, 2, 1)[0, 1])
+assert not np.any(render(isolated, 2, 1)[0, 1])
 print("PASS discontinuous jump rejected")
 

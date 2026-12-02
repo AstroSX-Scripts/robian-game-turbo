@@ -97,7 +97,11 @@ GLuint program(const char* fragment) {
     if(!v||!f) { if(v)glDeleteShader(v);if(f)glDeleteShader(f);return 0; }
     GLuint p=glCreateProgram();glAttachShader(p,v);glAttachShader(p,f);glLinkProgram(p);glDeleteShader(v);glDeleteShader(f);
     GLint okay=0;glGetProgramiv(p,GL_LINK_STATUS,&okay);
-    if(!okay) { glDeleteProgram(p);return 0; }
+    if(!okay) {
+        char error[2048]{};glGetProgramInfoLog(p,sizeof(error),nullptr,error);
+        __android_log_print(ANDROID_LOG_ERROR,"VirtualMotionBlur","Program link: %s",error);
+        glDeleteProgram(p);return 0;
+    }
     glUseProgram(p);
     const char* names[]={"previousFrame","currentFrame","flowFrame","guideFrame","currentHistoryFrame"};
     for(int i=0;i<5;++i)glUniform1i(glGetUniformLocation(p,names[i]),i);
@@ -187,7 +191,7 @@ std::atomic<int> frameGenLevel{0};
 std::atomic<int> frameGenMode{FG_BALANCED};
 std::atomic<unsigned> frameGenGeneration{0};
 struct FrameGenState {
-    EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},coarse[2]{},global[2]{},programs[3]{},vao=0,fbo=0;
+    EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},coarse[2]{},global[2]{},programs[4]{},vao=0,fbo=0;
     GLuint offscreen=0;
     unsigned write=0,version=0; uint64_t last=0; bool history=false,failed=false,announced=false,flowReady=false;
     bool blending = false;
@@ -230,8 +234,23 @@ GLenum copyFrameGenBackBuffer(GLuint target, int width, int height, bool gles3) 
 }
 bool initializeFrameGen(FrameGenState& s){
     constexpr const char* fragment="#version 300 es\nprecision highp float;uniform sampler2D previousFrame,currentFrame;uniform float fgMix;in vec2 uv;out vec4 color;void main(){color=mix(texture(previousFrame,uv),texture(currentFrame,uv),fgMix);}";
-    const char* sources[]={fragment,frameGenMotionFragment,frameGenResolveFragment};
-    for(int i=0;i<3;++i){s.programs[i]=program(sources[i]);if(!s.programs[i])return false;}
+    const char* names[]={"blend","flow","resolve","isolated-optional"};
+    const char* sources[]={fragment,frameGenMotionFragment,frameGenResolveFragment,frameGenIsolatedFragment};
+    for(int i=0;i<3;++i){
+        s.programs[i]=program(sources[i]);
+        if(!s.programs[i]){
+            __android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","GLES program %s failed",names[i]);
+            if(i==2){
+                s.programs[i]=program(frameGenCompatResolveFragment);
+                if(s.programs[i])__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","GLES using compatibility resolve");
+            }
+            if(!s.programs[i])return false;
+        }
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","GLES program %s ready",names[i]);
+    }
+    s.programs[3]=program(sources[3]);
+    __android_log_print(s.programs[3]?ANDROID_LOG_INFO:ANDROID_LOG_WARN,"VirtualFrameGen",
+        "GLES program %s %s",names[3],s.programs[3]?"ready":"failed; local flow remains available");
     glUseProgram(s.programs[1]);
     glUniform1i(glGetUniformLocation(s.programs[1],"coarseSeed"),2);
     glUseProgram(s.programs[2]);
@@ -264,6 +283,16 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
                 glUniform1i(glGetUniformLocation(s.programs[1],"fgReverse"),i);
                 glDrawArrays(GL_TRIANGLES,0,3);
             }
+        }
+        // Optional foreground analysis is separate from the mandatory local
+        // flow program. The global pass cleared its metadata first.
+        if(s.programs[3]&&s.algorithm>=FG_BALANCED&&s.algorithm<=FG_TEMPORAL){
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.global[0],0);
+            glUseProgram(s.programs[3]);
+            glUniform2f(glGetUniformLocation(s.programs[3],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
+            glViewport(1,0,1,1);
+            glDrawArrays(GL_TRIANGLES,0,3);
         }
         s.flowReady=true;
         s.temporalValid=true;

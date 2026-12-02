@@ -42,124 +42,6 @@ vec4 globalMotion(sampler2D field) {
     return vec4((round(best*2.0)+128.0)/255.0,clamp(bestScore/25.0,0.0,1.0),0.0);
 }
 
-// Rigid foreground translation with partial visibility at screen edges.
-// Estimate displacement from edges visible in both real frames, then check
-// the overlapping image region. Clipping is not a silhouette change.
-bool foreground(sampler2D image,vec2 p,vec3 bg){
-    return difference(textureLod(image,p,0.0).rgb,bg)>0.075;
-}
-vec3 isolatedBackground(sampler2D a,sampler2D b){
-    // A foreground entering at one corner must not become the background.
-    vec3 samples[8];
-    for(int i=0;i<8;++i){
-        vec2 p=vec2(i%2,(i/2)%2)*0.98+0.01;
-        samples[i]=i<4?textureLod(a,p,0.0).rgb:textureLod(b,p,0.0).rgb;
-    }
-    int best=0;int support=-1;
-    for(int i=0;i<8;++i){
-        int count=0;
-        for(int j=0;j<8;++j)if(difference(samples[i],samples[j])<0.02)++count;
-        if(count>support){support=count;best=i;}
-    }
-    return samples[best];
-}
-bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi){
-    lo=vec2(1);hi=vec2(0);int hits=0;
-    const float grid=64.0;
-    for(int y=0;y<64;++y)for(int x=0;x<64;++x){
-        vec2 p=(vec2(x,y)+0.5)/grid;
-        if(foreground(image,p,bg)){lo=min(lo,p);hi=max(hi,p);++hits;}
-    }
-    // A narrow visible sliver can still provide one reliable moving edge.
-    if(hits<3)return false;
-    vec2 center=(lo+hi)*0.5;
-    if(!foreground(image,center,bg))return false;
-    vec2 refinedLo=lo,refinedHi=hi;
-    for(int axis=0;axis<2;++axis){
-        vec2 p=center;p[axis]=lo[axis];
-        if(!foreground(image,p,bg))return false;
-        float outside=max(0.0,lo[axis]-1.0/grid),inner=lo[axis];
-        p[axis]=outside;
-        if(foreground(image,p,bg)){
-            if(outside>0.0)return false;
-            refinedLo[axis]=0.0;
-        }else{
-            for(int k=0;k<10;++k){
-                p[axis]=(outside+inner)*0.5;
-                if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
-            }
-            refinedLo[axis]=(outside+inner)*0.5;
-        }
-        p=center;p[axis]=hi[axis];
-        if(!foreground(image,p,bg))return false;
-        outside=min(1.0,hi[axis]+1.0/grid);inner=hi[axis];
-        p[axis]=outside;
-        if(foreground(image,p,bg)){
-            if(outside<1.0)return false;
-            refinedHi[axis]=1.0;
-        }else{
-            for(int k=0;k<10;++k){
-                p[axis]=(outside+inner)*0.5;
-                if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
-            }
-            refinedHi[axis]=(outside+inner)*0.5;
-        }
-    }
-    lo=refinedLo;hi=refinedHi;
-    return true;
-}
-vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
-    vec3 bg=isolatedBackground(a,b);
-    // Allow a foreground to cover edge samples, but require a clear
-    // majority of the perimeter to remain the same stable background.
-    int stable=0;
-    for(int i=0;i<8;++i){
-        vec2 p=i<4?vec2(i%2,i/2)*0.98+0.01:
-            (i<6?vec2(0.5,float(i-4)*0.98+0.01):vec2(float(i-6)*0.98+0.01,0.5));
-        if(difference(textureLod(a,p,0.0).rgb,bg)<0.02&&
-           difference(textureLod(b,p,0.0).rgb,bg)<0.02)++stable;
-    }
-    if(stable<5)return vec4(0);
-    vec2 alo,ahi,blo,bhi;
-    if(!isolatedBounds(a,bg,alo,ahi)||!isolatedBounds(b,bg,blo,bhi))return vec4(0);
-    vec2 d=vec2(0);
-    for(int axis=0;axis<2;++axis){
-        bool lower=alo[axis]>0.0&&blo[axis]>0.0;
-        bool upper=ahi[axis]<1.0&&bhi[axis]<1.0;
-        if(!lower&&!upper)return vec4(0);
-        float dl=blo[axis]-alo[axis],dh=bhi[axis]-ahi[axis];
-        float tolerance=max(1.5,(ahi[axis]-alo[axis])*extent[axis]*0.035);
-        if(lower&&upper&&abs(dl-dh)*extent[axis]>tolerance)return vec4(0);
-        d[axis]=lower?(upper?(dl+dh)*0.5:dl):dh;
-        // Verify that the shifted visible bounds agree after clipping.
-        // This rejects most changes in silhouette and opposite-edge jumps.
-        if(abs(clamp(alo[axis]+d[axis],0.0,1.0)-blo[axis])*extent[axis]>tolerance&&alo[axis]>0.0)return vec4(0);
-        if(abs(clamp(ahi[axis]+d[axis],0.0,1.0)-bhi[axis])*extent[axis]>tolerance&&ahi[axis]<1.0)return vec4(0);
-        if(abs(clamp(blo[axis]-d[axis],0.0,1.0)-alo[axis])*extent[axis]>tolerance&&blo[axis]>0.0)return vec4(0);
-        if(abs(clamp(bhi[axis]-d[axis],0.0,1.0)-ahi[axis])*extent[axis]>tolerance&&bhi[axis]<1.0)return vec4(0);
-    }
-    if(length(d*extent)<0.25||any(greaterThan(abs(d),vec2(0.45))))return vec4(0);
-    // Compare only pixels whose corresponding point exists in both images.
-    // Include a small background margin to validate edges, not just color.
-    vec2 lo=max(min(alo,blo-d),max(vec2(0),-d));
-    vec2 hi=min(max(ahi,bhi-d),min(vec2(1),1.0-d));
-    if(any(lessThanEqual(hi,lo)))return vec4(0);
-    vec2 margin=(hi-lo)*0.1;
-    lo=max(lo-margin,max(vec2(0),-d));
-    hi=min(hi+margin,min(vec2(1),1.0-d));
-    float err=0.0;int mismatches=0;int visible=0;
-    for(int y=0;y<13;++y)for(int x=0;x<13;++x){
-        vec2 p=mix(lo,hi,vec2(x,y)/12.0);
-        vec3 ca=textureLod(a,p,0.0).rgb,cb=textureLod(b,p+d,0.0).rgb;
-        float e=difference(ca,cb);err+=e;
-        if(e>0.12)++mismatches;
-        if(difference(ca,bg)>0.075&&difference(cb,bg)>0.075)++visible;
-    }
-    if(visible<9||err/169.0>0.025||mismatches>8)return vec4(0);
-    vec2 code=clamp(round(d*extent*8.0)+32768.0,vec2(1),vec2(65535));
-    return vec4(floor(code/256.0),mod(code,256.0))/255.0;
-}
-
 const vec2 taps[9]=vec2[](vec2(0),vec2(-1,0),vec2(1,0),vec2(0,-1),vec2(0,1),
                         vec2(-1,-1),vec2(1,-1),vec2(-1,1),vec2(1,1));
 float patchCost(sampler2D target,vec2 p,vec2 offset,vec2 invExtent,float radius,vec3 refs[9]) {
@@ -258,8 +140,7 @@ vec4 midpoint(sampler2D a,sampler2D b,sampler2D seed,vec2 p,vec2 extent,bool fin
 void main() {
     if(fgFine==2){
         if(gl_FragCoord.x<1.0)color=globalMotion(coarseSeed);
-        else if(fgReverse==0)color=isolatedMotion(previousFrame,currentFrame,fgExtent);
-        else color=isolatedMotion(currentFrame,previousFrame,fgExtent);
+        else color=vec4(0);
         return;
     }
     if(fgMode==3){
@@ -486,6 +367,324 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     vec2 a=first?a1:a2,bpos=first?b1:b2;
     vec4 warped=mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,bpos,0.0),t);
     return warped;
+}
+
+void main(){color=synthesize(uv,fgPhase,fgExtent,fgMode);}
+)FG";
+inline constexpr char frameGenIsolatedFragment[]=R"FG(#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D previousFrame,currentFrame;
+uniform vec2 fgExtent;
+in vec2 uv;
+out vec4 color;
+float difference(vec3 a,vec3 b){return dot(abs(a-b),vec3(0.25,0.5,0.25));}
+bool inside(vec2 p){return all(greaterThanEqual(p,vec2(0)))&&all(lessThanEqual(p,vec2(1)));}
+// Rigid foreground translation with partial visibility at screen edges.
+// Estimate displacement from edges visible in both real frames, then check
+// the overlapping image region. Clipping is not a silhouette change.
+bool foreground(sampler2D image,vec2 p,vec3 bg){
+    return difference(textureLod(image,p,0.0).rgb,bg)>0.075;
+}
+vec3 isolatedBackground(sampler2D a,sampler2D b){
+    // A foreground entering at one corner must not become the background.
+    vec3 samples[8];
+    for(int i=0;i<8;++i){
+        vec2 p=vec2(i%2,(i/2)%2)*0.98+0.01;
+        samples[i]=i<4?textureLod(a,p,0.0).rgb:textureLod(b,p,0.0).rgb;
+    }
+    int best=0;int support=-1;
+    for(int i=0;i<8;++i){
+        int count=0;
+        for(int j=0;j<8;++j)if(difference(samples[i],samples[j])<0.02)++count;
+        if(count>support){support=count;best=i;}
+    }
+    return samples[best];
+}
+bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi){
+    lo=vec2(1);hi=vec2(0);int hits=0;
+    const float grid=64.0;
+    for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+        vec2 p=(vec2(x,y)+0.5)/grid;
+        if(foreground(image,p,bg)){lo=min(lo,p);hi=max(hi,p);++hits;}
+    }
+    // A narrow visible sliver can still provide one reliable moving edge.
+    if(hits<3)return false;
+    vec2 center=(lo+hi)*0.5;
+    if(!foreground(image,center,bg))return false;
+    vec2 refinedLo=lo,refinedHi=hi;
+    for(int axis=0;axis<2;++axis){
+        vec2 p=center;p[axis]=lo[axis];
+        if(!foreground(image,p,bg))return false;
+        float outside=max(0.0,lo[axis]-1.0/grid),inner=lo[axis];
+        p[axis]=outside;
+        if(foreground(image,p,bg)){
+            if(outside>0.0)return false;
+            refinedLo[axis]=0.0;
+        }else{
+            for(int k=0;k<10;++k){
+                p[axis]=(outside+inner)*0.5;
+                if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
+            }
+            refinedLo[axis]=(outside+inner)*0.5;
+        }
+        p=center;p[axis]=hi[axis];
+        if(!foreground(image,p,bg))return false;
+        outside=min(1.0,hi[axis]+1.0/grid);inner=hi[axis];
+        p[axis]=outside;
+        if(foreground(image,p,bg)){
+            if(outside<1.0)return false;
+            refinedHi[axis]=1.0;
+        }else{
+            for(int k=0;k<10;++k){
+                p[axis]=(outside+inner)*0.5;
+                if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
+            }
+            refinedHi[axis]=(outside+inner)*0.5;
+        }
+    }
+    lo=refinedLo;hi=refinedHi;
+    return true;
+}
+vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
+    vec3 bg=isolatedBackground(a,b);
+    // Allow a foreground to cover edge samples, but require a clear
+    // majority of the perimeter to remain the same stable background.
+    int stable=0;
+    for(int i=0;i<8;++i){
+        vec2 p=i<4?vec2(i%2,i/2)*0.98+0.01:
+            (i<6?vec2(0.5,float(i-4)*0.98+0.01):vec2(float(i-6)*0.98+0.01,0.5));
+        if(difference(textureLod(a,p,0.0).rgb,bg)<0.02&&
+           difference(textureLod(b,p,0.0).rgb,bg)<0.02)++stable;
+    }
+    if(stable<5)return vec4(0);
+    vec2 alo,ahi,blo,bhi;
+    if(!isolatedBounds(a,bg,alo,ahi)||!isolatedBounds(b,bg,blo,bhi))return vec4(0);
+    vec2 d=vec2(0);
+    for(int axis=0;axis<2;++axis){
+        bool lower=alo[axis]>0.0&&blo[axis]>0.0;
+        bool upper=ahi[axis]<1.0&&bhi[axis]<1.0;
+        if(!lower&&!upper)return vec4(0);
+        float dl=blo[axis]-alo[axis],dh=bhi[axis]-ahi[axis];
+        float tolerance=max(1.5,(ahi[axis]-alo[axis])*extent[axis]*0.035);
+        if(lower&&upper&&abs(dl-dh)*extent[axis]>tolerance)return vec4(0);
+        d[axis]=lower?(upper?(dl+dh)*0.5:dl):dh;
+        // Verify that the shifted visible bounds agree after clipping.
+        // This rejects most changes in silhouette and opposite-edge jumps.
+        if(abs(clamp(alo[axis]+d[axis],0.0,1.0)-blo[axis])*extent[axis]>tolerance&&alo[axis]>0.0)return vec4(0);
+        if(abs(clamp(ahi[axis]+d[axis],0.0,1.0)-bhi[axis])*extent[axis]>tolerance&&ahi[axis]<1.0)return vec4(0);
+        if(abs(clamp(blo[axis]-d[axis],0.0,1.0)-alo[axis])*extent[axis]>tolerance&&blo[axis]>0.0)return vec4(0);
+        if(abs(clamp(bhi[axis]-d[axis],0.0,1.0)-ahi[axis])*extent[axis]>tolerance&&bhi[axis]<1.0)return vec4(0);
+    }
+    if(length(d*extent)<0.25||any(greaterThan(abs(d),vec2(0.45))))return vec4(0);
+    // Compare only pixels whose corresponding point exists in both images.
+    // Include a small background margin to validate edges, not just color.
+    vec2 lo=max(min(alo,blo-d),max(vec2(0),-d));
+    vec2 hi=min(max(ahi,bhi-d),min(vec2(1),1.0-d));
+    if(any(lessThanEqual(hi,lo)))return vec4(0);
+    vec2 margin=(hi-lo)*0.1;
+    lo=max(lo-margin,max(vec2(0),-d));
+    hi=min(hi+margin,min(vec2(1),1.0-d));
+    float err=0.0;int mismatches=0;int visible=0;
+    for(int y=0;y<13;++y)for(int x=0;x<13;++x){
+        vec2 p=mix(lo,hi,vec2(x,y)/12.0);
+        vec3 ca=textureLod(a,p,0.0).rgb,cb=textureLod(b,p+d,0.0).rgb;
+        float e=difference(ca,cb);err+=e;
+        if(e>0.12)++mismatches;
+        if(difference(ca,bg)>0.075&&difference(cb,bg)>0.075)++visible;
+    }
+    if(visible<9||err/169.0>0.025||mismatches>8)return vec4(0);
+    vec2 code=clamp(round(d*extent*8.0)+32768.0,vec2(1),vec2(65535));
+    return vec4(floor(code/256.0),mod(code,256.0))/255.0;
+}
+
+
+void main(){color=isolatedMotion(previousFrame,currentFrame,fgExtent);}
+)FG";
+inline constexpr char frameGenCompatResolveFragment[]=R"FG(#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D previousFrame,currentFrame,forwardFlow,backwardFlow,globalFlow;
+uniform vec2 fgExtent;
+uniform float fgPhase;
+uniform int fgMode;
+in vec2 uv;
+out vec4 color;
+
+float difference(vec3 a,vec3 b) { return dot(abs(a-b),vec3(0.25,0.5,0.25)); }
+bool inside(vec2 p) { return all(greaterThanEqual(p,vec2(0))) && all(lessThanEqual(p,vec2(1))); }
+vec2 decode(vec4 v) { return (v.xy*255.0-128.0)*0.5; }
+vec4 sampleOld(vec2 p) { return textureLod(previousFrame,p,0.0); }
+vec4 sampleNew(vec2 p) { return textureLod(currentFrame,p,0.0); }
+
+// Evaluate a single coherent displacement for both endpoints. Independent
+// endpoint warps can bend geometry when the two block matches disagree.
+float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2 b) {
+    a=uv-t*displacement/extent;
+    b=uv+(1.0-t)*displacement/extent;
+    if(!inside(a)||!inside(b)) return 0.0;
+    vec4 f=textureLod(forwardFlow,a,0.0),r=textureLod(backwardFlow,b,0.0);
+    float residual=length(decode(f)-displacement)+length(decode(r)+displacement);
+    float tolerance=2.5+0.18*length(displacement);
+    float agreement=1.0-smoothstep(tolerance,tolerance*2.5,residual);
+    float error=difference(sampleOld(a).rgb,sampleNew(b).rgb);
+    vec2 px=1.0/extent;
+    // A small local patch rejects false matches at repetitive edges.
+    error=(2.0*error+difference(sampleOld(a+vec2(px.x,0)).rgb,sampleNew(b+vec2(px.x,0)).rgb)
+         +difference(sampleOld(a+vec2(0,px.y)).rgb,sampleNew(b+vec2(0,px.y)).rgb))*0.25;
+    float photometric=1.0-smoothstep(0.025,0.14,error);
+    float confidence=sqrt(max(0.0,f.z*r.z));
+    float matching=1.0-smoothstep(0.045,0.17,max(f.w,r.w));
+    return agreement*photometric*matching*confidence;
+}
+// Experimental extrapolation from two observed frames. Never use a future
+// real frame, and reject positions with weak forward/backward correspondence.
+vec4 predict(vec2 uv,float t,vec2 extent) {
+    vec4 nativeColor=textureLod(currentFrame,uv,0.0);
+    vec4 b=textureLod(backwardFlow,uv,0.0);
+    vec2 pos=uv+t*decode(b)/extent;
+    if(!inside(pos))return nativeColor;
+    b=textureLod(backwardFlow,pos,0.0);
+    pos=uv+t*decode(b)/extent;
+    vec2 oldPos=pos+decode(b)/extent;
+    if(!inside(pos)||!inside(oldPos))return nativeColor;
+    vec4 f=textureLod(forwardFlow,oldPos,0.0);
+    float error=difference(sampleOld(oldPos).rgb,sampleNew(pos).rgb);
+    float consistency=length(decode(f)+decode(b));
+    float q=sqrt(max(0.0,f.z*b.z))*(1.0-smoothstep(0.03,0.13,error))*
+        (1.0-smoothstep(2.0,7.0+0.12*length(decode(b)),consistency));
+    return mix(nativeColor,textureLod(currentFrame,pos,0.0),smoothstep(0.12,0.45,q));
+}
+vec4 midpointResolve(vec2 uv,float t,vec2 extent){
+    vec4 a0=textureLod(previousFrame,uv,0.0),b0=textureLod(currentFrame,uv,0.0);
+    vec4 fallback=t<0.5?a0:b0;
+    vec2 center=uv;
+    vec4 f=textureLod(forwardFlow,center,0.0),b=textureLod(backwardFlow,center,0.0);
+    vec2 v=(decode(f)-decode(b))*0.5;
+    center=uv-(t-0.5)*v/extent;
+    if(!inside(center))return fallback;
+    f=textureLod(forwardFlow,center,0.0);b=textureLod(backwardFlow,center,0.0);
+    v=(decode(f)-decode(b))*0.5;
+    vec2 a=uv-t*v/extent,c=uv+(1.0-t)*v/extent;
+    if(!inside(a)||!inside(c))return fallback;
+    float q=sqrt(max(0.0,f.z*b.z))*(1.0-smoothstep(2.0,8.0,length(decode(f)+decode(b))))*
+        (1.0-smoothstep(0.025,0.14,difference(sampleOld(a).rgb,sampleNew(c).rgb)));
+    return mix(fallback,mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,c,0.0),t),smoothstep(0.10,0.40,q));
+}
+
+ // Image-only animation approximation. Fit a local affine displacement from
+ // nearby flow samples, and test it in both endpoint images.
+vec2 affineVector(vec2 uv,vec2 extent) {
+    ivec2 sz=textureSize(forwardFlow,0);
+    vec2 cell=1.0/vec2(sz);
+    vec2 center=(floor(uv*vec2(sz))+0.5)*cell;
+    vec2 v=decode(textureLod(forwardFlow,center,0.0));
+    vec2 dx=(decode(textureLod(forwardFlow,center+vec2(cell.x,0),0.0))-
+             decode(textureLod(forwardFlow,center-vec2(cell.x,0),0.0)))*0.5;
+    vec2 dy=(decode(textureLod(forwardFlow,center+vec2(0,cell.y),0.0))-
+             decode(textureLod(forwardFlow,center-vec2(0,cell.y),0.0)))*0.5;
+    vec2 offset=(uv-center)/cell;
+    return clamp(v+dx*offset.x+dy*offset.y,vec2(-63),vec2(63));
+}
+float fadeError(vec2 a,vec2 b,vec2 extent) {
+    // Compare local contrast rather than absolute brightness: a fading
+    // composited menu can retain edge shape while its RGB values change.
+    vec3 ca=sampleOld(a).rgb,cb=sampleNew(b).rgb;
+    vec2 px=2.0/extent;
+    vec3 ax=sampleOld(a+vec2(px.x,0)).rgb-ca,bx=sampleNew(b+vec2(px.x,0)).rgb-cb;
+    vec3 ay=sampleOld(a+vec2(0,px.y)).rgb-ca,by=sampleNew(b+vec2(0,px.y)).rgb-cb;
+    float na=length(ax)+length(ay),nb=length(bx)+length(by);
+    if(max(na,nb)<0.018)return 0.12;
+    float gain=clamp(nb/max(na,0.001),0.2,5.0);
+    return (difference(ax*gain,bx)+difference(ay*gain,by))*0.5;
+}
+float coherentQuality(vec2 uv,float t,vec2 extent,vec2 v,bool fade,out vec2 a,out vec2 b) {
+    a=uv-t*v/extent;b=uv+(1.0-t)*v/extent;
+    if(!inside(a)||!inside(b))return 0.0;
+    vec4 f=textureLod(forwardFlow,a,0.0),r=textureLod(backwardFlow,b,0.0);
+    float residual=length(decode(f)-v)+length(decode(r)+v);
+    float consistency=1.0-smoothstep(3.0,12.0+0.25*length(v),residual);
+    float error=difference(sampleOld(a).rgb,sampleNew(b).rgb);
+    float photo=1.0-smoothstep(0.025,0.16,error);
+    if(fade)photo=max(photo,0.85*(1.0-smoothstep(0.012,0.09,fadeError(a,b,extent))));
+    return photo*consistency*sqrt(max(0.0,f.z*r.z));
+}
+vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
+    vec4 oldColor=sampleOld(uv),newColor=sampleNew(uv);
+    vec4 nativeColor=t<0.5?oldColor:newColor;
+    vec4 crossfade=mix(oldColor,newColor,t);
+    vec4 global=texelFetch(globalFlow,ivec2(0),0);
+    vec2 camera=decode(global),local=affineVector(uv,extent);
+    bool fade=mode==7||mode==8||mode==9||mode==10;
+    vec2 a,b,ca,cb,la,lb;
+    float qLocal=coherentQuality(uv,t,extent,local,fade,la,lb);
+    float qCamera=coherentQuality(uv,t,extent,camera,false,ca,cb);
+    // Camera motion may be supported by global consensus even when individual
+    // fine blocks are weak. Still require actual aligned color agreement.
+    if(inside(ca)&&inside(cb)){
+        float e=difference(sampleOld(ca).rgb,sampleNew(cb).rgb);
+        float globalQ=smoothstep(0.30,0.65,global.z)*(1.0-smoothstep(0.025,0.12,e));
+        qCamera=max(qCamera,globalQ);
+    }
+    bool useCamera=mode==6?qCamera>0.12:(mode!=7&&qCamera>qLocal);
+    float q=useCamera?qCamera:qLocal;
+    a=useCamera?ca:la;b=useCamera?cb:lb;
+    float change=difference(oldColor.rgb,newColor.rgb);
+    // True flat fades are visible at intermediate RGB even if the flow fails.
+    // For non-UI modes keep the real endpoint in uncertain geometry.
+    float fadeWeight=mode==7?1.0:(fade?0.65*(1.0-smoothstep(0.02,0.10,fadeError(uv,uv,extent))):0.0);
+    vec4 fallback=mix(nativeColor,crossfade,fadeWeight);
+    if(change<0.004 && length(local)<0.75 && mode!=10)return newColor;
+    float motionWeight=smoothstep(0.10,0.48,q);
+    vec4 result=fallback;
+    if(q>0.10 && inside(a)&&inside(b))
+        result=mix(fallback,mix(sampleOld(a),sampleNew(b),t),motionWeight);
+    if(mode==10){
+        // Debug frames are intentionally unmistakable. Native endpoints are
+        // never tinted; red is fallback, blue fade, green accepted warp.
+        vec3 mask=mix(vec3(1,0.04,0.04),vec3(0.05,0.35,1),fadeWeight);
+        mask=mix(mask,vec3(0.04,1,0.12),motionWeight);
+        result=vec4(mix(result.rgb,mask,0.55),1.0);
+        if(uv.x<0.09 && uv.y<0.025)result=vec4(1,0.9,0,1);
+    }
+    return result;
+}
+
+vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
+    if(mode>=6)return specialized(uv,t,extent,mode);
+    if(mode==5)return predict(uv,t,extent);
+    if(mode==3)return midpointResolve(uv,t,extent);
+    vec4 oldColor=textureLod(previousFrame,uv,0.0);
+    vec4 newColor=textureLod(currentFrame,uv,0.0);
+    vec4 fallback=t<0.5?oldColor:newColor;
+    vec4 f=textureLod(forwardFlow,uv,0.0),b=textureLod(backwardFlow,uv,0.0);
+    if(difference(sampleOld(uv).rgb,sampleNew(uv).rgb)<0.008 &&
+       max(length(decode(f)),length(decode(b)))<1.0) return newColor;
+    // Test both endpoint hypotheses. At occlusion boundaries one may be
+    // better than the average, but it must still be supported by both fields.
+    vec2 a1,b1,a2,b2;
+    float q1=evaluate(uv,t,extent,decode(f),a1,b1);
+    float q2=evaluate(uv,t,extent,-decode(b),a2,b2);
+    bool first=q1>=q2;
+    float q=max(q1,q2);
+    // Dense quality modes test nearby cell hypotheses using local image
+    // agreement, instead of blindly interpolating vectors across edges.
+    if(mode>=2){
+        vec2 cell=1.0/vec2(textureSize(forwardFlow,0));
+        for(int i=0;i<4;++i){
+            vec2 at=clamp(uv+(i<2?vec2(i==0?-cell.x:cell.x,0):vec2(0,i==2?-cell.y:cell.y)),0.0,1.0);
+            vec2 a,bpos;
+            float candidate=evaluate(uv,t,extent,decode(textureLod(forwardFlow,at,0.0)),a,bpos);
+            if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
+        }
+    }
+    if(q<0.12) return fallback;
+    vec2 a=first?a1:a2,bpos=first?b1:b2;
+    vec4 warped=mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,bpos,0.0),t);
+    // Avoid an abrupt per-pixel switch between warped and real regions.
+    return mix(fallback,warped,smoothstep(0.12,0.42,q));
 }
 
 void main(){color=synthesize(uv,fgPhase,fgExtent,fgMode);}
