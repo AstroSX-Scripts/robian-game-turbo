@@ -139,7 +139,7 @@ class FrameGenerationPlaybackTest {
                 assertTrue("delay grew: $sample", (field(sample, "playbackDelayMs") in 159.0..161.0 || field(sample, "playbackDelayMs") in 279.0..300.0))
                 assertTrue("unexpected layer bypass: $sample", field(sample, "layerNativeBypass") == 0.0)
                 assertTrue("timeline invalidated: $sample", field(sample, "timelineReanchors") == 0.0)
-                assertTrue("capture backlog: $sample", field(sample, "captureQueueHigh") <= 2)
+                assertTrue("capture backlog: $sample", field(sample, "captureQueueHigh") <= 4)
                 assertTrue("prepared backlog: $sample", field(sample, "preparedHigh") < 20)
             }
         } finally {

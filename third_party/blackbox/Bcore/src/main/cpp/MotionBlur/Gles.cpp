@@ -636,7 +636,6 @@ private:
     std::thread presenter_,nativeWorker_;
     std::deque<size_t> nativeQueue_;
     EGLConfig sharedConfig_=nullptr;
-    GLsync batchFence_=nullptr;
     FrameGenerationPresenter presentation_;
     std::atomic<uint64_t> displayedLogical_{0};
     std::atomic<uint64_t> admissionSkipped_{0},superseded_{0},nativeCopies_{0},nativeInputDrops_{0},contentAgeMaxNs_{0},nativeGpuMaxNs_{0};
@@ -989,7 +988,7 @@ private:
                 if(deadline<=now){++queueExpired_;++droppedDeadline_;}
                 ++admissionSkipped_;return false;
             }
-            if(deadline<=now+frameGenRenderLeadNs)break;
+        if(deadline<=now+frameGenRenderLeadNs)break;
             std::unique_lock<std::mutex> lock(mutex_);queueCv_.wait_for(lock,std::chrono::milliseconds(1));
         }
         int slot=-1;
@@ -1204,8 +1203,9 @@ private:
         generator_->write = 1 - generator_->write;
         generator_->flowReady = false;
         previousTimestamp_ = timestamp;
-        batchFence_=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);glFlush();
-        if(!batchFence_)setFailure("batch completion fence failed");
+        // GL command ordering protects the ping-pong history and flow textures.
+        // Do not wait for all phases before admitting the next source pair.
+        glFlush();
 
     }
     void reportMetrics(){
@@ -1305,23 +1305,15 @@ private:
                 queueCv_.wait_for(lock,std::chrono::milliseconds(20),[&]{return stopping_.load()||failed_.load()||!captureQueue_.empty();});
                 if(stopping_.load()||failed_.load())break;
                 recycleCapturesLocked();
-                bool gpuBusy=false;
-                if(batchFence_){
-                    const auto status=glClientWaitSync(batchFence_,0,0);
-                    if(status==GL_ALREADY_SIGNALED||status==GL_CONDITION_SATISFIED){glDeleteSync(batchFence_);batchFence_=nullptr;}
-                    else if(status==GL_WAIT_FAILED){setFailure("batch fence poll failed");break;}
-                    else gpuBusy=true;
-                }
-                if(!gpuBusy&&!captureQueue_.empty()){
+                if(!captureQueue_.empty()){
                     const auto next=captureQueue_.front();auto& input=captureSlots_[next];
                     const auto refresh=displayClock_.period();
                     const auto delta=previousTimestamp_&&input.timestamp>previousTimestamp_?input.timestamp-previousTimestamp_:0;
                     const auto count=delta?unsigned(std::clamp<long>(std::lround(double(delta)/refresh),1,std::max(1,frameGenMultiplier()))):1;
                     const auto firstLogical=delta?previousTimestamp_+delta/count:input.timestamp;
-                    const auto firstDeadline=firstLogical+playbackDelayNs_.load();
                     if(input.version!=frameGenGeneration.load()||input.timestamp+playbackDelayNs_.load()<=nowNs()){
                         input.historyPending=false;captureQueue_.pop_front();++captureAgeDrops_;
-                    }else if(firstDeadline<=nowNs()+frameGenRenderLeadNs&&clientWaitSync_(display_,input.fence,0,0)==EGL_CONDITION_SATISFIED_KHR){
+                    }else if(clientWaitSync_(display_,input.fence,0,0)==EGL_CONDITION_SATISFIED_KHR){
                         index=next;captureQueue_.pop_front();atomicMax(captureWaitMax_,nowNs()-input.timestamp);
                     }else if(!captureFenceReady(input.fence))++captureFencePending_;
                 }
@@ -1336,7 +1328,6 @@ private:
         displayClock_.stop();
         if(nativeWorker_.joinable())nativeWorker_.join();
         if(presenter_.joinable())presenter_.join();
-        if(batchFence_){glDeleteSync(batchFence_);batchFence_=nullptr;}
         // A worker may have queued a final image after the presenter exited.
         {std::lock_guard<std::mutex> lock(mutex_);for(auto& f:prepared_)if(f.fence>=0)close(f.fence);prepared_.clear();}
         teardownWorker();

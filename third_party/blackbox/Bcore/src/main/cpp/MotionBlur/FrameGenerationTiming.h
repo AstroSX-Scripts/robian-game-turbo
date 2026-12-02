@@ -46,8 +46,10 @@ inline uint64_t frameGenAlignDisplay(uint64_t time,uint64_t period,uint64_t phas
 inline uint64_t frameGenFixedDelay(uint64_t sourcePeriod,uint64_t refresh){
     return std::clamp<uint64_t>(sourcePeriod+64000000+2*refresh,160000000,320000000);
 }
-inline constexpr unsigned frameGenPendingCaptures=2;
-inline constexpr uint64_t frameGenRenderLeadNs=96000000;
+// Permit several source pairs to enter the ordered GL command stream. The
+// underlying context serializes hazards while CPU scheduling overlaps stages.
+inline constexpr unsigned frameGenPendingCaptures=4;
+inline constexpr uint64_t frameGenRenderLeadNs=0;
 struct FrameGenReadyFrame {uint64_t logical=0;bool ready=false,current=true,native=false;};
 // Run once per physical display slot. A pending older image never blocks a
 // newer ready image. The cursor is advanced only by an actual publication.

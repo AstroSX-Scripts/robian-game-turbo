@@ -78,8 +78,11 @@ int main(){
     // Saturation discards only still-queued history, never an in-flight reader.
     std::deque<size_t> queue;std::vector<size_t> dropped;
     frameGenAdmitCapture(queue,0,[&](size_t x){dropped.push_back(x);});queue.pop_front(); // reader owns 0
-    for(size_t i=1;i<1000;++i){frameGenAdmitCapture(queue,i,[&](size_t x){dropped.push_back(x);});assert(queue.size()<=2);}
-    assert(queue.front()==998&&queue.back()==999);
+    for(size_t i=1;i<1000;++i){frameGenAdmitCapture(queue,i,[&](size_t x){dropped.push_back(x);});assert(queue.size()<=frameGenPendingCaptures);}
+    assert(queue.size()==frameGenPendingCaptures&&queue.front()==996&&queue.back()==999);
+    // Capture admission can feed overlapping source pairs to the ordered GL
+    // stream; it must not wait for a whole prior synthesis batch fence.
+    assert(frameGenPendingCaptures==4&&frameGenRenderLeadNs==0);
     assert(std::find(dropped.begin(),dropped.end(),0)==dropped.end());
     // Explicit head-of-line and native/estimated tie cases.
     FrameGenReadyFrame f[]={{100,false,true,false},{110,true,true,false},{110,true,true,true},{120,true,true,false}};
