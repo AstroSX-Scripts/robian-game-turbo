@@ -614,12 +614,14 @@ bool recoverTranslation(sampler2D a,sampler2D b,vec2 d,vec3 bg){
         vec3 ca=textureLod(a,p,0.0).rgb,cb=textureLod(b,p,0.0).rgb;
         if(difference(ca,bg)>0.075){
             if(!inside(p+d))continue;
-            if(difference(ca,textureLod(b,p+d,0.0).rgb)>0.06)++mismatch;
+            // One mismatch already makes mismatch==0 impossible. Reject now;
+            // continuing the full 64x64 scan cannot recover this vector.
+            if(difference(ca,textureLod(b,p+d,0.0).rgb)>0.06){diagnostics.y=0.0;return false;}
             else ++evidence;
         }
         if(difference(cb,bg)>0.075){
             if(!inside(p-d))continue;
-            if(difference(cb,textureLod(a,p-d,0.0).rgb)>0.06)++mismatch;
+            if(difference(cb,textureLod(a,p-d,0.0).rgb)>0.06){diagnostics.y=0.0;return false;}
             else ++evidence;
         }
     }

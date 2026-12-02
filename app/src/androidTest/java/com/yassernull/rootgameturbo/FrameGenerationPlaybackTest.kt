@@ -140,7 +140,8 @@ class FrameGenerationPlaybackTest {
                 assertTrue("unexpected layer bypass: $sample", field(sample, "layerNativeBypass") == 0.0)
                 assertTrue("timeline invalidated: $sample", field(sample, "timelineReanchors") == 0.0)
                 assertTrue("capture backlog: $sample", field(sample, "captureQueueHigh") <= 4)
-                assertTrue("prepared backlog: $sample", field(sample, "preparedHigh") < 20)
+                // A 160 ms window at 120 Hz contains 20 frames, plus two release slots.
+                assertTrue("prepared backlog: $sample", field(sample, "preparedHigh") <= 22)
             }
         } finally {
             stop.set(true)
