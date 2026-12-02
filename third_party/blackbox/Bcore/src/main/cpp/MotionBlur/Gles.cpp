@@ -656,7 +656,7 @@ private:
     uint64_t lastSourceCount_=0,lastCapturedCount_=0,lastGeneratedCount_=0,lastGeneratedSubmittedCount_=0,lastSubmittedCount_=0,lastPresentedCount_=0;
     bool surfaceVisible_=false;int lastOutputSlot_=-1;
     std::atomic<uint64_t> latestCaptureNs_{0};
-    std::atomic<uint64_t> playbackDelayNs_{160000000},lastCompletionNs_{0},sourceSwapPeriodNs_{33333333},sourceSwapSampleNs_{33333333};
+    std::atomic<uint64_t> playbackDelayNs_{160000000},lastCompletionNs_{0},sourceSwapPeriodNs_{33333333},sourceSwapSampleNs_{33333333},nativeCapturePeriodNs_{33333333};
     std::atomic<unsigned> timelineReanchors_{0};
     uint64_t previousSwapTimestamp_=0;
     std::atomic<uint64_t> outputBackpressure_{0},gpuCompleted_{0},syntheticGpuCompleted_{0};
@@ -899,7 +899,7 @@ private:
         pollOutputFences();std::lock_guard<std::mutex> lock(mutex_);
         const auto free=std::count_if(outputSlots_.begin(),outputSlots_.end(),[](const auto& s){return !s.busy;});
         // Reserve the fixed-delay native window and compositor release slack.
-        const unsigned reserve=frameGenNativeReserve(playbackDelayNs_.load(),sourceSwapPeriodNs_.load(),displayClock_.period());
+        const unsigned reserve=frameGenNativeReserve(playbackDelayNs_.load(),nativeCapturePeriodNs_.load(),displayClock_.period());
         if(free>std::max<unsigned>(2,synthetic?reserve:2))
             for(size_t i=0;i<outputSlots_.size();++i)if(!outputSlots_[i].busy){outputSlots_[i].busy=true;outputSlots_[i].releaseNotified=false;outputSlots_[i].gpuObserved=false;atomicMax(outputHighWater_,unsigned(outputSlots_.size()-free+1));return int(i);}
         ++outputBackpressure_;return -1;
@@ -982,14 +982,10 @@ private:
     }
     bool candidate(uint64_t deadline, float phase, bool blending, bool generated) {
         // Never spend GPU time on obsolete output or queue work far ahead.
-        while(!stopping_&&!failed()){
-            const auto now=nowNs();
-            if(deadline<=now||currentLogical_<=displayedLogical_.load()){
-                if(deadline<=now){++queueExpired_;++droppedDeadline_;}
-                ++admissionSkipped_;return false;
-            }
-        if(deadline<=now+frameGenRenderLeadNs)break;
-            std::unique_lock<std::mutex> lock(mutex_);queueCv_.wait_for(lock,std::chrono::milliseconds(1));
+        const auto admissionNow=nowNs();
+        if(deadline<=admissionNow||currentLogical_<=displayedLogical_.load()){
+            if(deadline<=admissionNow){++queueExpired_;++droppedDeadline_;}
+            ++admissionSkipped_;return false;
         }
         int slot=-1;
         while(!stopping_&&!failed()&&nowNs()<deadline){
@@ -1173,6 +1169,7 @@ private:
         {std::lock_guard<std::mutex> lock(mutex_);input.reuse=reuse;input.historyPending=false;}
         if(stopping_.load()||failed_.load())return;
         const uint64_t delta = timestamp > previousTimestamp_ ? timestamp - previousTimestamp_ : 0;
+        if(delta)nativeCapturePeriodNs_=delta;
         currentPairTimestamp_=timestamp;
         displayPeriodNs_=displayClock_.period();timing_.updateDisplay(displayClock_.period(),displayClock_.phase());
         const int multiplier = frameGenMultiplier();
