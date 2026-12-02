@@ -27,7 +27,12 @@ AssemblyCode *AssemblyCodeBuilder::FinalizeFromTurboAssembler(AssemblerBase *ass
   }
 
   // Realize the buffer code to the executable memory address, remove the external label, etc
-  DobbyCodePatch((void *)realized_addr, buffer->GetBuffer(), buffer->GetBufferSize());
+  if (DobbyCodePatch((void *)realized_addr, buffer->GetBuffer(), buffer->GetBufferSize()) !=
+      kMemoryOperationSuccess) {
+    ERROR_LOG("[assembly code builder] executable code write failed address=%p size=%zu",
+              (void *)realized_addr, buffer->GetBufferSize());
+    return nullptr;
+  }
 
   auto block = new AssemblyCode(realized_addr, buffer->GetBufferSize());
   return block;

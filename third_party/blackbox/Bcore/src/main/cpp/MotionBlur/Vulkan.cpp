@@ -548,7 +548,12 @@ bool preparePhases(Chain& s, int algorithm, uint32_t requested) {
     return true;
 }
 template<class Function>void hook(void* lib,const char* name,void* callback,Function& original){
-    void* target=dlsym(lib,name);if(target&&DobbyHook(target,callback,reinterpret_cast<void**>(&original)))original=nullptr;
+    void* target=lib?dlsym(lib,name):nullptr;
+    const int result=target?DobbyHook(target,callback,reinterpret_cast<void**>(&original)):-1;
+    if(result)original=nullptr;
+    __android_log_print(result?ANDROID_LOG_WARN:ANDROID_LOG_INFO,"VirtualMotionBlurHooks",
+        "api=%s target=%p replacement=%p trampoline=%p result=%d",name,target,callback,
+        reinterpret_cast<void*>(original),result);
 }
 }
 void installVulkan(){

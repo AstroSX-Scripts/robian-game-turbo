@@ -832,7 +832,9 @@ template<class Function> void hook(void* lib, const char* name, void* replacemen
     if (!symbol) return;
     int result = DobbyHook(symbol, replacement, reinterpret_cast<void**>(&original));
     if (result) original = nullptr;
-    __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualRender", "Hook %s result=%d", name, result);
+    __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualRender",
+                        "Hook %s target=%p replacement=%p original=%p result=%d",
+                        name, symbol, replacement, reinterpret_cast<void *>(original), result);
 }
 }
 

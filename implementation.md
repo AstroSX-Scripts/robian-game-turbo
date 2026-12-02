@@ -69,3 +69,11 @@ flowchart LR
 ```
 
 Vulkan uses the game's swapchain as described above.
+
+## Vulkan hook executable-memory safety
+
+The previous Bcore Dobby archive used `MAP_FIXED` when `OSMemory::Allocate` received a near-address hint. Its near trampoline allocator selects addresses from `/proc/self/maps`; a stale map snapshot or page-rounded reservation crossing a gap boundary could therefore replace an adjacent executable mapping. The checked-in arm64 archive disassembly confirmed that a non-null hint selected mmap flags `0x32` (`MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED`). The arm64 and armeabi-v7a Bcore archives are rebuilt from the patched Dobby source.
+
+Near trampoline reservations use hint-only `mmap`, reject non-exact results, and validate that the rounded reservation stays wholly inside a free process-map gap. Executable patching snapshots touched pages, verifies the requested bytes, compares every byte outside the patch range, restores RX permissions, and logs page hashes plus `untouchedChangedBytes`. Patch failures propagate through hook installation; failed `DobbyDestroy` restoration retains the hook record. Hook logs include target, replacement, and trampoline addresses to correlate separately loaded components. No `MREMAP_FIXED` or `mremap` path was found in the audited native sources.
+
+For the supplied crash address, the inspected Android 36 `libvulkan.so` has a valid `paciasp` at file offset `0x15848`; the branch at `0x1e268` targets it. The all-zero anonymous RX page therefore did not preserve the original ELF contents, consistent with fixed-address executable-page replacement. This evidence does not support attributing the SIGILL to BTI. No connected device was available for a post-fix reproduction, so ColorOS runtime behavior remains unverified.

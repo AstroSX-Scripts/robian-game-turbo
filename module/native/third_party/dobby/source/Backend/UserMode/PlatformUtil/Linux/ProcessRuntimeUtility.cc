@@ -20,20 +20,21 @@ static bool memory_region_comparator(MemRange a, MemRange b) {
   return (a.start < b.start);
 }
 
-std::vector<MemRegion> regions;
 const std::vector<MemRegion> &ProcessRuntimeUtility::GetProcessMemoryLayout() {
+  static thread_local std::vector<MemRegion> regions;
   regions.clear();
 
   FILE *fp = fopen("/proc/self/maps", "r");
   if (fp == nullptr)
     return regions;
 
-  while (!feof(fp)) {
+  while (true) {
     char line_buffer[LINE_MAX + 1];
-    fgets(line_buffer, LINE_MAX, fp);
+    if (!fgets(line_buffer, LINE_MAX, fp)) break;
 
     // ignore the rest of characters
-    if (strlen(line_buffer) == LINE_MAX && line_buffer[LINE_MAX] != '\n') {
+    const size_t lineLength = strlen(line_buffer);
+    if (lineLength == LINE_MAX - 1 && line_buffer[lineLength - 1] != '\n') {
       // Entry not describing executable data. Skip to end of line to set up
       // reading the next entry.
       int c;
@@ -107,12 +108,13 @@ static std::vector<RuntimeModule> &get_process_map_with_proc_maps() {
   if (fp == nullptr)
     return *modules;
 
-  while (!feof(fp)) {
+  while (true) {
     char line_buffer[LINE_MAX + 1];
-    fgets(line_buffer, LINE_MAX, fp);
+    if (!fgets(line_buffer, LINE_MAX, fp)) break;
 
     // ignore the rest of characters
-    if (strlen(line_buffer) == LINE_MAX && line_buffer[LINE_MAX] != '\n') {
+    const size_t lineLength = strlen(line_buffer);
+    if (lineLength == LINE_MAX - 1 && line_buffer[lineLength - 1] != '\n') {
       // Entry not describing executable data. Skip to end of line to set up
       // reading the next entry.
       int c;

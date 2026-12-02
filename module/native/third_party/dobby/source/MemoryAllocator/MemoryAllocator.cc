@@ -58,8 +58,13 @@ uint8_t *MemoryAllocator::allocateExecMemory(uint32_t size) {
 }
 uint8_t *MemoryAllocator::allocateExecMemory(uint8_t *buffer, uint32_t buffer_size) {
   auto mem = allocateExecMemory(buffer_size);
+  if (!mem)
+    return nullptr;
   auto ret = DobbyCodePatch(mem, buffer, buffer_size);
-  CHECK_EQ(ret, kMemoryOperationSuccess);
+  if (ret != kMemoryOperationSuccess) {
+    ERROR_LOG("[memory allocator] executable code write failed address=%p size=%u", mem, buffer_size);
+    return nullptr;
+  }
   return mem;
 }
 

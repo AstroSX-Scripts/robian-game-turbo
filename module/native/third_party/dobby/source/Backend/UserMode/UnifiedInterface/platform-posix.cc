@@ -132,15 +132,27 @@ void *OSMemory::Allocate(size_t size, MemoryPermission access) {
 }
 
 void *OSMemory::Allocate(size_t size, MemoryPermission access, void *fixed_address) {
+  if (!size) return nullptr;
   int prot = GetProtectionFromMemoryPermission(access);
 
-  int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-  if (fixed_address != nullptr) {
-    flags = flags | MAP_FIXED;
-  }
-  void *result = mmap(fixed_address, size, prot, flags, kMmapFd, kMmapFdOffset);
-  if (result == MAP_FAILED)
+  // A requested address is only a hint. MAP_FIXED can replace an existing
+  // executable page if the process map snapshot raced another allocator.
+  void *result = mmap(fixed_address, size, prot, MAP_PRIVATE | MAP_ANONYMOUS,
+                      kMmapFd, kMmapFdOffset);
+  if (result == MAP_FAILED) {
+    ERROR_LOG("OSMemory::Allocate failed hint=%p size=%zu prot=0x%x: %s",
+              fixed_address, size, prot, strerror(errno));
     return nullptr;
+  }
+  if (fixed_address && result != fixed_address) {
+    ERROR_LOG("OSMemory::Allocate refused non-exact hint=%p actual=%p size=%zu; mapping left untouched",
+              fixed_address, result, size);
+    munmap(result, size);
+    return nullptr;
+  }
+  if (fixed_address)
+    INFO_LOG("OSMemory::Allocate executable=%d safeHint=%p actual=%p size=%zu prot=0x%x",
+             !!(prot & PROT_EXEC), fixed_address, result, size, prot);
 
   return result;
 }

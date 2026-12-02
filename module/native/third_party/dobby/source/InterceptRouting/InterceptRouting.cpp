@@ -68,19 +68,25 @@ bool InterceptRouting::GenerateTrampolineBuffer(addr_t src, addr_t dst) {
 }
 
 // active routing, patch origin instructions as trampoline
-void InterceptRouting::Active() {
+bool InterceptRouting::Active() {
+  if (!trampoline_buffer_) {
+    ERROR_LOG("[intercept routing] cannot activate without a trampoline for target=%p",
+              (void *)entry_->patched_addr);
+    return false;
+  }
   MemoryOperationError err;
   err = DobbyCodePatch((void *)entry_->patched_addr, trampoline_buffer_->GetBuffer(),
                        trampoline_buffer_->GetBufferSize());
   if (err != kMemoryOperationSuccess) {
-    ERROR_LOG("[intercept routing] active failed");
-    return;
+    ERROR_LOG("[intercept routing] active failed target=%p", (void *)entry_->patched_addr);
+    return false;
   }
   DLOG(0, "[intercept routing] active");
+  return true;
 }
 
-void InterceptRouting::Commit() {
-  this->Active();
+bool InterceptRouting::Commit() {
+  return this->Active();
 }
 
 #if 0

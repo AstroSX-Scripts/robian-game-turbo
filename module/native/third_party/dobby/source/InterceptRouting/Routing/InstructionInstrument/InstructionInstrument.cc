@@ -36,7 +36,11 @@ PUBLIC int DobbyInstrument(void *address, dobby_instrument_callback_t pre_handle
   auto routing = new InstructionInstrumentRouting(entry, pre_handler, nullptr);
   routing->Prepare();
   routing->DispatchRouting();
-  routing->Commit();
+  if (!routing->Commit()) {
+    delete routing;
+    delete entry;
+    return RS_FAILED;
+  }
 
   Interceptor::SharedInstance()->add(entry);
 

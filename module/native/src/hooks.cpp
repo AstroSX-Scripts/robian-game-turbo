@@ -114,7 +114,8 @@ size_t installHooks() {
         spec.save(spec.slot, reinterpret_cast<void *>(backup));
         installed.emplace(address, Installed{spec.replacement, reinterpret_cast<void *>(backup)});
         ++count;
-        RTX_INFO("[Hook] OK %s!%s original=%p", spec.library, spec.symbol, reinterpret_cast<void *>(backup));
+        RTX_INFO("[Hook] OK %s!%s target=%p replacement=%p original=%p",
+                 spec.library, spec.symbol, address, spec.replacement, reinterpret_cast<void *>(backup));
     }
     RTX_INFO("[Install] Hook setup finished: %zu/%zu exports active", count, specs.size());
     return count;
