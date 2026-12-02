@@ -43,6 +43,7 @@ import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.Preferences
 import com.yassernull.rootgameturbo.core.ShizukuFileProxy
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
+import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.dialogs.languagePickerDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
@@ -159,7 +160,7 @@ class SettingsActivity : ComponentActivity() {
                     AlertDialog(
                         onDismissRequest = { showPathLog = false },
                         title = { Text(stringResource(R.string.settings_path_log_title)) },
-                        text = { Text(pathLog.ifBlank { stringResource(R.string.settings_path_log_empty) }) },
+                        text = { DiagnosticText(pathLog.ifBlank { stringResource(R.string.settings_path_log_empty) }) },
                         confirmButton = { TextButton(onClick = { showPathLog = false }) { Text(stringResource(R.string.virtual_crash_close)) } },
                     )
                 }

@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -48,6 +46,7 @@ import com.yassernull.rootgameturbo.core.VirtualPermissionGate
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.core.shareVirtualDiagnostics
 import com.yassernull.rootgameturbo.service.VirtualOverlayService
+import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 
@@ -96,7 +95,7 @@ class VirtualAppsActivity : ComponentActivity() {
                         AlertDialog(
                             onDismissRequest = { showLog = false },
                             title = { Text("Virtual app session log") },
-                            text = { Text(sessionLog.ifBlank { "No session log yet." }, Modifier.verticalScroll(rememberScrollState())) },
+                            text = { DiagnosticText(sessionLog.ifBlank { "No session log yet." }) },
                             confirmButton = {
                                 Button(onClick = {
                                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -106,8 +105,11 @@ class VirtualAppsActivity : ComponentActivity() {
                             dismissButton = {
                                 Row {
                                     OutlinedButton(onClick = {
-                                        VirtualSessionLog.stop()
-                                        sessionLog = VirtualSessionLog.read(this@VirtualAppsActivity)
+                                        Thread {
+                                            VirtualSessionLog.stop()
+                                            val log = VirtualSessionLog.read(this@VirtualAppsActivity)
+                                            runOnUiThread { if (!isDestroyed) sessionLog = log }
+                                        }.start()
                                     }) { Text("Stop capture") }
                                     OutlinedButton(onClick = {
                                         sessionLog = ""

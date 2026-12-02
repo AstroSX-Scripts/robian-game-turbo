@@ -96,6 +96,7 @@ import com.yassernull.rootgameturbo.core.VirtualAppLauncher
 import com.yassernull.rootgameturbo.core.VirtualPermissionGate
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.core.shareVirtualDiagnostics
+import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
@@ -333,7 +334,7 @@ private fun mainScreen(
         AlertDialog(
             onDismissRequest = { sessionLog = null },
             title = { Text(stringResource(R.string.virtual_session_log)) },
-            text = { Text(log.ifBlank { "No session log yet." }, Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) },
+            text = { DiagnosticText(log.ifBlank { "No session log yet." }) },
             confirmButton = {
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
