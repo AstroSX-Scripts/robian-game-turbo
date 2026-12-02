@@ -64,7 +64,9 @@ inline int frameGenSelectReady(const FrameGenReadyFrame* frames,size_t count,uin
     return best;
 }
 inline unsigned frameGenNativeReserve(uint64_t delay,uint64_t source,uint64_t refresh){
-    return unsigned(std::clamp<uint64_t>((delay+std::max(source,refresh)-1)/std::max(source,refresh)+2,3,20));
+    // Retain one source endpoint beyond the fixed-delay window; the native
+    // worker has priority and can reclaim remaining free slots independently.
+    return unsigned(std::clamp<uint64_t>((delay+std::max(source,refresh)-1)/std::max(source,refresh)+1,3,20));
 }
 
 // A batch with N extra images uses the exact fractions i/(N+1).

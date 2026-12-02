@@ -987,11 +987,10 @@ private:
             if(deadline<=admissionNow){++queueExpired_;++droppedDeadline_;}
             ++admissionSkipped_;return false;
         }
-        int slot=-1;
-        while(!stopping_&&!failed()&&nowNs()<deadline){
-            slot=acquireOutput(generated);if(slot>=0)break;
-            std::unique_lock<std::mutex> lock(mutex_);queueCv_.wait_for(lock,std::chrono::microseconds(500));
-        }
+        // Output-ring pressure must never stall capture/history estimation.
+        // A later source pair can use the next free slot while this phase is
+        // abandoned before issuing any GPU work.
+        const int slot=acquireOutput(generated);
         if(slot<0){++admissionSkipped_;++droppedOutputRing_;return false;}
         if(generated)drawFrameGen(*generator_,phase,blending,generator_->offscreen);
         else if(!copyTexture(generator_->frames[generator_->write],generator_->offscreen)){
