@@ -248,8 +248,8 @@ vec4 sampleNew(vec2 p) { return textureLod(currentFrame,p,0.0); }
 // Resolve a verified rigid foreground translation in the destination
 // coordinate system. Sample both aligned endpoints, never their old positions.
 bool isolatedResolve(vec2 uv,float t,vec2 extent,out vec4 result){
-    vec4 packed=texelFetch(globalFlow,ivec2(1,0),0);
-    vec4 bytes=round(packed*255.0);
+    vec4 encoded=texelFetch(globalFlow,ivec2(1,0),0);
+    vec4 bytes=round(encoded*255.0);
     vec2 code=bytes.xy*256.0+bytes.zw;
     if(any(lessThan(code,vec2(1))))return false;
     vec2 d=(code-32768.0)/8.0/extent;
