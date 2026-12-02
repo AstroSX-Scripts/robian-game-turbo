@@ -58,7 +58,7 @@ void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius
     float rank=error+0.00008*length(candidate);
     if(rank<score) { best=candidate;cost=error;score=rank; }
 }
-vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal) {
+vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal,float transportSign) {
     vec2 invExtent=1.0/extent;
     float radius=fine?(mode==1?3.0:2.0):8.0;
     vec3 refs[9];
@@ -78,7 +78,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
                 consider(target,p,decode(v),invExtent,radius,refs,best,cost,score);
                 if(!fine){
                     // Transport forward history to its new source position.
-                    vec2 at=p-decode(v)*invExtent;
+                    vec2 at=p+transportSign*decode(v)*invExtent;
                     if(inside(at)){
                         vec4 advected=textureLod(seed,at,0.0);
                         if(advected.z>=0.5)consider(target,p,decode(advected),invExtent,radius,refs,best,cost,score);
@@ -96,7 +96,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
         for(int i=1;i<9;++i)
             consider(target,p,center+taps[i]*stepSize,invExtent,radius,refs,best,cost,score);
     }
-    if(fine && mode>=2){
+    if(fine && mode>=1){
         // Extra subpixel refinement, including alternatives at larger offsets.
         vec2 center=best;
         for(int i=1;i<9;++i) consider(target,p,center+taps[i]*2.0,invExtent,radius,refs,best,cost,score);
@@ -168,7 +168,7 @@ void main() {
         imageStore(forwardOut,p,midpoint(previousFrame,currentFrame,forwardSeed,uv,params.extent,fine));
         imageStore(backwardOut,p,midpoint(currentFrame,previousFrame,backwardSeed,uv,params.extent,fine));
     }else{
-        imageStore(forwardOut,p,estimate(previousFrame,currentFrame,forwardSeed,uv,params.extent,fine,mode,params.flowScale.x>0.5));
-        imageStore(backwardOut,p,estimate(currentFrame,previousFrame,backwardSeed,uv,params.extent,fine,mode,params.flowScale.x>0.5));
+        imageStore(forwardOut,p,estimate(previousFrame,currentFrame,forwardSeed,uv,params.extent,fine,mode,params.flowScale.x>0.5,-1.0));
+        imageStore(backwardOut,p,estimate(currentFrame,previousFrame,backwardSeed,uv,params.extent,fine,mode,params.flowScale.x>0.5,1.0));
     }
 }

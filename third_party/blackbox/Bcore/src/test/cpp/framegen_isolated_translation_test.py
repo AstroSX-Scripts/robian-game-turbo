@@ -93,13 +93,13 @@ def texture(unit, data):
     gl("TexImage2D", None, U, I, I, I, I, I, U, U, P)(
         0x0DE1, 0, 0x8058, data.shape[1], data.shape[0], 0, 0x1908, 0x1401, data.ctypes.data)
 
-def render(p, width, height, phase=0, temporal=0, fine=2):
+def render(p, width, height, phase=0, temporal=0, fine=2, reverse=0):
     gl("UseProgram", None, U)(p)
     location = gl("GetUniformLocation", I, U, C.c_char_p)
     ui = gl("Uniform1i", None, I, I)
     for key, unit in ((b"previousFrame", 0), (b"currentFrame", 1), (b"coarseSeed", 2),
                       (b"forwardFlow", 2), (b"backwardFlow", 3), (b"globalFlow", 4),
-                      (b"fgFine", fine), (b"fgMode", 1), (b"fgReverse", 0),
+                      (b"fgFine", fine), (b"fgMode", 1), (b"fgReverse", reverse),
                       (b"previousIsolated", 4), (b"fgTemporalValid", temporal)):
         ui(location(p, key), unit)
     gl("Uniform2f", None, I, F, F)(location(p, b"fgExtent"), 128, 64)
@@ -260,3 +260,56 @@ texture(0,shifted);texture(1,textured)
 reversed_field=render(motion,16,8,temporal=1,fine=0)
 assert not (tuple(reversed_field[4,5,:2])==(176,128) and reversed_field[4,5,2]>128)
 print("PASS local temporal recovery on textured scene and stale-direction rejection")
+
+# A rotating textured camera background behind an opaque static occluder.
+# The analytical fields test resolve consistency and disocclusion handling;
+# they do not claim image-only estimation recovers arbitrary 3D depth.
+yy,xx=np.mgrid[:128,:256].astype(float)
+xx+=0.5;yy+=0.5
+cx,cy=128.0,64.0
+def rotate(x,y,angle):
+    return (cx+np.cos(angle)*(x-cx)-np.sin(angle)*(y-cy),
+            cy+np.sin(angle)*(x-cx)+np.cos(angle)*(y-cy))
+def scene(x,y):
+    out=np.empty((128,256,4),np.uint8)
+    out[:,:,0]=np.clip(125+60*np.sin(x/9)+25*np.cos(y/7),0,255)
+    out[:,:,1]=np.clip(125+55*np.sin(y/11)+30*np.cos((x+y)/13),0,255)
+    out[:,:,2]=np.clip(90+45*np.sin((x-y)/12),0,255)
+    out[:,:,3]=255
+    return out
+def encode_flow(dx,dy):
+    out=np.zeros((128,256,4),np.uint8)
+    out[:,:,0]=np.clip(np.rint(128+dx),1,255)
+    out[:,:,1]=np.clip(np.rint(128+dy),1,255)
+    out[:,:,2]=255
+    return out
+angle=0.08
+bx,by=rotate(xx,yy,-angle)
+fx,fy=rotate(xx,yy,angle)
+a=scene(xx,yy);b=scene(bx,by)
+f=encode_flow(fx-xx,fy-yy);back=encode_flow(bx-xx,by-yy)
+mask=(xx>=104)&(xx<152)&(yy>=44)&(yy<84)
+a[mask]=b[mask]=(10,20,255,255)
+f[mask]=back[mask]=(128,128,255,0)
+texture(0,a);texture(1,b);texture(2,f);texture(3,back)
+texture(4,np.zeros((1,4,4),np.uint8))
+for i in range(1,16):
+    t=i/16
+    actual=render(resolve,256,128,t)
+    ex,ey=rotate(xx,yy,-angle*t);expected=scene(ex,ey);expected[mask]=(10,20,255,255)
+    region=(xx>20)&(xx<236)&(yy>20)&(yy<108)&~mask
+    error=np.abs(actual[:,:,:3].astype(int)-expected[:,:,:3].astype(int))[region].mean()
+    assert error<9,(i,error)
+    blue=(actual[:,:,2]>230)&(actual[:,:,1]<40)&(actual[:,:,0]<40)
+    assert np.array_equal(blue,mask),(i,'occluder duplicated or stretched')
+print('PASS camera rotation with opaque occlusion: all 15 phases, no duplicated/stretched occluder')
+
+# A reverse field is anchored at the newer frame. Test historical transport
+# while fault-injecting a fresh coarse-search failure, as for recovery above.
+seed_only=program(sources[0].replace("int levels=fine?(mode==1?4:5):6;", "int levels=0;"))
+seed=np.full((8,16,4),(96,128,255,0),np.uint8)
+seed[:,3]=(80,128,255,0)
+texture(0,textured);texture(1,shifted);texture(2,seed)
+recovered=render(seed_only,16,8,temporal=1,fine=0,reverse=1)
+assert tuple(recovered[4,5,:2])==(80,128) and recovered[4,5,2]>200,recovered[4,5]
+print('PASS reverse temporal transport after a fresh estimation failure')

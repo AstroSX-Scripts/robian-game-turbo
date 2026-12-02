@@ -1,7 +1,24 @@
 #pragma once
 #include <android/log.h>
 #include <cstdint>
+#include <atomic>
+#include <cstdlib>
+#include <sys/system_properties.h>
+#include <time.h>
 namespace virtual_blur {
+// Opt in before launching a game: adb shell setprop debug.rgt.fg.diagnostics 1
+// Property polling is infrequent and never introduces a GPU wait.
+inline bool detailedMotionDiagnostics(){
+    static std::atomic<long> checked{0};static std::atomic<bool> enabled{false};
+    timespec now{};clock_gettime(CLOCK_MONOTONIC,&now);
+    long prior=checked.load(std::memory_order_relaxed);
+    if(now.tv_sec!=prior&&checked.compare_exchange_strong(prior,now.tv_sec)){
+        char value[PROP_VALUE_MAX]{};__system_property_get("debug.rgt.fg.diagnostics",value);
+        enabled.store(value[0]=='1',std::memory_order_relaxed);
+    }
+    return enabled.load(std::memory_order_relaxed);
+}
+
 inline void reportMotion(const char* api,const uint8_t* metadata,const uint8_t* samples,unsigned count){
     auto displacement=[](const uint8_t* p,int axis){
         if(!(p[0]||p[1]||p[2]||p[3]))return 0.f;

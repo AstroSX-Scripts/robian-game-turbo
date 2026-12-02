@@ -1,6 +1,10 @@
 // Standalone Android EGL regression, no Activity or game session required.
-// Build with NDK clang++, -lEGL -lGLESv3, and run through adb shell.
+// Build with NDK clang++, -lEGL -lGLESv3 -landroid -ldl, and run through adb shell.
 #include "../../main/cpp/MotionBlur/FrameGenerationShaders.h"
+#include "../../main/cpp/MotionBlur/FrameGenerationReadback.h"
+#include "../../main/cpp/MotionBlur/FrameGenerationDisplayClock.h"
+#include <chrono>
+#include <thread>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <algorithm>
@@ -80,6 +84,27 @@ int main(){
         glReadPixels(0,0,256,128,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
         for(size_t j=0;j<pixels.size();++j)assert(std::abs(int(pixels[j])-expected[j])<=2);
     }
+    // Exercise the same bounded, non-waiting fence state used by diagnostics.
+    std::array<MotionReadback,3> readbacks{};
+    for(auto& readback:readbacks){
+        assert(readback.available());glGenBuffers(1,&readback.pbo);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,readback.pbo);glBufferData(GL_PIXEL_PACK_BUFFER,4,nullptr,GL_STREAM_READ);
+        glReadPixels(0,0,1,1,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);assert(readback.arm());assert(!readback.available());
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+    for(auto& readback:readbacks){
+        bool ready=false;
+        for(unsigned i=0;i<1000&&!ready;++i){ready=readback.ready();if(!ready)std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        assert(ready&&readback.available());
+        glBindBuffer(GL_PIXEL_PACK_BUFFER,readback.pbo);
+        auto* data=static_cast<unsigned char*>(glMapBufferRange(GL_PIXEL_PACK_BUFFER,0,4,GL_MAP_READ_BIT));
+        assert(data&&data[3]==255);glUnmapBuffer(GL_PIXEL_PACK_BUFFER);readback.release();
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,0);puts("PASS asynchronous PBO ring: no in-flight slot reuse, zero-timeout polling");
+    FrameGenerationDisplayClock clock(8333333);clock.start();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    printf("Display clock: source=%d refresh=%.3f phase=%llu\n",clock.source(),1e9/clock.period(),(unsigned long long)clock.phase());
+    assert(clock.source()>0&&clock.phase()>0);clock.stop();
     glDeleteProgram(recovery);
     puts("PASS device recovery: forced rejected metadata, all 15 phases");
     puts("PASS device boundary images: 5 positions x 15 phases; all five GLES programs compile");

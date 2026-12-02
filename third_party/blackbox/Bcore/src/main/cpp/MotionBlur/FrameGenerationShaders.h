@@ -60,7 +60,7 @@ void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius
     float rank=error+0.00008*length(candidate);
     if(rank<score) { best=candidate;cost=error;score=rank; }
 }
-vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal) {
+vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal,float transportSign) {
     vec2 invExtent=1.0/extent;
     float radius=fine?(mode==1?3.0:2.0):8.0;
     vec3 refs[9];
@@ -80,7 +80,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
                 consider(target,p,decode(v),invExtent,radius,refs,best,cost,score);
                 if(!fine){
                     // Transport forward history to its new source position.
-                    vec2 at=p-decode(v)*invExtent;
+                    vec2 at=p+transportSign*decode(v)*invExtent;
                     if(inside(at)){
                         vec4 advected=textureLod(seed,at,0.0);
                         if(advected.z>=0.5)consider(target,p,decode(advected),invExtent,radius,refs,best,cost,score);
@@ -98,7 +98,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
         for(int i=1;i<9;++i)
             consider(target,p,center+taps[i]*stepSize,invExtent,radius,refs,best,cost,score);
     }
-    if(fine && mode>=2){
+    if(fine && mode>=1){
         // Extra subpixel refinement, including alternatives at larger offsets.
         vec2 center=best;
         for(int i=1;i<9;++i) consider(target,p,center+taps[i]*2.0,invExtent,radius,refs,best,cost,score);
@@ -156,8 +156,8 @@ void main() {
     if(fgMode==3){
         if(fgReverse==0)color=midpoint(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0);
         else color=midpoint(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0);
-    }else if(fgReverse==0)color=estimate(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgMode,fgTemporalValid!=0);
-    else color=estimate(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgMode,fgTemporalValid!=0);
+    }else if(fgReverse==0)color=estimate(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgMode,fgTemporalValid!=0,-1.0);
+    else color=estimate(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgMode,fgTemporalValid!=0,1.0);
 }
 )FG";
 inline constexpr char frameGenResolveFragment[]=R"FG(#version 300 es
@@ -221,13 +221,19 @@ float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2
     if(!inside(a)||!inside(b)) return 0.0;
     vec4 f=textureLod(forwardFlow,a,0.0),r=textureLod(backwardFlow,b,0.0);
     float residual=length(decode(f)-displacement)+length(decode(r)+displacement);
-    float tolerance=2.5+0.18*length(displacement);
+    float tolerance=min(6.0,2.5+0.08*length(displacement));
     float agreement=1.0-smoothstep(tolerance,tolerance*2.5,residual);
     float error=difference(sampleOld(a).rgb,sampleNew(b).rgb);
     vec2 px=1.0/extent;
-    // A small local patch rejects false matches at repetitive edges.
-    error=(2.0*error+difference(sampleOld(a+vec2(px.x,0)).rgb,sampleNew(b+vec2(px.x,0)).rgb)
-         +difference(sampleOld(a+vec2(0,px.y)).rgb,sampleNew(b+vec2(0,px.y)).rgb))*0.25;
+    // Symmetric edge support rejects a repetitive-texture match that agrees
+    // at the center but crosses an occluder or a different moving surface.
+    float centerError=error,patchError=0.0;
+    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+        vec2 offset=vec2(x,y)*px;
+        if(!inside(a+offset)||!inside(b+offset))return 0.0;
+        patchError+=difference(sampleOld(a+offset).rgb,sampleNew(b+offset).rgb);
+    }
+    error=max(centerError,patchError/9.0);
     float photometric=1.0-smoothstep(0.025,0.14,error);
     float confidence=sqrt(max(0.0,f.z*r.z));
     float matching=1.0-smoothstep(0.045,0.17,max(f.w,r.w));
@@ -366,6 +372,11 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     float q2=evaluate(uv,t,extent,-decode(b),a2,b2);
     bool first=q1>=q2;
     float q=max(q1,q2);
+    vec4 camera=texelFetch(globalFlow,ivec2(0),0);
+    if(q<0.42&&camera.z>0.5&&length(decode(camera))>0.5){
+        vec2 a,bpos;float candidate=evaluate(uv,t,extent,decode(camera),a,bpos);
+        if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
+    }
     // Dense quality modes test nearby cell hypotheses using local image
     // agreement, instead of blindly interpolating vectors across edges.
     if(q<0.42){
@@ -678,7 +689,7 @@ float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2
     if(!inside(a)||!inside(b)) return 0.0;
     vec4 f=textureLod(forwardFlow,a,0.0),r=textureLod(backwardFlow,b,0.0);
     float residual=length(decode(f)-displacement)+length(decode(r)+displacement);
-    float tolerance=2.5+0.18*length(displacement);
+    float tolerance=min(6.0,2.5+0.08*length(displacement));
     float agreement=1.0-smoothstep(tolerance,tolerance*2.5,residual);
     float error=difference(sampleOld(a).rgb,sampleNew(b).rgb);
     vec2 px=1.0/extent;

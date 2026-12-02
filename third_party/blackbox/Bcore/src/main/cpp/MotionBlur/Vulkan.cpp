@@ -455,7 +455,7 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,int algorithm,bool
                 barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
         }
     }
-    if(estimateMotion && slot.diagnosticBuffer){
+    if(estimateMotion && slot.diagnosticBuffer && detailedMotionDiagnostics()){
         auto global=s.write?s.fgGlobalBackward:s.fgGlobalForward;
         barrier(s,cmd,global.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
         VkBufferImageCopy copy{};copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={4,1,1};
@@ -870,7 +870,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         }
         slot.diagnosticPending=false;
     }
-    diagnosticBuffer(*s,slot);
+    if(detailedMotionDiagnostics())diagnosticBuffer(*s,slot);
     const uint64_t delta = now - s->last;
     const bool recent = s->history && delta > 0 && delta <= 500000000ULL;
     const bool blurFrame = blur && recent && s->generation == configGeneration() &&
@@ -964,7 +964,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
             return status;
         }
     } else {
-        slot.diagnosticPending=requested&&motion&&slot.diagnosticBuffer;
+        slot.diagnosticPending=requested&&motion&&slot.diagnosticBuffer&&detailedMotionDiagnostics();
         s->initialized = true;
         s->temporalValid=requested&&motion;
         if (s->frameGenPrepared) s->fgFlowInitialized = true;
@@ -1028,7 +1028,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
             present.pNext = &times;
         }
         const uint64_t presentStart = nowNs();
-        if(synthetic)__android_log_print(ANDROID_LOG_DEBUG,"VirtualFrameGenPhase","api=Vulkan pair=%llu ordinal=%u count=%u phase=%.6f deadline=%llu temporalValid=%d",(unsigned long long)now,ordinal,count,frameGenPhase(ordinal+(predictive?0:1),count),(unsigned long long)deadline,s->temporalValid);
+        if(synthetic&&detailedMotionDiagnostics())__android_log_print(ANDROID_LOG_DEBUG,"VirtualFrameGenPhase","api=Vulkan pair=%llu ordinal=%u count=%u phase=%.6f deadline=%llu temporalValid=%d",(unsigned long long)now,ordinal,count,frameGenPhase(ordinal+(predictive?0:1),count),(unsigned long long)deadline,s->temporalValid);
         const VkResult result = original(queue, &present);
         s->presentNs += nowNs() - presentStart;
         if(count&&driverTiming&&s->device->pastTiming&&
