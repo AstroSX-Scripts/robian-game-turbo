@@ -630,6 +630,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (swapping) return call(false);
     swapping = true;
     const int64_t started = nowNs();
+    virtual_blur::drainDirectCaptureImports();
     refreshLiveConfig();
     auto window = findEgl(d, s);
     std::unique_lock<std::mutex> renderLock;
@@ -676,10 +677,15 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     }
 
     if (direct) {
+        const auto captureBegan=nowNs();
         internalRendering = true;
         virtual_blur::captureDirectFrameGen(window->directFrameGen);
         internalRendering = false;
+        const auto swapBegan=nowNs();
         const EGLBoolean result = swapWithDisplayMetric(window, d, s, [&] { return call(blur || scaledWindow); });
+        const auto ended=nowNs();
+        virtual_blur::recordDirectSourceTiming(window->directFrameGen,swapBegan-captureBegan,
+                                              pacedNs,ended-swapBegan,ended-started);
         if (result) recordFps(false);
         swapping = false;
         return result;

@@ -3,6 +3,7 @@
 #include <vulkan/vulkan.h>
 #include <android/native_window.h>
 #include <memory>
+#include <cstdint>
 
 namespace virtual_blur {
 struct Settings {
@@ -33,6 +34,8 @@ std::shared_ptr<DirectFrameGen> createDirectFrameGen(EGLDisplay display, EGLConf
                                                      EGLContext gameContext, ANativeWindow* window,
                                                      int width, int height, int clientVersion, float displayHz);
 bool captureDirectFrameGen(const std::shared_ptr<DirectFrameGen>& pipeline);
+void drainDirectCaptureImports();
+void recordDirectSourceTiming(const std::shared_ptr<DirectFrameGen>& pipeline,uint64_t capture,uint64_t pace,uint64_t swap,uint64_t hook);
 bool directFrameGenActive(const std::shared_ptr<DirectFrameGen>& pipeline);
 bool directFrameGenFailed(const std::shared_ptr<DirectFrameGen>& pipeline);
 void releaseDirectFrameGen(std::shared_ptr<DirectFrameGen>& pipeline);

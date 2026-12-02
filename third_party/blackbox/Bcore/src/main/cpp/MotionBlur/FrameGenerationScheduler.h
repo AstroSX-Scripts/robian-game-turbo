@@ -1,6 +1,40 @@
 #pragma once
 #include "FrameGenerationTiming.h"
+#include <atomic>
+#include <array>
+#include <utility>
 namespace virtual_blur {
+// One producer per slot, externally serialized consumers. Slot ownership
+// (not readiness alone) prevents reuse until all GPU readers have finished.
+// The producer never takes the worker queue mutex to publish captured data.
+template<class Payload,size_t Capacity>
+class FrameGenCaptureInbox {
+public:
+    bool publish(size_t index,const Payload& payload){
+        auto& c=cells_[index];if(c.ready.load(std::memory_order_acquire))return false;
+        c.payload=payload;c.ready.store(true,std::memory_order_release);return true;
+    }
+    bool pending()const{
+        for(const auto& c:cells_)if(c.ready.load(std::memory_order_acquire))return true;return false;
+    }
+    template<class Consumer>void drain(Consumer consumer){
+        for(size_t i=0;i<Capacity;++i){auto& c=cells_[i];
+            if(!c.ready.load(std::memory_order_acquire))continue;
+            const auto payload=c.payload;c.ready.store(false,std::memory_order_release);
+            consumer(i,payload);
+        }
+    }
+    template<class Consumer,class Less>void drainOrdered(Consumer consumer,Less less){
+        std::array<std::pair<size_t,Payload>,Capacity> ready{};size_t count=0;
+        drain([&](size_t i,const Payload& p){ready[count++]={i,p};});
+        std::sort(ready.begin(),ready.begin()+count,[&](const auto& a,const auto& b){return less(a.second,b.second);});
+        for(size_t i=0;i<count;++i)consumer(ready[i].first,ready[i].second);
+    }
+private:
+    struct Cell {Payload payload{};std::atomic<bool> ready{false};};
+    std::array<Cell,Capacity> cells_{};
+};
+
 inline bool frameGenCanAdmit(uint64_t deadline,uint64_t now,uint64_t logical,uint64_t cursor){
     return deadline>now&&logical>cursor;
 }
