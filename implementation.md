@@ -77,3 +77,18 @@ The previous Bcore Dobby archive used `MAP_FIXED` when `OSMemory::Allocate` rece
 Near trampoline reservations use hint-only `mmap`, reject non-exact results, and validate that the rounded reservation stays wholly inside a free process-map gap. Executable patching snapshots touched pages, verifies the requested bytes, compares every byte outside the patch range, restores RX permissions, and logs page hashes plus `untouchedChangedBytes`. Patch failures propagate through hook installation; failed `DobbyDestroy` restoration retains the hook record. Hook logs include target, replacement, and trampoline addresses to correlate separately loaded components. No `MREMAP_FIXED` or `mremap` path was found in the audited native sources.
 
 For the supplied crash address, the inspected Android 36 `libvulkan.so` has a valid `paciasp` at file offset `0x15848`; the branch at `0x1e268` targets it. The all-zero anonymous RX page therefore did not preserve the original ELF contents, consistent with fixed-address executable-page replacement. This evidence does not support attributing the SIGILL to BTI. No connected device was available for a post-fix reproduction, so ColorOS runtime behavior remains unverified.
+
+### Short-branch initialization regression
+
+The hardened ARM64 Dobby archive rejects patches larger than four bytes.
+The virtual presentation installer previously enabled near branches only after
+the native-window, EGL and GLES hooks had already been attempted. With the
+four-byte policy those early hooks failed; Vulkan hooks installed after the
+enable call could succeed. The guest's native initialization now enables
+near branches exactly once before any presentation hooks, and graphics and
+crash-capture entry points also initialize the same helper defensively.
+The existing non-destructive allocator, four-byte guard and executable-page
+verification remain unchanged. No static Dobby archive rebuild is needed
+for this initialization-order correction. Validate on Android by checking
+the initialization marker precedes successful eglSwapBuffers and
+vkQueuePresentKHR hook installation and by measuring real frame generation.

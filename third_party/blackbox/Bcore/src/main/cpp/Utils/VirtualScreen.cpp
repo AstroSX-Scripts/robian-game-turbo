@@ -919,7 +919,22 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualLiveConfig(JNIEnv* env, jc
     installVirtualPresentationHooks();
 }
 
+void initializeVirtualShortHooks() {
+#if defined(__aarch64__)
+    // The hardened Dobby archive requires a four-byte entry patch for every
+    // ARM64 inline hook, not only Vulkan. Its near allocator no longer uses
+    // destructive MAP_FIXED mappings. Enable it before any hook is installed.
+    static std::once_flag once;
+    std::call_once(once, [] {
+        dobby_enable_near_branch_trampoline();
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender",
+                            "ARM64 short-branch trampoline enabled before native hooks");
+    });
+#endif
+}
+
 void installVirtualPresentationHooks() {
+    initializeVirtualShortHooks();
     if(installed)return;
     installed = true;
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
@@ -971,12 +986,6 @@ void installVirtualPresentationHooks() {
         hook(gl3, "glScissor", reinterpret_cast<void*>(scissor), scissorGl3);
         hook(gl3, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl3);
     }
-#if defined(__aarch64__)
-    // Vulkan exports can be adjacent short dispatch stubs. Enable near branches
-    // only after libandroid/GLES hooks, so their trampolines cannot occupy the
-    // ART JIT cache's neighboring guard page on devices such as the PJD110.
-    dobby_enable_near_branch_trampoline();
-#endif
     void* vk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     hook(vk, "vkCreateAndroidSurfaceKHR", reinterpret_cast<void*>(createdVk), createVk);
     hook(vk, "vkDestroySurfaceKHR", reinterpret_cast<void*>(destroyedVk), destroyVk);

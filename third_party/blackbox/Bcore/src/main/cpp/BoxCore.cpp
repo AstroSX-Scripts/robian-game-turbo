@@ -15,6 +15,7 @@
 #include <Hook/RuntimeHook.h>
 #include "Utils/HexDump.h"
 #include "Utils/VirtualCrashCapture.h"
+#include "Utils/VirtualScreen.h"
 #include "FsProxy/FsProxyClient.h"
 #include "hidden_api.h"
 
@@ -91,6 +92,7 @@ void hideXposed(JNIEnv *env, jclass clazz) {
 }
 
 void init(JNIEnv *env, jobject clazz, jint api_level) {
+    initializeVirtualShortHooks();
     ALOGD("NativeCore init.");
     VMEnv.api_level = api_level;
     VMEnv.NativeCoreClass = (jclass) env->NewGlobalRef(env->FindClass(VMCORE_CLASS));
@@ -113,6 +115,7 @@ void addIORule(JNIEnv *env, jclass clazz, jstring target_path,
 }
 
 void enableIO(JNIEnv *env, jclass clazz) {
+    initializeVirtualShortHooks();
     ALOGD("set enableIO");
     IO::init(env);
     nativeHook(env);

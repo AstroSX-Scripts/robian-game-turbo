@@ -212,6 +212,7 @@ bool hook(void* library, const char* symbol, void* replacement, Function* origin
 }
 
 void installVirtualGraphicsResolvers() {
+    initializeVirtualShortHooks();
     static bool installed = false;
     if (installed) return;
     installed = true;
@@ -252,6 +253,7 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualGpuConfig(JNIEnv* env, jcl
     if (!setting("GLSL_VERSION").empty()) glslVersion = "OpenGL ES GLSL ES " + setting("GLSL_VERSION");
     if (versionSetting("EGL_VERSION", version, &eglMajor, &eglMinor)) eglVersion = setting("EGL_VERSION");
 
+    initializeVirtualShortHooks();
     // Keep public graphics libraries loaded for the lifetime of the guest.
     void* gl = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
     void* gl1 = dlopen("libGLESv1_CM.so", RTLD_NOW | RTLD_LOCAL);

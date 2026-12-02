@@ -553,6 +553,7 @@ template<class Function>void hook(void* lib,const char* name,void* callback,Func
 }
 }
 void installVulkan(){
+    initializeVirtualShortHooks();
     std::call_once(installOnce, [] {
         void* lib=dlopen("libvulkan.so",RTLD_NOW|RTLD_LOCAL);if(!lib)return;
         deviceProc=reinterpret_cast<PFN_vkGetDeviceProcAddr>(dlsym(lib,"vkGetDeviceProcAddr"));

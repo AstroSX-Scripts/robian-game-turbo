@@ -1,3 +1,4 @@
+#include "VirtualScreen.h"
 #include "VirtualCrashCapture.h"
 #include "Dobby/dobby.h"
 
@@ -406,6 +407,7 @@ __attribute__((noinline)) void captureAbort() {
 }
 
 void installVirtualCrashCapture(const char* path) {
+    initializeVirtualShortHooks();
     if (!path || !*path) return;
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0) return;
