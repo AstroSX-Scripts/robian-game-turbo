@@ -1,4 +1,5 @@
 #include "MotionBlur.h"
+#include "FrameGenerationTiming.h"
 #include "shaders.h"
 #include "../Dobby/dobby.h"
 #include "../Utils/VirtualScreen.h"
@@ -844,22 +845,22 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     // Separate the actual presents on drivers without presentation timestamps.
     // MAILBOX can replace an enqueued midpoint when the endpoint follows immediately.
     const bool driverTiming = s->device->ownDisplayTiming && !appTimes;
-    const uint64_t step = std::min<uint64_t>(s->sourcePeriod, 50000000) / (count + 1);
+    const uint64_t step = frameGenOutputStep(s->sourcePeriod, count + 1, period);
     // FIFO presents one queued image per refresh. At full display cadence,
     // submitting a FIFO batch does not need an additional sleep on the game
     // thread. Lower output rates and mailbox/immediate retain CPU pacing
     // when the driver cannot reliably schedule them.
     const bool fifo = s->presentMode == VK_PRESENT_MODE_FIFO_KHR;
-    const bool fullCadence = s->refreshPeriod && step >= s->refreshPeriod * 9 / 10 &&
-                             step <= s->refreshPeriod * 11 / 10;
+    const bool fullCadence = period && step >= period * 9 / 10 &&
+                             step <= period * 11 / 10;
     const bool paceOnCpu = !fifo || (!driverTiming && !fullCadence);
     const uint64_t scheduleNow = nowNs();
-    uint64_t firstTime = scheduleNow + (driverTiming ? period / 2 : 0);
+    uint64_t firstTime = scheduleNow + (driverTiming && count ? 2 * period : 0);
     // Keep consecutive timestamped FIFO batches on a continuous timeline,
     // but reset rather than submit a catch-up burst or build an unbounded queue.
     if (count && fifo && driverTiming && s->lastNativeDeadline) {
         const uint64_t next = s->lastNativeDeadline + step;
-        if (next >= scheduleNow && next <= firstTime + step) firstTime = next;
+        if (next >= scheduleNow + period / 2 && next <= firstTime + step) firstTime = next;
     }
     s->lastNativeDeadline = count && fifo && driverTiming ? firstTime + step * count : 0;
     const bool predictive=algorithm==FG_PREDICTIVE && interpolated && count;

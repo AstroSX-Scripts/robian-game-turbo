@@ -477,7 +477,7 @@ private:
     CreateImage createImage_=nullptr;DestroyImage destroyImage_=nullptr;CreateSync createSync_=nullptr;
     DestroySync destroySync_=nullptr;ClientWaitSync clientWaitSync_=nullptr;DupNativeFence dupNativeFence_=nullptr;
     GetNativeClientBuffer getNativeClientBuffer_=nullptr;ImageTargetTexture imageTargetTexture_=nullptr;
-    std::array<DirectCaptureSlot,3> captureSlots_{};std::array<DirectOutputSlot,8> outputSlots_{};
+    std::array<DirectCaptureSlot,3> captureSlots_{};std::array<DirectOutputSlot,frameGenDirectOutputSlots> outputSlots_{};
     std::deque<size_t> captureQueue_;std::mutex mutex_;std::condition_variable queueCv_;
     std::deque<PreparedOutput> prepared_;
     std::deque<PresentFeedback> feedback_;

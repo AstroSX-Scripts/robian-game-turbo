@@ -107,3 +107,19 @@ VirtualFrameGenMotion samples 576 pixels asynchronously every two seconds in
 non-Debug modes, comparing the candidate to both source endpoints. This is a
 novelty proxy, not proof of correct motion (blending can score well too).
 Vulkan and in-game GLES presentation mechanisms are unchanged by this revision.
+
+## Low-source-rate cadence and weak motion
+
+Vulkan uses the full source period for output spacing instead of capping it at
+50 ms. At 15 FPS and x8 on a 120 Hz display, the target is one output per
+8.33 ms. Timestamped batches have additional scheduling lead. The direct GLES
+ring contains 12 slots, allowing eight outputs plus outstanding release fences;
+this increases GPU memory usage and does not guarantee that every slot is free.
+
+GLES and Vulkan probe nearby forward and backward vectors when the basic
+interpolation match is weak. Uncertain pixels in the basic and midpoint modes
+cross-fade rather than switch abruptly between the real endpoints. This reduces
+hard jumps but may introduce ghosting and is not true motion reconstruction.
+The implementation still uses two real endpoints, not recursive interpolation.
+Vulkan still uses the game's presentation queue. Check actual displayed timing
+and motion on hardware before claiming 120 FPS output.

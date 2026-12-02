@@ -12,6 +12,15 @@ inline unsigned frameGenSpareImages(float displayHz, double sourceHz, int multip
     return std::clamp(std::max(displayFrames, multiplier) - 1, 3, 15);
 }
 
+// Use the entire source interval; never compress a slow pair into 50 ms.
+inline uint64_t frameGenOutputStep(uint64_t sourcePeriod, unsigned outputCount, uint64_t displayPeriod) {
+    const uint64_t step = sourcePeriod / std::max(1u, outputCount);
+    return std::max<uint64_t>(1, std::max(step, displayPeriod));
+}
+
+// A complete batch plus the previously displayed image and release-fence slack.
+inline constexpr unsigned frameGenDirectOutputSlots = 12;
+
 class FrameGenerationTiming {
 public:
     explicit FrameGenerationTiming(uint64_t displayPeriodNs) : displayPeriodNs_(displayPeriodNs) {}

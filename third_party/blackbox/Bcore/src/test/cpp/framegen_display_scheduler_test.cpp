@@ -16,6 +16,21 @@ int main(){
  FrameGenerationTiming x4(r);x4.beginPair(source);
  auto p4=x4.planInterpolation(now,4);
  assert(p4.count==4 && p4.step==r);
+ // 15 -> 120 FPS: eight equally spaced outputs per source interval.
+ constexpr uint64_t slow=8*r;
+ assert(virtual_blur::frameGenOutputStep(slow,8,r)==r);
+ assert(virtual_blur::frameGenOutputStep(66666667,8,r)==r);
+ assert(virtual_blur::frameGenOutputStep(slow,4,r)==2*r);
+ assert(virtual_blur::frameGenOutputStep(100000000,2,0)==50000000);
+ assert(virtual_blur::frameGenOutputStep(r,8,r)==r);
+ assert(virtual_blur::frameGenDirectOutputSlots>=10);
+ FrameGenerationTiming x8(r);x8.beginPair(slow);
+ assert(x8.outputCount(8)==8);
+ auto p8=x8.planInterpolation(now,8);
+ assert(p8.count==8 && p8.step==r);
+ x8.submitted(p8.first+7*r);
+ auto n8=x8.planInterpolation(now+slow,8);
+ assert(n8.first==p8.first+8*r);
  FrameGenerationTiming unknown(0);unknown.beginPair(source);
  assert(unknown.planInterpolation(now,2).step>0);
 }

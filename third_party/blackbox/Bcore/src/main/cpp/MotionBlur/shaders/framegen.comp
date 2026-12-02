@@ -54,7 +54,7 @@ vec4 predict(vec2 uv,float t,vec2 extent) {
 }
 vec4 midpointResolve(vec2 uv,float t,vec2 extent){
     vec4 a0=textureLod(previousFrame,uv,0.0),b0=textureLod(currentFrame,uv,0.0);
-    vec4 fallback=t<0.5?a0:b0;
+    vec4 fallback=mix(a0,b0,t);
     vec2 center=uv;
     vec4 f=textureLod(forwardFlow,center,0.0),b=textureLod(backwardFlow,center,0.0);
     vec2 v=(decode(f)-decode(b))*0.5;
@@ -153,7 +153,7 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     if(mode==3)return midpointResolve(uv,t,extent);
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
-    vec4 fallback=t<0.5?oldColor:newColor;
+    vec4 fallback=mix(oldColor,newColor,t);
     vec4 f=textureLod(forwardFlow,uv,0.0),b=textureLod(backwardFlow,uv,0.0);
     if(difference(sampleOld(uv).rgb,sampleNew(uv).rgb)<0.008 &&
        max(length(decode(f)),length(decode(b)))<1.0) return newColor;
@@ -166,13 +166,27 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     float q=max(q1,q2);
     // Dense quality modes test nearby cell hypotheses using local image
     // agreement, instead of blindly interpolating vectors across edges.
-    if(mode>=2){
+    if(q<0.42){
         vec2 cell=1.0/vec2(textureSize(forwardFlow,0));
-        for(int i=0;i<4;++i){
-            vec2 at=clamp(uv+(i<2?vec2(i==0?-cell.x:cell.x,0):vec2(0,i==2?-cell.y:cell.y)),0.0,1.0);
-            vec2 a,bpos;
-            float candidate=evaluate(uv,t,extent,decode(textureLod(forwardFlow,at,0.0)),a,bpos);
-            if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
+        // Probe both directions around a weak match. Moving flat-color
+        // regions often have their reliable correspondence at an edge.
+        for(int ring=1;ring<=2;++ring){
+            float radius=ring==1?1.0:3.0;
+            for(int i=0;i<4;++i){
+                vec2 at=clamp(uv+radius*(i<2?vec2(i==0?-cell.x:cell.x,0):vec2(0,i==2?-cell.y:cell.y)),0.0,1.0);
+                vec2 a,bpos;
+                vec2 vf=decode(textureLod(forwardFlow,at,0.0));
+                vec2 vb=-decode(textureLod(backwardFlow,at,0.0));
+                if(length(vf)>0.5){
+                    float candidate=evaluate(uv,t,extent,vf,a,bpos);
+                    if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
+                }
+                if(length(vb)>0.5){
+                    float candidate=evaluate(uv,t,extent,vb,a,bpos);
+                    if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
+                }
+            }
+            if(q>=0.42)break;
         }
     }
     if(q<0.12) return fallback;
