@@ -13,6 +13,15 @@ inline unsigned frameGenSyntheticFlightLimit(int multiplier){
 inline bool frameGenCanSubmitSynthetic(unsigned unfinished,int multiplier){
     return unfinished<frameGenSyntheticFlightLimit(multiplier);
 }
+// Native reservation is a TOTAL ownership target, not an additional
+// number of empty slots. Count already-owned native buffers toward it.
+// Keep two free slots for future native work and release jitter. Native
+// endpoints themselves may consume reserved slots, including the last one.
+inline bool frameGenCanAcquireOutput(unsigned free,unsigned nativeBusy,unsigned nativeTarget,bool synthetic){
+    if(!synthetic)return free!=0;
+    const unsigned deficit=nativeTarget>nativeBusy?nativeTarget-nativeBusy:0;
+    return free>std::max(2u,deficit);
+}
 template<class Queue,class Drop>
 void frameGenAdmitCapture(Queue& queue,size_t index,Drop drop){
     while(queue.size()>=frameGenPendingCaptures){const auto old=queue.front();queue.pop_front();drop(old);}

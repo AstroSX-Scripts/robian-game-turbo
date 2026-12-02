@@ -84,6 +84,20 @@ int main(){
     // stream; it must not wait for a whole prior synthesis batch fence.
     assert(frameGenPendingCaptures==4&&frameGenRenderLeadNs==0);
     assert(frameGenNativeReserve(160000000,33333333,8333333)==6);
+    // At 30 -> 120 with 160 ms latency, five native endpoints already
+    // occupy the ring. The old free>6 rule rejected the last phase.
+    assert(frameGenCanAcquireOutput(6,5,6,true));
+    assert(frameGenCanAcquireOutput(3,5,6,true));
+    assert(!frameGenCanAcquireOutput(2,5,6,true));
+    // If no native endpoints are outstanding, preserve their whole reserve.
+    assert(!frameGenCanAcquireOutput(6,0,6,true));
+    assert(frameGenCanAcquireOutput(7,0,6,true));
+    // Native work must actually be able to use the reserved slots.
+    assert(frameGenCanAcquireOutput(1,5,6,false));
+    assert(!frameGenCanAcquireOutput(0,5,6,false));
+    // Fast source / large reserve: account for existing native ownership.
+    assert(frameGenCanAcquireOutput(4,17,20,true));
+    assert(!frameGenCanAcquireOutput(3,17,20,true));
     // Limit unfinished synthetic work, not completed frames held by the compositor.
     assert(frameGenSyntheticFlightLimit(2)==6);
     assert(frameGenSyntheticFlightLimit(4)==6);

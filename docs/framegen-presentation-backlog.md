@@ -52,3 +52,22 @@ counters to distinguish the new path and GPU admission from output pressure.
 
 Full-resolution device validation, per-stage GPU timer queries and inactive
 surface lifecycle investigation remain outstanding.
+
+## Correct native output reservation
+
+The 20:57–20:58 Minecraft session confirms direct AHB rendering is enabled.
+The final active pipeline reports 5,447 direct frames, no capture-hook drops,
+1,233 output-buffer rejections, and just 11 synthetic-flight admission
+rejections. During steady 30 FPS source playback, output occupancy is typically
+18–19/24 and the synthetic rate is about 70 rather than 90. The previous reserve
+required six empty slots even when the native frames that reservation was
+intended to protect were already occupying five or six slots.
+
+Count outstanding native ownership toward the total reservation, retain two
+free slots for future native work/release slack, and allow native endpoints to
+consume reserved slots. No ring enlargement, delay change or quality reduction.
+Distinguish nativeReserveBlocked from outputRingFull and report nativeBusyHigh.
+
+This corrects a demonstrated admission-policy defect; motion-heavy intervals
+also show source cadence degradation and late GPU completions. The reservation
+fix alone is not evidence that full-resolution 120 FPS playback is solved.

@@ -666,6 +666,8 @@ private:
     uint64_t previousSwapTimestamp_=0;
     std::atomic<uint64_t> outputBackpressure_{0},gpuCompleted_{0},syntheticGpuCompleted_{0};
     std::atomic<uint64_t> gpuAdmissionLimited_{0},directAhbFrames_{0},stagedAhbFrames_{0};
+    std::atomic<uint64_t> nativeReserveBlocked_{0},outputRingFull_{0};
+    std::atomic<unsigned> nativeBusyHigh_{0};
     std::atomic<unsigned> syntheticFlightHigh_{0};
     bool directAhb_=false;
     std::atomic<uint64_t> captureFencePending_{0},captureAgeDrops_{0},captureWaitMax_{0},gpuCompleteMax_{0},retimed_{0},layerBypass_{0};
@@ -937,11 +939,23 @@ private:
             }
             atomicMax(syntheticFlightHigh_,unfinished+1);
         }
-        const auto free=std::count_if(outputSlots_.begin(),outputSlots_.end(),[](const auto& s){return !s.busy;});
-        // Reserve the fixed-delay native window and compositor release slack.
+        const unsigned free=unsigned(std::count_if(outputSlots_.begin(),outputSlots_.end(),[](const auto& s){return !s.busy;}));
+        const unsigned nativeBusy=unsigned(std::count_if(outputSlots_.begin(),outputSlots_.end(),
+            [](const auto& s){return s.busy&&!s.synthetic;}));
+        // The reserve includes native buffers already in the ring. Requiring
+        // the entire reserve to stay empty double-counts native ownership and
+        // rejects healthy 30->120 playback around 18/24 occupied buffers.
         const unsigned reserve=frameGenNativeReserve(playbackDelayNs_.load(),nativeCapturePeriodNs_.load(),displayClock_.period());
-        if(free>std::max<unsigned>(2,synthetic?reserve:2))
-            for(size_t i=0;i<outputSlots_.size();++i)if(!outputSlots_[i].busy){outputSlots_[i].busy=true;outputSlots_[i].releaseNotified=false;outputSlots_[i].gpuObserved=false;outputSlots_[i].synthetic=synthetic;outputSlots_[i].retiredAcquire=false;atomicMax(outputHighWater_,unsigned(outputSlots_.size()-free+1));return int(i);}
+        if(frameGenCanAcquireOutput(free,nativeBusy,reserve,synthetic)){
+            for(size_t i=0;i<outputSlots_.size();++i)if(!outputSlots_[i].busy){
+                auto& slot=outputSlots_[i];
+                slot.busy=true;slot.releaseNotified=false;slot.gpuObserved=false;slot.synthetic=synthetic;slot.retiredAcquire=false;
+                atomicMax(outputHighWater_,unsigned(outputSlots_.size()-free+1));
+                atomicMax(nativeBusyHigh_,nativeBusy+unsigned(!synthetic));
+                return int(i);
+            }
+        }
+        if(!free)++outputRingFull_;else ++nativeReserveBlocked_;
         ++outputBackpressure_;return -1;
     }
     static void transactionComplete(void* opaque,ASurfaceTransactionStats* stats){
@@ -1279,10 +1293,10 @@ private:
         }
         const auto completion=lastCompletionNs_.load();
         __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenPipeline",
-            "pipeline=%p captureQueueHigh=%u/%zu outputBusyHigh=%u/%zu preparedHigh=%u captureFencePendingPolls=%llu captureAgeDrops=%llu captureWaitMaxMs=%.2f gpuQueueCompletionMaxMs=%.2f playbackDelayMs=%.2f deadlineRetimed=%llu layerNativeBypass=%llu displayClock=%d actualRefreshHz=%.3f detailedDiagnostics=%d outputBackpressurePolls=%llu completionCallbackAgeMs=%.2f timelineReanchors=%u nativeSwapPeriodMs=%.2f gpuCompleted=%llu syntheticGpuCompleted=%llu nativeCopies=%llu nativeInputDrops=%llu admissionSkipped=%llu superseded=%llu targetContentAgeMaxMs=%.2f nativeCopyGpuMaxMs=%.2f gpuAdmissionLimited=%llu syntheticFlightHigh=%u directAhbFrames=%llu stagedAhbFrames=%llu",
+            "pipeline=%p captureQueueHigh=%u/%zu outputBusyHigh=%u/%zu preparedHigh=%u captureFencePendingPolls=%llu captureAgeDrops=%llu captureWaitMaxMs=%.2f gpuQueueCompletionMaxMs=%.2f playbackDelayMs=%.2f deadlineRetimed=%llu layerNativeBypass=%llu displayClock=%d actualRefreshHz=%.3f detailedDiagnostics=%d outputBackpressurePolls=%llu completionCallbackAgeMs=%.2f timelineReanchors=%u nativeSwapPeriodMs=%.2f gpuCompleted=%llu syntheticGpuCompleted=%llu nativeCopies=%llu nativeInputDrops=%llu admissionSkipped=%llu superseded=%llu targetContentAgeMaxMs=%.2f nativeCopyGpuMaxMs=%.2f gpuAdmissionLimited=%llu syntheticFlightHigh=%u directAhbFrames=%llu stagedAhbFrames=%llu nativeReserveBlocked=%llu outputRingFull=%llu nativeBusyHigh=%u",
             static_cast<void*>(this),captureHighWater_.exchange(0),captureSlots_.size(),outputHighWater_.exchange(0),outputSlots_.size(),preparedHighWater_.exchange(0),
             (unsigned long long)captureFencePending_.load(),(unsigned long long)captureAgeDrops_.load(),captureWaitMax_.exchange(0)/1e6,gpuCompleteMax_.exchange(0)/1e6,playbackDelayNs_.load()/1e6,
-            (unsigned long long)retimed_.load(),(unsigned long long)layerBypass_.load(),displayClock_.source(),1e9/displayClock_.period(),detailedMotionDiagnostics(),(unsigned long long)outputBackpressure_.load(),completion?(now>completion?(now-completion)/1e6:0.0):-1.0,timelineReanchors_.load(),sourceSwapPeriodNs_.load()/1e6,(unsigned long long)gpuCompleted_.load(),(unsigned long long)syntheticGpuCompleted_.load(),(unsigned long long)nativeCopies_.load(),(unsigned long long)nativeInputDrops_.load(),(unsigned long long)admissionSkipped_.load(),(unsigned long long)superseded_.load(),contentAgeMaxNs_.exchange(0)/1e6,nativeGpuMaxNs_.exchange(0)/1e6,(unsigned long long)gpuAdmissionLimited_.load(),syntheticFlightHigh_.exchange(0),(unsigned long long)directAhbFrames_.load(),(unsigned long long)stagedAhbFrames_.load());
+            (unsigned long long)retimed_.load(),(unsigned long long)layerBypass_.load(),displayClock_.source(),1e9/displayClock_.period(),detailedMotionDiagnostics(),(unsigned long long)outputBackpressure_.load(),completion?(now>completion?(now-completion)/1e6:0.0):-1.0,timelineReanchors_.load(),sourceSwapPeriodNs_.load()/1e6,(unsigned long long)gpuCompleted_.load(),(unsigned long long)syntheticGpuCompleted_.load(),(unsigned long long)nativeCopies_.load(),(unsigned long long)nativeInputDrops_.load(),(unsigned long long)admissionSkipped_.load(),(unsigned long long)superseded_.load(),contentAgeMaxNs_.exchange(0)/1e6,nativeGpuMaxNs_.exchange(0)/1e6,(unsigned long long)gpuAdmissionLimited_.load(),syntheticFlightHigh_.exchange(0),(unsigned long long)directAhbFrames_.load(),(unsigned long long)stagedAhbFrames_.load(),(unsigned long long)nativeReserveBlocked_.load(),(unsigned long long)outputRingFull_.load(),nativeBusyHigh_.exchange(0));
         lastSourceCount_=source;lastCapturedCount_=captured;lastGeneratedCount_=generated;lastGeneratedSubmittedCount_=generatedSubmitted;lastSubmittedCount_=submitted;lastPresentedCount_=presented;lastMetricNs_=now;
     }
     void teardownWorker(){
