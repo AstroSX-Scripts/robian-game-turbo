@@ -18,6 +18,18 @@ inline uint64_t frameGenOutputStep(uint64_t sourcePeriod, unsigned outputCount, 
     return std::max<uint64_t>(1, std::max(step, displayPeriod));
 }
 
+// Limit timestamped FIFO queue lead without sleeping through a full source
+// interval on the game's render thread. A separate presenter is required
+// to remove this bound and avoid coupling source cadence to output pacing.
+inline uint64_t frameGenBoundedPresentTime(uint64_t deadline, uint64_t refresh,
+                                           uint64_t batchStart, uint64_t sourcePeriod) {
+    if (!refresh || !sourcePeriod) return batchStart;
+    const uint64_t lead=3*refresh;
+    const uint64_t budget=std::min<uint64_t>(sourcePeriod/3,80000000ULL);
+    const uint64_t earliest=deadline>lead?deadline-lead:0;
+    return std::clamp(earliest,batchStart,batchStart+budget);
+}
+
 // A complete batch plus the previously displayed image and release-fence slack.
 inline constexpr unsigned frameGenDirectOutputSlots = 12;
 

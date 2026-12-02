@@ -190,3 +190,23 @@ No third image is buffered and no additional source-frame latency is added.
 The heuristic deliberately rejects ambiguous or unrelated scenes and cannot
 recover a new object's exact motion without valid history. It remains optional
 on both graphics APIs.
+
+## Timestamped Vulkan FIFO pacing
+
+Sparse source tests can submit 15 generated images per source pair while
+the driver reports only part of their presentation history. The Google
+timing extension explicitly permits limited retained history. Do not
+interpret an unreported ID as a proven dropped frame. Poll timing between
+presents and during bounded waits; record real and synthetic IDs, pending
+and expired/unreported records, maximum observed presentation gap, and
+lateness relative to requested timestamps.
+
+For timestamped FIFO batches of at least seven extra images, limit
+enqueue lead to three refresh periods while a bounded wait budget remains
+(one third of the observed source period, at most 80 ms). Retain requested
+timestamps and original image ownership. This is a transitional pacing
+experiment: it can add render-thread latency and the lead bound relaxes
+when the budget expires. Short batches retain the existing policy.
+No independent Vulkan SurfaceControl/AHardwareBuffer backend is implemented
+by this change. The Android test must confirm source cadence, actual display
+gaps and timing coverage before interpreting an FPS counter as smoothness.

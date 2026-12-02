@@ -113,8 +113,11 @@ struct Chain {
     uint64_t nextRefreshCheck = 0;
     int hintMultiplier = 0;
     uint32_t presentId = 0, nativeCount = 0, generatedCount = 0;
-    uint32_t timedGeneratedCount = 0;
-    std::map<uint32_t, bool> pendingTiming;
+    uint32_t timedGeneratedCount = 0, timedNativeCount = 0, timingUnreported = 0;
+    struct TimingEntry { bool synthetic; uint64_t desired; };
+    std::map<uint32_t, TimingEntry> pendingTiming;
+    uint64_t lastActualPresent = 0, maxActualGap = 0, maxPresentLate = 0;
+    uint32_t timingSamples = 0;
     uint64_t acquireNs = 0, paceNs = 0, presentNs = 0, lastNativeDeadline = 0;
     std::mutex mutex;
     Chain(std::shared_ptr<Device> d,VkSwapchainKHR chain,const VkSwapchainCreateInfoKHR& info):
@@ -427,19 +430,41 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,int algorithm,bool
 // The driver reports completed presentation timestamps, not just queued images.
 void collectPresentationTiming(Chain& s) {
     if (!s.device->pastTiming || s.pendingTiming.empty()) return;
-    uint32_t count = 0;
-    if (s.device->pastTiming(s.device->handle, s.handle, &count, nullptr) != VK_SUCCESS || !count) return;
-    // Limit per-frame host work. Unreported/evicted IDs are never counted as displayed.
-    std::array<VkPastPresentationTimingGOOGLE, 64> timings{};
-    count = std::min(count, uint32_t(timings.size()));
-    const VkResult status = s.device->pastTiming(s.device->handle, s.handle, &count, timings.data());
-    if (status != VK_SUCCESS && status != VK_INCOMPLETE) return;
-    for (uint32_t i = 0; i < count; ++i) {
-        const auto& timing = timings[i];
-        auto found = s.pendingTiming.find(timing.presentID);
-        if (found == s.pendingTiming.end()) continue;
-        if (found->second && timing.actualPresentTime) ++s.timedGeneratedCount;
-        s.pendingTiming.erase(found);
+    // The driver retains limited history, not an unlimited event stream.
+    // Poll between presents as well as at the beginning of a source pair.
+    // Keep all WSI calls on the existing present thread.
+    std::array<VkPastPresentationTimingGOOGLE,64> timings{};
+    for(unsigned pass=0;pass<4;++pass){
+        uint32_t count=uint32_t(timings.size());
+        const VkResult status=s.device->pastTiming(s.device->handle,s.handle,&count,timings.data());
+        if(status!=VK_SUCCESS&&status!=VK_INCOMPLETE)break;
+        count=std::min(count,uint32_t(timings.size()));
+        std::sort(timings.begin(),timings.begin()+count,[](const auto& a,const auto& b){
+            return a.actualPresentTime<b.actualPresentTime;
+        });
+        for(uint32_t i=0;i<count;++i){
+            const auto& timing=timings[i];
+            auto found=s.pendingTiming.find(timing.presentID);
+            if(found==s.pendingTiming.end())continue;
+            if(timing.actualPresentTime){
+                if(found->second.synthetic)++s.timedGeneratedCount;
+                else ++s.timedNativeCount;
+                ++s.timingSamples;
+                if(s.lastActualPresent&&timing.actualPresentTime>s.lastActualPresent)
+                    s.maxActualGap=std::max(s.maxActualGap,timing.actualPresentTime-s.lastActualPresent);
+                s.lastActualPresent=std::max(s.lastActualPresent,timing.actualPresentTime);
+                if(timing.actualPresentTime>found->second.desired)
+                    s.maxPresentLate=std::max(s.maxPresentLate,timing.actualPresentTime-found->second.desired);
+            }else ++s.timingUnreported;
+            s.pendingTiming.erase(found);
+        }
+        if(status==VK_SUCCESS||!count)break;
+    }
+    const uint64_t now=nowNs();
+    for(auto it=s.pendingTiming.begin();it!=s.pendingTiming.end();){
+        if(now>it->second.desired&&now-it->second.desired>2000000000ULL){
+            ++s.timingUnreported;it=s.pendingTiming.erase(it);
+        }else ++it;
     }
 }
 
@@ -688,7 +713,8 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         s->sourcePeriod = 0;
         s->lastNativeDeadline = 0;
         s->pendingTiming.clear();
-        s->timedGeneratedCount = 0;
+        s->timedGeneratedCount=s->timedNativeCount=s->timingUnreported=s->timingSamples=0;
+        s->lastActualPresent=s->maxActualGap=s->maxPresentLate=0;
         s->nativeCount = s->generatedCount = 0;
         s->lastReport = s->acquireNs = s->paceNs = s->presentNs = 0;
         return original(queue, info);
@@ -885,6 +911,9 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     const bool fullCadence = period && step >= period * 9 / 10 &&
                              step <= period * 11 / 10;
     const bool paceOnCpu = !fifo || (!driverTiming && !fullCadence);
+    // Large timestamped FIFO batches otherwise enqueue far ahead of actual
+    // display and overflow the small presentation-history window.
+    const bool boundedPacing=fifo&&driverTiming&&period&&count>=7;
     const uint64_t scheduleNow = nowNs();
     uint64_t firstTime = scheduleNow + (driverTiming && count ? 2 * period : 0);
     // Keep consecutive timestamped FIFO batches on a continuous timeline,
@@ -899,11 +928,21 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         VkPresentInfoKHR present = source;
         present.waitSemaphoreCount = 1;
         const uint64_t deadline = firstTime + step * ordinal;
-        if (count && ordinal && paceOnCpu && deadline > nowNs()) {
-            const uint64_t sleepStart = nowNs();
-            const timespec at{time_t(deadline / 1000000000), long(deadline % 1000000000)};
-            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr) == EINTR) {}
-            s->paceNs += nowNs() - sleepStart;
+        const uint64_t notBefore=paceOnCpu?deadline:
+            (boundedPacing?frameGenBoundedPresentTime(deadline,period,scheduleNow,s->sourcePeriod):0);
+        if(count&&ordinal&&notBefore>nowNs()){
+            const uint64_t sleepStart=nowNs();
+            // Drain timing records at display-rate intervals while waiting.
+            // Never call WSI from a second thread on the game's swapchain.
+            while(nowNs()<notBefore){
+                const uint64_t wake=std::min(notBefore,nowNs()+std::max<uint64_t>(1000000,period/2));
+                const timespec at{time_t(wake/1000000000),long(wake%1000000000)};
+                int result;
+                do{result=clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&at,nullptr);}while(result==EINTR);
+                if(result)break;
+                if(driverTiming)collectPresentationTiming(*s);
+            }
+            s->paceNs+=nowNs()-sleepStart;
         }
         VkPresentTimeGOOGLE time{++s->presentId, deadline};
         VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
@@ -916,10 +955,13 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         const uint64_t presentStart = nowNs();
         const VkResult result = original(queue, &present);
         s->presentNs += nowNs() - presentStart;
-        if (count && driverTiming && s->device->pastTiming && synthetic && interpolated &&
-            (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)) {
-            s->pendingTiming.emplace(time.presentID, true);
-            while (s->pendingTiming.size() > 256) s->pendingTiming.erase(s->pendingTiming.begin());
+        if(count&&driverTiming&&s->device->pastTiming&&
+           (!synthetic||interpolated)&&(result==VK_SUCCESS||result==VK_SUBOPTIMAL_KHR)){
+            s->pendingTiming.emplace(time.presentID,Chain::TimingEntry{synthetic,deadline});
+            while(s->pendingTiming.size()>256){
+                ++s->timingUnreported;s->pendingTiming.erase(s->pendingTiming.begin());
+            }
+            collectPresentationTiming(*s);
         }
         return result;
     };
@@ -940,6 +982,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     if(!predictive) status=presentImage(count,native,false);
     const bool nativeSubmitted = status == VK_SUCCESS || status == VK_SUBOPTIMAL_KHR;
     if (!nativeSubmitted) s->failed = true;
+    if(driverTiming)collectPresentationTiming(*s);
     recordVirtualFrameGenMetrics(generated, 0);
     if (multiplier > 1) {
         if (!s->lastReport) s->lastReport = now;
@@ -948,16 +991,22 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         if (now - s->lastReport >= 1000000000ULL) {
             const double seconds = double(now - s->lastReport) / 1e9;
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f timedGeneratedFPS=%.1f timingAvailable=%d refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu acquireMs=%.2f cpuPaceMs=%.2f presentCallMs=%.2f mode=%d algorithm=%d",
+                "api=Vulkan x%d sourceFPS=%.1f generatedSubmitFPS=%.1f timedGeneratedFPS=%.1f timingAvailable=%d refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu acquireMs=%.2f cpuPaceMs=%.2f presentCallMs=%.2f mode=%d algorithm=%d pacing=%s timedNativeFPS=%.1f timingSamples=%u timingPending=%zu timingUnreported=%u maxActualGapMs=%.2f maxPresentLateMs=%.2f",
                 multiplier, s->nativeCount / seconds, s->generatedCount / seconds,
                 driverTiming && s->device->pastTiming ? s->timedGeneratedCount / seconds : -1.0,
                 driverTiming && s->device->pastTiming ? 1 : 0,
                 s->refreshPeriod ? 1e9 / s->refreshPeriod : 0.0, double(displayHz), requested, count, s->images.size(),
                 s->acquireNs / (1e6 * std::max(1u, s->nativeCount)),
                 s->paceNs / (1e6 * std::max(1u, s->nativeCount)),
-                s->presentNs / (1e6 * std::max(1u, s->nativeCount)), int(s->presentMode),algorithm);
+                s->presentNs / (1e6 * std::max(1u, s->nativeCount)), int(s->presentMode),algorithm,
+                boundedPacing?"bounded-fifo":(paceOnCpu?"cpu":"driver"),
+                driverTiming&&s->device->pastTiming?s->timedNativeCount/seconds:-1.0,
+                s->timingSamples,s->pendingTiming.size(),s->timingUnreported,
+                s->maxActualGap/1e6,s->maxPresentLate/1e6);
             s->lastReport = now;
-            s->nativeCount = s->generatedCount = s->timedGeneratedCount = 0;
+            s->nativeCount=s->generatedCount=s->timedGeneratedCount=s->timedNativeCount=0;
+            s->timingSamples=s->timingUnreported=0;
+            s->maxActualGap=s->maxPresentLate=0;
             s->acquireNs = s->paceNs = s->presentNs = 0;
         }
     }

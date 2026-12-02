@@ -43,6 +43,20 @@ int main(){
      }
  }
  for(bool v:used)assert(v);
+ // 5 FPS x16 on a 120 Hz display: preserve the target timeline but bound
+ // render-thread waiting to one third of the source interval.
+ constexpr uint64_t sparse=200000000, start=1000000000;
+ uint64_t prior=start;
+ for(unsigned i=0;i<16;++i){
+     const auto deadline=start+2*r+virtual_blur::frameGenOutputStep(sparse,16,r)*i;
+     const auto wait=virtual_blur::frameGenBoundedPresentTime(deadline,r,start,sparse);
+     assert(wait>=prior && wait<=start+sparse/3 && wait<=deadline);
+     prior=wait;
+ }
+ assert(prior==start+sparse/3);
+ assert(virtual_blur::frameGenBoundedPresentTime(start+2*r,r,start,sparse)==start);
+ assert(virtual_blur::frameGenBoundedPresentTime(start+100*r,r,start,500000000)==start+80000000);
+ assert(virtual_blur::frameGenBoundedPresentTime(start+100*r,0,start,sparse)==start);
  FrameGenerationTiming unknown(0);unknown.beginPair(source);
  assert(unknown.planInterpolation(now,2).step>0);
 }
