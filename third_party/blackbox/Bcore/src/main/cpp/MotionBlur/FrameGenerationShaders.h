@@ -42,11 +42,26 @@ vec4 globalMotion(sampler2D field) {
     return vec4((round(best*2.0)+128.0)/255.0,clamp(bestScore/25.0,0.0,1.0),0.0);
 }
 
-// Detect a translated, isolated foreground on a stable flat background.
-// This is a conservative extra motion hypothesis, not a general segmentation
-// model. Reject clipped objects, changing silhouettes and unrelated scenes.
+// Rigid foreground translation with partial visibility at screen edges.
+// Estimate displacement from edges visible in both real frames, then check
+// the overlapping image region. Clipping is not a silhouette change.
 bool foreground(sampler2D image,vec2 p,vec3 bg){
     return difference(textureLod(image,p,0.0).rgb,bg)>0.075;
+}
+vec3 isolatedBackground(sampler2D a,sampler2D b){
+    // A foreground entering at one corner must not become the background.
+    vec3 samples[8];
+    for(int i=0;i<8;++i){
+        vec2 p=vec2(i%2,(i/2)%2)*0.98+0.01;
+        samples[i]=i<4?textureLod(a,p,0.0).rgb:textureLod(b,p,0.0).rgb;
+    }
+    int best=0;int support=-1;
+    for(int i=0;i<8;++i){
+        int count=0;
+        for(int j=0;j<8;++j)if(difference(samples[i],samples[j])<0.02)++count;
+        if(count>support){support=count;best=i;}
+    }
+    return samples[best];
 }
 bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi){
     lo=vec2(1);hi=vec2(0);int hits=0;
@@ -55,66 +70,92 @@ bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi){
         vec2 p=(vec2(x,y)+0.5)/grid;
         if(foreground(image,p,bg)){lo=min(lo,p);hi=max(hi,p);++hits;}
     }
-    vec2 size=hi-lo;
-    if(hits<9||any(lessThan(size,vec2(2.0/grid)))||
-       any(lessThan(lo,vec2(1.5/grid)))||any(greaterThan(hi,vec2(1.0-1.5/grid))))return false;
-    // The centre lines must actually cross the foreground. Refine the four
-    // edges to subpixel precision rather than quantizing motion to the grid.
+    // A narrow visible sliver can still provide one reliable moving edge.
+    if(hits<3)return false;
     vec2 center=(lo+hi)*0.5;
     if(!foreground(image,center,bg))return false;
     vec2 refinedLo=lo,refinedHi=hi;
     for(int axis=0;axis<2;++axis){
         vec2 p=center;p[axis]=lo[axis];
         if(!foreground(image,p,bg))return false;
-        float outside=lo[axis]-1.0/grid,inner=lo[axis];
-        p[axis]=outside;if(foreground(image,p,bg))return false;
-        for(int k=0;k<10;++k){
-            p[axis]=(outside+inner)*0.5;
-            if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
+        float outside=max(0.0,lo[axis]-1.0/grid),inner=lo[axis];
+        p[axis]=outside;
+        if(foreground(image,p,bg)){
+            if(outside>0.0)return false;
+            refinedLo[axis]=0.0;
+        }else{
+            for(int k=0;k<10;++k){
+                p[axis]=(outside+inner)*0.5;
+                if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
+            }
+            refinedLo[axis]=(outside+inner)*0.5;
         }
-        refinedLo[axis]=(outside+inner)*0.5;
         p=center;p[axis]=hi[axis];
         if(!foreground(image,p,bg))return false;
-        outside=hi[axis]+1.0/grid;inner=hi[axis];
-        p[axis]=outside;if(foreground(image,p,bg))return false;
-        for(int k=0;k<10;++k){
-            p[axis]=(outside+inner)*0.5;
-            if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
+        outside=min(1.0,hi[axis]+1.0/grid);inner=hi[axis];
+        p[axis]=outside;
+        if(foreground(image,p,bg)){
+            if(outside<1.0)return false;
+            refinedHi[axis]=1.0;
+        }else{
+            for(int k=0;k<10;++k){
+                p[axis]=(outside+inner)*0.5;
+                if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
+            }
+            refinedHi[axis]=(outside+inner)*0.5;
         }
-        refinedHi[axis]=(outside+inner)*0.5;
     }
     lo=refinedLo;hi=refinedHi;
     return true;
 }
 vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
-    vec3 bg=textureLod(a,vec2(0.01),0.0).rgb;
-    // Fast rejection for ordinary textured backgrounds.
+    vec3 bg=isolatedBackground(a,b);
+    // Allow a foreground to cover edge samples, but require a clear
+    // majority of the perimeter to remain the same stable background.
+    int stable=0;
     for(int i=0;i<8;++i){
         vec2 p=i<4?vec2(i%2,i/2)*0.98+0.01:
             (i<6?vec2(0.5,float(i-4)*0.98+0.01):vec2(float(i-6)*0.98+0.01,0.5));
-        if(difference(textureLod(a,p,0.0).rgb,bg)>0.02||
-           difference(textureLod(b,p,0.0).rgb,bg)>0.02)return vec4(0);
+        if(difference(textureLod(a,p,0.0).rgb,bg)<0.02&&
+           difference(textureLod(b,p,0.0).rgb,bg)<0.02)++stable;
     }
+    if(stable<5)return vec4(0);
     vec2 alo,ahi,blo,bhi;
     if(!isolatedBounds(a,bg,alo,ahi)||!isolatedBounds(b,bg,blo,bhi))return vec4(0);
-    vec2 size=ahi-alo;
-    if(any(greaterThan(abs(size-(bhi-blo))*extent,max(vec2(1.5),size*extent*0.035))))return vec4(0);
-    vec2 d=(blo+bhi-alo-ahi)*0.5;
-    if(length(d*extent)<0.25)return vec4(0);
-    // Verify translated content, including the boundary and background. A
-    // moving or rotating object whose shape changes must use local flow.
+    vec2 d=vec2(0);
+    for(int axis=0;axis<2;++axis){
+        bool lower=alo[axis]>0.0&&blo[axis]>0.0;
+        bool upper=ahi[axis]<1.0&&bhi[axis]<1.0;
+        if(!lower&&!upper)return vec4(0);
+        float dl=blo[axis]-alo[axis],dh=bhi[axis]-ahi[axis];
+        float tolerance=max(1.5,(ahi[axis]-alo[axis])*extent[axis]*0.035);
+        if(lower&&upper&&abs(dl-dh)*extent[axis]>tolerance)return vec4(0);
+        d[axis]=lower?(upper?(dl+dh)*0.5:dl):dh;
+        // Verify that the shifted visible bounds agree after clipping.
+        // This rejects most changes in silhouette and opposite-edge jumps.
+        if(abs(clamp(alo[axis]+d[axis],0.0,1.0)-blo[axis])*extent[axis]>tolerance&&alo[axis]>0.0)return vec4(0);
+        if(abs(clamp(ahi[axis]+d[axis],0.0,1.0)-bhi[axis])*extent[axis]>tolerance&&ahi[axis]<1.0)return vec4(0);
+        if(abs(clamp(blo[axis]-d[axis],0.0,1.0)-alo[axis])*extent[axis]>tolerance&&blo[axis]>0.0)return vec4(0);
+        if(abs(clamp(bhi[axis]-d[axis],0.0,1.0)-ahi[axis])*extent[axis]>tolerance&&bhi[axis]<1.0)return vec4(0);
+    }
+    if(length(d*extent)<0.25||any(greaterThan(abs(d),vec2(0.45))))return vec4(0);
+    // Compare only pixels whose corresponding point exists in both images.
+    // Include a small background margin to validate edges, not just color.
+    vec2 lo=max(min(alo,blo-d),max(vec2(0),-d));
+    vec2 hi=min(max(ahi,bhi-d),min(vec2(1),1.0-d));
+    if(any(lessThanEqual(hi,lo)))return vec4(0);
+    vec2 margin=(hi-lo)*0.1;
+    lo=max(lo-margin,max(vec2(0),-d));
+    hi=min(hi+margin,min(vec2(1),1.0-d));
     float err=0.0;int mismatches=0;int visible=0;
     for(int y=0;y<13;++y)for(int x=0;x<13;++x){
-        vec2 p=alo+size*(vec2(x,y)/12.0*1.2-0.1);
-        if(!inside(p)||!inside(p+d))return vec4(0);
+        vec2 p=mix(lo,hi,vec2(x,y)/12.0);
         vec3 ca=textureLod(a,p,0.0).rgb,cb=textureLod(b,p+d,0.0).rgb;
         float e=difference(ca,cb);err+=e;
         if(e>0.12)++mismatches;
-        if(difference(ca,bg)>0.075)++visible;
+        if(difference(ca,bg)>0.075&&difference(cb,bg)>0.075)++visible;
     }
     if(visible<9||err/169.0>0.025||mismatches>8)return vec4(0);
-    // Two 16-bit signed offsets in RGBA8, in eighths of a motion pixel.
-    // All-zero is invalid, and valid vectors retain subpixel precision.
     vec2 code=clamp(round(d*extent*8.0)+32768.0,vec2(1),vec2(65535));
     return vec4(floor(code/256.0),mod(code,256.0))/255.0;
 }
@@ -254,10 +295,12 @@ bool isolatedResolve(vec2 uv,float t,vec2 extent,out vec4 result){
     if(any(lessThan(code,vec2(1))))return false;
     vec2 d=(code-32768.0)/8.0/extent;
     vec2 a=uv-t*d,b=uv+(1.0-t)*d;
-    vec4 bg=sampleOld(vec2(0.01));
-    vec4 ca=inside(a)?sampleOld(a):bg,cb=inside(b)?sampleNew(b):bg;
-    // Only aligned samples may be blended. If their colours disagree, use
-    // one endpoint rather than create two translucent silhouettes.
+    bool validA=inside(a),validB=inside(b);
+    // Outside a real frame is unknown, not a background-colored pixel.
+    // Use the visible aligned endpoint alone for newly revealed/clipped areas.
+    if(!validA){result=validB?sampleNew(b):sampleNew(uv);return true;}
+    if(!validB){result=sampleOld(a);return true;}
+    vec4 ca=sampleOld(a),cb=sampleNew(b);
     result=difference(ca.rgb,cb.rgb)>0.12?(t<0.5?ca:cb):mix(ca,cb,t);
     return true;
 }

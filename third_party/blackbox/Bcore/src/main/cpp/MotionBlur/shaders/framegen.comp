@@ -23,10 +23,12 @@ bool isolatedResolve(vec2 uv,float t,vec2 extent,out vec4 result){
     if(any(lessThan(code,vec2(1))))return false;
     vec2 d=(code-32768.0)/8.0/extent;
     vec2 a=uv-t*d,b=uv+(1.0-t)*d;
-    vec4 bg=sampleOld(vec2(0.01));
-    vec4 ca=inside(a)?sampleOld(a):bg,cb=inside(b)?sampleNew(b):bg;
-    // Only aligned samples may be blended. If their colours disagree, use
-    // one endpoint rather than create two translucent silhouettes.
+    bool validA=inside(a),validB=inside(b);
+    // Outside a real frame is unknown, not a background-colored pixel.
+    // Use the visible aligned endpoint alone for newly revealed/clipped areas.
+    if(!validA){result=validB?sampleNew(b):sampleNew(uv);return true;}
+    if(!validB){result=sampleOld(a);return true;}
+    vec4 ca=sampleOld(a),cb=sampleNew(b);
     result=difference(ca.rgb,cb.rgb)>0.12?(t<0.5?ca:cb):mix(ca,cb,t);
     return true;
 }

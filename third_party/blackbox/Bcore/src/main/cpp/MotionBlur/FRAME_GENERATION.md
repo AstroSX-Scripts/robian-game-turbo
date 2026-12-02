@@ -155,3 +155,15 @@ before interpolation dispatches. An interrupted wait during normal shutdown
 does not report a backend error or return an unsynchronized slot to the
 producer. Actual driver compatibility and presentation must be tested on
 Android.
+
+## Partial visibility at screen edges
+
+The optional isolated translation detector now accepts clipped bounds when
+at least one corresponding edge remains visible in each axis. It validates
+the shift against overlapping image content rather than requiring the entire
+foreground to be visible. At image boundaries the resolve samples the
+available aligned endpoint instead of blending with an invented background
+pixel. Both GLES and Vulkan use the same rule. Fully invisible objects and
+discontinuous opposite-edge reappearances remain ambiguous with only two
+source frames; the detector rejects these rather than inventing motion.
+The optional Vulkan pipeline and existing compatibility fallback are retained.

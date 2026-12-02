@@ -113,7 +113,7 @@ def render(p, width, height, phase=0):
 def frame(x, y, width=40, height=40):
     pixels = np.zeros((128, 256, 4), np.uint8)
     pixels[:, :, 3] = 255
-    pixels[y:y+height, x:x+width, :3] = 255
+    pixels[max(0,y):min(128,y+height), max(0,x):min(256,x+width), :3] = 255
     return pixels
 
 texture(2, np.full((8, 16, 4), (128, 128, 0, 0), np.uint8))
@@ -136,3 +136,26 @@ texture(0, frame(30, 30))
 texture(1, frame(60, 30, 60, 40))
 assert not np.any(render(motion, 2, 1)[0, 1])
 print("PASS changing silhouette rejected")
+# A foreground remains rigid even when only part of it is visible.
+for x, y, dx, dy in ((8, 40, -16, 0), (-8, 40, 16, 0),
+                      (208, 40, 16, 0), (224, 40, -16, 0),
+                      (80, 8, 0, -16), (80, -8, 0, 16),
+                      (80, 80, 0, 16), (80, 96, 0, -16),
+                      (8, 8, -16, -16), (-8, -8, 16, 16)):
+    texture(0, frame(x, y))
+    texture(1, frame(x+dx, y+dy))
+    metadata = render(motion, 2, 1)
+    assert np.any(metadata[0, 1]), (x, y, dx, dy, "clipped translation rejected")
+    texture(4, metadata)
+    for i in range(1, 8):
+        pixels = render(resolve, 256, 128, i / 8)
+        expected = frame(x+dx*i//8, y+dy*i//8)
+        error = np.abs(pixels.astype(int) - expected.astype(int)).max()
+        assert error <= 2, (x, y, dx, dy, i, error)
+    print(f"PASS clipped translation {x},{y} {dx:+d},{dy:+d}")
+# A discontinuous opposite-edge reappearance is not a known rigid motion.
+texture(0, frame(-24, 40))
+texture(1, frame(240, 40))
+assert not np.any(render(motion, 2, 1)[0, 1])
+print("PASS discontinuous jump rejected")
+
