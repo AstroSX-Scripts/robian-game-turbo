@@ -34,6 +34,7 @@ internal fun diagnosticChunks(text: String, maxChars: Int = 512): List<String> {
 }
 
 /** Full text remains available to the caller's copy/export actions. */
+@Suppress("ktlint:standard:function-naming") // Composable public APIs use PascalCase.
 @Composable
 fun DiagnosticText(text: String, modifier: Modifier = Modifier) {
     key(text) {
