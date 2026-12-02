@@ -21,3 +21,34 @@ The immediate code regression was the zero render lead: candidate admission ran 
 The newest `/storage/emulated/0/virtual-session.log` has SHA-256 `705f386c1a64b535d5968f42176048b419ca9f202c3ce45ba85fe2cee88a2189`. In the active 2376x1080 x4 pipeline, source swaps were near 30 FPS while captured FPS fell to 9–17 and displayed FPS to 9–23. GPU completion age peaked between 0.5 and 1.0 seconds; output ownership reached 20–22/24 buffers, with over 115,000 output backpressure polls. The capture hook also dropped hundreds of captures. This is real queue/GPU overload, distinct from missing presentation timestamps.
 
 The candidate path previously polled output availability in 500 microsecond sleeps until its display deadline. That serialized the single history/estimation worker behind compositor buffer ownership, delaying later captures. It now attempts output admission once and skips that phase before GPU submission when the ring is saturated, allowing capture history and later pairs to progress. The fixed playback timeline and native endpoint path remain intact. Validation for this follow-up is a build and deterministic admission test; full-resolution Minecraft performance needs a fresh device session.
+
+## Full-resolution camera movement: direct resolve and bounded GPU flight
+
+The subsequent 18:26 Minecraft log shows zero confirmed synthetic frames during
+continuous motion, with 1,738 output backpressure events and 1,752 admission
+skips by 18:26:28. The maximum recorded completion age was 899.60 ms, not a
+direct shader execution measurement.
+
+The GLES direct presenter now resolves generated images into imported
+AHardwareBuffer textures, flipping UVs in the final resolve only. This removes
+one full-resolution intermediate-to-output blit per synthetic image. All
+imported targets are checked for framebuffer completeness; the staged path
+remains available for compatibility and detailed unflipped content diagnostics.
+Native copies are unchanged. Generation uses normal EGL and CPU scheduling
+priority; the native worker/presenter retain their optional higher priority.
+
+GPU admission is limited separately from output ownership. At x4, up to six
+unfinished synthetic commands may be in flight; x16 permits fifteen. Completed
+images awaiting compositor release do not consume this budget. This safety
+limit avoids arbitrarily deep obsolete GPU queues; it may discard phases under
+contention and is not a guarantee of the requested display rate. The multiplier,
+image resolution, shader algorithms, and playback delay are unchanged.
+
+Completion age is measured from each output submission, not the beginning of
+its source pair. Compositor release fences are no longer treated as GPU
+completion; abandoned images retain their actual acquire fence. Added
+gpuAdmissionLimited, syntheticFlightHigh, directAhbFrames and stagedAhbFrames
+counters to distinguish the new path and GPU admission from output pressure.
+
+Full-resolution device validation, per-stage GPU timer queries and inactive
+surface lifecycle investigation remain outstanding.

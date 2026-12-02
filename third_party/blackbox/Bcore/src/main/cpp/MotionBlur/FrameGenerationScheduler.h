@@ -4,6 +4,15 @@ namespace virtual_blur {
 inline bool frameGenCanAdmit(uint64_t deadline,uint64_t now,uint64_t logical,uint64_t cursor){
     return deadline>now&&logical>cursor;
 }
+// Bound unfinished synthetic GPU work independently of compositor-owned
+// buffers. Two normal x4 pairs (six phases) can overlap; a slow x16 source
+// can still enqueue its complete fifteen-phase pair.
+inline unsigned frameGenSyntheticFlightLimit(int multiplier){
+    return unsigned(std::clamp(2*(std::clamp(multiplier,2,16)-1),6,15));
+}
+inline bool frameGenCanSubmitSynthetic(unsigned unfinished,int multiplier){
+    return unfinished<frameGenSyntheticFlightLimit(multiplier);
+}
 template<class Queue,class Drop>
 void frameGenAdmitCapture(Queue& queue,size_t index,Drop drop){
     while(queue.size()>=frameGenPendingCaptures){const auto old=queue.front();queue.pop_front();drop(old);}

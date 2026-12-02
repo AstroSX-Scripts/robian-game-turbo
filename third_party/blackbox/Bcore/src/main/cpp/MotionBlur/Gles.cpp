@@ -98,7 +98,7 @@ GLuint shader(GLenum kind,const char* source) {
     return s;
 }
 GLuint program(const char* fragment) {
-    const char* vertex="#version 300 es\nprecision highp float;out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.0-1.0,0,1);}";
+    const char* vertex="#version 300 es\nprecision highp float;out vec2 uv;uniform bool fgFlipOutput;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=fgFlipOutput?vec2(p.x,1.0-p.y):p;gl_Position=vec4(p*2.0-1.0,0,1);}";
     GLuint v=shader(GL_VERTEX_SHADER,vertex),f=shader(GL_FRAGMENT_SHADER,fragment);
     if(!v||!f) { if(v)glDeleteShader(v);if(f)glDeleteShader(f);return 0; }
     GLuint p=glCreateProgram();glAttachShader(p,v);glAttachShader(p,f);glLinkProgram(p);glDeleteShader(v);glDeleteShader(f);
@@ -346,7 +346,7 @@ void pollMotionReadbacks(FrameGenState& s){
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER,GLuint(previous));
 }
-void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
+void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0,bool flipOutput=false){
     if(std::any_of(s.diagnostics.begin(),s.diagnostics.end(),[](const auto& d){return d.fence!=nullptr;})){
         const GLenum priorError=glGetError();if(priorError!=GL_NO_ERROR)s.renderError=priorError;
         pollMotionReadbacks(s);discardDiagnosticErrors();
@@ -421,7 +421,12 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         glUniform1i(glGetUniformLocation(s.programs[2],"fgMode"),s.algorithm);
     }
     if(detailedMotionDiagnostics())__android_log_print(ANDROID_LOG_DEBUG,"VirtualFrameGenPhase","api=GLES phase=%.6f temporalValid=%d",phase,s.temporalValid);
+    // Flip texture coordinates only in the final resolve, never in the flow,
+    // history or metadata passes. Equivalent to the former flipped blit.
+    const GLint flip=glGetUniformLocation(s.programs[blending?0:2],"fgFlipOutput");
+    if(flipOutput)glUniform1i(flip,1);
     glDrawArrays(GL_TRIANGLES,0,3);
+    if(flipOutput)glUniform1i(flip,0);
     if (!target && previousDrawBuffer != GL_BACK) {
         const GLenum buffer = GLenum(previousDrawBuffer);
         glDrawBuffers(1, &buffer);
@@ -501,7 +506,7 @@ struct DirectCaptureSlot {
     EGLSyncKHR fence=EGL_NO_SYNC_KHR,reuse=EGL_NO_SYNC_KHR,nativeReuse=EGL_NO_SYNC_KHR;
     uint64_t timestamp=0;unsigned version=0;
 };
-struct DirectOutputSlot { AHardwareBuffer* buffer=nullptr; EGLImageKHR image=EGL_NO_IMAGE_KHR; GLuint texture=0; bool busy=false,releaseNotified=false,gpuObserved=false,synthetic=false;uint64_t gpuStarted=0; int releaseFence=-1; };
+struct DirectOutputSlot { AHardwareBuffer* buffer=nullptr; EGLImageKHR image=EGL_NO_IMAGE_KHR; GLuint texture=0; bool busy=false,releaseNotified=false,gpuObserved=false,synthetic=false,retiredAcquire=false;uint64_t gpuStarted=0; int releaseFence=-1; };
 struct DirectReleaseContext { std::weak_ptr<DirectFrameGen> pipeline; size_t slot=0; };
 struct DirectCompleteContext { std::weak_ptr<DirectFrameGen> pipeline; int previousSlot=-1; uint64_t deadline=0; bool synthetic=false; };
 struct PreparedOutput { int slot=-1, fence=-1; uint64_t deadline=0; unsigned version=0; bool synthetic=false; uint64_t source=0,logical=0,readyAt=0; };
@@ -604,7 +609,7 @@ public:
     void markReleased(size_t index,int fence){
         std::lock_guard<std::mutex> lock(mutex_);
         if(stopping_.load()||failed_.load()||index>=outputSlots_.size()){if(fence>=0)close(fence);return;}
-        auto& slot=outputSlots_[index];slot.releaseNotified=true;slot.releaseFence=fence;
+        auto& slot=outputSlots_[index];slot.releaseNotified=true;slot.releaseFence=fence;slot.retiredAcquire=false;
         if(fence<0){slot.busy=false;slot.releaseNotified=false;}
         queueCv_.notify_all();
     }
@@ -660,9 +665,12 @@ private:
     std::atomic<unsigned> timelineReanchors_{0};
     uint64_t previousSwapTimestamp_=0;
     std::atomic<uint64_t> outputBackpressure_{0},gpuCompleted_{0},syntheticGpuCompleted_{0};
+    std::atomic<uint64_t> gpuAdmissionLimited_{0},directAhbFrames_{0},stagedAhbFrames_{0};
+    std::atomic<unsigned> syntheticFlightHigh_{0};
+    bool directAhb_=false;
     std::atomic<uint64_t> captureFencePending_{0},captureAgeDrops_{0},captureWaitMax_{0},gpuCompleteMax_{0},retimed_{0},layerBypass_{0};
     std::atomic<unsigned> captureHighWater_{0},outputHighWater_{0},preparedHighWater_{0};
-    uint64_t pairGpuStartedNs_=0,currentPairTimestamp_=0,currentLogical_=0;
+    uint64_t currentPairTimestamp_=0,currentLogical_=0;
     template<class T>static void atomicMax(std::atomic<T>& out,T value){T old=out.load();while(old<value&&!out.compare_exchange_weak(old,value)){} }
 
 
@@ -703,10 +711,10 @@ private:
     bool makeWorkerCurrent(){
         EGLConfig cfg=workerConfig();sharedConfig_=cfg;
         const EGLint contextAttrs[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
-        const char* extensions=eglQueryString(display_,EGL_EXTENSIONS);
-        const EGLint low[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_CONTEXT_PRIORITY_LEVEL_IMG,EGL_CONTEXT_PRIORITY_LOW_IMG,EGL_NONE};
-        if(extensions&&strstr(extensions,"EGL_IMG_context_priority"))workerContext_=eglCreateContext(display_,cfg,parent_,low);
-        if(workerContext_==EGL_NO_CONTEXT)workerContext_=eglCreateContext(display_,cfg,parent_,contextAttrs);
+        // A low-priority context can be starved by the foreground game
+        // during continuous camera motion. Use normal GPU priority while
+        // retaining the separately high-priority native-copy context.
+        workerContext_=eglCreateContext(display_,cfg,parent_,contextAttrs);
         if(workerContext_==EGL_NO_CONTEXT){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","eglCreateContext(shared) failed EGL error=0x%x",eglGetError());return false;}
         const EGLint pbufferAttrs[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
         workerSurface_=eglCreatePbufferSurface(display_,cfg,pbufferAttrs);
@@ -760,6 +768,19 @@ private:
         generator_=std::make_unique<FrameGenState>(workerContext_,width_,height_);
         if(!initializeFrameGen(*generator_)){__android_log_print(ANDROID_LOG_ERROR,"VirtualFrameGenDirect","FrameGenState GLES resources/shaders failed GL error=0x%x",glGetError());return false;}
         if(!generator_->offscreen){glGenTextures(1,&generator_->offscreen);if(!allocateFrameGenTexture(generator_->offscreen,width_,height_))return false;}
+        // Validate the imported AHB render targets before enabling direct
+        // resolve. Keep the original intermediate path as a compatibility
+        // fallback and for the unflipped content diagnostic.
+        directAhb_=true;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,generator_->fbo);
+        for(auto& slot:outputSlots_){
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,slot.texture,0);
+            if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE||glGetError()!=GL_NO_ERROR){
+                directAhb_=false;break;
+            }
+        }
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenDirect","AHB direct resolve=%d; generation GPU priority=normal",directAhb_);
         // Optional asynchronous content diagnostic (32x18 RGBA8; no full-frame
         // readback). Failure disables sampling, never the display backend.
         constexpr const char* diagnostic="#version 300 es\nprecision highp float;uniform sampler2D previousFrame,currentFrame,flowFrame;in vec2 uv;out vec4 color;float dist(vec3 a,vec3 b){return dot(abs(a-b),vec3(.25,.5,.25));}void main(){vec3 a=texture(previousFrame,uv).rgb,b=texture(currentFrame,uv).rgb,g=texture(flowFrame,uv).rgb;color=vec4(dist(a,b),dist(a,g),dist(b,g),1.0);}";
@@ -891,17 +912,36 @@ private:
         for(auto& slot:outputSlots_)if(slot.busy&&slot.releaseNotified&&slot.releaseFence>=0){
             pollfd pfd{slot.releaseFence,POLLIN,0};int result=poll(&pfd,1,0);
             if(result>0&&((pfd.revents&POLLIN)&&!(pfd.revents&POLLERR))){
-                auto signal=fenceSignalNs(slot.releaseFence);observeOutputGpu(size_t(&slot-&outputSlots_[0]),signal?signal:nowNs());
-                close(slot.releaseFence);slot.releaseFence=-1;slot.releaseNotified=false;slot.busy=false;}
+                // Only an abandoned output's acquire fence measures GPU
+                // completion. A compositor release fence measures ownership.
+                if(slot.retiredAcquire){
+                    auto signal=fenceSignalNs(slot.releaseFence);
+                    observeOutputGpu(size_t(&slot-&outputSlots_[0]),signal?signal:nowNs());
+                }
+                close(slot.releaseFence);slot.releaseFence=-1;slot.releaseNotified=false;slot.retiredAcquire=false;slot.busy=false;
+            }else if(result>0&&(pfd.revents&(POLLERR|POLLNVAL))){
+                // A broken fence cannot prove safe reuse. Fail back to native
+                // rather than leaking slots or overwriting an in-use buffer.
+                setFailure("output ownership fence failed");
+            }
         }
     }
     int acquireOutput(bool synthetic){
         pollOutputFences();std::lock_guard<std::mutex> lock(mutex_);
+        if(failed()||stopping_)return -1;
+        if(synthetic){
+            const unsigned unfinished=unsigned(std::count_if(outputSlots_.begin(),outputSlots_.end(),
+                [](const auto& s){return s.busy&&s.synthetic&&!s.gpuObserved;}));
+            if(!frameGenCanSubmitSynthetic(unfinished,frameGenMultiplier())){
+                ++gpuAdmissionLimited_;return -2;
+            }
+            atomicMax(syntheticFlightHigh_,unfinished+1);
+        }
         const auto free=std::count_if(outputSlots_.begin(),outputSlots_.end(),[](const auto& s){return !s.busy;});
         // Reserve the fixed-delay native window and compositor release slack.
         const unsigned reserve=frameGenNativeReserve(playbackDelayNs_.load(),nativeCapturePeriodNs_.load(),displayClock_.period());
         if(free>std::max<unsigned>(2,synthetic?reserve:2))
-            for(size_t i=0;i<outputSlots_.size();++i)if(!outputSlots_[i].busy){outputSlots_[i].busy=true;outputSlots_[i].releaseNotified=false;outputSlots_[i].gpuObserved=false;atomicMax(outputHighWater_,unsigned(outputSlots_.size()-free+1));return int(i);}
+            for(size_t i=0;i<outputSlots_.size();++i)if(!outputSlots_[i].busy){outputSlots_[i].busy=true;outputSlots_[i].releaseNotified=false;outputSlots_[i].gpuObserved=false;outputSlots_[i].synthetic=synthetic;outputSlots_[i].retiredAcquire=false;atomicMax(outputHighWater_,unsigned(outputSlots_.size()-free+1));return int(i);}
         ++outputBackpressure_;return -1;
     }
     static void transactionComplete(void* opaque,ASurfaceTransactionStats* stats){
@@ -929,7 +969,7 @@ private:
         // acquire fence signals; never return an in-flight image to the ring.
         std::lock_guard<std::mutex> lock(mutex_);
         auto& slot=outputSlots_[size_t(frame.slot)];
-        slot.releaseFence=frame.fence;slot.releaseNotified=true;
+        slot.releaseFence=frame.fence;slot.releaseNotified=true;slot.retiredAcquire=true;
         if(frame.fence<0){slot.busy=false;slot.releaseNotified=false;}
     }
     bool enqueueOutput(int slotIndex,uint64_t deadline,bool synthetic,unsigned version,uint64_t source,uint64_t logical,uint64_t gpuStarted){
@@ -947,9 +987,11 @@ private:
         }
         queueCv_.notify_all();return true;
     }
-    bool queuePrepared(int slot,uint64_t deadline,bool generated,unsigned version){
-        if(!copyToOutput(generator_->offscreen,outputSlots_[size_t(slot)].texture)){setFailure("output copy failed");return false;}
-        return enqueueOutput(slot,deadline,generated,version,currentPairTimestamp_,currentLogical_,pairGpuStartedNs_);
+    bool queuePrepared(int slot,uint64_t deadline,bool generated,unsigned version,bool direct,uint64_t started){
+        if(!direct&&!copyToOutput(generator_->offscreen,outputSlots_[size_t(slot)].texture)){setFailure("output copy failed");return false;}
+        if(!enqueueOutput(slot,deadline,generated,version,currentPairTimestamp_,currentLogical_,started))return false;
+        if(direct)++directAhbFrames_;else ++stagedAhbFrames_;
+        return true;
     }
     bool publishPrepared(const PreparedOutput& frame){
         const int slotIndex=frame.slot,acquire=frame.fence;
@@ -991,8 +1033,11 @@ private:
         // A later source pair can use the next free slot while this phase is
         // abandoned before issuing any GPU work.
         const int slot=acquireOutput(generated);
-        if(slot<0){++admissionSkipped_;++droppedOutputRing_;return false;}
-        if(generated)drawFrameGen(*generator_,phase,blending,generator_->offscreen);
+        if(slot<0){++admissionSkipped_;if(slot==-1)++droppedOutputRing_;return false;}
+        const auto started=nowNs();
+        const bool direct=generated&&directAhb_&&!detailedMotionDiagnostics();
+        if(generated)drawFrameGen(*generator_,phase,blending,
+            direct?outputSlots_[size_t(slot)].texture:generator_->offscreen,direct);
         else if(!copyTexture(generator_->frames[generator_->write],generator_->offscreen)){
             setFailure("native endpoint copy failed");return false;
         }
@@ -1002,9 +1047,9 @@ private:
             return false;
         }
         if (generated) generatedCommands_.fetch_add(1);
-        if (!queuePrepared(slot, deadline, generated, pairVersion_)) return false;
+        if (!queuePrepared(slot,deadline,generated,pairVersion_,direct,started)) return false;
 
-        if(generated && generator_->algorithm!=FG_DEBUG) sampleMotion();
+        if(generated&&!direct&&generator_->algorithm!=FG_DEBUG) sampleMotion();
         return true;
     }
     void sampleMotion(){
@@ -1150,7 +1195,6 @@ private:
             if(!stopping_.load()&&!failed_.load())setFailure("capture fence wait failed");
             return;
         }
-        pairGpuStartedNs_=nowNs();
         if (!copyTexture(input.texture, generator_->frames[generator_->write])) {
             setFailure("source frame history copy failed");
             return;
@@ -1235,10 +1279,10 @@ private:
         }
         const auto completion=lastCompletionNs_.load();
         __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenPipeline",
-            "pipeline=%p captureQueueHigh=%u/%zu outputBusyHigh=%u/%zu preparedHigh=%u captureFencePendingPolls=%llu captureAgeDrops=%llu captureWaitMaxMs=%.2f gpuQueueCompletionMaxMs=%.2f playbackDelayMs=%.2f deadlineRetimed=%llu layerNativeBypass=%llu displayClock=%d actualRefreshHz=%.3f detailedDiagnostics=%d outputBackpressurePolls=%llu completionCallbackAgeMs=%.2f timelineReanchors=%u nativeSwapPeriodMs=%.2f gpuCompleted=%llu syntheticGpuCompleted=%llu nativeCopies=%llu nativeInputDrops=%llu admissionSkipped=%llu superseded=%llu targetContentAgeMaxMs=%.2f nativeCopyGpuMaxMs=%.2f",
+            "pipeline=%p captureQueueHigh=%u/%zu outputBusyHigh=%u/%zu preparedHigh=%u captureFencePendingPolls=%llu captureAgeDrops=%llu captureWaitMaxMs=%.2f gpuQueueCompletionMaxMs=%.2f playbackDelayMs=%.2f deadlineRetimed=%llu layerNativeBypass=%llu displayClock=%d actualRefreshHz=%.3f detailedDiagnostics=%d outputBackpressurePolls=%llu completionCallbackAgeMs=%.2f timelineReanchors=%u nativeSwapPeriodMs=%.2f gpuCompleted=%llu syntheticGpuCompleted=%llu nativeCopies=%llu nativeInputDrops=%llu admissionSkipped=%llu superseded=%llu targetContentAgeMaxMs=%.2f nativeCopyGpuMaxMs=%.2f gpuAdmissionLimited=%llu syntheticFlightHigh=%u directAhbFrames=%llu stagedAhbFrames=%llu",
             static_cast<void*>(this),captureHighWater_.exchange(0),captureSlots_.size(),outputHighWater_.exchange(0),outputSlots_.size(),preparedHighWater_.exchange(0),
             (unsigned long long)captureFencePending_.load(),(unsigned long long)captureAgeDrops_.load(),captureWaitMax_.exchange(0)/1e6,gpuCompleteMax_.exchange(0)/1e6,playbackDelayNs_.load()/1e6,
-            (unsigned long long)retimed_.load(),(unsigned long long)layerBypass_.load(),displayClock_.source(),1e9/displayClock_.period(),detailedMotionDiagnostics(),(unsigned long long)outputBackpressure_.load(),completion?(now>completion?(now-completion)/1e6:0.0):-1.0,timelineReanchors_.load(),sourceSwapPeriodNs_.load()/1e6,(unsigned long long)gpuCompleted_.load(),(unsigned long long)syntheticGpuCompleted_.load(),(unsigned long long)nativeCopies_.load(),(unsigned long long)nativeInputDrops_.load(),(unsigned long long)admissionSkipped_.load(),(unsigned long long)superseded_.load(),contentAgeMaxNs_.exchange(0)/1e6,nativeGpuMaxNs_.exchange(0)/1e6);
+            (unsigned long long)retimed_.load(),(unsigned long long)layerBypass_.load(),displayClock_.source(),1e9/displayClock_.period(),detailedMotionDiagnostics(),(unsigned long long)outputBackpressure_.load(),completion?(now>completion?(now-completion)/1e6:0.0):-1.0,timelineReanchors_.load(),sourceSwapPeriodNs_.load()/1e6,(unsigned long long)gpuCompleted_.load(),(unsigned long long)syntheticGpuCompleted_.load(),(unsigned long long)nativeCopies_.load(),(unsigned long long)nativeInputDrops_.load(),(unsigned long long)admissionSkipped_.load(),(unsigned long long)superseded_.load(),contentAgeMaxNs_.exchange(0)/1e6,nativeGpuMaxNs_.exchange(0)/1e6,(unsigned long long)gpuAdmissionLimited_.load(),syntheticFlightHigh_.exchange(0),(unsigned long long)directAhbFrames_.load(),(unsigned long long)stagedAhbFrames_.load());
         lastSourceCount_=source;lastCapturedCount_=captured;lastGeneratedCount_=generated;lastGeneratedSubmittedCount_=generatedSubmitted;lastSubmittedCount_=submitted;lastPresentedCount_=presented;lastMetricNs_=now;
     }
     void teardownWorker(){
@@ -1283,7 +1327,8 @@ private:
         if(window_){ANativeWindow_release(window_);window_=nullptr;}
     }
     void run(){
-        setpriority(PRIO_PROCESS,0,2); // Do not compete with native delivery for CPU time.
+        // Normal CPU priority; native copy and presentation retain their
+        // optional foreground priority. Avoid starving flow submission.
         if(!createLayer()||!makeWorkerCurrent()||!createBuffers()){
             setFailure("SurfaceControl, EGL sharing, native fences, or AHardwareBuffer capability unavailable");
             if(workerContext_!=EGL_NO_CONTEXT&&eglGetCurrentContext()!=workerContext_)eglMakeCurrent(display_,workerSurface_,workerSurface_,workerContext_);

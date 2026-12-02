@@ -84,6 +84,15 @@ int main(){
     // stream; it must not wait for a whole prior synthesis batch fence.
     assert(frameGenPendingCaptures==4&&frameGenRenderLeadNs==0);
     assert(frameGenNativeReserve(160000000,33333333,8333333)==6);
+    // Limit unfinished synthetic work, not completed frames held by the compositor.
+    assert(frameGenSyntheticFlightLimit(2)==6);
+    assert(frameGenSyntheticFlightLimit(4)==6);
+    assert(frameGenSyntheticFlightLimit(8)==14);
+    assert(frameGenSyntheticFlightLimit(16)==15);
+    assert(frameGenCanSubmitSynthetic(5,4));
+    assert(!frameGenCanSubmitSynthetic(6,4));
+    assert(frameGenCanSubmitSynthetic(14,16));
+    assert(!frameGenCanSubmitSynthetic(15,16));
     assert(frameGenCanAdmit(1160000000,1000000000,1050000000,1000000000));
     assert(!frameGenCanAdmit(1000000000,1000000000,1050000000,1000000000));
     assert(!frameGenCanAdmit(1160000000,1000000000,1000000000,1000000000));
