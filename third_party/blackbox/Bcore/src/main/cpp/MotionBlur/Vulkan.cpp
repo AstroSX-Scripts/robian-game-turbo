@@ -98,7 +98,7 @@ struct Chain {
     VkDescriptorPool fgPool = VK_NULL_HANDLE;
     VkDescriptorSet fgSets[8]{};
     bool fgFlowInitialized = false;
-    VkCommandBuffer phases[2][FG_ALGORITHM_COUNT][maxPhases - 1]{};
+    VkCommandBuffer phases[2][FG_ALGORITHM_COUNT][frameGenPhaseCacheSize]{};
     uint32_t preparedCounts[2][FG_ALGORITHM_COUNT]{};
     int previousAlgorithm=-1;
     bool temporalValid=false;
@@ -372,13 +372,13 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,int algorithm,bool
         }
         auto history=s.fgFrames[s.write].handle;
         barrier(s,cmd,history,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-        blit.dstOffsets[1]={int32_t(s.fgExtent.width),int32_t(s.fgExtent.height),1};
-        a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,history,VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_LINEAR);
+        blit.dstOffsets[1]=blit.srcOffsets[1];
+        a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,history,VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_NEAREST);
         barrier(s,cmd,history,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
     }
     if (estimateMotion) {
         a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.estimateFlow);
-        for (unsigned stage=0;stage<(algorithm>=FG_CAMERA?3u:2u);++stage) {
+        for (unsigned stage=0;stage<3u;++stage) {
             const bool fine=stage==1,global=stage==2;
             const Image forward=global?s.fgGlobalForward:(fine?s.fgForward:s.fgCoarseForward);
             const Image backward=global?s.fgGlobalBackward:(fine?s.fgBackward:s.fgCoarseBackward);
@@ -439,16 +439,17 @@ bool prepareFrameGeneration(Chain& s) {
     if (!originalAcquire || s.images.size() < 2 ||
         !pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate) ||
         !pipeline(s, frameGenFlowShader, sizeof(frameGenFlowShader), s.estimateFlow)) return false;
-    // Dedicated half-resolution history keeps FG independent of blur quality.
+    // Full-resolution FG endpoints preserve object edges independently of blur.
+    // Motion vectors still use the half-resolution coordinate system.
     s.fgExtent={(s.extent.width+1)/2,(s.extent.height+1)/2};
     for(auto& frame:s.fgFrames)
-        if(!allocate(s,frame,s.fgExtent.width,s.fgExtent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false;
+        if(!allocate(s,frame,s.extent.width,s.extent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false;
     const auto usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT;
     const uint32_t w=(s.fgExtent.width+3)/4,h=(s.fgExtent.height+3)/4;
     const uint32_t cw=(s.fgExtent.width+31)/32,ch=(s.fgExtent.height+31)/32;
     if(!allocate(s,s.fgForward,w,h,usage)||!allocate(s,s.fgBackward,w,h,usage)||
        !allocate(s,s.fgCoarseForward,cw,ch,usage)||!allocate(s,s.fgCoarseBackward,cw,ch,usage)||
-       !allocate(s,s.fgGlobalForward,1,1,usage)||!allocate(s,s.fgGlobalBackward,1,1,usage))return false;
+       !allocate(s,s.fgGlobalForward,2,1,usage)||!allocate(s,s.fgGlobalBackward,2,1,usage))return false;
     VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,40},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,24}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets=8;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
@@ -464,8 +465,8 @@ bool prepareFrameGeneration(Chain& s) {
         const Image writeB=global?s.fgGlobalBackward:(coarse?s.fgCoarseBackward:s.fgBackward);
         const Image readF=coarse||resolve?s.fgForward:s.fgCoarseForward;
         const Image readB=coarse||resolve?s.fgBackward:s.fgCoarseBackward;
-        const Image currentImage=resolve&&s.options.scale==1?s.frames[current]:s.fgFrames[current];
-        const Image previousImage=resolve&&s.options.scale==1?s.frames[1-current]:s.fgFrames[1-current];
+        const Image currentImage=s.fgFrames[current];
+        const Image previousImage=s.fgFrames[1-current];
         Image images[]={previousImage,currentImage,writeF,readF,s.output,readB,writeB,s.fgGlobalForward};
         VkDescriptorImageInfo infos[8]{};VkWriteDescriptorSet writes[8]{};
         for(unsigned i=0;i<8;++i){
@@ -514,10 +515,6 @@ bool prepareFrameGeneration(Chain& s) {
     return true;
 }
 
-uint32_t phaseNumber(uint32_t ordinal, uint32_t count) {
-    return (ordinal * maxPhases + (count + 1) / 2) / (count + 1);
-}
-
 // Build the commands for every possible acquisition count before acquiring any
 // WSI image. A partial batch still interpolates evenly between the two endpoints.
 bool preparePhases(Chain& s, int algorithm, uint32_t requested) {
@@ -525,8 +522,7 @@ bool preparePhases(Chain& s, int algorithm, uint32_t requested) {
     auto& prepared = s.preparedCounts[s.write][algorithm];
     for (uint32_t count = prepared + 1; count <= requested; ++count) {
         for (uint32_t index = 1; index <= count; ++index) {
-            const uint32_t phase = phaseNumber(index, count);
-            auto& cmd = s.phases[s.write][algorithm][phase - 1];
+            auto& cmd = s.phases[s.write][algorithm][frameGenPhaseIndex(index, count)];
             if (cmd) continue;
             if (!beginReusable(s, cmd)) return false;
             barrier(s, cmd, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
@@ -534,7 +530,7 @@ bool preparePhases(Chain& s, int algorithm, uint32_t requested) {
             api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.interpolate);
             api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1,
                                       &s.fgSets[s.write + 4], 0, nullptr);
-            const float constants[] = {float(s.extent.width), float(s.extent.height), float(phase) / maxPhases,
+            const float constants[] = {float(s.extent.width), float(s.extent.height), frameGenPhase(index, count),
                 float(algorithm), float(s.extent.width) / s.fgExtent.width,
                 float(s.extent.height) / s.fgExtent.height};
             api.CmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
@@ -808,8 +804,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     std::array<VkSemaphore, maxPhases> signals{slot.ready};
     std::array<VkCommandBuffer, 2 * maxPhases - 1> commands{slot.command};
     for (uint32_t i = 0; i < count; ++i) {
-        const uint32_t phase = phaseNumber(i + 1, count);
-        commands[2 * i + 1] = s->phases[s->write][algorithm][phase - 1];
+        commands[2 * i + 1] = s->phases[s->write][algorithm][frameGenPhaseIndex(i + 1, count)];
         commands[2 * i + 2] = s->copyToPresent[extras[i]];
         signals[i + 1] = s->slots[extras[i]].ready;
     }

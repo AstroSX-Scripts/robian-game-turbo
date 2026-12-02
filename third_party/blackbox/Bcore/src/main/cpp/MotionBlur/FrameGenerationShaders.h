@@ -42,6 +42,83 @@ vec4 globalMotion(sampler2D field) {
     return vec4((round(best*2.0)+128.0)/255.0,clamp(bestScore/25.0,0.0,1.0),0.0);
 }
 
+// Detect a translated, isolated foreground on a stable flat background.
+// This is a conservative extra motion hypothesis, not a general segmentation
+// model. Reject clipped objects, changing silhouettes and unrelated scenes.
+bool foreground(sampler2D image,vec2 p,vec3 bg){
+    return difference(textureLod(image,p,0.0).rgb,bg)>0.075;
+}
+bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi){
+    lo=vec2(1);hi=vec2(0);int hits=0;
+    const float grid=64.0;
+    for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+        vec2 p=(vec2(x,y)+0.5)/grid;
+        if(foreground(image,p,bg)){lo=min(lo,p);hi=max(hi,p);++hits;}
+    }
+    vec2 size=hi-lo;
+    if(hits<9||any(lessThan(size,vec2(2.0/grid)))||
+       any(lessThan(lo,vec2(1.5/grid)))||any(greaterThan(hi,vec2(1.0-1.5/grid))))return false;
+    // The centre lines must actually cross the foreground. Refine the four
+    // edges to subpixel precision rather than quantizing motion to the grid.
+    vec2 center=(lo+hi)*0.5;
+    if(!foreground(image,center,bg))return false;
+    vec2 refinedLo=lo,refinedHi=hi;
+    for(int axis=0;axis<2;++axis){
+        vec2 p=center;p[axis]=lo[axis];
+        if(!foreground(image,p,bg))return false;
+        float outside=lo[axis]-1.0/grid,inner=lo[axis];
+        p[axis]=outside;if(foreground(image,p,bg))return false;
+        for(int k=0;k<10;++k){
+            p[axis]=(outside+inner)*0.5;
+            if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
+        }
+        refinedLo[axis]=(outside+inner)*0.5;
+        p=center;p[axis]=hi[axis];
+        if(!foreground(image,p,bg))return false;
+        outside=hi[axis]+1.0/grid;inner=hi[axis];
+        p[axis]=outside;if(foreground(image,p,bg))return false;
+        for(int k=0;k<10;++k){
+            p[axis]=(outside+inner)*0.5;
+            if(foreground(image,p,bg))inner=p[axis];else outside=p[axis];
+        }
+        refinedHi[axis]=(outside+inner)*0.5;
+    }
+    lo=refinedLo;hi=refinedHi;
+    return true;
+}
+vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
+    vec3 bg=textureLod(a,vec2(0.01),0.0).rgb;
+    // Fast rejection for ordinary textured backgrounds.
+    for(int i=0;i<8;++i){
+        vec2 p=i<4?vec2(i%2,i/2)*0.98+0.01:
+            (i<6?vec2(0.5,float(i-4)*0.98+0.01):vec2(float(i-6)*0.98+0.01,0.5));
+        if(difference(textureLod(a,p,0.0).rgb,bg)>0.02||
+           difference(textureLod(b,p,0.0).rgb,bg)>0.02)return vec4(0);
+    }
+    vec2 alo,ahi,blo,bhi;
+    if(!isolatedBounds(a,bg,alo,ahi)||!isolatedBounds(b,bg,blo,bhi))return vec4(0);
+    vec2 size=ahi-alo;
+    if(any(greaterThan(abs(size-(bhi-blo))*extent,max(vec2(1.5),size*extent*0.035))))return vec4(0);
+    vec2 d=(blo+bhi-alo-ahi)*0.5;
+    if(length(d*extent)<0.25)return vec4(0);
+    // Verify translated content, including the boundary and background. A
+    // moving or rotating object whose shape changes must use local flow.
+    float err=0.0;int mismatches=0;int visible=0;
+    for(int y=0;y<13;++y)for(int x=0;x<13;++x){
+        vec2 p=alo+size*(vec2(x,y)/12.0*1.2-0.1);
+        if(!inside(p)||!inside(p+d))return vec4(0);
+        vec3 ca=textureLod(a,p,0.0).rgb,cb=textureLod(b,p+d,0.0).rgb;
+        float e=difference(ca,cb);err+=e;
+        if(e>0.12)++mismatches;
+        if(difference(ca,bg)>0.075)++visible;
+    }
+    if(visible<9||err/169.0>0.025||mismatches>8)return vec4(0);
+    // Two 16-bit signed offsets in RGBA8, in eighths of a motion pixel.
+    // All-zero is invalid, and valid vectors retain subpixel precision.
+    vec2 code=clamp(round(d*extent*8.0)+32768.0,vec2(1),vec2(65535));
+    return vec4(floor(code/256.0),mod(code,256.0))/255.0;
+}
+
 const vec2 taps[9]=vec2[](vec2(0),vec2(-1,0),vec2(1,0),vec2(0,-1),vec2(0,1),
                         vec2(-1,-1),vec2(1,-1),vec2(-1,1),vec2(1,1));
 float patchCost(sampler2D target,vec2 p,vec2 offset,vec2 invExtent,float radius,vec3 refs[9]) {
@@ -138,7 +215,12 @@ vec4 midpoint(sampler2D a,sampler2D b,sampler2D seed,vec2 p,vec2 extent,bool fin
 
 
 void main() {
-    if(fgFine==2){color=globalMotion(coarseSeed);return;}
+    if(fgFine==2){
+        if(gl_FragCoord.x<1.0)color=globalMotion(coarseSeed);
+        else if(fgReverse==0)color=isolatedMotion(previousFrame,currentFrame,fgExtent);
+        else color=isolatedMotion(currentFrame,previousFrame,fgExtent);
+        return;
+    }
     if(fgMode==3){
         if(fgReverse==0)color=midpoint(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0);
         else color=midpoint(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0);
@@ -162,6 +244,23 @@ bool inside(vec2 p) { return all(greaterThanEqual(p,vec2(0))) && all(lessThanEqu
 vec2 decode(vec4 v) { return (v.xy*255.0-128.0)*0.5; }
 vec4 sampleOld(vec2 p) { return textureLod(previousFrame,p,0.0); }
 vec4 sampleNew(vec2 p) { return textureLod(currentFrame,p,0.0); }
+
+// Resolve a verified rigid foreground translation in the destination
+// coordinate system. Sample both aligned endpoints, never their old positions.
+bool isolatedResolve(vec2 uv,float t,vec2 extent,out vec4 result){
+    vec4 packed=texelFetch(globalFlow,ivec2(1,0),0);
+    vec4 bytes=round(packed*255.0);
+    vec2 code=bytes.xy*256.0+bytes.zw;
+    if(any(lessThan(code,vec2(1))))return false;
+    vec2 d=(code-32768.0)/8.0/extent;
+    vec2 a=uv-t*d,b=uv+(1.0-t)*d;
+    vec4 bg=sampleOld(vec2(0.01));
+    vec4 ca=inside(a)?sampleOld(a):bg,cb=inside(b)?sampleNew(b):bg;
+    // Only aligned samples may be blended. If their colours disagree, use
+    // one endpoint rather than create two translucent silhouettes.
+    result=difference(ca.rgb,cb.rgb)>0.12?(t<0.5?ca:cb):mix(ca,cb,t);
+    return true;
+}
 
 // Evaluate a single coherent displacement for both endpoints. Independent
 // endpoint warps can bend geometry when the two block matches disagree.
@@ -203,7 +302,7 @@ vec4 predict(vec2 uv,float t,vec2 extent) {
 }
 vec4 midpointResolve(vec2 uv,float t,vec2 extent){
     vec4 a0=textureLod(previousFrame,uv,0.0),b0=textureLod(currentFrame,uv,0.0);
-    vec4 fallback=mix(a0,b0,t);
+    vec4 fallback=t<0.5?a0:b0;
     vec2 center=uv;
     vec4 f=textureLod(forwardFlow,center,0.0),b=textureLod(backwardFlow,center,0.0);
     vec2 v=(decode(f)-decode(b))*0.5;
@@ -215,7 +314,7 @@ vec4 midpointResolve(vec2 uv,float t,vec2 extent){
     if(!inside(a)||!inside(c))return fallback;
     float q=sqrt(max(0.0,f.z*b.z))*(1.0-smoothstep(2.0,8.0,length(decode(f)+decode(b))))*
         (1.0-smoothstep(0.025,0.14,difference(sampleOld(a).rgb,sampleNew(c).rgb)));
-    return mix(fallback,mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,c,0.0),t),smoothstep(0.10,0.40,q));
+    return q>=0.18?mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,c,0.0),t):fallback;
 }
 
  // Image-only animation approximation. Fit a local affine displacement from
@@ -297,12 +396,14 @@ vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
 }
 
 vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
+    vec4 isolated;
+    if(mode>=1&&mode<=4&&isolatedResolve(uv,t,extent,isolated))return isolated;
     if(mode>=6)return specialized(uv,t,extent,mode);
     if(mode==5)return predict(uv,t,extent);
     if(mode==3)return midpointResolve(uv,t,extent);
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
-    vec4 fallback=mix(oldColor,newColor,t);
+    vec4 fallback=t<0.5?oldColor:newColor;
     vec4 f=textureLod(forwardFlow,uv,0.0),b=textureLod(backwardFlow,uv,0.0);
     if(difference(sampleOld(uv).rgb,sampleNew(uv).rgb)<0.008 &&
        max(length(decode(f)),length(decode(b)))<1.0) return newColor;
@@ -338,11 +439,10 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
             if(q>=0.42)break;
         }
     }
-    if(q<0.12) return fallback;
+    if(q<0.18) return fallback;
     vec2 a=first?a1:a2,bpos=first?b1:b2;
     vec4 warped=mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,bpos,0.0),t);
-    // Avoid an abrupt per-pixel switch between warped and real regions.
-    return mix(fallback,warped,smoothstep(0.12,0.42,q));
+    return warped;
 }
 
 void main(){color=synthesize(uv,fgPhase,fgExtent,fgMode);}

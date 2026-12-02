@@ -21,6 +21,17 @@ inline uint64_t frameGenOutputStep(uint64_t sourcePeriod, unsigned outputCount, 
 // A complete batch plus the previously displayed image and release-fence slack.
 inline constexpr unsigned frameGenDirectOutputSlots = 12;
 
+// A batch with N extra images uses the exact fractions i/(N+1).
+// Cache each pair (N,i) independently; partial WSI acquisition must not
+// quantize movement to a different temporal grid.
+inline constexpr unsigned frameGenPhaseCacheSize = 120;
+inline constexpr unsigned frameGenPhaseIndex(unsigned ordinal, unsigned count) {
+    return count * (count - 1) / 2 + ordinal - 1;
+}
+inline constexpr float frameGenPhase(unsigned ordinal, unsigned count) {
+    return float(ordinal) / float(count + 1);
+}
+
 class FrameGenerationTiming {
 public:
     explicit FrameGenerationTiming(uint64_t displayPeriodNs) : displayPeriodNs_(displayPeriodNs) {}

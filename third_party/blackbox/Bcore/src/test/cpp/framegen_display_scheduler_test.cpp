@@ -31,6 +31,18 @@ int main(){
  x8.submitted(p8.first+7*r);
  auto n8=x8.planInterpolation(now+slow,8);
  assert(n8.first==p8.first+8*r);
+ // Five acquired spare images at 15 FPS must use exact sixths, not
+ // rounded sixteenths. Verify every possible cached phase is unique.
+ bool used[virtual_blur::frameGenPhaseCacheSize]{};
+ for(unsigned count=1;count<=15;++count){
+     for(unsigned i=1;i<=count;++i){
+         auto index=virtual_blur::frameGenPhaseIndex(i,count);
+         assert(index<virtual_blur::frameGenPhaseCacheSize && !used[index]);
+         used[index]=true;
+         assert(std::abs(virtual_blur::frameGenPhase(i,count)-double(i)/(count+1))<1e-7);
+     }
+ }
+ for(bool v:used)assert(v);
  FrameGenerationTiming unknown(0);unknown.beginPair(source);
  assert(unknown.planInterpolation(now,2).step>0);
 }

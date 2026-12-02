@@ -14,6 +14,23 @@ vec2 decode(vec4 v) { return (v.xy*255.0-128.0)*0.5; }
 vec4 sampleOld(vec2 p) { return textureLod(previousFrame,p,0.0); }
 vec4 sampleNew(vec2 p) { return textureLod(currentFrame,p,0.0); }
 
+// Resolve a verified rigid foreground translation in the destination
+// coordinate system. Sample both aligned endpoints, never their old positions.
+bool isolatedResolve(vec2 uv,float t,vec2 extent,out vec4 result){
+    vec4 packed=texelFetch(globalFlow,ivec2(1,0),0);
+    vec4 bytes=round(packed*255.0);
+    vec2 code=bytes.xy*256.0+bytes.zw;
+    if(any(lessThan(code,vec2(1))))return false;
+    vec2 d=(code-32768.0)/8.0/extent;
+    vec2 a=uv-t*d,b=uv+(1.0-t)*d;
+    vec4 bg=sampleOld(vec2(0.01));
+    vec4 ca=inside(a)?sampleOld(a):bg,cb=inside(b)?sampleNew(b):bg;
+    // Only aligned samples may be blended. If their colours disagree, use
+    // one endpoint rather than create two translucent silhouettes.
+    result=difference(ca.rgb,cb.rgb)>0.12?(t<0.5?ca:cb):mix(ca,cb,t);
+    return true;
+}
+
 // Evaluate a single coherent displacement for both endpoints. Independent
 // endpoint warps can bend geometry when the two block matches disagree.
 float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2 b) {
@@ -54,7 +71,7 @@ vec4 predict(vec2 uv,float t,vec2 extent) {
 }
 vec4 midpointResolve(vec2 uv,float t,vec2 extent){
     vec4 a0=textureLod(previousFrame,uv,0.0),b0=textureLod(currentFrame,uv,0.0);
-    vec4 fallback=mix(a0,b0,t);
+    vec4 fallback=t<0.5?a0:b0;
     vec2 center=uv;
     vec4 f=textureLod(forwardFlow,center,0.0),b=textureLod(backwardFlow,center,0.0);
     vec2 v=(decode(f)-decode(b))*0.5;
@@ -66,7 +83,7 @@ vec4 midpointResolve(vec2 uv,float t,vec2 extent){
     if(!inside(a)||!inside(c))return fallback;
     float q=sqrt(max(0.0,f.z*b.z))*(1.0-smoothstep(2.0,8.0,length(decode(f)+decode(b))))*
         (1.0-smoothstep(0.025,0.14,difference(sampleOld(a).rgb,sampleNew(c).rgb)));
-    return mix(fallback,mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,c,0.0),t),smoothstep(0.10,0.40,q));
+    return q>=0.18?mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,c,0.0),t):fallback;
 }
 
  // Image-only animation approximation. Fit a local affine displacement from
@@ -148,12 +165,14 @@ vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
 }
 
 vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
+    vec4 isolated;
+    if(mode>=1&&mode<=4&&isolatedResolve(uv,t,extent,isolated))return isolated;
     if(mode>=6)return specialized(uv,t,extent,mode);
     if(mode==5)return predict(uv,t,extent);
     if(mode==3)return midpointResolve(uv,t,extent);
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
-    vec4 fallback=mix(oldColor,newColor,t);
+    vec4 fallback=t<0.5?oldColor:newColor;
     vec4 f=textureLod(forwardFlow,uv,0.0),b=textureLod(backwardFlow,uv,0.0);
     if(difference(sampleOld(uv).rgb,sampleNew(uv).rgb)<0.008 &&
        max(length(decode(f)),length(decode(b)))<1.0) return newColor;
@@ -189,11 +208,10 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
             if(q>=0.42)break;
         }
     }
-    if(q<0.12) return fallback;
+    if(q<0.18) return fallback;
     vec2 a=first?a1:a2,bpos=first?b1:b2;
     vec4 warped=mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,bpos,0.0),t);
-    // Avoid an abrupt per-pixel switch between warped and real regions.
-    return mix(fallback,warped,smoothstep(0.12,0.42,q));
+    return warped;
 }
 
 void main() {

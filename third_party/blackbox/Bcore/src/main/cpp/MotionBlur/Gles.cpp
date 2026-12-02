@@ -242,7 +242,7 @@ bool initializeFrameGen(FrameGenState& s){
     for(auto frame:s.frames)if(!allocateFrameGenTexture(frame,s.width,s.height))return false;
     for(auto image:s.flow)if(!allocateFrameGenTexture(image,s.flowWidth,s.flowHeight))return false;
     for(auto image:s.coarse)if(!allocateFrameGenTexture(image,(s.width+63)/64,(s.height+63)/64))return false;
-    for(auto image:s.global)if(!allocateFrameGenTexture(image,1,1))return false;
+    for(auto image:s.global)if(!allocateFrameGenTexture(image,2,1))return false;
     return true;
 }
 void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
@@ -254,9 +254,9 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         glUniform1i(glGetUniformLocation(s.programs[1],"fgMode"),s.algorithm);
         glUniform1i(glGetUniformLocation(s.programs[1],"fgTemporalValid"),s.temporalValid?1:0);
         glUniform2f(glGetUniformLocation(s.programs[1],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
-        for(int stage=0;stage<(s.algorithm>=FG_CAMERA?3:2);++stage){
+        for(int stage=0;stage<3;++stage){
             glUniform1i(glGetUniformLocation(s.programs[1],"fgFine"),stage);
-            glViewport(0,0,stage==2?1:(stage?s.flowWidth:(s.width+63)/64),stage==2?1:(stage?s.flowHeight:(s.height+63)/64));
+            glViewport(0,0,stage==2?2:(stage?s.flowWidth:(s.width+63)/64),stage==2?1:(stage?s.flowHeight:(s.height+63)/64));
             for(int i=0;i<2;++i){
                 glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,stage?s.coarse[i]:s.flow[i]);glBindSampler(2,0);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);

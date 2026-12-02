@@ -123,3 +123,18 @@ hard jumps but may introduce ghosting and is not true motion reconstruction.
 The implementation still uses two real endpoints, not recursive interpolation.
 Vulkan still uses the game's presentation queue. Check actual displayed timing
 and motion on hardware before claiming 120 FPS output.
+
+## Sharp interpolation and isolated translation
+
+The standard and midpoint modes no longer cross-fade unwarped endpoints or
+mix a warped result with an unwarped silhouette. Low-confidence regions keep a
+real endpoint. A new conservative rigid-translation hypothesis is computed once
+per real pair: detect a stable flat background, refine the isolated foreground's
+bounds, and validate its translated appearance. Accepted translations use
+subpixel inverse warping of both aligned endpoints. Reject clipped objects,
+changing shapes and textured backgrounds; those still use the local flow path.
+This is not a general dense optical-flow replacement or recursive interpolation.
+Vulkan now retains full-resolution FG endpoints independent of motion blur.
+Its pre-recorded phases use exact fractions for the number of acquired images.
+The game's WSI capacity still limits how many frames can be presented: five
+spares at 15 FPS yield six outputs (90 FPS), not eight (120 FPS).
