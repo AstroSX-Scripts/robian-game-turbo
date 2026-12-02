@@ -60,7 +60,15 @@ float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2
     float residual=length(decode(f)-displacement)+length(decode(r)+displacement);
     float tolerance=min(6.0,2.5+0.08*length(displacement));
     float agreement=1.0-smoothstep(tolerance,tolerance*2.5,residual);
+    float confidence=sqrt(max(0.0,f.z*r.z));
+    float matching=1.0-smoothstep(0.045,0.17,max(f.w,r.w));
+    // A zero multiplicative factor already proves zero final weight. Keep
+    // accepted candidates' full symmetric patch validation unchanged.
+    if(agreement==0.0||confidence==0.0||matching==0.0)return 0.0;
     float error=difference(sampleOld(a).rgb,sampleNew(b).rgb);
+    // Patch error is combined with max(centerError,...). A rejected center
+    // cannot become valid after the remaining eighteen texture samples.
+    if(error>=0.14)return 0.0;
     vec2 px=1.0/extent;
     // Symmetric edge support rejects a repetitive-texture match that agrees
     // at the center but crosses an occluder or a different moving surface.
@@ -72,8 +80,6 @@ float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2
     }
     error=max(centerError,patchError/9.0);
     float photometric=1.0-smoothstep(0.025,0.14,error);
-    float confidence=sqrt(max(0.0,f.z*r.z));
-    float matching=1.0-smoothstep(0.045,0.17,max(f.w,r.w));
     return agreement*photometric*matching*confidence;
 }
 // Experimental extrapolation from two observed frames. Never use a future

@@ -54,8 +54,17 @@ float patchCost(sampler2D target,vec2 p,vec2 offset,vec2 invExtent,float radius,
 void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius,
               vec3 refs[9],inout vec2 best,inout float cost,inout float score) {
     candidate=clamp(candidate,vec2(-63),vec2(63));
-    float error=patchCost(target,p,candidate,invExtent,radius,refs);
-    float rank=error+0.00008*length(candidate);
+    // Each difference is nonnegative. Once a partial sum cannot beat the
+    // current score, remaining samples cannot make this candidate win.
+    if(!inside(p+candidate*invExtent))return;
+    float penalty=0.00008*length(candidate),sum=0.0;
+    for(int i=0;i<9;++i){
+        vec2 at=clamp(p+(taps[i]*radius+candidate)*invExtent,0.5*invExtent,1.0-0.5*invExtent);
+        sum+=difference(refs[i],textureLod(target,at,0.0).rgb);
+        if(sum/9.0+penalty>=score)return;
+    }
+    float error=sum/9.0;
+    float rank=error+penalty;
     if(rank<score) { best=candidate;cost=error;score=rank; }
 }
 vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal,float transportSign) {

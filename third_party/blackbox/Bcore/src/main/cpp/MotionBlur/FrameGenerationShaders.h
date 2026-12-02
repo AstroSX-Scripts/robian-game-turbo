@@ -56,8 +56,17 @@ float patchCost(sampler2D target,vec2 p,vec2 offset,vec2 invExtent,float radius,
 void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius,
               vec3 refs[9],inout vec2 best,inout float cost,inout float score) {
     candidate=clamp(candidate,vec2(-63),vec2(63));
-    float error=patchCost(target,p,candidate,invExtent,radius,refs);
-    float rank=error+0.00008*length(candidate);
+    // Each difference is nonnegative. Once a partial sum cannot beat the
+    // current score, remaining samples cannot make this candidate win.
+    if(!inside(p+candidate*invExtent))return;
+    float penalty=0.00008*length(candidate),sum=0.0;
+    for(int i=0;i<9;++i){
+        vec2 at=clamp(p+(taps[i]*radius+candidate)*invExtent,0.5*invExtent,1.0-0.5*invExtent);
+        sum+=difference(refs[i],textureLod(target,at,0.0).rgb);
+        if(sum/9.0+penalty>=score)return;
+    }
+    float error=sum/9.0;
+    float rank=error+penalty;
     if(rank<score) { best=candidate;cost=error;score=rank; }
 }
 vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal,float transportSign) {
@@ -223,7 +232,15 @@ float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2
     float residual=length(decode(f)-displacement)+length(decode(r)+displacement);
     float tolerance=min(6.0,2.5+0.08*length(displacement));
     float agreement=1.0-smoothstep(tolerance,tolerance*2.5,residual);
+    float confidence=sqrt(max(0.0,f.z*r.z));
+    float matching=1.0-smoothstep(0.045,0.17,max(f.w,r.w));
+    // A zero multiplicative factor already proves zero final weight. Keep
+    // accepted candidates' full symmetric patch validation unchanged.
+    if(agreement==0.0||confidence==0.0||matching==0.0)return 0.0;
     float error=difference(sampleOld(a).rgb,sampleNew(b).rgb);
+    // Patch error is combined with max(centerError,...). A rejected center
+    // cannot become valid after the remaining eighteen texture samples.
+    if(error>=0.14)return 0.0;
     vec2 px=1.0/extent;
     // Symmetric edge support rejects a repetitive-texture match that agrees
     // at the center but crosses an occluder or a different moving surface.
@@ -235,8 +252,6 @@ float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2
     }
     error=max(centerError,patchError/9.0);
     float photometric=1.0-smoothstep(0.025,0.14,error);
-    float confidence=sqrt(max(0.0,f.z*r.z));
-    float matching=1.0-smoothstep(0.045,0.17,max(f.w,r.w));
     return agreement*photometric*matching*confidence;
 }
 // Experimental extrapolation from two observed frames. Never use a future

@@ -93,13 +93,13 @@ def texture(unit, data):
     gl("TexImage2D", None, U, I, I, I, I, I, U, U, P)(
         0x0DE1, 0, 0x8058, data.shape[1], data.shape[0], 0, 0x1908, 0x1401, data.ctypes.data)
 
-def render(p, width, height, phase=0, temporal=0, fine=2, reverse=0):
+def render(p, width, height, phase=0, temporal=0, fine=2, reverse=0, mode=1):
     gl("UseProgram", None, U)(p)
     location = gl("GetUniformLocation", I, U, C.c_char_p)
     ui = gl("Uniform1i", None, I, I)
     for key, unit in ((b"previousFrame", 0), (b"currentFrame", 1), (b"coarseSeed", 2),
                       (b"forwardFlow", 2), (b"backwardFlow", 3), (b"globalFlow", 4),
-                      (b"fgFine", fine), (b"fgMode", 1), (b"fgReverse", reverse),
+                      (b"fgFine", fine), (b"fgMode", mode), (b"fgReverse", reverse),
                       (b"previousIsolated", 4), (b"fgTemporalValid", temporal)):
         ui(location(p, key), unit)
     gl("Uniform2f", None, I, F, F)(location(p, b"fgExtent"), 128, 64)
@@ -313,3 +313,43 @@ texture(0,textured);texture(1,shifted);texture(2,seed)
 recovered=render(seed_only,16,8,temporal=1,fine=0,reverse=1)
 assert tuple(recovered[4,5,:2])==(80,128) and recovered[4,5,2]>200,recovered[4,5]
 print('PASS reverse temporal transport after a fresh estimation failure')
+
+# Compare pruning to the frozen exhaustive implementation. Source fields and
+# images include valid rotation, occlusion, zero confidence and poor matches.
+reference = Path(__file__).with_name("framegen_reference.glsl").read_text()
+def function_span(text, signature):
+    start = text.index(signature)
+    cursor = text.index("{", start) + 1
+    depth = 1
+    while depth:
+        depth += (text[cursor] == "{") - (text[cursor] == "}")
+        cursor += 1
+    return start, cursor
+
+def reference_program(source, signature):
+    start, end = function_span(source, signature)
+    rs, re = function_span(reference, signature)
+    return program(source[:start] + reference[rs:re] + source[end:])
+
+exhaustive_flow = reference_program(sources[0], "void consider(")
+exhaustive_resolve = reference_program(sources[1], "float evaluate(")
+texture(0, a); texture(1, b)
+seed = np.full((8,16,4), (134,126,255,0), np.uint8)
+seed[::2,::2] = (128,128,0,255)
+texture(2, seed)
+for mode in (1,2,4):
+    for fine in (0,1):
+        for reverse in (0,1):
+            for temporal in (0,1):
+                current = render(motion,32,16,mode=mode,fine=fine,reverse=reverse,temporal=temporal)
+                expected = render(exhaustive_flow,32,16,mode=mode,fine=fine,reverse=reverse,temporal=temporal)
+                assert np.array_equal(current,expected), (mode,fine,reverse,temporal,"pruning changed flow")
+f[::4,::4,2]=0
+back[1::4,1::4,3]=255
+texture(2,f); texture(3,back);texture(4,np.zeros((1,4,4),np.uint8))
+for mode in (1,2,4):
+    for phase in range(1,16):
+        current=render(resolve,256,128,phase/16,mode=mode)
+        expected=render(exhaustive_resolve,256,128,phase/16,mode=mode)
+        assert np.abs(current.astype(int)-expected.astype(int)).max()<=1,(mode,phase,"pruning changed resolve")
+print("PASS exhaustive-reference equivalence: flow modes/history/directions and all 15 rotating/occluded resolve phases")
