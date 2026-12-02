@@ -176,3 +176,17 @@ ordinary motion interpolation. A previously working compact resolve is tried
 if the advanced resolve fails. Named program messages and driver link logs
 identify the failing stage. The global pass clears isolated metadata before
 each pair, including when the optional program is unavailable.
+
+## Temporal edge recovery
+
+The isolated-motion pass retains its previous validated displacement in
+ping-pong metadata textures. For a stable flat-background scene, a newly
+visible object near the predicted entry edge or a disappearing object near
+the exit edge can use the preceding measured velocity. An opposite-edge
+reappearance is accepted only if the orthogonal bounds, foreground color,
+and travel distance are consistent. The resolve independently shifts the
+visible endpoint pieces rather than moving a ghost across the screen.
+No third image is buffered and no additional source-frame latency is added.
+The heuristic deliberately rejects ambiguous or unrelated scenes and cannot
+recover a new object's exact motion without valid history. It remains optional
+on both graphics APIs.

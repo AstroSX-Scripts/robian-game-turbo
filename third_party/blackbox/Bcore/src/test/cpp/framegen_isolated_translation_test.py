@@ -93,13 +93,14 @@ def texture(unit, data):
     gl("TexImage2D", None, U, I, I, I, I, I, U, U, P)(
         0x0DE1, 0, 0x8058, data.shape[1], data.shape[0], 0, 0x1908, 0x1401, data.ctypes.data)
 
-def render(p, width, height, phase=0):
+def render(p, width, height, phase=0, temporal=0):
     gl("UseProgram", None, U)(p)
     location = gl("GetUniformLocation", I, U, C.c_char_p)
     ui = gl("Uniform1i", None, I, I)
     for key, unit in ((b"previousFrame", 0), (b"currentFrame", 1), (b"coarseSeed", 2),
                       (b"forwardFlow", 2), (b"backwardFlow", 3), (b"globalFlow", 4),
-                      (b"fgFine", 2), (b"fgMode", 1), (b"fgReverse", 0)):
+                      (b"fgFine", 2), (b"fgMode", 1), (b"fgReverse", 0),
+                      (b"previousIsolated", 4), (b"fgTemporalValid", temporal)):
         ui(location(p, key), unit)
     gl("Uniform2f", None, I, F, F)(location(p, b"fgExtent"), 128, 64)
     gl("Uniform1f", None, I, F)(location(p, b"fgPhase"), phase)
@@ -159,3 +160,20 @@ texture(1, frame(240, 40))
 assert not np.any(render(isolated, 2, 1)[0, 1])
 print("PASS discontinuous jump rejected")
 
+# The first visible frame is already inside the screen. Reuse a known
+# positive 48-pixel displacement from an earlier, valid pair.
+texture(0, frame(40, 40))
+texture(1, frame(88, 40))
+prior = render(isolated, 2, 1)
+assert np.any(prior[0, 1])
+texture(4, prior)
+texture(0, frame(-40, 40))
+texture(1, frame(8, 40))
+metadata = render(isolated, 2, 1, temporal=1)
+assert metadata[0, 1, 0] >= 128, "expected temporal entry flag"
+texture(4, metadata)
+for i in range(1, 8):
+    pixels = render(resolve, 256, 128, i / 8)
+    expected = frame(-40+48*i//8, 40)
+    assert np.abs(pixels.astype(int)-expected.astype(int)).max() <= 2, i
+print("PASS temporal entry from empty endpoint")

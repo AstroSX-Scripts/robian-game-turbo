@@ -276,10 +276,10 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         for(int stage=0;stage<3;++stage){
             glUniform1i(glGetUniformLocation(s.programs[1],"fgFine"),stage);
             glViewport(0,0,stage==2?2:(stage?s.flowWidth:(s.width+63)/64),stage==2?1:(stage?s.flowHeight:(s.height+63)/64));
-            for(int i=0;i<2;++i){
+            for(int i=0;i<(stage==2?1:2);++i){
                 glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,stage?s.coarse[i]:s.flow[i]);glBindSampler(2,0);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
-                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,stage==2?s.global[i]:(stage?s.flow[i]:s.coarse[i]),0);
+                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,stage==2?s.global[s.write]:(stage?s.flow[i]:s.coarse[i]),0);
                 glUniform1i(glGetUniformLocation(s.programs[1],"fgReverse"),i);
                 glDrawArrays(GL_TRIANGLES,0,3);
             }
@@ -288,8 +288,11 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         // flow program. The global pass cleared its metadata first.
         if(s.programs[3]&&s.algorithm>=FG_BALANCED&&s.algorithm<=FG_TEMPORAL){
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
-            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.global[0],0);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.global[s.write],0);
             glUseProgram(s.programs[3]);
+            glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,s.global[1-s.write]);glBindSampler(4,0);
+            glUniform1i(glGetUniformLocation(s.programs[3],"previousIsolated"),4);
+            glUniform1i(glGetUniformLocation(s.programs[3],"fgTemporalValid"),s.temporalValid?1:0);
             glUniform2f(glGetUniformLocation(s.programs[3],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
             glViewport(1,0,1,1);
             glDrawArrays(GL_TRIANGLES,0,3);
@@ -312,7 +315,7 @@ void drawFrameGen(FrameGenState& s,float phase,bool blending,GLuint target=0){
         glUseProgram(s.programs[2]);glUniform2f(glGetUniformLocation(s.programs[2],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
         glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,s.flow[0]);glBindSampler(2,0);
         glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,s.flow[1]);glBindSampler(3,0);
-        glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,s.global[0]);glBindSampler(4,0);
+        glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,s.global[s.write]);glBindSampler(4,0);
         glUniform1f(glGetUniformLocation(s.programs[2],"fgPhase"),phase);
         glUniform1i(glGetUniformLocation(s.programs[2],"fgMode"),s.algorithm);
     }

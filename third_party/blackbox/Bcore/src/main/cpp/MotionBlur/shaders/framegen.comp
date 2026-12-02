@@ -20,10 +20,27 @@ bool isolatedResolve(vec2 uv,float t,vec2 extent,out vec4 result){
     vec4 encoded=texelFetch(globalFlow,ivec2(1,0),0);
     vec4 bytes=round(encoded*255.0);
     vec2 code=bytes.xy*256.0+bytes.zw;
+    bool separate=code.x>=32768.0;
+    code.x=mod(code.x,32768.0);
     if(any(lessThan(code,vec2(1))))return false;
-    vec2 d=(code-32768.0)/8.0/extent;
+    vec2 d=(code-vec2(16384.0,32768.0))/8.0/extent;
     vec2 a=uv-t*d,b=uv+(1.0-t)*d;
     bool validA=inside(a),validB=inside(b);
+    if(separate){
+        // The edge hypothesis was accepted only on a stable flat background.
+        // Recover background from the majority of eight endpoint corners.
+        // Sample the two corners on the edge perpendicular to motion,
+        // then choose the color supported by the opposite endpoint.
+        vec4 c0=sampleOld(vec2(0.01)),c1=sampleOld(vec2(0.99,0.01));
+        vec4 c2=sampleOld(vec2(0.01,0.99)),c3=sampleOld(vec2(0.99));
+        vec4 bg=c0;
+        if(difference(c0.rgb,c1.rgb)>0.02&&difference(c0.rgb,c2.rgb)>0.02)
+            bg=difference(c1.rgb,c3.rgb)<0.02?c1:c2;
+        vec4 ca=validA?sampleOld(a):bg,cb=validB?sampleNew(b):bg;
+        float da=difference(ca.rgb,bg.rgb),db=difference(cb.rgb,bg.rgb);
+        result=da>db?ca:cb;
+        return true;
+    }
     // Outside a real frame is unknown, not a background-colored pixel.
     // Use the visible aligned endpoint alone for newly revealed/clipped areas.
     if(!validA){result=validB?sampleNew(b):sampleNew(uv);return true;}

@@ -173,10 +173,27 @@ bool isolatedResolve(vec2 uv,float t,vec2 extent,out vec4 result){
     vec4 encoded=texelFetch(globalFlow,ivec2(1,0),0);
     vec4 bytes=round(encoded*255.0);
     vec2 code=bytes.xy*256.0+bytes.zw;
+    bool separate=code.x>=32768.0;
+    code.x=mod(code.x,32768.0);
     if(any(lessThan(code,vec2(1))))return false;
-    vec2 d=(code-32768.0)/8.0/extent;
+    vec2 d=(code-vec2(16384.0,32768.0))/8.0/extent;
     vec2 a=uv-t*d,b=uv+(1.0-t)*d;
     bool validA=inside(a),validB=inside(b);
+    if(separate){
+        // The edge hypothesis was accepted only on a stable flat background.
+        // Recover background from the majority of eight endpoint corners.
+        // Sample the two corners on the edge perpendicular to motion,
+        // then choose the color supported by the opposite endpoint.
+        vec4 c0=sampleOld(vec2(0.01)),c1=sampleOld(vec2(0.99,0.01));
+        vec4 c2=sampleOld(vec2(0.01,0.99)),c3=sampleOld(vec2(0.99));
+        vec4 bg=c0;
+        if(difference(c0.rgb,c1.rgb)>0.02&&difference(c0.rgb,c2.rgb)>0.02)
+            bg=difference(c1.rgb,c3.rgb)<0.02?c1:c2;
+        vec4 ca=validA?sampleOld(a):bg,cb=validB?sampleNew(b):bg;
+        float da=difference(ca.rgb,bg.rgb),db=difference(cb.rgb,bg.rgb);
+        result=da>db?ca:cb;
+        return true;
+    }
     // Outside a real frame is unknown, not a background-colored pixel.
     // Use the visible aligned endpoint alone for newly revealed/clipped areas.
     if(!validA){result=validB?sampleNew(b):sampleNew(uv);return true;}
@@ -375,7 +392,8 @@ inline constexpr char frameGenIsolatedFragment[]=R"FG(#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-uniform sampler2D previousFrame,currentFrame;
+uniform sampler2D previousFrame,currentFrame,previousIsolated;
+uniform int fgTemporalValid;
 uniform vec2 fgExtent;
 in vec2 uv;
 out vec4 color;
@@ -402,7 +420,8 @@ vec3 isolatedBackground(sampler2D a,sampler2D b){
     }
     return samples[best];
 }
-bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi){
+bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi,out bool empty){
+    empty=false;
     lo=vec2(1);hi=vec2(0);int hits=0;
     const float grid=64.0;
     for(int y=0;y<64;++y)for(int x=0;x<64;++x){
@@ -410,7 +429,7 @@ bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi){
         if(foreground(image,p,bg)){lo=min(lo,p);hi=max(hi,p);++hits;}
     }
     // A narrow visible sliver can still provide one reliable moving edge.
-    if(hits<3)return false;
+    if(hits<3){empty=hits==0;return false;}
     vec2 center=(lo+hi)*0.5;
     if(!foreground(image,center,bg))return false;
     vec2 refinedLo=lo,refinedHi=hi;
@@ -447,6 +466,44 @@ bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi){
     lo=refinedLo;hi=refinedHi;
     return true;
 }
+// Keep a flag in the high bit of the horizontal code. Normal motion
+// retains 1/8-pixel accuracy; the flag denotes independent entry/exit warps.
+vec4 packIsolated(vec2 d,vec2 extent,bool separate){
+    vec2 code=clamp(round(d*extent*8.0)+vec2(16384.0,32768.0),vec2(1),vec2(32767,65535));
+    if(separate)code.x+=32768.0;
+    return vec4(floor(code/256.0),mod(code,256.0))/255.0;
+}
+bool previousDisplacement(vec2 extent,out vec2 d){
+    d=vec2(0);
+    if(!(fgTemporalValid!=0))return false;
+    vec4 bytes=round(texelFetch(previousIsolated,ivec2(1,0),0)*255.0);
+    vec2 code=bytes.xy*256.0+bytes.zw;
+    code.x=mod(code.x,32768.0);
+    if(any(lessThan(code,vec2(1))))return false;
+    d=(code-vec2(16384.0,32768.0))/8.0/extent;
+    return length(d*extent)>=0.25&&all(lessThanEqual(abs(d),vec2(0.45)));
+}
+// Require edge proximity consistent with the last measured displacement.
+// Never infer an entry merely because a new object appeared in the middle.
+bool temporalEdge(vec2 d,vec2 alo,vec2 ahi,vec2 blo,vec2 bhi,bool hasA,bool hasB,vec2 extent){
+    int axis=abs(d.x)>=abs(d.y)?0:1;
+    int other=1-axis;
+    float v=d[axis],eps=2.0/extent[axis];
+    if(abs(v)<eps||abs(d[other])>abs(v)*0.35)return false;
+    float exitGap=v>0.0?1.0-ahi[axis]:alo[axis];
+    float entryGap=v>0.0?blo[axis]:1.0-bhi[axis];
+    if(hasA&&exitGap>abs(v)+eps)return false;
+    if(hasB&&entryGap>abs(v)+eps)return false;
+    if(!hasA&&!hasB)return false;
+    if(hasA&&hasB){
+        float tolerance=max(2.0/extent[other],0.035*(ahi[other]-alo[other]));
+        if(abs(blo[other]-alo[other]-d[other])>tolerance||
+           abs(bhi[other]-ahi[other]-d[other])>tolerance)return false;
+        // Both pieces must fit in one source interval of travel.
+        if(exitGap+entryGap>abs(v)+eps)return false;
+    }
+    return true;
+}
 vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
     vec3 bg=isolatedBackground(a,b);
     // Allow a foreground to cover edge samples, but require a clear
@@ -460,7 +517,25 @@ vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
     }
     if(stable<5)return vec4(0);
     vec2 alo,ahi,blo,bhi;
-    if(!isolatedBounds(a,bg,alo,ahi)||!isolatedBounds(b,bg,blo,bhi))return vec4(0);
+    bool emptyA,emptyB;
+    bool hasA=isolatedBounds(a,bg,alo,ahi,emptyA);
+    bool hasB=isolatedBounds(b,bg,blo,bhi,emptyB);
+    vec2 prior;
+    bool havePrior=previousDisplacement(extent,prior);
+    if(!hasA||!hasB){
+        // Only a genuinely empty sampled image can be reconstructed from
+        // the other endpoint; ambiguous/complex silhouettes remain rejected.
+        if((!hasA&&!emptyA)||(!hasB&&!emptyB)||!havePrior)return vec4(0);
+        return temporalEdge(prior,alo,ahi,blo,bhi,hasA,hasB,extent)?
+            packIsolated(prior,extent,true):vec4(0);
+    }
+    // A validated prior can also explain a discontinuous opposite-edge
+    // reappearance. Check foreground color before using independent warps.
+    if(havePrior&&temporalEdge(prior,alo,ahi,blo,bhi,true,true,extent)){
+        vec3 ca=textureLod(a,(alo+ahi)*0.5,0.0).rgb;
+        vec3 cb=textureLod(b,(blo+bhi)*0.5,0.0).rgb;
+        if(difference(ca,cb)<0.06)return packIsolated(prior,extent,true);
+    }
     vec2 d=vec2(0);
     for(int axis=0;axis<2;++axis){
         bool lower=alo[axis]>0.0&&blo[axis]>0.0;
@@ -495,8 +570,7 @@ vec4 isolatedMotion(sampler2D a,sampler2D b,vec2 extent){
         if(difference(ca,bg)>0.075&&difference(cb,bg)>0.075)++visible;
     }
     if(visible<9||err/169.0>0.025||mismatches>8)return vec4(0);
-    vec2 code=clamp(round(d*extent*8.0)+32768.0,vec2(1),vec2(65535));
-    return vec4(floor(code/256.0),mod(code,256.0))/255.0;
+    return packIsolated(d,extent,false);
 }
 
 
