@@ -24,7 +24,7 @@ import top.niunaijun.blackbox.utils.AbiUtils;
 
 /** ARM32 JNI translation within the existing ARM64 virtual process. */
 public final class Arm32Bridge {
-    private static final String VERSION = "ba5b8fa6a1d3e3e66dd246ae70bd26b65b7d9020-activity1";
+    private static final String VERSION = "ba5b8fa6a1d3e3e66dd246ae70bd26b65b7d9020-activity2";
     private static File files() { return BlackBoxCore.getContext().getFilesDir(); }
     private static File plugin(String pkg) { return new File(new File(files(), "plugins"), pkg); }
 
@@ -48,10 +48,18 @@ public final class Arm32Bridge {
 
     private static void copy(InputStream in, File out) throws IOException {
         out.getParentFile().mkdirs();
-        if (out.exists() && !out.setWritable(true, true)) throw new IOException("Cannot update " + out);
-        try (FileOutputStream stream = new FileOutputStream(out)) {
-            byte[] buffer = new byte[16384]; int count;
-            while ((count = in.read(buffer)) != -1) stream.write(buffer, 0, count);
+        File temporary = File.createTempFile(out.getName() + ".", ".update", out.getParentFile());
+        try {
+            try (FileOutputStream stream = new FileOutputStream(temporary)) {
+                byte[] buffer = new byte[16384]; int count;
+                while ((count = in.read(buffer)) != -1) stream.write(buffer, 0, count);
+            }
+            // Replace the inode: a library mapped by another guest must never
+            // be truncated or rewritten underneath that running process.
+            Files.move(temporary.toPath(), out.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            temporary.delete();
         }
     }
     private static synchronized void installRuntime() throws IOException {
@@ -102,10 +110,23 @@ public final class Arm32Bridge {
         Files.write(marker.toPath(), VERSION.getBytes(StandardCharsets.UTF_8));
         Log.i("Arm32Bridge", "Prepared ARM32 libraries for " + pkg);
     }
+    private static void refreshProxies(String pkg) throws IOException {
+        File marker = new File(plugin(pkg), ".ready");
+        if (VERSION.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8))) return;
+        File[] libraries = new File(plugin(pkg), "lib").listFiles((dir, name) -> name.endsWith(".so"));
+        if (libraries == null) throw new IOException("Missing ARM32 library directory for " + pkg);
+        for (File library : libraries) {
+            File proxy = new File(proxyDirectory(pkg), library.getName());
+            try (InputStream in = Files.newInputStream(new File(files(), "zb/host/libzbproxy.so").toPath())) { copy(in, proxy); }
+            proxy.setReadOnly();
+        }
+        Files.write(marker.toPath(), VERSION.getBytes(StandardCharsets.UTF_8));
+    }
     public static void activate(String pkg, Context context) {
         if (!isTranslated(pkg)) return;
         try {
             installRuntime();
+            refreshProxies(pkg);
             ClassLoader guest = context.getClassLoader();
             boolean delegated;
             try { delegated = guest.loadClass(ZBridge.class.getName()) == ZBridge.class; }

@@ -1,6 +1,10 @@
 package com.yassernull.rootgameturbo
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,11 +27,22 @@ class Arm32TranslationTest {
         assumeTrue("Supply arm32_guest_package for an installed guest integration check", pkg != null)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.startActivitySync(Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val started = System.currentTimeMillis()
         VirtualAppLauncher.launch(pkg!!)
         SystemClock.sleep(5000)
         val report = File(instrumentation.targetContext.filesDir, "plugins/$pkg/runtime-report.txt")
         assertTrue("Translated guest started", report.isFile)
-        assertTrue(report.readText(), report.readText().contains("proxy-loaded:"))
+        val contents = report.readText()
+        assertTrue(contents, contents.contains("proxy-loaded:"))
+        if (InstrumentationRegistry.getArguments().getString("arm32_native_activity") == "true") {
+            assertTrue("NativeActivity did not reach the guest: $contents", contents.contains("native-activity:") && contents.contains(": running"))
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            val manager = instrumentation.targetContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val crashes = manager.getHistoricalProcessExitReasons(instrumentation.targetContext.packageName, 0, 32)
+                .filter { it.timestamp >= started && it.processName.startsWith("${instrumentation.targetContext.packageName}:p") && (it.reason == ApplicationExitInfo.REASON_CRASH || it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) }
+            assertTrue("Guest crashed after loading its JNI proxy: ${crashes.map { it.description }}", crashes.isEmpty())
+        }
     }
 
     @Test
