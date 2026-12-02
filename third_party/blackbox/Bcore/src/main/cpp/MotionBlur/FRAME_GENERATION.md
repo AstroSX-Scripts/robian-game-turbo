@@ -138,3 +138,20 @@ Vulkan now retains full-resolution FG endpoints independent of motion blur.
 Its pre-recorded phases use exact fractions for the number of acquired images.
 The game's WSI capacity still limits how many frames can be presented: five
 spares at 15 FPS yield six outputs (90 FPS), not eight (120 FPS).
+
+## Driver compatibility recovery
+
+The Vulkan flow shader no longer embeds the large isolated-foreground image
+scan. That scan has its own optional compute pipeline, dispatched only after
+local flow and metadata initialization. If the driver refuses it, local motion
+interpolation remains active. If the advanced resolve fails, the previous
+compact resolve shader is attempted. Logs identify each shader/pipeline and
+its VkResult. Both Gradle and the standalone shader builder generate all four
+SPIR-V sources. The fallback is a compatibility path, not a guarantee of
+correct motion or a solution to WSI image limits.
+
+The GLES capture slot is released only after its history copy fence signals,
+before interpolation dispatches. An interrupted wait during normal shutdown
+does not report a backend error or return an unsynchronized slot to the
+producer. Actual driver compatibility and presentation must be tested on
+Android.

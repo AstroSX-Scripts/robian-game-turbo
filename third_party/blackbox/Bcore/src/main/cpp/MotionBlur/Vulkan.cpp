@@ -26,6 +26,12 @@ constexpr uint32_t frameGenShader[] =
 constexpr uint32_t frameGenFlowShader[] =
 #include <framegen_flow.spv.inc>
 ;
+constexpr uint32_t frameGenIsolatedShader[] =
+#include <framegen_isolated.spv.inc>
+;
+constexpr uint32_t frameGenCompatShader[] =
+#include <framegen_compat.spv.inc>
+;
 #define DEVICE_API(X) X(GetSwapchainImagesKHR) X(GetDeviceQueue) X(DeviceWaitIdle) X(QueueSubmit) \
  X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(FreeMemory) X(BindImageMemory) \
  X(CreateImageView) X(DestroyImageView) X(CreateSampler) X(DestroySampler) X(CreateShaderModule) X(DestroyShaderModule) \
@@ -92,7 +98,7 @@ struct Chain {
     std::recursive_mutex acquireMutex;
     bool retired = false; // protected by acquireMutex
     bool frameGenPrepared = false, frameGenFailed = false;
-    VkPipeline interpolate = VK_NULL_HANDLE, estimateFlow = VK_NULL_HANDLE;
+    VkPipeline interpolate = VK_NULL_HANDLE, estimateFlow = VK_NULL_HANDLE, isolatedFlow = VK_NULL_HANDLE;
     Image fgForward, fgBackward, fgCoarseForward, fgCoarseBackward, fgGlobalForward, fgGlobalBackward, fgFrames[2];
     VkExtent2D fgExtent{};
     VkDescriptorPool fgPool = VK_NULL_HANDLE;
@@ -131,6 +137,7 @@ struct Chain {
         for(auto p:pipelines)if(p)a.DestroyPipeline(d,p,nullptr);
         if(interpolate)a.DestroyPipeline(d,interpolate,nullptr);
         if(estimateFlow)a.DestroyPipeline(d,estimateFlow,nullptr);
+        if(isolatedFlow)a.DestroyPipeline(d,isolatedFlow,nullptr);
         if(fgPool)a.DestroyDescriptorPool(d,fgPool,nullptr);
         if(descriptorsPool)a.DestroyDescriptorPool(d,descriptorsPool,nullptr);
         if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
@@ -257,13 +264,20 @@ bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageF
     view.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     return a.CreateImageView(d,&view,nullptr,&image.view)==VK_SUCCESS;
 }
-bool pipeline(Chain& s,const uint32_t* code,size_t bytes,VkPipeline& out){
+bool pipeline(Chain& s,const uint32_t* code,size_t bytes,VkPipeline& out,const char* name="motion-blur"){
     auto& a=s.device->api;auto d=s.device->handle;VkShaderModule module=VK_NULL_HANDLE;
     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};info.codeSize=bytes;info.pCode=code;
-    if(a.CreateShaderModule(d,&info,nullptr,&module)!=VK_SUCCESS)return false;
+    VkResult moduleResult=a.CreateShaderModule(d,&info,nullptr,&module);
+    if(moduleResult!=VK_SUCCESS){__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","Shader module %s failed VkResult=%d",name,int(moduleResult));return false;}
     VkComputePipelineCreateInfo p{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};p.stage={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
     p.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;p.stage.module=module;p.stage.pName="main";p.layout=s.layout;
-    VkResult result=a.CreateComputePipelines(d,VK_NULL_HANDLE,1,&p,nullptr,&out);a.DestroyShaderModule(d,module,nullptr);return result==VK_SUCCESS;
+    VkResult result=a.CreateComputePipelines(d,VK_NULL_HANDLE,1,&p,nullptr,&out);a.DestroyShaderModule(d,module,nullptr);
+    if(result!=VK_SUCCESS){
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","Compute pipeline %s failed VkResult=%d",name,int(result));
+        if(out)a.DestroyPipeline(d,out,nullptr);
+        out=VK_NULL_HANDLE;return false;
+    }
+    __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGen","Compute pipeline %s ready",name);return true;
 }
 bool initialize(Chain& s,uint32_t family){
     auto& a=s.device->api;auto d=s.device->handle;
@@ -390,6 +404,13 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,int algorithm,bool
             const unsigned block=fine?4:32;
             const uint32_t w=(s.fgExtent.width+block-1)/block,h=(s.fgExtent.height+block-1)/block;
             a.CmdDispatch(cmd,global?1:(w+7)/8,global?1:(h+7)/8,1);
+            if(global && s.isolatedFlow && algorithm>=FG_BALANCED && algorithm<=FG_TEMPORAL){
+                // The first dispatch clears isolated metadata; order the
+                // second write and keep its failure isolated at pipeline creation.
+                barrier(s,cmd,forward.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+                a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.isolatedFlow);
+                a.CmdDispatch(cmd,1,1,1);
+            }
             for(auto field:{forward,backward})
                 barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
         }
@@ -436,9 +457,16 @@ bool beginReusable(Chain& s, VkCommandBuffer& command) {
 
 bool prepareFrameGeneration(Chain& s) {
     auto& api = s.device->api;
-    if (!originalAcquire || s.images.size() < 2 ||
-        !pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate) ||
-        !pipeline(s, frameGenFlowShader, sizeof(frameGenFlowShader), s.estimateFlow)) return false;
+    if (!originalAcquire || s.images.size() < 2) return false;
+    if (!pipeline(s, frameGenFlowShader, sizeof(frameGenFlowShader), s.estimateFlow, "fg-flow")) return false;
+    const bool advancedResolve=pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate, "fg-resolve");
+    if (!advancedResolve &&
+        !pipeline(s, frameGenCompatShader, sizeof(frameGenCompatShader), s.interpolate, "fg-resolve-compat")) return false;
+    if (advancedResolve &&
+        !pipeline(s, frameGenIsolatedShader, sizeof(frameGenIsolatedShader), s.isolatedFlow, "fg-isolated-optional"))
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","Isolated motion unavailable; continuing with local flow");
+    if (!advancedResolve)
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFrameGen","Using compatibility interpolation resolve");
     // Full-resolution FG endpoints preserve object edges independently of blur.
     // Motion vectors still use the half-resolution coordinate system.
     s.fgExtent={(s.extent.width+1)/2,(s.extent.height+1)/2};
@@ -725,7 +753,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         if (!s->frameGenPrepared) {
             s->frameGenFailed = true;
             allowExtra = false;
-            __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen", "Cannot allocate Vulkan interpolation resources");
+            __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen", "Cannot initialize Vulkan interpolation resources; see shader or allocation diagnostics");
             if (!blur) return original(queue, info);
         }
     }

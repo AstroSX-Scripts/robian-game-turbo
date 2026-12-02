@@ -43,7 +43,7 @@ header.append('}\n')
 (root/'shaders.h').write_text('\n'.join(header))
 
 # glslc is shipped in the Android NDK's shader-tools directory.
-for name in ('framegen', 'framegen_flow'):
+for name in ('framegen', 'framegen_flow', 'framegen_isolated', 'framegen_compat'):
     subprocess.run(['glslc', '--target-env=vulkan1.0', '-O', '-mfmt=c',
                     str(root / f'shaders/{name}.comp'), '-o', str(root / f'shaders/{name}.spv.inc')],
                    check=True)

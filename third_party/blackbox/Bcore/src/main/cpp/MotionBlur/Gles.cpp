@@ -610,10 +610,14 @@ private:
         return true;
     }
     bool waitGpu(EGLSyncKHR fence){
+        if(fence==EGL_NO_SYNC_KHR)return false;
         for(;;){
+            if(stopping_.load()||failed_.load())return false;
             EGLint result=clientWaitSync_(display_,fence,0,EGLTimeKHR(5000000));
             if(result==EGL_CONDITION_SATISFIED_KHR)return true;
-            if(result==EGL_TIMEOUT_EXPIRED_KHR){if(stopping_.load()||failed_.load())return false;continue;}
+            if(result==EGL_TIMEOUT_EXPIRED_KHR)continue;
+            if(!stopping_.load())__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGenDirect",
+                "EGL client fence wait failed result=0x%x eglError=0x%x",result,eglGetError());
             return false;
         }
     }
@@ -876,12 +880,35 @@ private:
     void processFrame(size_t index){
         auto& input=captureSlots_[index];EGLSyncKHR captureFence=EGL_NO_SYNC_KHR;uint64_t timestamp=0;
         {std::lock_guard<std::mutex> lock(mutex_);captureFence=input.fence;input.fence=EGL_NO_SYNC_KHR;timestamp=input.timestamp;}
-        if(!waitGpu(captureFence)){destroySync_(display_,captureFence);std::lock_guard<std::mutex> lock(mutex_);input.busy=false;if(!stopping_.load())setFailure("capture fence wait failed");return;}
+        if(!waitGpu(captureFence)){
+            if(captureFence!=EGL_NO_SYNC_KHR)destroySync_(display_,captureFence);
+            // Do not hand an unsynchronized texture back to the producer.
+            if(!stopping_.load()&&!failed_.load())setFailure("capture fence wait failed");
+            return;
+        }
         destroySync_(display_,captureFence);
         if (!copyTexture(input.texture, generator_->frames[generator_->write])) {
             setFailure("source frame history copy failed");
             return;
         }
+        // Only the history blit reads the capture texture. Release it
+        // before running expensive flow/resolve commands, not after them.
+        EGLSyncKHR reuse=createSync_(display_,EGL_SYNC_FENCE_KHR,nullptr);
+        if(reuse==EGL_NO_SYNC_KHR){
+            const EGLint error=eglGetError();
+            if(!stopping_.load())__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGenDirect","capture reuse fence creation failed eglError=0x%x",error);
+            if(!stopping_.load()&&!failed_.load())setFailure("capture buffer reuse fence creation failed");
+            return;
+        }
+        glFlush();
+        const bool copied=waitGpu(reuse);
+        destroySync_(display_,reuse);
+        if(!copied){
+            if(!stopping_.load()&&!failed_.load())setFailure("capture buffer reuse synchronization failed");
+            return;
+        }
+        {std::lock_guard<std::mutex> lock(mutex_);input.busy=false;}
+        if(stopping_.load()||failed_.load())return;
         const uint64_t delta = timestamp > previousTimestamp_ ? timestamp - previousTimestamp_ : 0;
         const int multiplier = frameGenMultiplier();
         const int mode=frameGenAlgorithm();
@@ -923,9 +950,7 @@ private:
         generator_->write = 1 - generator_->write;
         generator_->flowReady = false;
         previousTimestamp_ = timestamp;
-        EGLSyncKHR reuse=createSync_(display_,EGL_SYNC_FENCE_KHR,nullptr);glFlush();
-        if(reuse==EGL_NO_SYNC_KHR||!waitGpu(reuse)){if(reuse!=EGL_NO_SYNC_KHR)destroySync_(display_,reuse);std::lock_guard<std::mutex> lock(mutex_);input.busy=false;setFailure("capture buffer reuse synchronization failed");return;}
-        destroySync_(display_,reuse);{std::lock_guard<std::mutex> lock(mutex_);input.busy=false;}
+
     }
     void reportMetrics(){
         const uint64_t now=nowNs();if(!lastMetricNs_){lastMetricNs_=now;lastGeneratedSubmittedCount_=generatedSubmitted_.load();lastPresentedCount_=surfacePresented_.load();return;}
