@@ -157,7 +157,12 @@ public class IOCore {
                 // When Shizuku file proxying is active, those folders are served by the
                 // privileged user service instead of being redirected into the host.
                 if (proxy == null) {
-                    String[] roots = {"/sdcard", String.format("/storage/emulated/%d", systemUserId)};
+                    String[] roots = {
+                            "/sdcard",
+                            "/mnt/sdcard",
+                            "/storage/self/primary",
+                            String.format("/storage/emulated/%d", systemUserId)
+                    };
                     String externalData = BEnvironment.getExternalDataDir(packageName, BlackBoxCore.getUserId()).getAbsolutePath();
                     String externalObb = BEnvironment.getExternalObbDir(packageName, BlackBoxCore.getUserId()).getAbsolutePath();
                     for (String root : roots) {

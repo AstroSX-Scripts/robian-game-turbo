@@ -1,5 +1,6 @@
 #include "SandboxPaths.h"
 #include "Dobby/dobby.h"
+#include "VirtualScreen.h"
 
 #include <android/log.h>
 #include <atomic>
@@ -12,21 +13,36 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <vector>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
-std::atomic<const char*> sandboxRoot{nullptr};
+struct PathRedirect {
+    std::string source;
+    std::string destination;
+};
+
+std::mutex redirectMutex;
+std::vector<PathRedirect> redirects;
+std::once_flag hooksOnce;
 std::atomic<int> mappedCalls{0};
 
 const char* mapped(const char* path, std::string& storage, const char* operation) {
-    const char* root = sandboxRoot.load();
-    if (!root || !path || std::strncmp(path, "/sandbox", 8) != 0 ||
-        (path[8] != '\0' && path[8] != '/')) return path;
-    storage.assign(root);
-    storage.append(path + 8);
+    if (path == nullptr) return path;
+    std::lock_guard<std::mutex> lock(redirectMutex);
+    const PathRedirect* best = nullptr;
+    for (const PathRedirect& redirect : redirects) {
+        const std::size_t length = redirect.source.size();
+        if (std::strncmp(path, redirect.source.c_str(), length) != 0 ||
+            (path[length] != '\0' && path[length] != '/')) continue;
+        if (best == nullptr || length > best->source.size()) best = &redirect;
+    }
+    if (best == nullptr) return path;
+    storage.assign(best->destination);
+    storage.append(path + best->source.size());
     if (mappedCalls.fetch_add(1) < 12)
-        __android_log_print(ANDROID_LOG_INFO, "VirtualSandbox", "%s %s -> %s",
+        __android_log_print(ANDROID_LOG_INFO, "VirtualPathRedirect", "%s %s -> %s",
                             operation, path, storage.c_str());
     return storage.c_str();
 }
@@ -125,30 +141,46 @@ void hook(void* libc, const char* name, void* replacement, Function& original,
     __android_log_print(result == 0 ? ANDROID_LOG_INFO : ANDROID_LOG_WARN,
                         "VirtualSandbox", "Hook %s result=%d", name, result);
 }
+
+void installHooks() {
+    void* libc = dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
+    if (!libc) return;
+    std::set<void*> hooked;
+    hook(libc, "mkdir", reinterpret_cast<void*>(sandboxMkdir), originalMkdir, hooked);
+    hook(libc, "mkdirat", reinterpret_cast<void*>(sandboxMkdirAt), originalMkdirAt, hooked);
+    hook(libc, "open", reinterpret_cast<void*>(sandboxOpen), originalOpen, hooked);
+    hook(libc, "open64", reinterpret_cast<void*>(sandboxOpen64), originalOpen64, hooked);
+    hook(libc, "openat", reinterpret_cast<void*>(sandboxOpenAt), originalOpenAt, hooked);
+    hook(libc, "openat64", reinterpret_cast<void*>(sandboxOpenAt64), originalOpenAt64, hooked);
+    hook(libc, "stat", reinterpret_cast<void*>(sandboxStat), originalStat, hooked);
+    hook(libc, "lstat", reinterpret_cast<void*>(sandboxLstat), originalLstat, hooked);
+    hook(libc, "fstatat", reinterpret_cast<void*>(sandboxFstatAt), originalFstatAt, hooked);
+    hook(libc, "access", reinterpret_cast<void*>(sandboxAccess), originalAccess, hooked);
+    hook(libc, "fopen", reinterpret_cast<void*>(sandboxFopen), originalFopen, hooked);
+    hook(libc, "opendir", reinterpret_cast<void*>(sandboxOpendir), originalOpendir, hooked);
+    hook(libc, "rename", reinterpret_cast<void*>(sandboxRename), originalRename, hooked);
+    hook(libc, "unlink", reinterpret_cast<void*>(sandboxUnlink), originalUnlink, hooked);
+    dlclose(libc);
+}
+}
+
+void installNativePathRedirect(const char* source, const char* destination) {
+    if (!source || !*source || !destination || !*destination) return;
+    initializeVirtualShortHooks();
+    {
+        std::lock_guard<std::mutex> lock(redirectMutex);
+        for (PathRedirect& redirect : redirects) {
+            if (redirect.source == source) {
+                redirect.destination = destination;
+                std::call_once(hooksOnce, installHooks);
+                return;
+            }
+        }
+        redirects.push_back(PathRedirect{source, destination});
+    }
+    std::call_once(hooksOnce, installHooks);
 }
 
 void installSandboxPaths(const char* destination) {
-    if (!destination || !*destination) return;
-    static std::once_flag once;
-    std::call_once(once, [destination] {
-        sandboxRoot.store(strdup(destination));
-        void* libc = dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
-        if (!libc) return;
-        std::set<void*> hooked;
-        hook(libc, "mkdir", reinterpret_cast<void*>(sandboxMkdir), originalMkdir, hooked);
-        hook(libc, "mkdirat", reinterpret_cast<void*>(sandboxMkdirAt), originalMkdirAt, hooked);
-        hook(libc, "open", reinterpret_cast<void*>(sandboxOpen), originalOpen, hooked);
-        hook(libc, "open64", reinterpret_cast<void*>(sandboxOpen64), originalOpen64, hooked);
-        hook(libc, "openat", reinterpret_cast<void*>(sandboxOpenAt), originalOpenAt, hooked);
-        hook(libc, "openat64", reinterpret_cast<void*>(sandboxOpenAt64), originalOpenAt64, hooked);
-        hook(libc, "stat", reinterpret_cast<void*>(sandboxStat), originalStat, hooked);
-        hook(libc, "lstat", reinterpret_cast<void*>(sandboxLstat), originalLstat, hooked);
-        hook(libc, "fstatat", reinterpret_cast<void*>(sandboxFstatAt), originalFstatAt, hooked);
-        hook(libc, "access", reinterpret_cast<void*>(sandboxAccess), originalAccess, hooked);
-        hook(libc, "fopen", reinterpret_cast<void*>(sandboxFopen), originalFopen, hooked);
-        hook(libc, "opendir", reinterpret_cast<void*>(sandboxOpendir), originalOpendir, hooked);
-        hook(libc, "rename", reinterpret_cast<void*>(sandboxRename), originalRename, hooked);
-        hook(libc, "unlink", reinterpret_cast<void*>(sandboxUnlink), originalUnlink, hooked);
-        dlclose(libc);
-    });
+    installNativePathRedirect("/sandbox", destination);
 }

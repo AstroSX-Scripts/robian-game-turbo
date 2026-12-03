@@ -107,7 +107,12 @@ void IO::addRule(const char *targetPath, const char *relocatePath) {
     info.targetPath = targetPath;
     info.relocatePath = relocatePath;
     relocate_rule.push_back(info);
-    if (strcmp(targetPath, "/sandbox") == 0) installSandboxPaths(relocatePath);
+    if (strcmp(targetPath, "/sandbox") == 0) {
+        installSandboxPaths(relocatePath);
+    } else if (strstr(targetPath, "/Android/data/") != nullptr ||
+               strstr(targetPath, "/Android/obb/") != nullptr) {
+        installNativePathRedirect(targetPath, relocatePath);
+    }
 }
 
 void IO::init(JNIEnv *env) {

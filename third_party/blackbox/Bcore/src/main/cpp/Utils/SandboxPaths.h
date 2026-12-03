@@ -1,4 +1,5 @@
 #pragma once
 
-// Maps the FiveStar guest's absolute /sandbox path into its virtual data directory.
+// Maps guest filesystem paths into their virtual destinations before libc accesses storage.
 void installSandboxPaths(const char* destination);
+void installNativePathRedirect(const char* source, const char* destination);
