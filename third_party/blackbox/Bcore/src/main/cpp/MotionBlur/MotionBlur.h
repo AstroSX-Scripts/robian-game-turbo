@@ -8,16 +8,19 @@
 namespace virtual_blur {
 struct Settings {
     float strength=4.f,exposureMs=16.667f;
+    float colorRed=1.f,colorGreen=1.f,colorBlue=1.f,colorSaturation=1.f;
     int scale=1,timeoutMs=150,memoryMb=128;
     bool debug=false,log=false;
 };
 class DirectFrameGen;
 Settings settings();
 bool enabled();
+bool colorCorrectionEnabled();
 unsigned configGeneration();
 void configure(bool value);
 void configureSettings(const Settings& value);
 void drawGles(EGLDisplay display, EGLSurface surface);
+void drawColorCorrectionGles(EGLDisplay display, EGLSurface surface);
 enum FrameGenAlgorithm { FG_BLEND=0, FG_BALANCED=1, FG_ULTRA=2, FG_MIDPOINT=3,
     FG_TEMPORAL=4, FG_PREDICTIVE=5, FG_CAMERA=6, FG_UI=7, FG_LAYER=8,
     FG_HYBRID=9, FG_DEBUG=10, FG_ALGORITHM_COUNT=11 };

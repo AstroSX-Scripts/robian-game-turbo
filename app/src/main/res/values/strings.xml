@@ -101,6 +101,13 @@
     <string name="settings_section_scroll">Scrolling</string>
     <string name="settings_section_font">Font</string>
     <string name="settings_section_background">Background</string>
+    <string name="settings_section_colors">Colors</string>
+    <string name="settings_color_adjustment_summary">Adjust log text colors. RGB ranges from 0–255 and saturation from 0–200%. Values 255 and 100% keep the original appearance.</string>
+    <string name="settings_color_red">Red</string>
+    <string name="settings_color_green">Green</string>
+    <string name="settings_color_blue">Blue</string>
+    <string name="settings_color_saturation">Saturation</string>
+    <string name="virtual_color_adjustment_summary">Adjust the active game image. RGB values of 255 and saturation of 100% keep the original colors.</string>
     <string name="settings_section_advanced">Command &amp; Permissions</string>
     <string name="settings_section_about">About</string>
     <string name="virtual_motion_blur">Motion Blur</string>

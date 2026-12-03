@@ -38,8 +38,10 @@ import java.io.File
 import java.util.Properties
 import java.util.function.Consumer
 import com.yassernull.rootgameturbo.R
+import com.yassernull.rootgameturbo.ui.components.ColorCorrectionValues
 import com.yassernull.rootgameturbo.ui.components.floatingFpsText
 import com.yassernull.rootgameturbo.ui.components.floatingPanel
+import com.yassernull.rootgameturbo.ui.components.gameColorCorrectionSettings
 import kotlin.math.abs
 
 class VirtualOverlayService : Service() {
@@ -57,6 +59,8 @@ class VirtualOverlayService : Service() {
     private lateinit var panelParams: WindowManager.LayoutParams
     private lateinit var fpsCounterParams: WindowManager.LayoutParams
     private val handler = Handler(Looper.getMainLooper())
+    private var pendingColorSettings: ColorCorrectionValues? = null
+    private val colorConfigWriter = Runnable { persistPendingColorSettings() }
     private var serviceStartedAt = 0L
     private var lastGuestForegroundAt: Long? = null
 
@@ -359,6 +363,8 @@ class VirtualOverlayService : Service() {
         }
         val lifecycleOwner = OverlayLifecycleOwner()
         val blurred = mutableStateOf(false)
+        val colorSettings = mutableStateOf(readGameColorSettings())
+
         @Suppress("DEPRECATION")
         val panelContext = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -407,6 +413,13 @@ class VirtualOverlayService : Service() {
                             values = settingValues,
                             onSettingChange = { key, value -> updateConfig(key, value) },
                         )
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        gameColorCorrectionSettings(colorSettings.value) { values ->
+                            colorSettings.value = values
+                            pendingColorSettings = values
+                            handler.removeCallbacks(colorConfigWriter)
+                            handler.postDelayed(colorConfigWriter, COLOR_CONFIG_DEBOUNCE_MS)
+                        }
                     }
                 }
             }
@@ -451,14 +464,26 @@ class VirtualOverlayService : Service() {
     }
 
     private fun configFile(): File? = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null)?.let { File(File(filesDir, "config"), it) }
+    private fun readGameColorSettings(): ColorCorrectionValues {
+        val config = readConfig()
+        return ColorCorrectionValues(
+            red = config.getProperty("VIRTUAL_COLOR_RED")?.toIntOrNull()?.coerceIn(0, 255) ?: 255,
+            green = config.getProperty("VIRTUAL_COLOR_GREEN")?.toIntOrNull()?.coerceIn(0, 255) ?: 255,
+            blue = config.getProperty("VIRTUAL_COLOR_BLUE")?.toIntOrNull()?.coerceIn(0, 255) ?: 255,
+            saturation = config.getProperty("VIRTUAL_COLOR_SATURATION")?.toIntOrNull()?.coerceIn(0, 200) ?: 100,
+        )
+    }
     private fun readConfig(): Properties = Properties().also { p ->
         runCatching { configFile()?.takeIf(File::isFile)?.inputStream()?.use(p::load) }
     }
     private fun updateConfig(key: String, value: String) {
+        updateConfigValues(mapOf(key to value))
+    }
+    private fun updateConfigValues(values: Map<String, String>) {
         val file = configFile() ?: return
         file.parentFile?.mkdirs()
         val p = readConfig()
-        p.setProperty(key, value)
+        values.forEach { (key, value) -> p.setProperty(key, value) }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.outputStream().use { p.store(it, null) }
         if (!tmp.renameTo(file)) {
@@ -466,9 +491,23 @@ class VirtualOverlayService : Service() {
             tmp.delete()
         }
     }
+    private fun persistPendingColorSettings() {
+        val values = pendingColorSettings ?: return
+        pendingColorSettings = null
+        updateConfigValues(
+            mapOf(
+                "VIRTUAL_COLOR_RED" to values.red.toString(),
+                "VIRTUAL_COLOR_GREEN" to values.green.toString(),
+                "VIRTUAL_COLOR_BLUE" to values.blue.toString(),
+                "VIRTUAL_COLOR_SATURATION" to values.saturation.toString(),
+            ),
+        )
+    }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     override fun onDestroy() {
         handler.removeCallbacks(guestVisibilityMonitor)
+        handler.removeCallbacks(colorConfigWriter)
+        persistPendingColorSettings()
         panel?.let { dismissPanel() }
         hideFpsCounter()
         if (bubbleAttached) bubble?.let { window.removeView(it) }
@@ -482,5 +521,6 @@ class VirtualOverlayService : Service() {
         const val STARTUP_TIMEOUT_MS = 20_000L
         const val METRICS_STALE_MS = 2_500L
         const val MAX_PANEL_HEIGHT_DP = 560
+        const val COLOR_CONFIG_DEBOUNCE_MS = 100L
     }
 }

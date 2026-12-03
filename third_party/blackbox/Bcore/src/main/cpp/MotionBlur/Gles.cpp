@@ -45,6 +45,7 @@
 namespace virtual_blur {
 namespace {
 std::atomic<bool> active{false};
+std::atomic<bool> unsupportedColorContextLogged{false};
 std::atomic<unsigned> generation{0};
 std::mutex configMutex;
 Settings config;
@@ -91,8 +92,20 @@ struct State {
         for(auto p:programs)if(p)glDeleteProgram(p);
     }
 };
+struct ColorState {
+    int width=0,height=0;
+    GLuint source=0,vao=0,program=0;
+    bool failed=false;
+    bool announced=false;
+    void release(){
+        if(source)glDeleteTextures(1,&source);
+        if(vao)glDeleteVertexArrays(1,&vao);
+        if(program)glDeleteProgram(program);
+    }
+};
 using Key=std::pair<EGLContext,EGLSurface>;
 std::mutex registry;
+GLenum copyFrameGenBackBuffer(GLuint target,int width,int height,bool gles3);
 // Producer GL names belong to the game's context, never to the isolated
 // worker. Drain retired imports only with that producer context current.
 struct CaptureImports {std::mutex mutex;bool live=true;std::vector<GLuint> retired;};
@@ -111,6 +124,8 @@ void drainCaptureImports(const std::shared_ptr<CaptureImports>& owner){
 }
 std::map<Key,std::unique_ptr<State>> states;
 std::multimap<EGLContext,std::unique_ptr<State>> retired;
+std::map<Key,std::unique_ptr<ColorState>> colorStates;
+std::multimap<EGLContext,std::unique_ptr<ColorState>> retiredColorStates;
 GLuint shader(GLenum kind,const char* source) {
     GLuint s=glCreateShader(kind); glShaderSource(s,1,&source,nullptr); glCompileShader(s);
     GLint okay=0; glGetShaderiv(s,GL_COMPILE_STATUS,&okay);
@@ -146,6 +161,21 @@ bool texture(State& s,GLuint& out,int w,int h) {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     return target(s,out);
 }
+bool initializeColorState(ColorState& s,int width,int height) {
+    constexpr const char* fragment="#version 300 es\nprecision highp float;uniform sampler2D currentFrame;uniform vec3 colorGain;uniform float colorSaturation;in vec2 uv;out vec4 color;void main(){vec4 source=texture(currentFrame,uv);float luma=dot(source.rgb,vec3(0.2126,0.7152,0.0722));vec3 rgb=mix(vec3(luma),source.rgb,colorSaturation)*colorGain;color=vec4(rgb,source.a);}";
+    s.width=width;s.height=height;
+    glGenTextures(1,&s.source);
+    glBindTexture(GL_TEXTURE_2D,s.source);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glGenVertexArrays(1,&s.vao);
+    s.program=program(fragment);
+    if(!s.source||!s.vao||!s.program||glGetError()!=GL_NO_ERROR)return false;
+    return true;
+}
 bool initialize(State& s) {
     uint64_t pixels=uint64_t(s.historyWidth)*s.historyHeight;
     uint64_t memory=pixels*8+uint64_t((s.historyWidth+15)/16)*((s.historyHeight+15)/16)*4+4;
@@ -169,9 +199,63 @@ void use(State& s,int stage,int w,int h,float strength) {
 }
 Settings settings(){std::lock_guard<std::mutex> lock(configMutex);return config;}
 bool enabled(){return active.load()&&settings().strength>0;}
+bool colorCorrectionEnabled(){const auto options=settings();return options.colorRed!=1.f||options.colorGreen!=1.f||options.colorBlue!=1.f||options.colorSaturation!=1.f;}
 unsigned configGeneration(){return generation.load();}
 void configure(bool value){active=value;++generation;}
 void configureSettings(const Settings& value){{std::lock_guard<std::mutex> lock(configMutex);config=value;}++generation;}
+void drawColorCorrectionGles(EGLDisplay display,EGLSurface surface) {
+    const Settings options=settings();
+    if(options.colorRed==1.f&&options.colorGreen==1.f&&options.colorBlue==1.f&&options.colorSaturation==1.f)return;
+    EGLContext context=eglGetCurrentContext();EGLint major=0,width=0,height=0;
+    if(context==EGL_NO_CONTEXT||eglGetCurrentSurface(EGL_DRAW)!=surface||
+       !eglQueryContext(display,context,EGL_CONTEXT_CLIENT_VERSION,&major)||
+       !eglQuerySurface(display,surface,EGL_WIDTH,&width)||!eglQuerySurface(display,surface,EGL_HEIGHT,&height)||
+       width<=0||height<=0||uint64_t(width)*height>8388608)return;
+    if(major<3){
+        if(!unsupportedColorContextLogged.exchange(true))
+            __android_log_print(ANDROID_LOG_WARN,"VirtualColor","GLES color correction requires GLES 3; current version=%s",reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+        return;
+    }
+    GLint query=0;glGetQueryiv(GL_ANY_SAMPLES_PASSED,GL_CURRENT_QUERY,&query);if(query)return;
+    glGetQueryiv(GL_ANY_SAMPLES_PASSED_CONSERVATIVE,GL_CURRENT_QUERY,&query);if(query)return;
+    GLboolean feedback=GL_FALSE;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);if(feedback)return;
+    std::lock_guard<std::mutex> lock(registry);
+    auto pending=retiredColorStates.equal_range(context);
+    for(auto it=pending.first;it!=pending.second;++it)it->second->release();
+    retiredColorStates.erase(pending.first,pending.second);
+    Saved saved;
+    auto& pointer=colorStates[{context,surface}];
+    if(pointer&&(pointer->width!=width||pointer->height!=height)){pointer->release();pointer.reset();}
+    if(!pointer){pointer=std::make_unique<ColorState>();pointer->failed=!initializeColorState(*pointer,width,height);}
+    ColorState& state=*pointer;
+    if(state.failed)return;
+
+    // Copying the back buffer resolves window MSAA as well as preserving the
+    // game's untouched image while the full-screen correction is drawn.
+    if(copyFrameGenBackBuffer(state.source,width,height,true)!=GL_NO_ERROR)return;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+    GLint defaultDrawBuffer=GL_BACK;
+    glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
+    const GLenum back=GL_BACK;
+    glDrawBuffers(1,&back);
+    glViewport(0,0,width,height);
+    glBindVertexArray(state.vao);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);glBindSampler(1,0);
+    glUseProgram(state.program);
+    glUniform3f(glGetUniformLocation(state.program,"colorGain"),options.colorRed,options.colorGreen,options.colorBlue);
+    glUniform1f(glGetUniformLocation(state.program,"colorSaturation"),options.colorSaturation);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    const GLenum restore=GLenum(defaultDrawBuffer);
+    glDrawBuffers(1,&restore);
+    if(glGetError()!=GL_NO_ERROR&&!state.failed){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualColor","GLES color correction failed; disabling for this surface");
+    }
+    if(!state.failed&&!state.announced){
+        state.announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualColor","GLES color correction active %dx%d",width,height);
+    }
+}
 void drawGles(EGLDisplay display,EGLSurface surface) {
     if(!enabled())return;
     EGLContext context=eglGetCurrentContext();EGLint major=0,w=0,h=0;
@@ -1805,6 +1889,12 @@ void finishFrameGenGles(EGLDisplay display,EGLSurface surface){
 }
 void releaseSurface(EGLDisplay,EGLSurface surface){
     std::lock_guard<std::mutex> lock(registry);
+    for(auto it=colorStates.begin();it!=colorStates.end();){
+        if(it->first.second!=surface){++it;continue;}
+        if(it->first.first==eglGetCurrentContext())it->second->release();
+        else retiredColorStates.emplace(it->first.first,std::move(it->second));
+        it=colorStates.erase(it);
+    }
     for(auto it=frameGenStates.begin();it!=frameGenStates.end();)if(it->first.second==surface){
         if(it->first.first==eglGetCurrentContext())it->second->release();
         else retiredFrameGen.emplace(it->first.first,std::move(it->second));
@@ -1825,6 +1915,8 @@ void releaseContext(EGLContext context){
         if(eglGetCurrentContext()==context&&!owner.retired.empty())glDeleteTextures(GLsizei(owner.retired.size()),owner.retired.data());
         pendingCaptureImports.fetch_sub(unsigned(owner.retired.size()));owner.retired.clear();captureImports.erase(imports);
     }
+    for(auto it=colorStates.begin();it!=colorStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=colorStates.erase(it);}else ++it;
+    auto pendingColor=retiredColorStates.equal_range(context);for(auto it=pendingColor.first;it!=pendingColor.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredColorStates.erase(pendingColor.first,pendingColor.second);
     for(auto it=frameGenStates.begin();it!=frameGenStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=frameGenStates.erase(it);}else ++it;
     auto pendingFrameGen=retiredFrameGen.equal_range(context);for(auto it=pendingFrameGen.first;it!=pendingFrameGen.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredFrameGen.erase(pendingFrameGen.first,pendingFrameGen.second);
     for(auto it=states.begin();it!=states.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=states.erase(it);}else ++it;
@@ -1836,7 +1928,7 @@ extern "C" JNIEXPORT void JNICALL Java_top_niunaijun_blackbox_core_NativeCore_se
     if(value){installVirtualPresentationHooks();virtual_blur::installVulkan();}
 }
 extern "C" JNIEXPORT void JNICALL Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMotionBlurSettings(JNIEnv*,jclass,jfloat strength,jfloat exposure,jint scale,jint timeout,jint memory,jboolean debug,jboolean log){
-    virtual_blur::Settings options;
+    virtual_blur::Settings options=virtual_blur::settings();
     options.strength=std::isfinite(strength)?std::clamp(strength,0.f,8.f):4.f;
     options.exposureMs=std::isfinite(exposure)?std::clamp(exposure,1.f,50.f):16.667f;
     options.scale=std::clamp(int(scale),1,4);options.timeoutMs=std::clamp(int(timeout),16,250);options.memoryMb=std::clamp(int(memory),8,128);

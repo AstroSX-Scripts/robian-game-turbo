@@ -114,6 +114,10 @@ void refreshLiveConfig() {
         else if (key == "VIRTUAL_MOTION_BLUR_HISTORY_SCALE") options.scale = std::clamp(std::atoi(value.c_str()), 1, 4);
         else if (key == "VIRTUAL_MOTION_BLUR_TIMEOUT_MS") options.timeoutMs = std::clamp(std::atoi(value.c_str()), 16, 250);
         else if (key == "VIRTUAL_MOTION_BLUR_MEMORY_MB") options.memoryMb = std::clamp(std::atoi(value.c_str()), 8, 128);
+        else if (key == "VIRTUAL_COLOR_RED") options.colorRed = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
+        else if (key == "VIRTUAL_COLOR_GREEN") options.colorGreen = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
+        else if (key == "VIRTUAL_COLOR_BLUE") options.colorBlue = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
+        else if (key == "VIRTUAL_COLOR_SATURATION") options.colorSaturation = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 2.f);
     }
     interval = int64_t(virtual_blur::frameRatePeriod(fps));
     configuredDisplayRate = screenHz;
@@ -131,7 +135,9 @@ void refreshLiveConfig() {
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
         previous.memoryMb != options.memoryMb || previous.debug != options.debug ||
-        previous.log != options.log) virtual_blur::configureSettings(options);
+        previous.log != options.log || previous.colorRed != options.colorRed ||
+        previous.colorGreen != options.colorGreen || previous.colorBlue != options.colorBlue ||
+        previous.colorSaturation != options.colorSaturation) virtual_blur::configureSettings(options);
 }
 bool installed = false;
 thread_local bool internalRendering = false;
@@ -674,7 +680,8 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
 
     const int multiplier = virtual_blur::frameGenMultiplier();
     const bool blur = virtual_blur::enabled();
-    const bool sameReadAndDraw = (multiplier > 1 || blur) && eglGetCurrentDisplay() == d &&
+    const bool colorCorrection = virtual_blur::colorCorrectionEnabled();
+    const bool sameReadAndDraw = (multiplier > 1 || blur || colorCorrection) && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentSurface(EGL_READ) == s;
     const EGLContext context = sameReadAndDraw ? eglGetCurrentContext() : EGL_NO_CONTEXT;
     const bool direct = window && multiplier > 1 && context != EGL_NO_CONTEXT &&
@@ -688,6 +695,11 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (pacer) pacer->wait();
     const int64_t pacedNs = nowNs() - paceBegan;
     applyEglSwapInterval(d, s);
+    if (colorCorrection && context != EGL_NO_CONTEXT) {
+        internalRendering = true;
+        virtual_blur::drawColorCorrectionGles(d, s);
+        internalRendering = false;
+    }
     if (blur && context != EGL_NO_CONTEXT) {
         internalRendering = true;
         virtual_blur::drawGles(d, s);

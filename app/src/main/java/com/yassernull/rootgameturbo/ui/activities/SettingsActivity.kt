@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Code
@@ -44,6 +46,7 @@ import com.yassernull.rootgameturbo.core.Preferences
 import com.yassernull.rootgameturbo.core.ShizukuFileProxy
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
+import com.yassernull.rootgameturbo.ui.components.colorCorrectionSettings
 import com.yassernull.rootgameturbo.ui.dialogs.languagePickerDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
@@ -64,6 +67,7 @@ class SettingsActivity : ComponentActivity() {
         setContent {
             rootGameTurboTheme {
                 var language by remember { mutableStateOf(Preferences.getSettings(this).language) }
+                var colorSettings by remember { mutableStateOf(Preferences.getSettings(this)) }
                 var virtualMode by remember { mutableStateOf(currentVirtualMode) }
                 var showLanguagePicker by remember { mutableStateOf(false) }
                 var showPathLog by remember { mutableStateOf(false) }
@@ -76,7 +80,7 @@ class SettingsActivity : ComponentActivity() {
                         navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
                     )
                 }) { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
                         Text(stringResource(R.string.virtual_mode_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.virtual_mode_title)) },
@@ -140,6 +144,15 @@ class SettingsActivity : ComponentActivity() {
                             leadingContent = { Icon(Icons.Default.Language, null) },
                             modifier = Modifier.clickable { showLanguagePicker = true },
                         )
+                        colorCorrectionSettings(colorSettings) { red, green, blue, saturation ->
+                            colorSettings = colorSettings.copy(
+                                colorRed = red,
+                                colorGreen = green,
+                                colorBlue = blue,
+                                colorSaturation = saturation,
+                            )
+                            Preferences.saveColorAdjustments(this@SettingsActivity, red, green, blue, saturation)
+                        }
                         Spacer(Modifier.height(20.dp))
                         Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(headlineContent = { Text(stringResource(R.string.app_name)) }, supportingContent = { Text("1.0.0") })

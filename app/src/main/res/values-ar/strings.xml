@@ -97,6 +97,13 @@
     <string name="settings_section_scroll">التمرير</string>
     <string name="settings_section_font">الخط</string>
     <string name="settings_section_background">الخلفية</string>
+    <string name="settings_section_colors">الألوان</string>
+    <string name="settings_color_adjustment_summary">تعديل ألوان نصوص السجل. نطاق RGB من 0 إلى 255 والتشبّع من 0 إلى 200٪. القيم 255 و100٪ تحافظ على المظهر الأصلي.</string>
+    <string name="settings_color_red">أحمر</string>
+    <string name="settings_color_green">أخضر</string>
+    <string name="settings_color_blue">أزرق</string>
+    <string name="settings_color_saturation">التشبّع</string>
+    <string name="virtual_color_adjustment_summary">تعديل ألوان صورة اللعبة الحالية. القيم 255 للألوان و100٪ للتشبّع تحافظ على الألوان الأصلية.</string>
     <string name="settings_section_advanced">الأمر والصلاحيات</string>
     <string name="settings_section_about">حول التطبيق</string>
     <string name="virtual_motion_blur">Motion Blur (ضبابية الحركة)</string>
