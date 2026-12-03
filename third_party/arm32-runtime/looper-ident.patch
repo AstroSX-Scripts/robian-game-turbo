@@ -1,0 +1,171 @@
+diff --git a/translator/core/android/looper_driver_backend.cpp b/translator/core/android/looper_driver_backend.cpp
+index 68066b8..ab144b7 100644
+--- a/translator/core/android/looper_driver_backend.cpp
++++ b/translator/core/android/looper_driver_backend.cpp
+@@ -36,11 +36,11 @@ void AndroidLooperDriverBackend::release(std::uint64_t looper) {
+ 
+ int AndroidLooperDriverBackend::add_fd(std::uint64_t looper, int fd, int ident, int events,
+                                        Callback callback, void* data) {
+-    if (looper == 0 || callback == nullptr) return -1;
+-    // The guest's identifier is meaningless here: nothing polls this looper for us, so the fd is
+-    // always registered with a callback, and ALooper requires ALOOPER_POLL_CALLBACK for those.
+-    (void)ident;
+-    return ALooper_addFd(L(looper), fd, ALOOPER_POLL_CALLBACK, events, callback, data);
++    if (looper == 0) return -1;
++    // Real-backed guest threads poll idents themselves. Callback registrations instead
++    // re-enter the guest through the adapter, as required by ALooper.
++    return ALooper_addFd(L(looper), fd, callback ? ALOOPER_POLL_CALLBACK : ident,
++                         events, callback, data);
+ }
+ 
+ int AndroidLooperDriverBackend::remove_fd(std::uint64_t looper, int fd) {
+diff --git a/translator/core/include/zb/android_looper_backend.h b/translator/core/include/zb/android_looper_backend.h
+index bb9a962..380ec1e 100644
+--- a/translator/core/include/zb/android_looper_backend.h
++++ b/translator/core/include/zb/android_looper_backend.h
+@@ -32,7 +32,8 @@ public:
+     virtual void acquire(std::uint64_t looper) = 0;
+     virtual void release(std::uint64_t looper) = 0;
+ 
+-    // ALooper_addFd with a host callback and opaque data. 1 on success, -1 on failure. Replacing
++    // ALooper_addFd with a host callback, or a nonnegative ident and a null callback
++    // for guest-owned real loopers. data is opaque in either mode. 1 on success, -1 on failure. Replacing
+     // an fd already registered on the same looper is allowed and replaces callback and data.
+     virtual int add_fd(std::uint64_t looper, int fd, int ident, int events, Callback callback,
+                        void* data) = 0;
+diff --git a/translator/core/src/android/host_looper.cpp b/translator/core/src/android/host_looper.cpp
+index 5b3c743..978f930 100644
+--- a/translator/core/src/android/host_looper.cpp
++++ b/translator/core/src/android/host_looper.cpp
+@@ -435,6 +435,7 @@ struct HostLooper::Impl {
+         std::uint64_t real = 0;
+         Binding* binding = nullptr;
+         std::uint64_t serial = 0;
++        bool polled_ident = false;
+         {
+             std::lock_guard<std::mutex> lock(mutex);
+             const auto it = loopers.find(handle);
+@@ -451,15 +452,21 @@ struct HostLooper::Impl {
+             looper.registrations[fd] = Registration{fd, ident, events, callback, data, serial};
+             if (looper.attached || looper.real_backed) {
+                 real = looper.real;
+-                binding = bind_locked(handle, fd, callback, data, serial);
++                polled_ident = looper.real_backed && callback == 0;
++                if (polled_ident) retire_locked(handle, fd);
++                else binding = bind_locked(handle, fd, callback, data, serial);
+             } else {
+                 wake_fd = looper.wake_fd;
+             }
+         }
+         if (real != 0) {
+-            // The real looper needs a host callback even for a guest ident registration: only a
+-            // callback gets control on the host thread, and nothing here ever calls pollOnce.
+-            if (backend->add_fd(real, fd, ident, events, &Impl::attached_callback, binding) != 1) {
++            // A real-backed guest polls this looper itself. Keep ident registrations as
++            // idents, including their guest data; entering callback 0 would fault at PC 0.
++            // Borrowed host loopers still dispatch through the callback adapter.
++            void* backend_data = polled_ident
++                ? reinterpret_cast<void*>(static_cast<std::uintptr_t>(data)) : binding;
++            if (backend->add_fd(real, fd, ident, events,
++                                polled_ident ? nullptr : &Impl::attached_callback, backend_data) != 1) {
+                 std::lock_guard<std::mutex> lock(mutex);
+                 drop_registration_locked(handle, fd, serial);
+                 return -1;
+@@ -540,11 +547,15 @@ struct HostLooper::Impl {
+             Binding* binding = nullptr;
+             {
+                 std::lock_guard<std::mutex> lock(mutex);
+-                binding = bind_locked(handle, registration.fd, registration.callback, registration.data,
+-                                      registration.serial);
++                if (registration.callback != 0) {
++                    binding = bind_locked(handle, registration.fd, registration.callback, registration.data,
++                                          registration.serial);
++                }
+             }
++            void* data = registration.callback == 0
++                ? reinterpret_cast<void*>(static_cast<std::uintptr_t>(registration.data)) : binding;
+             backend->add_fd(real, registration.fd, registration.ident, registration.events,
+-                            &Impl::attached_callback, binding);
++                            registration.callback == 0 ? nullptr : &Impl::attached_callback, data);
+         }
+         {
+             std::lock_guard<std::mutex> lock(mutex);
+diff --git a/translator/tests/host/host_looper_test.cpp b/translator/tests/host/host_looper_test.cpp
+index 8150ba6..6ee7343 100644
+--- a/translator/tests/host/host_looper_test.cpp
++++ b/translator/tests/host/host_looper_test.cpp
+@@ -298,12 +298,16 @@ void run_real_looper() {
+     CHECK(fd >= 0);
+ 
+     // Before the queue: an ordinary guest looper, polled by us, with the backend untouched.
+-    const std::uint32_t handle = call(looper, guest, zb::ZB_COMPAT_HC_ALooper_prepare, 0);
++    const std::uint32_t handle = call(looper, guest, zb::ZB_COMPAT_HC_ALooper_prepare, 1);
+     CHECK(handle != 0);
+     CHECK(backend.prepares() == 0);
+     CHECK(add_fd(looper, guest, runtime.memory(), handle, fd, -1, 1, 0x3000, 0xabc) == 1);
+     CHECK(backend.registrations() == 0);
+ 
++    const int command = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
++    CHECK(command >= 0);
++    CHECK(add_fd(looper, guest, runtime.memory(), handle, command, 1, 1, 0, 0xfd58b734) == 1);
++
+     // Attaching an input queue promotes the thread, and what it already watched moves across.
+     std::uint64_t promoted = 0;
+     CHECK(looper.ensure_real_looper(guest, 0, promoted));
+@@ -332,6 +336,29 @@ void run_real_looper() {
+     CHECK(backend.polls() == 2 && backend.last_timeout() == -1);
+     CHECK(invoked.size() == 1 && invoked[0] == 0x4000);
+ 
++    // Minecraft's native_app_glue command pipe has an ident and no callback. It must
++    // survive migration, return its guest source pointer, and never invoke guest address 0.
++    auto check_ident = [&](int descriptor, int ident, std::uint32_t data) {
++        backend.make_ready(descriptor);
++        const auto calls = invoked.size();
++        CHECK(static_cast<std::int32_t>(call(looper, guest, zb::ZB_COMPAT_HC_ALooper_pollOnce, 0,
++                  kGuestPage + 0x40, kGuestPage + 0x44, kGuestPage + 0x48)) == ident);
++        CHECK(guest_u32(runtime.memory(), kGuestPage + 0x40) == static_cast<std::uint32_t>(descriptor));
++        CHECK(guest_u32(runtime.memory(), kGuestPage + 0x44) == 1);
++        CHECK(guest_u32(runtime.memory(), kGuestPage + 0x48) == data);
++        CHECK(invoked.size() == calls);
++    };
++    check_ident(command, 1, 0xfd58b734);
++    // Replacing callbacks with idents must retire the callback adapter too.
++    CHECK(add_fd(looper, guest, runtime.memory(), handle, command, -1, 1, 0x5000, 0x99) == 1);
++    backend.make_ready(command);
++    CHECK(static_cast<std::int32_t>(call(looper, guest, zb::ZB_COMPAT_HC_ALooper_pollOnce, 0)) == -2);
++    CHECK(invoked.size() == 2 && invoked.back() == 0x5000);
++    // Replacing a migrated descriptor after promotion must use the same ident path.
++    CHECK(add_fd(looper, guest, runtime.memory(), handle, command, 7, 1, 0, 0x12345678) == 1);
++    check_ident(command, 7, 0x12345678);
++    CHECK(close(command) == 0);
++
+     // What the ready registration carried must reach the guest: a source attached by ident is
+     // recognized only by the data that comes back, and dropping it left Unity polling forever
+     // while the framework waited for the touch it had already delivered.
+diff --git a/translator/tests/host/mock_looper.h b/translator/tests/host/mock_looper.h
+index 1161f94..29b7494 100644
+--- a/translator/tests/host/mock_looper.h
++++ b/translator/tests/host/mock_looper.h
+@@ -33,7 +33,7 @@ public:
+ 
+     int add_fd(std::uint64_t looper, int fd, int ident, int events, Callback callback,
+                void* data) override {
+-        if (looper == 0 || looper != current_ || fd < 0 || callback == nullptr) return -1;
++        if (looper == 0 || looper != current_ || fd < 0 || (callback == nullptr && ident < 0)) return -1;
+         if (fail_add_fd) return -1;
+         fds_[std::make_pair(looper, fd)] = Entry{ident, events, callback, data};
+         return 1;
+@@ -52,6 +52,13 @@ public:
+         for (int fd : ready_) {
+             const auto entry = fds_.find(std::make_pair(current_, fd));
+             if (entry == fds_.end()) continue;
++            if (entry->second.callback == nullptr) {
++                if (out_fd) *out_fd = fd;
++                if (out_events) *out_events = 1;
++                if (out_data) *out_data = entry->second.data;
++                result = entry->second.ident;
++                break;
++            }
+             entry->second.callback(fd, 1 /* ALOOPER_EVENT_INPUT */, entry->second.data);
+             result = -2;  // ALOOPER_POLL_CALLBACK
+         }

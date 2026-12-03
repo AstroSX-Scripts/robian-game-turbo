@@ -24,7 +24,7 @@ import top.niunaijun.blackbox.utils.AbiUtils;
 
 /** ARM32 JNI translation within the existing ARM64 virtual process. */
 public final class Arm32Bridge {
-    private static final String VERSION = "ba5b8fa6a1d3e3e66dd246ae70bd26b65b7d9020-activity2";
+    private static final String VERSION = "ba5b8fa6a1d3e3e66dd246ae70bd26b65b7d9020-assets-input1";
     private static File files() { return BlackBoxCore.getContext().getFilesDir(); }
     private static File plugin(String pkg) { return new File(new File(files(), "plugins"), pkg); }
 
