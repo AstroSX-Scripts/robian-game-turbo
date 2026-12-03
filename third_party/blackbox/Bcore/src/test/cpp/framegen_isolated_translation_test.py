@@ -412,3 +412,72 @@ for source in (sources[3], *(header.parent.joinpath("shaders", name).read_text()
     start, end = function_span(source, signature)
     assert source[start:end] == helper
 print("PASS endpoint-gap recovery logic stays in sync across all four shaders")
+
+# End-to-end: the real motion shaders infer vectors from two RGB endpoints.
+# A separately rendered analytical image at each phase is the reference;
+# no reference vectors are supplied to the estimator or the resolver.
+def motion_scene(t, start, end, angle, scale, half_size):
+    yy, xx = np.mgrid[:128, :256].astype(float)
+    x = xx + 0.5 - (start[0] + (end[0] - start[0]) * t)
+    y = yy + 0.5 - (start[1] + (end[1] - start[1]) * t)
+    theta, zoom = angle * t, 1.0 + (scale - 1.0) * t
+    u = (np.cos(theta) * x + np.sin(theta) * y) / zoom
+    v = (-np.sin(theta) * x + np.cos(theta) * y) / zoom
+    mask = (abs(u) < half_size[0]) & (abs(v) < half_size[1])
+    shade = 27 * (np.sin(u / 2.8) + np.cos((v + u) / 3.7))
+    pixels = np.full((128, 256, 4), (11, 16, 22, 255), np.uint8)
+    pixels[mask, :3] = np.rint((240, 125, 63) + shade[mask, None]).clip(0, 255)
+    return pixels, mask
+
+def render_motion_flow(prog, mode, fine_dims):
+    fields = []
+    for reverse in (0, 1):
+        texture(2, np.full((2, 4, 4), (128, 128, 0, 0), np.uint8))
+        texture(2, render(prog, 4, 2, fine=0, reverse=reverse, mode=mode))
+        fields.append(render(prog, *fine_dims, fine=1, reverse=reverse, mode=mode))
+    return fields
+
+def no_endpoint_refinement(source):
+    start, stop = function_span(source, "vec2 refineEndpoint(")
+    return source[:start] + source[start:source.index("{", start) + 1] + "return v;}" + source[stop:]
+
+guard = "if(fine && cost>0.010 && variation>0.025)"
+assert guard in sources[0]
+translation_motion = program(sources[0].replace(guard, "if(false)"))
+translation_resolve = program(no_endpoint_refinement(sources[1]))
+motion_cases = (
+    ("straight", (62, 40), (94, 40), 0.0, 1.0, (17, 15)),
+    ("rotate and grow", (111, 62), (119, 57), 0.44, 1.24, (27, 18)),
+    ("rotate and shrink", (101, 60), (96, 66), -0.49, 0.76, (28, 20)),
+    ("rotation only", (110, 54), (110, 54), -0.30, 1.0, (26, 19)),
+    ("scale only", (117, 61), (117, 61), 0.0, 1.32, (23, 15)),
+)
+for mode, dims in ((1, (16, 8)), (1, (32, 16)), (2, (32, 16))):
+    for label, *scene in motion_cases:
+        a, am = motion_scene(0, *scene)
+        b, bm = motion_scene(1, *scene)
+        texture(0, a); texture(1, b)
+        deltas = []
+        for flow_prog, resolve_prog in ((translation_motion, translation_resolve), (motion, resolve)):
+            forward, backward = render_motion_flow(flow_prog, mode, dims)
+            texture(2, forward); texture(3, backward)
+            texture(4, np.zeros((1, 4, 4), np.uint8))
+            errors = []
+            for i in range(1, 16):
+                expected, mask = motion_scene(i / 16, *scene)
+                motion_area = am | bm | mask
+                actual = render(resolve_prog, 256, 128, i / 16, mode=mode)
+                errors.append(np.abs(actual.astype(int) - expected.astype(int))[motion_area, :3].mean())
+            deltas.append(np.mean(errors))
+        before, after = deltas
+        assert after <= before + 0.2, (mode, dims, label, before, after)
+        if label in ("rotation only", "scale only"):
+            assert after < 0.85 * before, (mode, dims, label, before, after)
+        print(f"PASS inferred motion {mode}/{dims[0]} {label}: RGB error {before:.2f} -> {after:.2f}")
+
+vk_flow = (header.parent / "shaders/framegen_flow.comp").read_text()
+for signature in ("void considerShape(", "vec4 estimate("):
+    gs, ge = function_span(sources[0], signature)
+    vs, ve = function_span(vk_flow, signature)
+    assert sources[0][gs:ge] == vk_flow[vs:ve]
+print("PASS rotation/scale estimator source parity between Vulkan and GLES")

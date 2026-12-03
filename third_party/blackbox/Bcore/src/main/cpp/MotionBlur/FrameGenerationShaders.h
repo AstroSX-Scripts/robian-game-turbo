@@ -69,6 +69,27 @@ void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius
     float rank=error+penalty;
     if(rank<score) { best=candidate;cost=error;score=rank; }
 }
+// Try a local similarity transform without changing the encoded flow format.
+void considerShape(sampler2D target,vec2 p,vec2 shift,vec2 transform,vec2 invExtent,
+                   float radius,vec3 refs[9],float centerError,inout vec2 best,inout vec2 shape,
+                   inout float cost,inout float score) {
+    shift=clamp(shift,vec2(-63),vec2(63));
+    vec2 center=p+shift*invExtent;
+    if(!inside(center))return;
+    float penalty=0.00008*length(shift)+0.006+0.008*length(transform-vec2(1,0));
+    float sum=centerError>=0.0?centerError:difference(refs[0],textureLod(target,center,0.0).rgb);
+    if(sum/9.0+penalty>=score)return;
+    for(int i=1;i<9;++i){
+        vec2 o=taps[i]*radius;
+        o=vec2(transform.x*o.x-transform.y*o.y,transform.y*o.x+transform.x*o.y);
+        vec2 at=center+o*invExtent;
+        if(!inside(at))return;
+        sum+=difference(refs[i],textureLod(target,at,0.0).rgb);
+        if(sum/9.0+penalty>=score)return;
+    }
+    float error=sum/9.0;
+    best=shift;shape=transform;cost=error;score=error+penalty;
+}
 vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal,float transportSign) {
     vec2 invExtent=1.0/extent;
     float radius=fine?(mode==1?3.0:2.0):8.0;
@@ -116,6 +137,42 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     }
     float variation=0.0;
     for(int i=1;i<9;++i) variation=max(variation,difference(refs[0],refs[i]));
+    // Only revisit textured blocks whose translation remains ambiguous.
+    if(fine && cost>0.010 && variation>0.025){
+        float sr=6.0;
+        for(int i=0;i<9;++i)refs[i]=textureLod(source,clamp(p+taps[i]*sr*invExtent,0.5*invExtent,1.0-0.5*invExtent),0.0).rgb;
+        vec2 oldBest=best,shape=vec2(1,0);
+        float scoreOld=score,costOld=cost;
+        // Score the center once per displacement, not once per transform.
+        // Keep small-motion seeds even when a greedy match wandered.
+        for(int k=0;k<10;++k){
+            vec2 shift=k==0?oldBest:taps[k-1]*2.5;
+            vec2 center=p+clamp(shift,vec2(-63),vec2(63))*invExtent;
+            if(!inside(center))continue;
+            float centerError=difference(refs[0],textureLod(target,center,0.0).rgb);
+            if(centerError/9.0+0.006>=score)continue;
+            for(int i=0;i<5;++i){
+                float angle=float(i-2)*0.32;
+                vec2 rot=vec2(cos(angle),sin(angle));
+                for(int j=0;j<3;++j){
+                    if(i==2&&j==1)continue;
+                    float scale=j==0?0.74:(j==1?1.0:1.35);
+                    considerShape(target,p,shift,rot*scale,invExtent,sr,refs,centerError,
+                                  best,shape,cost,score);
+                }
+            }
+        }
+        if(shape!=vec2(1,0)){
+            for(int i=0;i<3;++i){
+                vec2 center=best,tr=shape;
+                for(int j=1;j<9;++j)
+                    considerShape(target,p,center+taps[j]*exp2(float(1-i)),tr,invExtent,sr,
+                                  refs,-1.0,best,shape,cost,score);
+            }
+        }
+        float onSamePatch=patchCost(target,p,oldBest,invExtent,sr,refs);
+        if(shape!=vec2(1,0)&&cost+0.008>=onSamePatch){best=oldBest;cost=costOld;score=scoreOld;}
+    }
     float improvement=max(0.0,zero-cost)/max(zero,0.008);
     float confidence=(1.0-smoothstep(0.035,0.15,cost))*
         smoothstep(0.04,0.45,improvement)*mix(0.35,1.0,smoothstep(0.008,0.065,variation));
@@ -284,6 +341,20 @@ bool resolveBetweenStationaryEndpoints(vec2 uv,float t,vec2 extent,vec4 nativeCo
     return best>0.55;
 }
 
+// Field samples are anchored to their own frame. Refine a destination
+// hypothesis by sampling that field at its projected endpoint.
+vec2 refineEndpoint(sampler2D flow,vec2 uv,float phase,vec2 extent,vec2 v){
+    vec2 initial=v;
+    for(int i=0;i<3;++i){
+        vec2 p=uv-phase*v/extent;
+        if(!inside(p))return initial;
+        vec4 s=textureLod(flow,p,0.0);
+        if(s.z<0.3)return initial;
+        v=mix(v,decode(s),0.7);
+    }
+    return v;
+}
+
 // Experimental extrapolation from two observed frames. Never use a future
 // real frame, and reject positions with weak forward/backward correspondence.
 vec4 predict(vec2 uv,float t,vec2 extent) {
@@ -420,6 +491,15 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     float q2=evaluate(uv,t,extent,-decode(b),a2,b2);
     bool first=q1>=q2;
     float q=max(q1,q2);
+    if(q<0.42){
+        vec2 a,bpos;
+        vec2 vf=refineEndpoint(forwardFlow,uv,t,extent,decode(f));
+        vec2 vr=-refineEndpoint(backwardFlow,uv,1.0-t,extent,decode(b));
+        float cq=evaluate(uv,t,extent,vf,a,bpos);
+        if(cq>q){q=cq;a1=a;b1=bpos;first=true;}
+        cq=evaluate(uv,t,extent,vr,a,bpos);
+        if(cq>q){q=cq;a1=a;b1=bpos;first=true;}
+    }
     vec4 camera=texelFetch(globalFlow,ivec2(0),0);
     if(q<0.42&&camera.z>0.5&&length(decode(camera))>0.5){
         vec2 a,bpos;float candidate=evaluate(uv,t,extent,decode(camera),a,bpos);
@@ -781,6 +861,20 @@ bool resolveBetweenStationaryEndpoints(vec2 uv,float t,vec2 extent,vec4 nativeCo
     return best>0.55;
 }
 
+// Field samples are anchored to their own frame. Refine a destination
+// hypothesis by sampling that field at its projected endpoint.
+vec2 refineEndpoint(sampler2D flow,vec2 uv,float phase,vec2 extent,vec2 v){
+    vec2 initial=v;
+    for(int i=0;i<3;++i){
+        vec2 p=uv-phase*v/extent;
+        if(!inside(p))return initial;
+        vec4 s=textureLod(flow,p,0.0);
+        if(s.z<0.3)return initial;
+        v=mix(v,decode(s),0.7);
+    }
+    return v;
+}
+
 // Experimental extrapolation from two observed frames. Never use a future
 // real frame, and reject positions with weak forward/backward correspondence.
 vec4 predict(vec2 uv,float t,vec2 extent) {
@@ -914,6 +1008,15 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     float q2=evaluate(uv,t,extent,-decode(b),a2,b2);
     bool first=q1>=q2;
     float q=max(q1,q2);
+    if(q<0.42){
+        vec2 a,bpos;
+        vec2 vf=refineEndpoint(forwardFlow,uv,t,extent,decode(f));
+        vec2 vr=-refineEndpoint(backwardFlow,uv,1.0-t,extent,decode(b));
+        float cq=evaluate(uv,t,extent,vf,a,bpos);
+        if(cq>q){q=cq;a1=a;b1=bpos;first=true;}
+        cq=evaluate(uv,t,extent,vr,a,bpos);
+        if(cq>q){q=cq;a1=a;b1=bpos;first=true;}
+    }
     // Dense quality modes test nearby cell hypotheses using local image
     // agreement, instead of blindly interpolating vectors across edges.
     if(mode>=2){

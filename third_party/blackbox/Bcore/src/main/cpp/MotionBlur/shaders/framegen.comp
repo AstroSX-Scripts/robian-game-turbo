@@ -112,6 +112,20 @@ bool resolveBetweenStationaryEndpoints(vec2 uv,float t,vec2 extent,vec4 nativeCo
     return best>0.55;
 }
 
+// Field samples are anchored to their own frame. Refine a destination
+// hypothesis by sampling that field at its projected endpoint.
+vec2 refineEndpoint(sampler2D flow,vec2 uv,float phase,vec2 extent,vec2 v){
+    vec2 initial=v;
+    for(int i=0;i<3;++i){
+        vec2 p=uv-phase*v/extent;
+        if(!inside(p))return initial;
+        vec4 s=textureLod(flow,p,0.0);
+        if(s.z<0.3)return initial;
+        v=mix(v,decode(s),0.7);
+    }
+    return v;
+}
+
 // Experimental extrapolation from two observed frames. Never use a future
 // real frame, and reject positions with weak forward/backward correspondence.
 vec4 predict(vec2 uv,float t,vec2 extent) {
@@ -248,6 +262,15 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     float q2=evaluate(uv,t,extent,-decode(b),a2,b2);
     bool first=q1>=q2;
     float q=max(q1,q2);
+    if(q<0.42){
+        vec2 a,bpos;
+        vec2 vf=refineEndpoint(forwardFlow,uv,t,extent,decode(f));
+        vec2 vr=-refineEndpoint(backwardFlow,uv,1.0-t,extent,decode(b));
+        float cq=evaluate(uv,t,extent,vf,a,bpos);
+        if(cq>q){q=cq;a1=a;b1=bpos;first=true;}
+        cq=evaluate(uv,t,extent,vr,a,bpos);
+        if(cq>q){q=cq;a1=a;b1=bpos;first=true;}
+    }
     vec4 camera=texelFetch(globalFlow,ivec2(0),0);
     if(q<0.42&&camera.z>0.5&&length(decode(camera))>0.5){
         vec2 a,bpos;float candidate=evaluate(uv,t,extent,decode(camera),a,bpos);
