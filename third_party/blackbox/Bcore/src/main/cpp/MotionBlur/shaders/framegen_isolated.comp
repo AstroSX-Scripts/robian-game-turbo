@@ -44,6 +44,19 @@ bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi,out bool emp
     if(hits<3){empty=hits==0;return false;}
     vec2 center=(lo+hi)*0.5;
     if(!foreground(image,center,bg))return false;
+    // A union of separate shapes is not one rigid foreground. Reject any
+    // sampled row or column with two distinct foreground intervals.
+    for(int axis=0;axis<2;++axis)for(int line=0;line<9;++line){
+        bool previous=false;int intervals=0;
+        for(int step=0;step<64;++step){
+            vec2 p=mix(lo,hi,axis==0?vec2(float(step)/63.0,float(line)/8.0):
+                                             vec2(float(line)/8.0,float(step)/63.0));
+            bool current=foreground(image,p,bg);
+            if(current&&!previous)++intervals;
+            previous=current;
+        }
+        if(intervals>1)return false;
+    }
     vec2 refinedLo=lo,refinedHi=hi;
     for(int axis=0;axis<2;++axis){
         vec2 p=center;p[axis]=lo[axis];

@@ -16,6 +16,25 @@ vec4 sampleNew(vec2 p) { return textureLod(currentFrame,p,0.0); }
 
 // Evaluate a single coherent displacement for both endpoints. Independent
 // endpoint warps can bend geometry when the two block matches disagree.
+// Select a motion cell on the same visible surface as the endpoint pixel.
+// Interpolating encoded vectors across a silhouette mixes independent objects.
+vec4 edgeFlow(sampler2D field,sampler2D image,vec2 p){
+    ivec2 size=textureSize(field,0);
+    ivec2 base=ivec2(floor(p*vec2(size)-0.5));
+    vec3 color=textureLod(image,p,0.0).rgb;
+    vec4 best=vec4(128.0/255.0,128.0/255.0,0.0,1.0);
+    float bestScore=-1e6;
+    for(int y=0;y<2;++y)for(int x=0;x<2;++x){
+        ivec2 cell=clamp(base+ivec2(x,y),ivec2(0),size-1);
+        vec2 center=(vec2(cell)+0.5)/vec2(size);
+        vec4 candidate=texelFetch(field,cell,0);
+        float score=candidate.z-5.0*difference(color,textureLod(image,center,0.0).rgb)
+            -0.15*length((center-p)*vec2(size));
+        if(score>bestScore){bestScore=score;best=candidate;}
+    }
+    return best;
+}
+
 float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2 b) {
     a=uv-t*displacement/extent;
     b=uv+(1.0-t)*displacement/extent;
@@ -198,7 +217,7 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
     vec4 fallback=t<0.5?oldColor:newColor;
-    vec4 f=textureLod(forwardFlow,uv,0.0),b=textureLod(backwardFlow,uv,0.0);
+    vec4 f=edgeFlow(forwardFlow,previousFrame,uv),b=edgeFlow(backwardFlow,currentFrame,uv);
     if(difference(oldColor.rgb,newColor.rgb)<0.008){
         vec4 recovered;
         if(resolveBetweenStationaryEndpoints(uv,t,extent,newColor,recovered))return recovered;

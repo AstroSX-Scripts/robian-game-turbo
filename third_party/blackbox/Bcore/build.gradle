@@ -151,6 +151,11 @@ def generateFrameGenShaders = tasks.register('generateFrameGenShaders') {
                     source.absolutePath, '-o', new File(outputDir, 'framegen_recovery.spv.inc').absolutePath).inheritIO().start()
                 if (recovery.waitFor() != 0) throw new GradleException('Failed to compile temporal motion recovery')
             }
+            if (source.name == 'framegen_flow.comp') {
+                def global = new ProcessBuilder(compiler, '--target-env=vulkan1.0', '-O', '-mfmt=c', '-DFG_GLOBAL',
+                    source.absolutePath, '-o', new File(outputDir, 'framegen_global.spv.inc').absolutePath).inheritIO().start()
+                if (global.waitFor() != 0) throw new GradleException('Failed to compile global motion metadata')
+            }
         }
     }
 }

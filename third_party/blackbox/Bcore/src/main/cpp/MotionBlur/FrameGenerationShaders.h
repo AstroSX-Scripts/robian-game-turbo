@@ -39,7 +39,7 @@ vec4 globalMotion(sampler2D field) {
         sum+=weight*decode(votes[j]);total+=weight;
     }
     if(total>0.001)best=sum/total;
-    return vec4((round(best*2.0)+128.0)/255.0,clamp(bestScore/25.0,0.0,1.0),0.0);
+    return vec4((round(clamp(best,vec2(-63),vec2(63))*2.0)+128.0)/255.0,clamp(bestScore/25.0,0.0,1.0),0.0);
 }
 
 const vec2 taps[9]=vec2[](vec2(0),vec2(-1,0),vec2(1,0),vec2(0,-1),vec2(0,1),
@@ -55,7 +55,7 @@ float patchCost(sampler2D target,vec2 p,vec2 offset,vec2 invExtent,float radius,
 }
 void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius,
               vec3 refs[9],inout vec2 best,inout float cost,inout float score) {
-    candidate=clamp(candidate,vec2(-63),vec2(63));
+    candidate=clamp(candidate,vec2(-128),vec2(128));
     // Each difference is nonnegative. Once a partial sum cannot beat the
     // current score, remaining samples cannot make this candidate win.
     if(!inside(p+candidate*invExtent))return;
@@ -73,7 +73,7 @@ void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius
 void considerShape(sampler2D target,vec2 p,vec2 shift,vec2 transform,vec2 invExtent,
                    float radius,vec3 refs[9],float centerError,inout vec2 best,inout vec2 shape,
                    inout float cost,inout float score) {
-    shift=clamp(shift,vec2(-63),vec2(63));
+    shift=clamp(shift,vec2(-128),vec2(128));
     vec2 center=p+shift*invExtent;
     if(!inside(center))return;
     float penalty=0.00008*length(shift)+0.006+0.008*length(transform-vec2(1,0));
@@ -90,6 +90,40 @@ void considerShape(sampler2D target,vec2 p,vec2 shift,vec2 transform,vec2 invExt
     float error=sum/9.0;
     best=shift;shape=transform;cost=error;score=error+penalty;
 }
+// Identical interior samples cannot establish that a compact flat region is
+// stationary. Match its four visible boundaries before accepting zero flow.
+bool regionBounds(sampler2D image,vec2 p,vec2 invExtent,vec3 center,out vec4 bounds){
+    bounds=vec4(0);
+    for(int side=0;side<4;++side){
+        vec2 direction=side==0?vec2(-1,0):side==1?vec2(1,0):side==2?vec2(0,-1):vec2(0,1);
+        bool found=false;
+        for(int distance=1;distance<=48;++distance){
+            vec2 at=p+direction*float(distance)*invExtent;
+            if(!inside(at))return false;
+            if(difference(center,textureLod(image,at,0.0).rgb)>0.06){
+                bounds[side]=float(distance);found=true;break;
+            }
+        }
+        if(!found)return false;
+    }
+    return true;
+}
+bool flatRegionMotion(sampler2D source,sampler2D target,vec2 p,vec2 invExtent,
+                      vec3 center,out vec2 displacement){
+    vec3 corner0=textureLod(source,vec2(0.01),0.0).rgb;
+    if(difference(center,corner0)<0.02 &&
+       difference(center,textureLod(source,vec2(0.99,0.01),0.0).rgb)<0.02 &&
+       difference(center,textureLod(source,vec2(0.01,0.99),0.0).rgb)<0.02 &&
+       difference(center,textureLod(source,vec2(0.99),0.0).rgb)<0.02)return false;
+    vec4 a,b;
+    if(!regionBounds(source,p,invExtent,center,a)||
+       !regionBounds(target,p,invExtent,center,b))return false;
+    vec2 fromLeft=vec2(a.x-b.x,a.z-b.z);
+    vec2 fromRight=vec2(b.y-a.y,b.w-a.w);
+    if(any(greaterThan(abs(fromLeft-fromRight),vec2(2.0))))return false;
+    displacement=(fromLeft+fromRight)*0.5;
+    return length(displacement)>=2.0;
+}
 vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal,float transportSign) {
     vec2 invExtent=1.0/extent;
     float radius=fine?(mode==1?3.0:2.0):8.0;
@@ -98,7 +132,12 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
         refs[i]=textureLod(source,clamp(p+taps[i]*radius*invExtent,0.5*invExtent,1.0-0.5*invExtent),0.0).rgb;
     vec2 best=vec2(0);
     float zero=patchCost(target,p,best,invExtent,radius,refs),cost=zero,score=zero;
-    if(zero<0.004) return vec4(vec2(128.0/255.0),1.0,zero);
+    if(zero<0.004){
+        vec2 displacement;
+        if(fine&&flatRegionMotion(source,target,p,invExtent,refs[0],displacement))
+            return vec4((displacement*2.0+128.0)/255.0,0.95,zero);
+        return vec4(vec2(128.0/255.0),1.0,zero);
+    }
     if(fine || temporal) {
         // Select a coarse parent using the actual fine patch cost instead of
         // blindly interpolating across motion boundaries.
@@ -117,6 +156,14 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
                     }
                 }
             }
+        }
+    }
+    // Evaluate distant hypotheses independently. Greedy hill climbing from
+    // zero cannot cross a high-error interval after a sudden large jump.
+    if(!fine){
+        for(int i=1;i<9;++i){
+            consider(target,p,taps[i]*64.0,invExtent,radius,refs,best,cost,score);
+            consider(target,p,taps[i]*96.0,invExtent,radius,refs,best,cost,score);
         }
     }
     // Coarse grid searches the large motion range; fine grid refines locally.
@@ -147,7 +194,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
         // Keep small-motion seeds even when a greedy match wandered.
         for(int k=0;k<10;++k){
             vec2 shift=k==0?oldBest:taps[k-1]*2.5;
-            vec2 center=p+clamp(shift,vec2(-63),vec2(63))*invExtent;
+            vec2 center=p+clamp(shift,vec2(-128),vec2(128))*invExtent;
             if(!inside(center))continue;
             float centerError=difference(refs[0],textureLod(target,center,0.0).rgb);
             if(centerError/9.0+0.006>=score)continue;
@@ -177,7 +224,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     float confidence=(1.0-smoothstep(0.035,0.15,cost))*
         smoothstep(0.04,0.45,improvement)*mix(0.35,1.0,smoothstep(0.008,0.065,variation));
     // Vectors remain in half-resolution motion-image pixels on both grids.
-    return vec4((round(best*2.0)+128.0)/255.0,confidence,clamp(cost,0.0,1.0));
+    return vec4((best*2.0+128.0)/255.0,confidence,clamp(cost,0.0,1.0));
 }
 float midpointCost(sampler2D a,sampler2D b,vec2 p,vec2 v,vec2 invExtent,float radius) {
     vec2 shift=0.5*v*invExtent;
@@ -203,13 +250,13 @@ vec4 midpoint(sampler2D a,sampler2D b,sampler2D seed,vec2 p,vec2 extent,bool fin
         float stepSize=exp2(float((fine?3:5)-level));
         vec2 center=best;
         for(int i=1;i<9;++i){
-            vec2 v=clamp(center+taps[i]*stepSize,vec2(-63),vec2(63));
+            vec2 v=clamp(center+taps[i]*stepSize,vec2(-128),vec2(128));
             float e=midpointCost(a,b,p,v,inv,radius),rank=e+0.00012*length(v);
             if(rank<score){score=rank;cost=e;best=v;}
         }
     }
     float q=(1.0-smoothstep(0.025,0.14,cost))*smoothstep(0.04,0.35,(zero-cost)/max(zero,0.008));
-    return vec4((round(best*2.0)+128.0)/255.0,q,clamp(cost,0.0,1.0));
+    return vec4((best*2.0+128.0)/255.0,q,clamp(cost,0.0,1.0));
 }
 
 
@@ -242,6 +289,25 @@ bool inside(vec2 p) { return all(greaterThanEqual(p,vec2(0))) && all(lessThanEqu
 vec2 decode(vec4 v) { return (v.xy*255.0-128.0)*0.5; }
 vec4 sampleOld(vec2 p) { return textureLod(previousFrame,p,0.0); }
 vec4 sampleNew(vec2 p) { return textureLod(currentFrame,p,0.0); }
+
+// Select a motion cell on the same visible surface as the endpoint pixel.
+// Interpolating encoded vectors across a silhouette mixes independent objects.
+vec4 edgeFlow(sampler2D field,sampler2D image,vec2 p){
+    ivec2 size=textureSize(field,0);
+    ivec2 base=ivec2(floor(p*vec2(size)-0.5));
+    vec3 color=textureLod(image,p,0.0).rgb;
+    vec4 best=vec4(128.0/255.0,128.0/255.0,0.0,1.0);
+    float bestScore=-1e6;
+    for(int y=0;y<2;++y)for(int x=0;x<2;++x){
+        ivec2 cell=clamp(base+ivec2(x,y),ivec2(0),size-1);
+        vec2 center=(vec2(cell)+0.5)/vec2(size);
+        vec4 candidate=texelFetch(field,cell,0);
+        float score=candidate.z-5.0*difference(color,textureLod(image,center,0.0).rgb)
+            -0.15*length((center-p)*vec2(size));
+        if(score>bestScore){bestScore=score;best=candidate;}
+    }
+    return best;
+}
 
 // Resolve a verified rigid foreground translation in the destination
 // coordinate system. Sample both aligned endpoints, never their old positions.
@@ -427,6 +493,7 @@ float coherentQuality(vec2 uv,float t,vec2 extent,vec2 v,bool fade,out vec2 a,ou
     if(fade)photo=max(photo,0.85*(1.0-smoothstep(0.012,0.09,fadeError(a,b,extent))));
     return photo*consistency*sqrt(max(0.0,f.z*r.z));
 }
+float diagnosticFallback=0.0,diagnosticQuality=1.0;
 vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
     vec4 oldColor=sampleOld(uv),newColor=sampleNew(uv);
     vec4 nativeColor=t<0.5?oldColor:newColor;
@@ -453,6 +520,8 @@ vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
     float fadeWeight=mode==7?1.0:(fade?0.65*(1.0-smoothstep(0.02,0.10,fadeError(uv,uv,extent))):0.0);
     vec4 fallback=mix(nativeColor,crossfade,fadeWeight);
     if(change<0.004 && length(local)<0.75 && mode!=10)return newColor;
+    diagnosticQuality=q;
+    diagnosticFallback=q<=0.10?1.0:0.0;
     float motionWeight=smoothstep(0.10,0.48,q);
     vec4 result=fallback;
     if(q>0.10 && inside(a)&&inside(b))
@@ -468,7 +537,6 @@ vec4 specialized(vec2 uv,float t,vec2 extent,int mode) {
     return result;
 }
 
-float diagnosticFallback=0.0,diagnosticQuality=1.0;
 vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     vec4 isolated;
     if(mode>=1&&mode<=4&&isolatedResolve(uv,t,extent,isolated))return isolated;
@@ -478,7 +546,7 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
     vec4 fallback=t<0.5?oldColor:newColor;
-    vec4 f=textureLod(forwardFlow,uv,0.0),b=textureLod(backwardFlow,uv,0.0);
+    vec4 f=edgeFlow(forwardFlow,previousFrame,uv),b=edgeFlow(backwardFlow,currentFrame,uv);
     if(difference(oldColor.rgb,newColor.rgb)<0.008){
         vec4 recovered;
         if(resolveBetweenStationaryEndpoints(uv,t,extent,newColor,recovered))return recovered;
@@ -587,6 +655,19 @@ bool isolatedBounds(sampler2D image,vec3 bg,out vec2 lo,out vec2 hi,out bool emp
     if(hits<3){empty=hits==0;return false;}
     vec2 center=(lo+hi)*0.5;
     if(!foreground(image,center,bg))return false;
+    // A union of separate shapes is not one rigid foreground. Reject any
+    // sampled row or column with two distinct foreground intervals.
+    for(int axis=0;axis<2;++axis)for(int line=0;line<9;++line){
+        bool previous=false;int intervals=0;
+        for(int step=0;step<64;++step){
+            vec2 p=mix(lo,hi,axis==0?vec2(float(step)/63.0,float(line)/8.0):
+                                             vec2(float(line)/8.0,float(step)/63.0));
+            bool current=foreground(image,p,bg);
+            if(current&&!previous)++intervals;
+            previous=current;
+        }
+        if(intervals>1)return false;
+    }
     vec2 refinedLo=lo,refinedHi=hi;
     for(int axis=0;axis<2;++axis){
         vec2 p=center;p[axis]=lo[axis];
@@ -813,6 +894,25 @@ vec4 sampleNew(vec2 p) { return textureLod(currentFrame,p,0.0); }
 
 // Evaluate a single coherent displacement for both endpoints. Independent
 // endpoint warps can bend geometry when the two block matches disagree.
+// Select a motion cell on the same visible surface as the endpoint pixel.
+// Interpolating encoded vectors across a silhouette mixes independent objects.
+vec4 edgeFlow(sampler2D field,sampler2D image,vec2 p){
+    ivec2 size=textureSize(field,0);
+    ivec2 base=ivec2(floor(p*vec2(size)-0.5));
+    vec3 color=textureLod(image,p,0.0).rgb;
+    vec4 best=vec4(128.0/255.0,128.0/255.0,0.0,1.0);
+    float bestScore=-1e6;
+    for(int y=0;y<2;++y)for(int x=0;x<2;++x){
+        ivec2 cell=clamp(base+ivec2(x,y),ivec2(0),size-1);
+        vec2 center=(vec2(cell)+0.5)/vec2(size);
+        vec4 candidate=texelFetch(field,cell,0);
+        float score=candidate.z-5.0*difference(color,textureLod(image,center,0.0).rgb)
+            -0.15*length((center-p)*vec2(size));
+        if(score>bestScore){bestScore=score;best=candidate;}
+    }
+    return best;
+}
+
 float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2 b) {
     a=uv-t*displacement/extent;
     b=uv+(1.0-t)*displacement/extent;
@@ -995,7 +1095,7 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
     vec4 fallback=t<0.5?oldColor:newColor;
-    vec4 f=textureLod(forwardFlow,uv,0.0),b=textureLod(backwardFlow,uv,0.0);
+    vec4 f=edgeFlow(forwardFlow,previousFrame,uv),b=edgeFlow(backwardFlow,currentFrame,uv);
     if(difference(oldColor.rgb,newColor.rgb)<0.008){
         vec4 recovered;
         if(resolveBetweenStationaryEndpoints(uv,t,extent,newColor,recovered))return recovered;

@@ -234,8 +234,9 @@ struct FrameGenState {
 };
 std::map<Key,std::unique_ptr<FrameGenState>> frameGenStates;
 std::multimap<EGLContext,std::unique_ptr<FrameGenState>> retiredFrameGen;
-bool allocateFrameGenTexture(GLuint name,int w,int h){
-    glBindTexture(GL_TEXTURE_2D,name);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+bool allocateFrameGenTexture(GLuint name,int w,int h,GLenum format=GL_RGBA8){
+    glBindTexture(GL_TEXTURE_2D,name);glTexImage2D(GL_TEXTURE_2D,0,format,w,h,0,GL_RGBA,
+        format==GL_RGBA16F?GL_HALF_FLOAT:GL_UNSIGNED_BYTE,nullptr);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     return glGetError()==GL_NO_ERROR;
@@ -339,8 +340,8 @@ bool initializeFrameGen(FrameGenState& s){
     glUniform1i(glGetUniformLocation(s.programs[2],"globalFlow"),4);
     glGenVertexArrays(1,&s.vao);glGenFramebuffers(1,&s.fbo);glGenTextures(2,s.frames);glGenTextures(2,s.flow);glGenTextures(2,s.coarse);glGenTextures(2,s.global);
     for(auto frame:s.frames)if(!allocateFrameGenTexture(frame,s.width,s.height))return false;
-    for(auto image:s.flow)if(!allocateFrameGenTexture(image,s.flowWidth,s.flowHeight))return false;
-    for(auto image:s.coarse)if(!allocateFrameGenTexture(image,(s.width+63)/64,(s.height+63)/64))return false;
+    for(auto image:s.flow)if(!allocateFrameGenTexture(image,s.flowWidth,s.flowHeight,GL_RGBA16F))return false;
+    for(auto image:s.coarse)if(!allocateFrameGenTexture(image,(s.width+63)/64,(s.height+63)/64,GL_RGBA16F))return false;
     for(auto image:s.global)if(!allocateFrameGenTexture(image,4,1))return false;
     return true;
 }
@@ -391,7 +392,9 @@ void enqueueMotionReadback(FrameGenState& s){
         glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(readFbo));
         glBindBuffer(GL_PIXEL_PACK_BUFFER,GLuint(packBuffer));
         for(int i=0;i<4;++i)glPixelStorei(packKeys[i],packState[i]);
-        readback->samples=s.compatibilityResolve||!s.diagnosticTexture||!(s.algorithm==1||s.algorithm==2||s.algorithm==4)?0:32*18;
+        readback->samples=s.compatibilityResolve||!s.diagnosticTexture||
+            !(s.algorithm==1||s.algorithm==2||s.algorithm==4||
+              (s.algorithm>=FG_CAMERA&&s.algorithm<=FG_HYBRID))?0:32*18;
         readback->arm();
         if(glGetError()!=GL_NO_ERROR){readback->broken=true;discardDiagnosticErrors();}
 }

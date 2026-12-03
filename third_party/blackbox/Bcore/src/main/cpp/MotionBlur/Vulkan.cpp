@@ -28,6 +28,9 @@ constexpr uint32_t frameGenShader[] =
 constexpr uint32_t frameGenFlowShader[] =
 #include <framegen_flow.spv.inc>
 ;
+constexpr uint32_t frameGenGlobalShader[] =
+#include <framegen_global.spv.inc>
+;
 constexpr uint32_t frameGenIsolatedShader[] =
 #include <framegen_isolated.spv.inc>
 ;
@@ -107,7 +110,8 @@ struct Chain {
     std::recursive_mutex acquireMutex;
     bool retired = false; // protected by acquireMutex
     bool frameGenPrepared = false, frameGenFailed = false;
-    VkPipeline interpolate = VK_NULL_HANDLE, estimateFlow = VK_NULL_HANDLE, isolatedFlow = VK_NULL_HANDLE, recoveryFlow = VK_NULL_HANDLE;
+    VkPipeline interpolate = VK_NULL_HANDLE, estimateFlow = VK_NULL_HANDLE, globalFlow = VK_NULL_HANDLE;
+    VkPipeline isolatedFlow = VK_NULL_HANDLE, recoveryFlow = VK_NULL_HANDLE;
     Image fgForward, fgBackward, fgCoarseForward, fgCoarseBackward, fgGlobalForward, fgGlobalBackward, fgGlobalScratch, fgFrames[2];
     VkExtent2D fgExtent{};
     VkDescriptorPool fgPool = VK_NULL_HANDLE;
@@ -151,6 +155,7 @@ struct Chain {
         for(auto p:pipelines)if(p)a.DestroyPipeline(d,p,nullptr);
         if(interpolate)a.DestroyPipeline(d,interpolate,nullptr);
         if(estimateFlow)a.DestroyPipeline(d,estimateFlow,nullptr);
+        if(globalFlow)a.DestroyPipeline(d,globalFlow,nullptr);
         if(recoveryFlow)a.DestroyPipeline(d,recoveryFlow,nullptr);
         if(isolatedFlow)a.DestroyPipeline(d,isolatedFlow,nullptr);
         if(fgPool)a.DestroyDescriptorPool(d,fgPool,nullptr);
@@ -259,9 +264,10 @@ void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
         devices.erase(device);}
     retired.clear();originalDestroyDevice(device,allocator);
 }
-bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageFlags usage){
+bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageFlags usage,
+              VkFormat format=VK_FORMAT_R8G8B8A8_UNORM){
     auto& a=s.device->api;auto d=s.device->handle;
-    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};info.imageType=VK_IMAGE_TYPE_2D;info.format=VK_FORMAT_R8G8B8A8_UNORM;
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};info.imageType=VK_IMAGE_TYPE_2D;info.format=format;
     info.extent={width,height,1};info.mipLevels=info.arrayLayers=1;info.samples=VK_SAMPLE_COUNT_1_BIT;
     info.tiling=VK_IMAGE_TILING_OPTIMAL;info.usage=usage;info.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
     if(a.CreateImage(d,&info,nullptr,&image.handle)!=VK_SUCCESS)return false;
@@ -427,9 +433,9 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,int algorithm,bool
         barrier(s,cmd,history,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
     }
     if (estimateMotion) {
-        a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.estimateFlow);
         for (unsigned stage=0;stage<3u;++stage) {
             const bool fine=stage==1,global=stage==2;
+            a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,global?s.globalFlow:s.estimateFlow);
             const Image forward=global?(s.write?s.fgGlobalBackward:s.fgGlobalForward):(fine?s.fgForward:s.fgCoarseForward);
             const Image backward=global?s.fgGlobalScratch:(fine?s.fgBackward:s.fgCoarseBackward);
             for (auto field:{forward,backward})
@@ -463,7 +469,9 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,int algorithm,bool
         a.CmdCopyImageToBuffer(cmd,global.handle,VK_IMAGE_LAYOUT_GENERAL,slot.diagnosticBuffer,1,&copy);
         barrier(s,cmd,global.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
         slot.diagnosticSamples=0;
-        if(!s.compatibilityResolve && !blurFrame && s.extent.width>=32 && s.extent.height>=18 && (algorithm==1||algorithm==2||algorithm==4)){
+        if(!s.compatibilityResolve && !blurFrame && s.extent.width>=32 && s.extent.height>=18 &&
+           (algorithm==1||algorithm==2||algorithm==4||
+            (algorithm>=FG_CAMERA&&algorithm<=FG_HYBRID))){
             slot.diagnosticSamples=32*18;
             barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
             a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.interpolate);
@@ -544,6 +552,7 @@ bool prepareFrameGeneration(Chain& s) {
     auto& api = s.device->api;
     if (!originalAcquire || s.images.size() < 2) return false;
     if (!pipeline(s, frameGenFlowShader, sizeof(frameGenFlowShader), s.estimateFlow, "fg-flow")) return false;
+    if (!pipeline(s, frameGenGlobalShader, sizeof(frameGenGlobalShader), s.globalFlow, "fg-global")) return false;
     const bool advancedResolve=pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate, "fg-resolve");
     if (!advancedResolve &&
         !pipeline(s, frameGenCompatShader, sizeof(frameGenCompatShader), s.interpolate, "fg-resolve-compat")) return false;
@@ -563,8 +572,10 @@ bool prepareFrameGeneration(Chain& s) {
     const auto usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT;
     const uint32_t w=(s.fgExtent.width+3)/4,h=(s.fgExtent.height+3)/4;
     const uint32_t cw=(s.fgExtent.width+31)/32,ch=(s.fgExtent.height+31)/32;
-    if(!allocate(s,s.fgForward,w,h,usage)||!allocate(s,s.fgBackward,w,h,usage)||
-       !allocate(s,s.fgCoarseForward,cw,ch,usage)||!allocate(s,s.fgCoarseBackward,cw,ch,usage)||
+    if(!allocate(s,s.fgForward,w,h,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
+       !allocate(s,s.fgBackward,w,h,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
+       !allocate(s,s.fgCoarseForward,cw,ch,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
+       !allocate(s,s.fgCoarseBackward,cw,ch,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
        !allocate(s,s.fgGlobalForward,4,1,usage|VK_IMAGE_USAGE_TRANSFER_SRC_BIT)||!allocate(s,s.fgGlobalBackward,4,1,usage|VK_IMAGE_USAGE_TRANSFER_SRC_BIT)||!allocate(s,s.fgGlobalScratch,4,1,usage))return false;
     VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,40},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,24}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};

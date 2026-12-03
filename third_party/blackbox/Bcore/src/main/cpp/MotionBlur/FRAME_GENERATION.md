@@ -210,3 +210,72 @@ when the budget expires. Short batches retain the existing policy.
 No independent Vulkan SurfaceControl/AHardwareBuffer backend is implemented
 by this change. The Android test must confirm source cadence, actual display
 gaps and timing coverage before interpreting an FPS counter as smoothness.
+
+## Motion estimation precision and complex-scene validation
+
+The forward and backward flow fields now use RGBA16F in GLES and Vulkan.
+The global metadata remains RGBA8 because its byte-encoded isolated-motion
+protocol is shared with the diagnostics and recovery passes. Vulkan uses a
+separate global compute shader so its storage-image declarations match that
+metadata format. Local displacement is no longer rounded before storage and
+the local search accepts candidates as far as 128 half-resolution pixels.
+The coarse pass also evaluates distant hypotheses independently of its greedy
+refinement, so an abrupt jump can cross a high-error interval. Compact flat
+regions are checked against their visible bounds before zero flow is accepted;
+small apparent displacements are left to the ordinary matcher because their
+boundary measurements are too ambiguous. Cells matching all four image
+corners skip that boundary search to avoid scanning a uniform background.
+The resolve selects initial flow cells using endpoint color and proximity at
+object edges. The isolated rigid-translation detector rejects sampled rows or
+columns containing separate foreground runs. GLES and Vulkan use matching
+flow estimation and edge selection logic. Detailed motion diagnostics can now
+sample modes 6 through 9 without selecting the tinted Debug mode.
+
+These changes retain the existing two-grid block matcher. They do **not**
+implement a four-to-five-level image pyramid, full-resolution dense flow,
+an explicit occlusion image, or a general reconstruction of newly exposed
+pixels. The existing forward/backward agreement, patch validation, and local
+gap recovery remain in use. Rotation and scaling are still local similarity
+hypotheses rather than a scene-wide deformable motion model. Two endpoints
+cannot determine an unobserved direction change within a source interval;
+the existing limited history only supports previously validated edge motion.
+
+The Mesa GLES image test renders independent intermediate reference frames
+and estimates flow from its two rendered endpoints. It reports RGB PSNR,
+8-by-8-window SSIM, and foreground silhouette disagreement at 256x128. For
+straight translation the previous and new variants both measured 50.46 dB,
+0.9993 SSIM, and one silhouette pixel of error. Crossing objects improved
+from 27.31 to 27.81 dB and 125.3 to 98.0 silhouette pixels. Deceleration
+improved from 32.97 to 33.57 dB and 89.3 to 80.3 silhouette pixels. In eight
+seeded random pairs, PSNR stayed equal or improved within the displayed
+precision; one pair improved from 30.64 to 30.82 dB and 132.3 to 126.3
+silhouette pixels. A textured camera scene with a static HUD measured only
+about 12.47 dB, despite zero measured HUD error. These numbers do not
+establish a general fix for unpredictable motion; the camera result and
+remaining object-boundary errors need more algorithm work.
+
+Validated with `RGT_GLSLC=glslc ./gradlew assembleDebug test -x spotlessApply`,
+`glslc` for the changed compute shaders, and
+`proot-distro login debian -- python3 third_party/blackbox/Bcore/src/test/cpp/framegen_isolated_translation_test.py`.
+The EGL test uses Mesa and currently reads flow back through RGBA8, so it does
+not measure the added half-float precision directly. The Adreno 750 format
+probes are recorded in `answer.md`. The rebuilt `framegen_device_test.cpp`
+passed on that device: all five GLES programs compiled, the recovery images
+and 75 straight-edge intermediate images matched their references, and the
+asynchronous readback ring passed. This test does not exercise the complete
+production pipeline or measure random-scene image quality on the device.
+
+`./gradlew connectedCheck` could not create its ADB bridge because this
+Termux installation's Gradle SDK points to an incompatible host ADB binary.
+Installing the built APKs and running the instrumentation runner through
+Termux ADB executed 15 tests: 10 passed and 5 failed. The failures were a
+Compose hierarchy test, two frame-generation cadence/throughput tests,
+a raster-scaling viewport test, and a Vulkan checkerboard blending test.
+The two frame-generation tests reported zero generated submissions or a
+source-throughput decrease. A standalone retry of the playback test failed
+after its EGL window was destroyed. After the uniform-background shortcut,
+the standalone throughput test still failed during generation retirement
+(reported source rate 60.3 FPS). These are unresolved device results;
+the present change is not verified for production playback. Per-stage GPU
+latency, GPU memory, and random-scene captures of the built app still need
+measurement with a stable on-device session.

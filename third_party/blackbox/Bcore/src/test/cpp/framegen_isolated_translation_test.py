@@ -137,6 +137,14 @@ texture(0, frame(30, 30))
 texture(1, frame(60, 30, 60, 40))
 assert not np.any(render(isolated, 4, 1)[0, 1])
 print("PASS changing silhouette rejected")
+two_old = frame(20, 40)
+two_old[40:80, 80:95, :3] = 255
+two_new = frame(36, 40)
+two_new[40:80, 97:112, :3] = 255
+texture(0, two_old)
+texture(1, two_new)
+assert not np.any(render(isolated, 4, 1)[0, 1]), "independent shapes used one rigid displacement"
+print("PASS independently moving flat shapes reject isolated displacement")
 # A foreground remains rigid even when only part of it is visible.
 for x, y, dx, dy in ((8, 40, -16, 0), (-8, 40, 16, 0),
                       (208, 40, 16, 0), (224, 40, -16, 0),
@@ -481,3 +489,131 @@ for signature in ("void considerShape(", "vec4 estimate("):
     vs, ve = function_span(vk_flow, signature)
     assert sources[0][gs:ge] == vk_flow[vs:ve]
 print("PASS rotation/scale estimator source parity between Vulkan and GLES")
+for gles, vulkan in ((sources[1], "framegen.comp"), (sources[3], "framegen_compat.comp")):
+    vk_resolve = (header.parent / "shaders" / vulkan).read_text()
+    gs, ge = function_span(gles, "vec4 edgeFlow(")
+    vs, ve = function_span(vk_resolve, "vec4 edgeFlow(")
+    assert gles[gs:ge] == vk_resolve[vs:ve]
+print("PASS edge-aware resolve source parity between Vulkan and GLES")
+
+# Compare inferred flow against independently rendered intermediate frames.
+# Full-frame PSNR/SSIM and silhouette disagreement are reported together so a
+# large stationary background cannot conceal a missing moving object.
+def image_metrics(actual, expected, background_color):
+    rgb = actual[:, :, :3].astype(np.float64)
+    truth = expected[:, :, :3].astype(np.float64)
+    mse = np.mean((rgb - truth) ** 2)
+
+    # SSIM over non-overlapping 8x8 luma windows.
+    luma = rgb @ np.array([0.2126, 0.7152, 0.0722])
+    reference = truth @ np.array([0.2126, 0.7152, 0.0722])
+    x = luma.reshape(16, 8, 32, 8).transpose(0, 2, 1, 3)
+    y = reference.reshape(16, 8, 32, 8).transpose(0, 2, 1, 3)
+    mx, my = x.mean((2, 3)), y.mean((2, 3))
+    vx, vy = ((x - mx[:, :, None, None]) ** 2).mean((2, 3)), ((y - my[:, :, None, None]) ** 2).mean((2, 3))
+    covariance = ((x - mx[:, :, None, None]) * (y - my[:, :, None, None])).mean((2, 3))
+    c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
+    ssim = np.mean(((2 * mx * my + c1) * (2 * covariance + c2)) /
+                   ((mx ** 2 + my ** 2 + c1) * (vx + vy + c2)))
+
+    foreground = np.max(np.abs(rgb - background_color), axis=2) > 35
+    expected_foreground = np.max(np.abs(truth - background_color), axis=2) > 35
+    boundary_error = np.count_nonzero(foreground ^ expected_foreground)
+    return mse, ssim, boundary_error
+
+def boxes(positions, colors, background_color=(8, 12, 18)):
+    pixels = np.empty((128, 256, 4), np.uint8)
+    pixels[:, :, :3] = background_color
+    pixels[:, :, 3] = 255
+    for (x, y), color in zip(positions, colors):
+        left, top = int(round(x)), int(round(y))
+        pixels[top:top + 28, left:left + 28, :3] = color
+    return pixels
+
+old_zero = "if(zero<0.004){"
+legacy_motion = program(sources[0].replace(old_zero,
+    "if(zero<0.004) return vec4(vec2(128.0/255.0),1.0,zero); if(false){", 1))
+colors = ((240, 58, 35), (35, 215, 95))
+paths = (
+    ("straight", ((45, 35), (155, 77)), ((57, 35), (143, 77))),
+    ("independent", ((45, 35), (155, 77)), ((57, 43), (143, 69))),
+    ("crossing", ((85, 43), (125, 43)), ((97, 43), (113, 43))),
+    ("reverse", ((57, 43), (143, 69)), ((45, 35), (155, 77))),
+    ("accelerate", ((45, 35), (155, 77)), ((63, 47), (149, 73))),
+    ("decelerate", ((63, 47), (149, 73)), ((69, 51), (147, 71))),
+)
+trajectory_rng = np.random.default_rng(47)
+random_paths = []
+positions = np.array(((45, 35), (155, 77)), dtype=int)
+for pair in range(8):
+    velocity = trajectory_rng.integers(-12, 13, size=(2, 2))
+    following = positions + velocity
+    random_paths.append((f"random-{pair}", tuple(map(tuple, positions)),
+                         tuple(map(tuple, following))))
+    positions = following
+for label, start, end in (*paths, *random_paths):
+    texture(0, boxes(start, colors))
+    texture(1, boxes(end, colors))
+    measurements = []
+    for estimator, dimensions in ((legacy_motion, (32, 16)), (motion, (32, 16))):
+        forward, backward = render_motion_flow(estimator, 1, dimensions)
+        texture(2, forward)
+        texture(3, backward)
+        texture(4, np.zeros((1, 4, 4), np.uint8))
+        frames = []
+        for phase in (0.25, 0.5, 0.75):
+            positions = tuple((ax + (bx - ax) * phase, ay + (by - ay) * phase)
+                              for (ax, ay), (bx, by) in zip(start, end))
+            actual = render(resolve, 256, 128, phase, mode=1)
+            frames.append(image_metrics(actual, boxes(positions, colors), np.array((8, 12, 18))))
+        measurements.append(np.mean(frames, axis=0))
+    old, new = measurements
+    old_psnr = 10 * np.log10(255 ** 2 / max(old[0], 1e-12))
+    new_psnr = 10 * np.log10(255 ** 2 / max(new[0], 1e-12))
+    print(f"QUALITY {label}: PSNR {old_psnr:.2f}->{new_psnr:.2f} dB, "
+          f"SSIM {old[1]:.4f}->{new[1]:.4f}, boundary {old[2]:.1f}->{new[2]:.1f} pixels")
+    assert new_psnr >= old_psnr - 0.1, (label, old, new)
+
+for label, *scene in motion_cases:
+    old, _ = motion_scene(0, *scene)
+    new, _ = motion_scene(1, *scene)
+    texture(0, old)
+    texture(1, new)
+    forward, backward = render_motion_flow(motion, 1, (32, 16))
+    texture(2, forward)
+    texture(3, backward)
+    texture(4, np.zeros((1, 4, 4), np.uint8))
+    scores = []
+    for phase in (0.25, 0.5, 0.75):
+        expected, _ = motion_scene(phase, *scene)
+        actual = render(resolve, 256, 128, phase, mode=1)
+        scores.append(image_metrics(actual, expected, np.array((11, 16, 22))))
+    mse, ssim, boundary = np.mean(scores, axis=0)
+    print(f"QUALITY {label}: PSNR {10 * np.log10(255 ** 2 / max(mse, 1e-12)):.2f} dB, "
+          f"SSIM {ssim:.4f}, boundary {boundary:.1f} pixels")
+
+camera_rng = np.random.default_rng(9)
+camera_background = camera_rng.integers(25, 180, size=(128, 256, 3), dtype=np.uint8)
+def camera_and_hud(t):
+    pixels = np.empty((128, 256, 4), np.uint8)
+    shift = int(round(t * 12))
+    pixels[:, :, :3] = np.roll(camera_background, shift, axis=1)
+    pixels[:, :, 3] = 255
+    pixels[8:28, 12:70, :3] = (220, 40, 220)
+    return pixels
+
+texture(0, camera_and_hud(0))
+texture(1, camera_and_hud(1))
+forward, backward = render_motion_flow(motion, 1, (32, 16))
+texture(2, forward)
+texture(3, backward)
+texture(4, np.zeros((1, 4, 4), np.uint8))
+for phase in (0.25, 0.5, 0.75):
+    expected = camera_and_hud(phase)
+    actual = render(resolve, 256, 128, phase, mode=1)
+    mse = np.mean((actual[:, :, :3].astype(float) - expected[:, :, :3].astype(float)) ** 2)
+    hud_error = np.mean(np.abs(actual[10:26, 14:68, :3].astype(float) -
+                               expected[10:26, 14:68, :3].astype(float)))
+    print(f"QUALITY camera/HUD phase={phase:.2f}: PSNR "
+          f"{10 * np.log10(255 ** 2 / max(mse, 1e-12)):.2f} dB, HUD error {hud_error:.2f}")
+    assert hud_error < 1.0

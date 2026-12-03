@@ -50,3 +50,5 @@ for name in ('framegen', 'framegen_flow', 'framegen_isolated', 'framegen_compat'
 
 subprocess.run(['glslc', '--target-env=vulkan1.0', '-O', '-mfmt=c', '-DFG_RECOVERY_PASS',
                 str(root / 'shaders/framegen_isolated.comp'), '-o', str(root / 'shaders/framegen_recovery.spv.inc')], check=True)
+subprocess.run(['glslc', '--target-env=vulkan1.0', '-O', '-mfmt=c', '-DFG_GLOBAL',
+                str(root / 'shaders/framegen_flow.comp'), '-o', str(root / 'shaders/framegen_global.spv.inc')], check=True)
