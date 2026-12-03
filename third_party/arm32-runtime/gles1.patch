@@ -1,0 +1,423 @@
+diff --git a/translator/core/CMakeLists.txt b/translator/core/CMakeLists.txt
+index 5631fed..d9d0768 100644
+--- a/translator/core/CMakeLists.txt
++++ b/translator/core/CMakeLists.txt
+@@ -62,7 +62,7 @@ if (ANDROID)
+     # libGLESv2.so; the NDK splits the stub libraries by version.
+     # core/src for the generated dispatch and driver .inc files the Android backends include.
+     target_include_directories(zbridge PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+-    target_link_libraries(zbridge PRIVATE zbcore GLESv2 GLESv3 EGL android)
++    target_link_libraries(zbridge PRIVATE zbcore GLESv1_CM GLESv2 GLESv3 EGL android)
+     set_target_properties(zbridge PROPERTIES CXX_VISIBILITY_PRESET hidden)
+     target_compile_definitions(zbridge PRIVATE ZB_EXPORT_C_API)
+     # --exclude-libs keeps the statically linked libc++ and friends from being exported, so
+diff --git a/translator/core/android/gl_driver_backend.cpp b/translator/core/android/gl_driver_backend.cpp
+index fa4927f..c145d1a 100644
+--- a/translator/core/android/gl_driver_backend.cpp
++++ b/translator/core/android/gl_driver_backend.cpp
+@@ -1,6 +1,7 @@
+ #include "gl_driver_backend.h"
+
+ #include <EGL/egl.h>
++#include <GLES/gl.h>
+ #include <GLES3/gl3.h>
+
+ #include <string>
+@@ -43,6 +44,32 @@ GLenum GlDriverBackend::glGetError(void) {
+     return ::glGetError();
+ }
+
++void GlDriverBackend::gl1AlphaFunc(GLenum func, GLfloat ref) { ::glAlphaFunc(func, ref); }
++void GlDriverBackend::gl1ShadeModel(GLenum mode) { ::glShadeModel(mode); }
++void GlDriverBackend::gl1TexEnvi(GLenum target, GLenum pname, GLint param) {
++    ::glTexEnvi(target, pname, param);
++}
++void GlDriverBackend::gl1MatrixMode(GLenum mode) { ::glMatrixMode(mode); }
++void GlDriverBackend::gl1LoadMatrixf(const GLfloat* matrix) { ::glLoadMatrixf(matrix); }
++void GlDriverBackend::gl1PushMatrix() { ::glPushMatrix(); }
++void GlDriverBackend::gl1MultMatrixf(const GLfloat* matrix) { ::glMultMatrixf(matrix); }
++void GlDriverBackend::gl1EnableClientState(GLenum array) { ::glEnableClientState(array); }
++void GlDriverBackend::gl1VertexPointer(GLint size, GLenum type, GLsizei stride, const void* pointer) {
++    ::glVertexPointer(size, type, stride, pointer);
++}
++void GlDriverBackend::gl1ColorPointer(GLint size, GLenum type, GLsizei stride, const void* pointer) {
++    ::glColorPointer(size, type, stride, pointer);
++}
++void GlDriverBackend::gl1ClientActiveTexture(GLenum texture) { ::glClientActiveTexture(texture); }
++void GlDriverBackend::gl1TexCoordPointer(GLint size, GLenum type, GLsizei stride, const void* pointer) {
++    ::glTexCoordPointer(size, type, stride, pointer);
++}
++void GlDriverBackend::gl1DisableClientState(GLenum array) { ::glDisableClientState(array); }
++void GlDriverBackend::gl1PopMatrix() { ::glPopMatrix(); }
++void GlDriverBackend::gl1TexEnvfv(GLenum target, GLenum pname, const GLfloat* params) {
++    ::glTexEnvfv(target, pname, params);
++}
++
+ void* GlDriverBackend::extension_entry(unsigned slot, const char* name) {
+     void* cached = extension_entries_[slot].load(std::memory_order_acquire);
+     if (cached == nullptr) {
+diff --git a/translator/core/android/gl_driver_backend.h b/translator/core/android/gl_driver_backend.h
+index 5355dc2..5c40f92 100644
+--- a/translator/core/android/gl_driver_backend.h
++++ b/translator/core/android/gl_driver_backend.h
+@@ -8,6 +8,7 @@
+
+ #include "zb/gl_backend.h"
+ #include "zb/gl_hostcalls.h"
++#include "zb/host_gl.h"
+
+ namespace zb {
+
+@@ -16,7 +17,7 @@ namespace zb {
+ // materialization) already happened in HostGl before a call reaches here, so every override
+ // below is a direct forward with no logic of its own. This and gl_driver_backend.cpp are the
+ // only files in the tree that include GLES3/gl3.h (which includes GLES2/gl2.h) for real.
+-class GlDriverBackend final : public GlBackend {
++class GlDriverBackend final : public GlBackend, public LegacyGlBackend {
+ public:
+     // There is no real API to inject an error into the driver's own error queue, so a rejection
+     // from HostGl's bounds checks (a bad guest pointer, never reaching the driver) is queued here
+@@ -26,6 +27,22 @@ public:
+     void set_error(GLenum error) override;
+     GLenum glGetError(void) override;
+
++    void gl1AlphaFunc(GLenum func, GLfloat ref) override;
++    void gl1ShadeModel(GLenum mode) override;
++    void gl1TexEnvi(GLenum target, GLenum pname, GLint param) override;
++    void gl1MatrixMode(GLenum mode) override;
++    void gl1LoadMatrixf(const GLfloat* matrix) override;
++    void gl1PushMatrix() override;
++    void gl1MultMatrixf(const GLfloat* matrix) override;
++    void gl1EnableClientState(GLenum array) override;
++    void gl1VertexPointer(GLint size, GLenum type, GLsizei stride, const void* pointer) override;
++    void gl1ColorPointer(GLint size, GLenum type, GLsizei stride, const void* pointer) override;
++    void gl1ClientActiveTexture(GLenum texture) override;
++    void gl1TexCoordPointer(GLint size, GLenum type, GLsizei stride, const void* pointer) override;
++    void gl1DisableClientState(GLenum array) override;
++    void gl1PopMatrix() override;
++    void gl1TexEnvfv(GLenum target, GLenum pname, const GLfloat* params) override;
++
+     // Generated from core/include/zb/gl_backend.h by a one-off script (see
+     // docs/superpowers/plans/2026-09-16-phase5-gles.md, Task 8): every other GlBackend virtual,
+     // forwarding straight to the ::gl* driver entry point of the same name.
+diff --git a/translator/core/android/guest_jni_runtime.h b/translator/core/android/guest_jni_runtime.h
+index 96592da..c6ce155 100644
+--- a/translator/core/android/guest_jni_runtime.h
++++ b/translator/core/android/guest_jni_runtime.h
+@@ -33,13 +33,13 @@ public:
+ private:
+     class Engine final : public GuestJniEngine {
+     public:
+-        Engine(JniEnvBackend& backend, GlBackend& gl_backend, AssetBackend& asset_backend,
++        Engine(JniEnvBackend& backend, GlDriverBackend& gl_backend, AssetBackend& asset_backend,
+                EglBackend& egl_backend, NativeWindowBackend& window_backend,
+                AndroidLooperBackend& looper_backend, InputBackend& input_backend,
+                ConfigurationBackend& configuration_backend)
+             : GuestJniEngine(backend, &gl_backend, gl_egl_context, &asset_backend,
+                              &egl_backend, &window_backend, &looper_backend, &input_backend,
+-                             &configuration_backend),
++                             &configuration_backend, &gl_backend),
+               jni_backend_(backend) {
+             // Opt-in only: the GL instrumentation reads back whole framebuffers and diffs pixels
+             // per draw, which is far too expensive for a release run. Gated exactly like
+diff --git a/translator/core/include/zb/host_gl.h b/translator/core/include/zb/host_gl.h
+index 36800af..5159c75 100644
+--- a/translator/core/include/zb/host_gl.h
++++ b/translator/core/include/zb/host_gl.h
+@@ -21,6 +21,29 @@ namespace zb {
+ void enable_gl_diagnostics();
+ bool gl_diagnostics_enabled();
+
++// Separate from generated GLES2/3 dispatch so adding legacy fixed-function calls never changes
++// stable host-call indices or the generated protocol. The device backend forwards these through
++// the platform GLESv1_CM implementation.
++class LegacyGlBackend {
++public:
++    virtual ~LegacyGlBackend() = default;
++    virtual void gl1AlphaFunc(GLenum, GLfloat) {}
++    virtual void gl1ShadeModel(GLenum) {}
++    virtual void gl1TexEnvi(GLenum, GLenum, GLint) {}
++    virtual void gl1MatrixMode(GLenum) {}
++    virtual void gl1LoadMatrixf(const GLfloat*) {}
++    virtual void gl1PushMatrix() {}
++    virtual void gl1MultMatrixf(const GLfloat*) {}
++    virtual void gl1EnableClientState(GLenum) {}
++    virtual void gl1VertexPointer(GLint, GLenum, GLsizei, const void*) {}
++    virtual void gl1ColorPointer(GLint, GLenum, GLsizei, const void*) {}
++    virtual void gl1ClientActiveTexture(GLenum) {}
++    virtual void gl1TexCoordPointer(GLint, GLenum, GLsizei, const void*) {}
++    virtual void gl1DisableClientState(GLenum) {}
++    virtual void gl1PopMatrix() {}
++    virtual void gl1TexEnvfv(GLenum, GLenum, const GLfloat*) {}
++};
++
+ class HostGl {
+ public:
+     using GuestAllocator = std::function<std::optional<std::uint32_t>(std::size_t)>;
+@@ -110,15 +133,16 @@ public:
+     using EglContextProbe = std::function<std::uintptr_t()>;
+
+     HostGl(LibraryRuntime& runtime, GlBackend& backend, GuestAllocator allocator = {},
+-           EglContextProbe egl_context_probe = {})
++           EglContextProbe egl_context_probe = {}, LegacyGlBackend* legacy_backend = nullptr)
+         : runtime_(runtime), backend_(backend), allocator_(std::move(allocator)),
+-          egl_context_probe_(std::move(egl_context_probe)) {}
++          egl_context_probe_(std::move(egl_context_probe)), legacy_backend_(legacy_backend) {}
+
+     // Serves the two GLES ranges (2.0 at 0-141, 3.0 at 228-331) and leaves 142-160 for
+     // HostAssets, 160-167 for HostNativeWindow and 168-211 for HostEgl.
+     bool handle_host_call(std::uint32_t index, GuestThread& thread);
+     LibraryRuntime& runtime() { return runtime_; }
+     GlBackend& backend() { return backend_; }
++    LegacyGlBackend* legacy_backend() const { return legacy_backend_; }
+     std::uintptr_t egl_context() const { return egl_context_probe_ ? egl_context_probe_() : 0; }
+     void reject(Call& call, GLenum error, const char* reason);
+     void note_pixel_store(GLenum pname, GLint param);
+@@ -126,6 +150,7 @@ public:
+     // The GLES 3.0 pixel buffer bound to GL_PIXEL_PACK_BUFFER / GL_PIXEL_UNPACK_BUFFER, if any:
+     // while one is bound, a pixel "pointer" argument is a buffer offset, not a guest address.
+     GLuint pixel_buffer(bool pack) const;
++    GLuint array_buffer() const;
+     void note_vertex_attrib_enabled(GLuint index, bool enabled);
+     void invalidate_uniforms(GLuint program);
+     GLint pixel_alignment(bool pack) const;
+@@ -142,6 +167,7 @@ private:
+     GlBackend& backend_;
+     GuestAllocator allocator_;
+     EglContextProbe egl_context_probe_;
++    LegacyGlBackend* legacy_backend_ = nullptr;
+     bool egl_context_checked_ = false;
+     // The last runtime_report().egl_current_generation() this HostGl sampled a gl* call's thread
+     // for. Compared with one relaxed atomic load per call; a mismatch means a new eglMakeCurrent
+diff --git a/translator/core/include/zb/proxy_runtime.h b/translator/core/include/zb/proxy_runtime.h
+index 2d7cf49..47561d0 100644
+--- a/translator/core/include/zb/proxy_runtime.h
++++ b/translator/core/include/zb/proxy_runtime.h
+@@ -195,7 +195,8 @@ public:
+                             NativeWindowBackend* window_backend = nullptr,
+                             AndroidLooperBackend* looper_backend = nullptr,
+                             InputBackend* input_backend = nullptr,
+-                            ConfigurationBackend* configuration_backend = nullptr);
++                            ConfigurationBackend* configuration_backend = nullptr,
++                            LegacyGlBackend* legacy_gl_backend = nullptr);
+     ~GuestJniEngine() override;
+     GuestJniEngine(const GuestJniEngine&) = delete;
+     GuestJniEngine& operator=(const GuestJniEngine&) = delete;
+diff --git a/translator/core/src/gl/gl_manual.cpp b/translator/core/src/gl/gl_manual.cpp
+index fc48548..b6bcc11 100644
+--- a/translator/core/src/gl/gl_manual.cpp
++++ b/translator/core/src/gl/gl_manual.cpp
+@@ -502,6 +502,8 @@ GLuint HostGl::pixel_buffer(bool pack) const {
+     return pack ? current.pixel_pack_buffer : current.pixel_unpack_buffer;
+ }
+
++GLuint HostGl::array_buffer() const { return state(*this).array_buffer; }
++
+ void HostGl::note_vertex_attrib_enabled(GLuint index, bool enabled) {
+     state(*this).attributes[index].enabled = enabled;
+ }
+diff --git a/translator/core/src/gl/host_gl.cpp b/translator/core/src/gl/host_gl.cpp
+index a8cf6f8..eba82fe 100644
+--- a/translator/core/src/gl/host_gl.cpp
++++ b/translator/core/src/gl/host_gl.cpp
+@@ -15,6 +15,102 @@
+
+ namespace zb {
+
++namespace {
++
++// GLES 1.1-only symbols are appended after all stable host-call ranges by gen_stubs.py. The
++// common glDrawElements entry point remains the GLES2 host call and uses the existing safe index
++// reader; these indices cover the fixed-function state and client-array calls needed by legacy
++// engines such as ExplorationLite.
++const char* gles1_name(std::uint32_t index) {
++    switch (index) {
++    case 492: return "glAlphaFunc";
++    case 496: return "glClientActiveTexture";
++    case 502: return "glColorPointer";
++    case 504: return "glDisableClientState";
++    case 505: return "glEnableClientState";
++    case 534: return "glLoadMatrixf";
++    case 541: return "glMatrixMode";
++    case 542: return "glMultMatrixf";
++    case 559: return "glPopMatrix";
++    case 560: return "glPushMatrix";
++    case 566: return "glShadeModel";
++    case 567: return "glTexCoordPointer";
++    case 569: return "glTexEnvfv";
++    case 570: return "glTexEnvi";
++    case 578: return "glVertexPointer";
++    default: return nullptr;
++    }
++}
++
++const void* gles1_client_pointer(HostGl& host, HostGl::Call& call, unsigned position) {
++    const std::uint32_t address = call.arg(position);
++    if (host.array_buffer() != 0) {
++        return reinterpret_cast<const void*>(static_cast<std::uintptr_t>(address));
++    }
++    if (address == 0) return nullptr;
++    const void* pointer = host.runtime().memory().host_ptr(address, 1, kPageRead);
++    if (pointer == nullptr) call.fail(kGlInvalidValue, "GLES1 client array pointer is unreadable");
++    return pointer;
++}
++
++bool dispatch_gles1(HostGl& host, HostGl::Call& call) {
++    switch (call.index()) {
++    case 492: host.legacy_backend()->gl1AlphaFunc(call.scalar<GLenum>(0), call.scalar<GLfloat>(1)); return true;
++    case 496: host.legacy_backend()->gl1ClientActiveTexture(call.scalar<GLenum>(0)); return true;
++    case 502: {
++        const GLint size = call.scalar<GLint>(0);
++        const GLenum type = call.scalar<GLenum>(1);
++        const GLsizei stride = call.scalar<GLsizei>(2);
++        const void* pointer = gles1_client_pointer(host, call, 3);
++        if (call.valid()) host.legacy_backend()->gl1ColorPointer(size, type, stride, pointer);
++        return true;
++    }
++    case 504: host.legacy_backend()->gl1DisableClientState(call.scalar<GLenum>(0)); return true;
++    case 505: host.legacy_backend()->gl1EnableClientState(call.scalar<GLenum>(0)); return true;
++    case 534:
++    case 542: {
++        const GLfloat* matrix = call.pointer<GLfloat>(0, 16, kPageRead);
++        if (call.valid()) {
++            if (call.index() == 534) host.legacy_backend()->gl1LoadMatrixf(matrix);
++            else host.legacy_backend()->gl1MultMatrixf(matrix);
++        }
++        return true;
++    }
++    case 541: host.legacy_backend()->gl1MatrixMode(call.scalar<GLenum>(0)); return true;
++    case 559: host.legacy_backend()->gl1PopMatrix(); return true;
++    case 560: host.legacy_backend()->gl1PushMatrix(); return true;
++    case 566: host.legacy_backend()->gl1ShadeModel(call.scalar<GLenum>(0)); return true;
++    case 567: {
++        const GLint size = call.scalar<GLint>(0);
++        const GLenum type = call.scalar<GLenum>(1);
++        const GLsizei stride = call.scalar<GLsizei>(2);
++        const void* pointer = gles1_client_pointer(host, call, 3);
++        if (call.valid()) host.legacy_backend()->gl1TexCoordPointer(size, type, stride, pointer);
++        return true;
++    }
++    case 569: {
++        const GLenum target = call.scalar<GLenum>(0);
++        const GLenum pname = call.scalar<GLenum>(1);
++        const std::uint64_t count = pname == 0x2201 /* GL_TEXTURE_ENV_COLOR */ ? 4 : 1;
++        const GLfloat* params = call.pointer<GLfloat>(2, count, kPageRead);
++        if (call.valid()) host.legacy_backend()->gl1TexEnvfv(target, pname, params);
++        return true;
++    }
++    case 570: host.legacy_backend()->gl1TexEnvi(call.scalar<GLenum>(0), call.scalar<GLenum>(1), call.scalar<GLint>(2)); return true;
++    case 578: {
++        const GLint size = call.scalar<GLint>(0);
++        const GLenum type = call.scalar<GLenum>(1);
++        const GLsizei stride = call.scalar<GLsizei>(2);
++        const void* pointer = gles1_client_pointer(host, call, 3);
++        if (call.valid()) host.legacy_backend()->gl1VertexPointer(size, type, stride, pointer);
++        return true;
++    }
++    default: return false;
++    }
++}
++
++}  // namespace
++
+ HostGl::Call::Call(HostGl& host, GuestThread& thread, std::uint32_t index)
+     : host_(host), thread_(thread), index_(index),
+       regs_{thread.regs()[0], thread.regs()[1], thread.regs()[2], thread.regs()[3]} {
+@@ -81,6 +177,15 @@ bool gl_trace_enabled() {
+ }  // namespace
+
+ bool HostGl::handle_host_call(std::uint32_t index, GuestThread& thread) {
++    const char* legacy_name = gles1_name(index);
++    if (legacy_name != nullptr && legacy_backend_ == nullptr) return false;
++    if (legacy_name != nullptr) {
++        const std::uint64_t host_tid = static_cast<std::uint64_t>(::syscall(SYS_gettid));
++        runtime_report().note_gl_call(legacy_name, host_tid);
++        Call call(*this, thread, index);
++        dispatch_gles1(*this, call);
++        return true;
++    }
+     if (!is_gl_host_call(index)) return false;
+     const char* name = gl_host_call_name(index);
+     if (gl_trace_enabled()) {
+diff --git a/translator/core/src/jni/proxy_runtime.cpp b/translator/core/src/jni/proxy_runtime.cpp
+index 3ebda9f..7d8f5d8 100644
+--- a/translator/core/src/jni/proxy_runtime.cpp
++++ b/translator/core/src/jni/proxy_runtime.cpp
+@@ -398,7 +398,8 @@ bool ProxyRuntime::load_guest_library(JniBackend::Env env, const std::string& re
+ GuestJniEngine::GuestJniEngine(JniBackend& backend, GlBackend* gl_backend, HostGl::EglContextProbe egl_context_probe,
+                                AssetBackend* asset_backend, EglBackend* egl_backend, NativeWindowBackend* window_backend,
+                                AndroidLooperBackend* looper_backend, InputBackend* input_backend,
+-                               ConfigurationBackend* configuration_backend)
++                               ConfigurationBackend* configuration_backend,
++                               LegacyGlBackend* legacy_gl_backend)
+     : backend_(backend),
+       runtime_(new LibraryRuntime()),
+       host_jni_(new HostJni(*runtime_, backend)),
+@@ -479,7 +480,8 @@ GuestJniEngine::GuestJniEngine(JniBackend& backend, GlBackend* gl_backend, HostG
+     }
+     host_compat_ = new HostPlatformCompat();
+     if (gl_backend != nullptr) {
+-        host_gl_ = new HostGl(*runtime_, *gl_backend, HostGl::GuestAllocator{}, std::move(egl_context_probe));
++        host_gl_ = new HostGl(*runtime_, *gl_backend, HostGl::GuestAllocator{},
++                              std::move(egl_context_probe), legacy_gl_backend);
+     }
+     if (window_backend != nullptr) {
+         host_windows_ = new HostNativeWindow(*runtime_, *window_backend, *host_jni_);
+diff --git a/translator/tests/host/gles_client_arrays_test.cpp b/translator/tests/host/gles_client_arrays_test.cpp
+index 3a2ca0d..ec4f68b 100644
+--- a/translator/tests/host/gles_client_arrays_test.cpp
++++ b/translator/tests/host/gles_client_arrays_test.cpp
+@@ -39,10 +39,21 @@ int main() {
+     CHECK(runtime.memory().map_anon(kStack, 0x1000, PROT_READ | PROT_WRITE));
+     CHECK(runtime.memory().map_anon(kData, 0x2000, PROT_READ | PROT_WRITE));
+     MockGles backend;
+-    zb::HostGl host(runtime, backend);
++    zb::HostGl host(runtime, backend, {}, {}, &backend);
+     Dynarmic::ExclusiveMonitor monitor(1);
+     zb::GuestThread thread(runtime.memory(), &monitor, 0, false, zb::kCarrierCodeCacheSize);
+
++    // Legacy GLES 1.x client-array calls are forwarded through their own backend instead of
++    // being mistaken for GLES2 vertex attributes. Every client pointer is translated first.
++    call(host, runtime, thread, 505, {0x8074 /* GL_VERTEX_ARRAY */});
++    CHECK(last(backend, "glEnableClientState") != nullptr);
++    call(host, runtime, thread, 578, {3, 0x1406 /* GL_FLOAT */, 12, kData + 0x100});
++    const MockGles::Call* legacy_vertex = last(backend, "glVertexPointer");
++    CHECK(legacy_vertex != nullptr);
++    CHECK(legacy_vertex->arguments[3] ==
++          reinterpret_cast<std::uintptr_t>(runtime.memory().base() + kData + 0x100));
++    backend.clear_calls();
++
+     // Client attribute: pointer setup is deferred, and non-zero first advances by stride.
+     call(host, runtime, thread, zb::ZB_GL_HC_glBindBuffer, {0x8892, 0});
+     backend.clear_calls();
+diff --git a/translator/tests/host/mock_gles.h b/translator/tests/host/mock_gles.h
+index 9060fe3..fda600e 100644
+--- a/translator/tests/host/mock_gles.h
++++ b/translator/tests/host/mock_gles.h
+@@ -7,9 +7,9 @@
+ #include <utility>
+ #include <vector>
+
+-#include "zb/gl_backend.h"
++#include "zb/host_gl.h"
+
+-class MockGles final : public zb::GlBackend {
++class MockGles final : public zb::GlBackend, public zb::LegacyGlBackend {
+ public:
+     struct Call {
+         std::string name;
+@@ -29,6 +29,14 @@ public:
+     };
+
+     void set_error(zb::GLenum error) override { error_ = error; }
++    void gl1EnableClientState(zb::GLenum array) override {
++        (void)invoke("glEnableClientState", {zb::gl_backend_word(array)});
++    }
++    void gl1VertexPointer(zb::GLint size, zb::GLenum type, zb::GLsizei stride,
++                          const void* pointer) override {
++        (void)invoke("glVertexPointer", {zb::gl_backend_word(size), zb::gl_backend_word(type),
++                                         zb::gl_backend_word(stride), zb::gl_backend_word(pointer)});
++    }
+     zb::GLenum error() const { return error_; }
+     const std::vector<Call>& calls() const { return calls_; }
+     void clear_calls() { calls_.clear(); }

@@ -1,27 +1,27 @@
 diff --git a/translator/core/include/zb/host_input.h b/translator/core/include/zb/host_input.h
-index 46a9755..10c52e0 100644
+index 46a9755..d6660c1 100644
 --- a/translator/core/include/zb/host_input.h
 +++ b/translator/core/include/zb/host_input.h
-@@ -7,6 +7,7 @@
+@@ -4,8 +4,10 @@
+ #include <chrono>
+ #include <cstdint>
++#include <deque>
+ #include <functional>
  #include <mutex>
  #include <optional>
  #include <string>
 +#include <thread>
  #include <unordered_map>
- 
- #include "zb/guest_thread.h"
-@@ -39,6 +40,7 @@ public:
-           looper_owner_(std::move(looper_owner)) {}
+
+@@ -40,4 +42,5 @@ public:
      HostInput(const HostInput&) = delete;
      HostInput& operator=(const HostInput&) = delete;
 +    ~HostInput();
- 
+
      // Serves ZB_INPUT_HC_* indices; returns false for any other index.
-     bool handle_host_call(std::uint32_t index, GuestThread& thread);
-@@ -63,24 +65,22 @@ public:
-     // forever. The poll asks this after every wake-up.
+@@ -64,22 +67,20 @@ public:
      std::optional<Ready> ready_on(std::uint64_t real_looper);
- 
+
 -    // How long the guest may go without touching any input call before the keeper below starts
 -    // finishing events for it. Android's input-dispatch ANR is five seconds; this stays well
 -    // under it, and is long enough that a guest which is merely idle between frames is never
@@ -30,7 +30,7 @@ index 46a9755..10c52e0 100644
 +    // An event left unfinished this long is reaped even if the guest keeps polling other input
 +    // calls. The platform input-dispatch ANR is five seconds, so this leaves recovery time.
 +    static constexpr std::int64_t kGuestInputStallMs = 2500;
- 
+
  private:
      const void* live_event(std::uint32_t handle) const;
 +    struct TakenEvent { std::uint32_t owner = 0; const void* event = nullptr; };
@@ -50,36 +50,44 @@ index 46a9755..10c52e0 100644
 +    // input inactivity. This prevents a lost guest event from holding Android's input dispatch.
      void input_keeper_loop();
      // Records the rejection and answers the call with zero. Always returns true: the call was
-     // served, and the guest sees what a real device returns for an event it no longer owns.
-@@ -95,7 +95,8 @@ private:
-     mutable std::mutex mutex_;
+@@ -96,5 +97,11 @@ private:
      // Every live event handle and the queue it came from, so a destroyed queue takes its
      // outstanding events with it instead of leaving handles that point at freed memory.
 -    std::unordered_map<std::uint32_t, std::uint32_t> live_events_;
 +    struct LiveEvent { std::uint32_t owner = 0; std::int64_t last_access_ms = 0; };
 +    mutable std::unordered_map<std::uint32_t, LiveEvent> live_events_;
++    // Events consumed to make an attached queue visible to the guest looper stay here until
++    // its AInputQueue_getEvent call. hasEvents must include them because some engines check it
++    // before dequeuing; the timestamp lets the keeper release one the guest never consumes.
++    struct ReadyEvent { void* event = nullptr; std::int64_t acquired_ms = 0; };
++    std::unordered_map<std::uint32_t, std::deque<ReadyEvent>> ready_events_;
      std::string first_rejection_;
      struct Attachment {
-         std::uint64_t real_looper = 0;
-@@ -106,7 +107,10 @@ private:
-     // Steady-clock milliseconds of the guest's last input call, and the keeper's own state.
+@@ -107,5 +114,17 @@ private:
      std::atomic<std::int64_t> last_input_progress_ms_{0};
      std::atomic<bool> input_keeper_started_{false};
 +    std::atomic<bool> input_keeper_stopping_{false};
 +    std::thread input_keeper_thread_;
      std::size_t stalled_events_finished_ = 0;
 +    std::size_t stalled_guest_events_finished_ = 0;
++    std::size_t stalled_prefetched_events_finished_ = 0;
++    std::size_t events_prefetched_ = 0;
++    std::size_t prefetched_events_delivered_ = 0;
++    std::size_t has_events_calls_ = 0;
++    std::size_t has_events_cached_ = 0;
++    std::size_t null_event_successes_ = 0;
++    std::size_t input_get_event_calls_ = 0;
++    std::size_t input_get_event_empty_ = 0;
++    std::size_t input_get_event_delivered_ = 0;
      std::size_t rejections_ = 0;
      std::size_t events_gotten_ = 0;
-     std::size_t events_pre_dispatched_ = 0;
 diff --git a/translator/core/src/android/host_input.cpp b/translator/core/src/android/host_input.cpp
-index 528bd31..9b153cc 100644
+index 528bd31..0bfc4a4 100644
 --- a/translator/core/src/android/host_input.cpp
 +++ b/translator/core/src/android/host_input.cpp
-@@ -29,6 +29,11 @@ std::int64_t monotonic_ms() {
- 
+@@ -30,4 +30,9 @@ std::int64_t monotonic_ms() {
  }  // namespace
- 
+
 +HostInput::~HostInput() {
 +    input_keeper_stopping_.store(true, std::memory_order_release);
 +    if (input_keeper_thread_.joinable()) input_keeper_thread_.join();
@@ -87,15 +95,13 @@ index 528bd31..9b153cc 100644
 +
  std::uint32_t HostInput::add_queue(void* queue) {
      if (queue == nullptr) return 0;
-     // A queue exists: from here on the keeper may have to answer for the guest (see the header).
-@@ -44,15 +49,17 @@ void HostInput::start_input_keeper() {
-     bool expected = false;
+@@ -45,13 +50,17 @@ void HostInput::start_input_keeper() {
      if (!input_keeper_started_.compare_exchange_strong(expected, true)) return;
      note_input_progress();
 -    std::thread([this] { input_keeper_loop(); }).detach();
 +    input_keeper_thread_ = std::thread([this] { input_keeper_loop(); });
  }
- 
+
  void HostInput::input_keeper_loop() {
 -    for (;;) {
 +    while (!input_keeper_stopping_.load(std::memory_order_acquire)) {
@@ -105,48 +111,50 @@ index 528bd31..9b153cc 100644
 -        if (idle < kGuestInputStallMs) continue;
 +        const std::int64_t now = monotonic_ms();
          std::vector<std::uint32_t> attached;
-+        std::vector<std::pair<std::uint32_t, std::uint32_t>> stalled_guest_events;
++        std::size_t stalled_guest_count = 0;
++        std::size_t finished = 0;
++        std::size_t prefetched_finished = 0;
          {
              std::lock_guard<std::mutex> lock(mutex_);
-             attached.reserve(attachments_.size());
-@@ -60,44 +67,58 @@ void HostInput::input_keeper_loop() {
-                 (void)attachment;
+@@ -61,58 +70,100 @@ void HostInput::input_keeper_loop() {
                  attached.push_back(handle);
              }
--        }
--        if (attached.empty()) {
--            // Nothing is attached, so the framework is not waiting on us; keep the clock fresh.
--            note_input_progress();
--            continue;
 +            for (auto it = live_events_.begin(); it != live_events_.end();) {
 +                if (now - it->second.last_access_ms >= kGuestInputStallMs) {
-+                    stalled_guest_events.emplace_back(it->first, it->second.owner);
++                    const auto event = events_.remove(it->first);
++                    const auto queue = queues_.get(it->second.owner);
++                    if (event && *event != 0 && queue && *queue != 0) {
++                        backend_.queue_finish_event(as_pointer(*queue), as_pointer(*event), 0);
++                        ++finished;
++                    }
++                    ++stalled_guest_count;
 +                    it = live_events_.erase(it);
 +                } else {
 +                    ++it;
 +                }
 +            }
++            for (auto queue = ready_events_.begin(); queue != ready_events_.end();) {
++                auto& events = queue->second;
++                for (auto event = events.begin(); event != events.end();) {
++                    if (now - event->acquired_ms >= kGuestInputStallMs) {
++                        // Serialize finishing with queue destruction: the guest cannot take this
++                        // event after it is removed from the ready queue below.
++                        const auto queue_value = queues_.get(queue->first);
++                        if (queue_value && *queue_value != 0 && event->event != nullptr) {
++                            backend_.queue_finish_event(as_pointer(*queue_value), event->event, 0);
++                            ++finished;
++                            ++prefetched_finished;
++                        }
++                        event = events.erase(event);
++                    } else {
++                        ++event;
++                    }
++                }
++                if (events.empty()) queue = ready_events_.erase(queue);
++                else ++queue;
++            }
          }
-         std::size_t finished = 0;
--        for (std::uint32_t handle : attached) {
--            void* queue = queue_for(handle);
--            if (queue == nullptr) continue;
--            // Bounded per pass: a queue this far behind is not going to catch up, and one
--            // iteration must not become an unbounded loop of its own.
--            for (std::size_t i = 0; i < 64; ++i) {
--                if (backend_.queue_has_events(queue) <= 0) break;
--                std::int32_t status = 0;
--                void* event = backend_.queue_get_event(queue, status);
--                if (event == nullptr) break;
--                backend_.queue_finish_event(queue, event, 0);
-+        for (const auto& [event_handle, queue_handle] : stalled_guest_events) {
-+            const auto event = events_.remove(event_handle);
-+            void* queue = queue_for(queue_handle);
-+            if (event && *event != 0 && queue != nullptr) {
-+                backend_.queue_finish_event(queue, as_pointer(*event), 0);
-                 ++finished;
-             }
-         }
+-        if (attached.empty()) {
 +        if (idle >= kGuestInputStallMs) {
 +            for (std::uint32_t handle : attached) {
 +                void* queue = queue_for(handle);
@@ -162,13 +170,30 @@ index 528bd31..9b153cc 100644
 +                }
 +            }
 +        }
-+        if (attached.empty() && stalled_guest_events.empty()) {
-+            // Nothing is attached, so the framework is not waiting on us; keep the clock fresh.
-+            note_input_progress();
-+        }
++        if (attached.empty() && stalled_guest_count == 0 && prefetched_finished == 0) {
+             // Nothing is attached, so the framework is not waiting on us; keep the clock fresh.
+             note_input_progress();
+-            continue;
+-        }
+-        std::size_t finished = 0;
+-        for (std::uint32_t handle : attached) {
+-            void* queue = queue_for(handle);
+-            if (queue == nullptr) continue;
+-            // Bounded per pass: a queue this far behind is not going to catch up, and one
+-            // iteration must not become an unbounded loop of its own.
+-            for (std::size_t i = 0; i < 64; ++i) {
+-                if (backend_.queue_has_events(queue) <= 0) break;
+-                std::int32_t status = 0;
+-                void* event = backend_.queue_get_event(queue, status);
+-                if (event == nullptr) break;
+-                backend_.queue_finish_event(queue, event, 0);
+-                ++finished;
+-            }
+         }
          {
              std::lock_guard<std::mutex> lock(mutex_);
-+            stalled_guest_events_finished_ += stalled_guest_events.size();
++            stalled_guest_events_finished_ += stalled_guest_count;
++            stalled_prefetched_events_finished_ += prefetched_finished;
              stalled_events_finished_ += finished;
              if (finished != 0) {
                  runtime_report().note_jni_detail("input-stall-finished",
@@ -177,6 +202,7 @@ index 528bd31..9b153cc 100644
 -                                                     std::to_string(idle / 1000) + "s)",
 +                                                 "finished=" + std::to_string(stalled_events_finished_) +
 +                                                     " queued=" + std::to_string(stalled_guest_events_finished_) +
++                                                     " prefetched=" + std::to_string(stalled_prefetched_events_finished_) +
 +                                                     " idle_ms=" + std::to_string(idle),
                                                   true);
              }
@@ -190,18 +216,35 @@ index 528bd31..9b153cc 100644
 -        note_input_progress();
      }
  }
- 
-@@ -109,7 +130,7 @@ std::size_t HostInput::remove_queue(std::uint32_t handle) {
+
+ std::size_t HostInput::remove_queue(std::uint32_t handle) {
+-    const std::optional<std::uint64_t> value = queues_.remove(handle);
+-    if (!value) return 0;
++    std::optional<std::uint64_t> value;
+     std::size_t outstanding = 0;
+     std::vector<std::uint32_t> orphans;
++    std::deque<ReadyEvent> ready;
      {
          std::lock_guard<std::mutex> lock(mutex_);
++        value = queues_.remove(handle);
++        if (!value) return 0;
++        if (auto it = ready_events_.find(handle); it != ready_events_.end()) {
++            ready = std::move(it->second);
++            ready_events_.erase(it);
++        }
          for (const auto& [event, owner] : live_events_) {
 -            if (owner == handle) orphans.push_back(event);
 +            if (owner.owner == handle) orphans.push_back(event);
          }
          for (std::uint32_t event : orphans) live_events_.erase(event);
          outstanding = orphans.size();
-@@ -131,12 +152,25 @@ void* HostInput::queue_for(std::uint32_t handle) const {
- const void* HostInput::live_event(std::uint32_t handle) const {
+     }
++    for (const ReadyEvent& event : ready) {
++        if (event.event != nullptr) backend_.queue_finish_event(as_pointer(*value), event.event, 0);
++    }
+     for (std::uint32_t event : orphans) events_.remove(event);
+     if (outstanding != 0) {
+@@ -132,5 +183,7 @@ const void* HostInput::live_event(std::uint32_t handle) const {
      {
          std::lock_guard<std::mutex> lock(mutex_);
 -        if (live_events_.count(handle) == 0) return nullptr;
@@ -210,9 +253,9 @@ index 528bd31..9b153cc 100644
 +        it->second.last_access_ms = monotonic_ms();
      }
      const std::optional<std::uint64_t> value = events_.get(handle);
-     return value && *value != 0 ? as_pointer(*value) : nullptr;
+@@ -138,4 +191,15 @@ const void* HostInput::live_event(std::uint32_t handle) const {
  }
- 
+
 +HostInput::TakenEvent HostInput::take_live_event(std::uint32_t handle) {
 +    std::lock_guard<std::mutex> lock(mutex_);
 +    auto it = live_events_.find(handle);
@@ -226,35 +269,53 @@ index 528bd31..9b153cc 100644
 +
  void* HostInput::live_queue(std::uint32_t handle) const {
      return queue_for(handle);
- }
-@@ -147,6 +181,7 @@ void HostInput::report_queue_state() {
-     std::size_t finished;
+@@ -148,4 +212,5 @@ void HostInput::report_queue_state() {
      std::size_t released;
      std::size_t outstanding;
 +    std::size_t rejected;
      {
          std::lock_guard<std::mutex> lock(mutex_);
-         gotten = events_gotten_;
-@@ -154,13 +189,15 @@ void HostInput::report_queue_state() {
-         finished = events_finished_;
+@@ -155,4 +220,5 @@ void HostInput::report_queue_state() {
          released = events_released_;
          outstanding = live_events_.size();
 +        rejected = rejections_;
      }
      runtime_report().note_jni_detail(
-         "input-queue", "get=" + std::to_string(gotten) +
-                            " pre-dispatched=" + std::to_string(pre_dispatched) +
+@@ -161,5 +227,6 @@ void HostInput::report_queue_state() {
                             " finish=" + std::to_string(finished) +
                             " release=" + std::to_string(released) +
 -                           " outstanding=" + std::to_string(outstanding), true);
 +                           " outstanding=" + std::to_string(outstanding) +
 +                           " rejected=" + std::to_string(rejected), true);
  }
- 
- std::optional<HostInput::Ready> HostInput::ready_on(std::uint64_t real_looper) {
-@@ -184,15 +221,23 @@ std::optional<HostInput::Ready> HostInput::ready_on(std::uint64_t real_looper) {
- }
- 
+
+@@ -179,5 +246,23 @@ std::optional<HostInput::Ready> HostInput::ready_on(std::uint64_t real_looper) {
+         void* queue = queue_for(handle);
+         if (queue == nullptr) continue;
+-        if (backend_.queue_has_events(queue) > 0) return Ready{attachment.ident, attachment.data};
++        if (backend_.queue_has_events(queue) <= 0) continue;
++        std::int32_t status = 0;
++        void* event = backend_.queue_get_event(queue, status);
++        if (event == nullptr || status < 0) continue;
++        bool retained = false;
++        {
++            std::lock_guard<std::mutex> lock(mutex_);
++            if (attachments_.contains(handle) && queues_.get(handle).has_value()) {
++                ready_events_[handle].push_back(ReadyEvent{event, monotonic_ms()});
++                ++events_prefetched_;
++                if (events_prefetched_ == 1 || (events_prefetched_ % 128) == 0) {
++                    runtime_report().note_jni_detail("input-prefetched",
++                                                     std::to_string(events_prefetched_), true);
++                }
++                retained = true;
++            }
++        }
++        if (retained) return Ready{attachment.ident, attachment.data};
++        backend_.queue_finish_event(queue, event, 0);
+     }
+     return std::nullopt;
+@@ -185,13 +270,21 @@ std::optional<HostInput::Ready> HostInput::ready_on(std::uint64_t real_looper) {
+
  bool HostInput::reject(const char* function, std::uint32_t handle) {
 +    std::size_t count = 0;
 +    bool should_log = false;
@@ -262,7 +323,7 @@ index 528bd31..9b153cc 100644
          std::lock_guard<std::mutex> lock(mutex_);
 -        ++rejections_;
 +        count = ++rejections_;
-+        should_log = count <= 4 || (count % 256) == 0;
++        should_log = count <= 4 || (count % (1u << 20)) == 0;
          if (first_rejection_.empty()) {
              first_rejection_ = std::string(function) + " handle " + std::to_string(handle);
              runtime_report().note_jni_detail("input-rejected", first_rejection_, true);
@@ -277,17 +338,107 @@ index 528bd31..9b153cc 100644
 -    log("input call %s rejected: handle %u is not live", function, handle);
      return true;
  }
- 
-@@ -223,7 +268,7 @@ bool HostInput::handle_host_call(std::uint32_t index, GuestThread& thread) {
+@@ -203,7 +296,26 @@ bool HostInput::handle_host_call(std::uint32_t index, GuestThread& thread) {
+     switch (index) {
+     case ZB_INPUT_HC_AInputQueue_hasEvents: {
+-        void* queue = live_queue(regs[0]);
++        const std::uint32_t queue_handle = regs[0];
++        void* queue = live_queue(queue_handle);
+         if (queue == nullptr) { regs[0] = 0; return reject("AInputQueue_hasEvents", regs[0]); }
+-        regs[0] = static_cast<std::uint32_t>(backend_.queue_has_events(queue));
++        const std::int32_t platform_has_events = backend_.queue_has_events(queue);
++        bool prefetched = false;
++        std::size_t call_number;
++        std::size_t cached_number = 0;
++        std::size_t cached_total = 0;
++        {
++            std::lock_guard<std::mutex> lock(mutex_);
++            const auto ready = ready_events_.find(queue_handle);
++            prefetched = ready != ready_events_.end() && !ready->second.empty();
++            call_number = ++has_events_calls_;
++            if (prefetched) cached_number = ++has_events_cached_;
++            cached_total = has_events_cached_;
++        }
++        regs[0] = static_cast<std::uint32_t>(prefetched ? 1 : platform_has_events);
++        if (call_number == 1 || (prefetched && (cached_number == 1 || (cached_number % 128) == 0))) {
++            runtime_report().note_jni_detail(
++                "input-has-events", "calls=" + std::to_string(call_number) +
++                                        " prefetched=" + std::to_string(cached_total), true);
++        }
+         return true;
+     }
+@@ -219,20 +331,76 @@ bool HostInput::handle_host_call(std::uint32_t index, GuestThread& thread) {
+         }
+         std::int32_t status = 0;
+-        void* event = backend_.queue_get_event(queue, status);
++        void* event = nullptr;
++        bool was_prefetched = false;
++        std::size_t prefetched_delivery_number = 0;
++        {
++            std::lock_guard<std::mutex> lock(mutex_);
++            auto ready = ready_events_.find(regs[0]);
++            if (ready != ready_events_.end() && !ready->second.empty()) {
++                event = ready->second.front().event;
++                ready->second.pop_front();
++                if (ready->second.empty()) ready_events_.erase(ready);
++                status = 0;
++                was_prefetched = true;
++                prefetched_delivery_number = ++prefetched_events_delivered_;
++            }
++        }
++        if (event == nullptr) event = backend_.queue_get_event(queue, status);
++        std::size_t null_success_count = 0;
++        if (event == nullptr && status >= 0) {
++            // A successful getEvent must provide an event. Some vendor queues can race a wakeup
++            // and return status 0 with a null pointer; passing that success to native glue makes
++            // it repeatedly call AInputEvent_* with a null handle.
++            {
++                std::lock_guard<std::mutex> lock(mutex_);
++                null_success_count = ++null_event_successes_;
++            }
++            runtime_report().note_jni_detail("input-null-event", std::to_string(null_success_count), true);
++            if (null_success_count <= 4 || (null_success_count % (1u << 20)) == 0) {
++                log("AInputQueue_getEvent returned success without an event (%zu occurrences)", null_success_count);
++            }
++            status = -1;
++        }
+         std::uint32_t handle = 0;
++        std::size_t get_event_calls;
          if (event != nullptr) {
              handle = events_.add(from_pointer(event));
              std::lock_guard<std::mutex> lock(mutex_);
 -            live_events_[handle] = regs[0];
 +            live_events_[handle] = LiveEvent{regs[0], monotonic_ms()};
              ++events_gotten_;
++            ++input_get_event_delivered_;
++            get_event_calls = ++input_get_event_calls_;
++        } else {
++            std::lock_guard<std::mutex> lock(mutex_);
++            ++input_get_event_empty_;
++            get_event_calls = ++input_get_event_calls_;
          }
          std::memcpy(out, &handle, sizeof handle);
-@@ -233,49 +278,49 @@ bool HostInput::handle_host_call(std::uint32_t index, GuestThread& thread) {
+         regs[0] = static_cast<std::uint32_t>(status);
+         if (event != nullptr) report_queue_state();
++        if (get_event_calls == 1 || null_success_count != 0 ||
++            (was_prefetched && prefetched_delivery_number == 1) ||
++            (get_event_calls % (1u << 20)) == 0) {
++            std::size_t empty;
++            std::size_t delivered;
++            std::size_t null_successes;
++            {
++                std::lock_guard<std::mutex> lock(mutex_);
++                empty = input_get_event_empty_;
++                delivered = input_get_event_delivered_;
++                null_successes = null_event_successes_;
++            }
++            runtime_report().note_jni_detail(
++                "input-getevent", "calls=" + std::to_string(get_event_calls) +
++                    " delivered=" + std::to_string(delivered) + " empty=" + std::to_string(empty) +
++                    " null-success=" + std::to_string(null_successes) +
++                    " prefetched=" + std::to_string(prefetched_delivery_number), true);
++        }
+         return true;
      }
      case ZB_INPUT_HC_AInputQueue_preDispatchEvent: {
          void* queue = live_queue(regs[0]);
@@ -296,8 +447,7 @@ index 528bd31..9b153cc 100644
 +        const void* event = live_event(event_handle);
          if (queue == nullptr) { regs[0] = 0; return reject("AInputQueue_preDispatchEvent", regs[0]); }
          if (event == nullptr) { regs[0] = 0; return reject("AInputQueue_preDispatchEvent event", regs[1]); }
-         const std::int32_t handled = backend_.queue_pre_dispatch(queue, const_cast<void*>(event));
-         // A pre-dispatched event belongs to the framework now (the soft keyboard path): the guest
+@@ -241,10 +409,10 @@ bool HostInput::handle_host_call(std::uint32_t index, GuestThread& thread) {
          // must not finish it, so its handle ends here.
          if (handled != 0) {
 +            const TakenEvent taken = take_live_event(event_handle);
@@ -310,8 +460,7 @@ index 528bd31..9b153cc 100644
 -            events_.remove(regs[1]);
              report_queue_state();
          }
-         regs[0] = static_cast<std::uint32_t>(handled);
-         return true;
+@@ -253,15 +421,15 @@ bool HostInput::handle_host_call(std::uint32_t index, GuestThread& thread) {
      }
      case ZB_INPUT_HC_AInputQueue_finishEvent: {
 -        void* queue = live_queue(regs[0]);
@@ -333,7 +482,7 @@ index 528bd31..9b153cc 100644
 +        backend_.queue_finish_event(queue, const_cast<void*>(taken.event), static_cast<std::int32_t>(regs[2]));
          report_queue_state();
          regs[0] = 0;
-         return true;
+@@ -269,12 +437,11 @@ bool HostInput::handle_host_call(std::uint32_t index, GuestThread& thread) {
      }
      case ZB_INPUT_HC_AInputEvent_release: {
 -        const void* event = live_event(regs[0]);
@@ -349,13 +498,11 @@ index 528bd31..9b153cc 100644
 -        events_.remove(regs[0]);
          report_queue_state();
          regs[0] = 0;
-         return true;
 diff --git a/translator/tests/host/input_queue_test.cpp b/translator/tests/host/input_queue_test.cpp
-index f6f3325..35c9bc0 100644
+index f6f3325..bbd2587 100644
 --- a/translator/tests/host/input_queue_test.cpp
 +++ b/translator/tests/host/input_queue_test.cpp
-@@ -2,9 +2,11 @@
- // shape, a stale handle is rejected instead of followed, and a destroyed queue takes its
+@@ -3,7 +3,9 @@
  // outstanding events with it.
  #include <cstdint>
 +#include <chrono>
@@ -363,15 +510,42 @@ index f6f3325..35c9bc0 100644
  #include <cstring>
  #include <initializer_list>
 +#include <thread>
- 
+
  #include <dynarmic/interface/exclusive_monitor.h>
- #include <sys/mman.h>
-@@ -127,6 +129,19 @@ int main() {
-     CHECK(ready.has_value() && ready->ident == 42 && ready->data == 0xCAFE);
+@@ -63,4 +65,16 @@ int main() {
+     CHECK(handle == 0);
+
++    // A vendor backend that reports success but returns no event must not send a false success
++    // to native glue, or it may call event accessors with the null handle in a tight loop.
++    backend.null_event_success = true;
++    CHECK(call_input(input, thread, zb::ZB_INPUT_HC_AInputQueue_getEvent, {queue, kData}) ==
++          static_cast<std::uint32_t>(-1));
++    std::memcpy(&handle, runtime.memory().base() + kData, sizeof handle);
++    CHECK(handle == 0);
++    CHECK(zb::runtime_report().text().find("jni-input-null-event: 1") != std::string::npos);
++    CHECK(zb::runtime_report().text().find(
++              "jni-input-getevent: calls=2 delivered=0 empty=2 null-success=1") != std::string::npos);
++    backend.null_event_success = false;
++
+     // A queued event arrives as a handle written through the guest's own pointer.
+     backend.queue_event({2 /* motion */, 11, 2.5f, 0x0000'0007'0000'0009LL});
+@@ -128,4 +142,48 @@ int main() {
      CHECK(!input.ready_on(0x9999).has_value());
- 
+
++    // A prefetched event is still visible to the guest's hasEvents check, then getEvent returns
++    // the exact same host event rather than racing the platform queue.
++    CHECK(call_input(input, thread, zb::ZB_INPUT_HC_AInputQueue_hasEvents, {queue}) == 1);
++    CHECK(call_input(input, thread, zb::ZB_INPUT_HC_AInputQueue_getEvent, {queue, kData}) == 0);
++    std::memcpy(&handle, runtime.memory().base() + kData, sizeof handle);
++    CHECK(handle != 0);
++    CHECK(call_input(input, thread, zb::ZB_INPUT_HC_AInputEvent_getType, {handle}) == 1);
++    CHECK(call_input(input, thread, zb::ZB_INPUT_HC_AInputQueue_finishEvent, {queue, handle, 1}) == 0);
++    CHECK(backend.finished.size() == 2 && backend.last_handled == 1);
++
 +    // An event already dequeued by the guest can still hold Android's input dispatch open. The
 +    // keeper must expire that event by its own age even while the guest keeps polling hasEvents.
++    backend.queue_event({});
++    CHECK(input.ready_on(0x5100).has_value());
 +    CHECK(call_input(input, thread, zb::ZB_INPUT_HC_AInputQueue_getEvent, {queue, kData}) == 0);
 +    std::memcpy(&handle, runtime.memory().base() + kData, sizeof handle);
 +    CHECK(handle != 0);
@@ -380,9 +554,44 @@ index f6f3325..35c9bc0 100644
 +        std::this_thread::sleep_for(std::chrono::milliseconds(100));
 +    }
 +    CHECK(zb::runtime_report().text().find("jni-input-stall-finished:") != std::string::npos);
-+    CHECK(backend.finished.size() == 2 && backend.last_handled == 0);
++    CHECK(backend.finished.size() == 3 && backend.last_handled == 0);
 +    CHECK(call_input(input, thread, zb::ZB_INPUT_HC_AInputEvent_getType, {handle}) == 0);
++
++    // A prefetched event the guest never dequeues is also finished before Android's timeout.
++    backend.queue_event({});
++    CHECK(input.ready_on(0x5100).has_value());
++    bool saw_cached_event = false;
++    bool saw_expired = false;
++    for (int i = 0; i < 40; ++i) {
++        const std::uint32_t available =
++            call_input(input, thread, zb::ZB_INPUT_HC_AInputQueue_hasEvents, {queue});
++        saw_cached_event |= available != 0;
++        if (available == 0) {
++            saw_expired = true;
++            break;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    CHECK(saw_cached_event && saw_expired);
++    CHECK(backend.finished.size() == 4 && backend.last_handled == 0);
++    CHECK(zb::runtime_report().text().find("input-stall-finished:") != std::string::npos);
 +
      CHECK(call_input(input, thread, zb::ZB_INPUT_HC_AInputQueue_detachLooper, {queue}) == 0);
      CHECK(!backend.attached);
-     // Detached: it no longer belongs to that looper.
+diff --git a/translator/tests/host/mock_input.h b/translator/tests/host/mock_input.h
+index a8613cb..e4d66ce 100644
+--- a/translator/tests/host/mock_input.h
++++ b/translator/tests/host/mock_input.h
+@@ -30,5 +30,5 @@ public:
+         calls.push_back("getEvent");
+         if (queue != &queue_object_ || pending_.empty()) {
+-            status = -1;  // AINPUT_EVENT_NONE-ish: the NDK returns a negative result
++            status = null_event_success ? 0 : -1;  // Model a vendor queue's empty-success anomaly.
+             return nullptr;
+         }
+@@ -85,4 +85,5 @@ public:
+     std::uint64_t attached_looper = 0;
+     bool attached = false;
++    bool null_event_success = false;
+
+ private:
