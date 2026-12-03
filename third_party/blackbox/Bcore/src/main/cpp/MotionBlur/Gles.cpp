@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <poll.h>
 #include <set>
 #include <string>
@@ -285,6 +286,19 @@ GLenum copyLegacyBackBuffer(GLuint texture, int width, int height, LegacyBindFra
     glBindTexture(GL_TEXTURE_2D, GLuint(oldTexture));
     if (bindFramebuffer && oldFramebuffer) bindFramebuffer(GL_FRAMEBUFFER, GLuint(oldFramebuffer));
     // No glActiveTexture call: the game's active unit never changes.
+    return glGetError();
+}
+GLenum readLegacyBackBuffer(void* pixels, int width, int height, LegacyBindFramebuffer bindFramebuffer) {
+    GLint oldFramebuffer = 0, oldAlignment = 4;
+    if (bindFramebuffer) {
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFramebuffer);
+        if (oldFramebuffer) bindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    glGetIntegerv(GL_PACK_ALIGNMENT, &oldAlignment);
+    if (oldAlignment != 1) glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    if (oldAlignment != 1) glPixelStorei(GL_PACK_ALIGNMENT, oldAlignment);
+    if (bindFramebuffer && oldFramebuffer) bindFramebuffer(GL_FRAMEBUFFER, GLuint(oldFramebuffer));
     return glGetError();
 }
 bool initializeFrameGen(FrameGenState& s){
@@ -558,8 +572,11 @@ struct DirectCaptureSlot {
     GLuint texture=0;AHardwareBuffer* buffer=nullptr;EGLImageKHR image=EGL_NO_IMAGE_KHR;bool busy=false,historyPending=false,nativePending=false;
     EGLSyncKHR fence=EGL_NO_SYNC_KHR,reuse=EGL_NO_SYNC_KHR,nativeReuse=EGL_NO_SYNC_KHR;
     uint64_t timestamp=0;unsigned version=0;
+    GLuint readbackTexture=0;
+    bool readback=false;
+    GLuint inputTexture() const { return readback ? readbackTexture : texture; }
 };
-struct CapturePayload {EGLSyncKHR fence=EGL_NO_SYNC_KHR;uint64_t timestamp=0;unsigned version=0;};
+struct CapturePayload {EGLSyncKHR fence=EGL_NO_SYNC_KHR;uint64_t timestamp=0;unsigned version=0;int readbackIndex=-1;};
 struct DirectOutputSlot { AHardwareBuffer* buffer=nullptr; EGLImageKHR image=EGL_NO_IMAGE_KHR; GLuint texture=0; bool busy=false,releaseNotified=false,gpuObserved=false,synthetic=false,retiredAcquire=false;uint64_t gpuStarted=0; int releaseFence=-1; };
 struct DirectReleaseContext { std::weak_ptr<DirectFrameGen> pipeline; size_t slot=0; };
 struct DirectCompleteContext { std::weak_ptr<DirectFrameGen> pipeline; int previousSlot=-1; uint64_t deadline=0; bool synthetic=false; };
@@ -634,10 +651,7 @@ public:
         // Probe on the producer, not on the independent ES3 worker.
         if (sourceGles1_ && !legacyCaptureProbed_) {
             const auto* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
-            if (!hasGlExtension(extensions, "GL_OES_EGL_image")) {
-                setFailure("GLES 1 source cannot import an EGLImage texture");
-                return false;
-            }
+            legacyReadback_ = !legacyCaptureImages_ || !hasGlExtension(extensions, "GL_OES_EGL_image");
             if (hasGlExtension(extensions, "GL_OES_framebuffer_object")) {
                 legacyBindFramebuffer_ = reinterpret_cast<LegacyBindFramebuffer>(
                     eglGetProcAddress("glBindFramebufferOES"));
@@ -647,7 +661,8 @@ public:
                 }
             }
             legacyCaptureProbed_ = true;
-            __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGenDirect", "GLES 1 source using isolated EGLImage capture pipeline=%p", this);
+            __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGenDirect",
+                "GLES 1 source using isolated %s capture pipeline=%p", legacyReadback_ ? "readback" : "EGLImage", static_cast<void*>(this));
         }
         const uint64_t timestamp = nowNs();
         if(previousSwapTimestamp_&&timestamp>previousSwapTimestamp_&&timestamp-previousSwapTimestamp_<=500000000ULL){
@@ -673,35 +688,69 @@ public:
         auto& slot=captureSlots_[size_t(slotIndex)];
         GLuint producer=slot.texture;
         const auto copyBegan=nowNs();
-        if(isolatedContext_){
+        GLenum error=GL_NO_ERROR;
+        int readbackIndex=-1;
+        auto releaseSlot=[&]{
+            std::lock_guard<std::mutex> lock(mutex_);
+            slot.busy=slot.historyPending=slot.nativePending=false;
+        };
+        if(isolatedContext_ && !legacyReadback_){
             auto& imported=producerTextures_[size_t(slotIndex)];
             if(!imported){
                 GLint previous=0;glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
                 glGenTextures(1,&imported);glBindTexture(GL_TEXTURE_2D,imported);
                 imageTargetTexture_(GL_TEXTURE_2D,slot.image);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+                if(sourceGles1_){
+                    error=glGetError();
+                    if(error!=GL_NO_ERROR)__android_log_print(ANDROID_LOG_WARN,"VirtualFrameGenDirect",
+                        "GLES 1 EGLImage import failed GL=0x%x",error);
+                }
+                if(error==GL_NO_ERROR){
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+                }
                 glBindTexture(GL_TEXTURE_2D,GLuint(previous));
             }
             producer=imported;
         }
-        const GLenum error = sourceGles1_ ? copyLegacyBackBuffer(producer, width_, height_, legacyBindFramebuffer_)
-                                          : copyFrameGenBackBuffer(producer, width_, height_, sourceGles3_);
+        if(!legacyReadback_ && error==GL_NO_ERROR)
+            error=sourceGles1_ ? copyLegacyBackBuffer(producer,width_,height_,legacyBindFramebuffer_)
+                               : copyFrameGenBackBuffer(producer,width_,height_,sourceGles3_);
+        if(sourceGles1_ && error!=GL_NO_ERROR && !legacyReadback_){
+            legacyReadback_=true;
+            __android_log_print(ANDROID_LOG_WARN,"VirtualFrameGenDirect",
+                "GLES 1 direct capture failed GL=0x%x; switching to framebuffer readback",error);
+        }
+        if(legacyReadback_){
+            const int index=reserveLegacyReadback();
+            if(index<0){releaseSlot();++droppedCapture_;return false;}
+            auto& staging=legacyReadbacks_[size_t(index)];
+            if(!staging.pixels)staging.pixels.reset(new(std::nothrow) uint8_t[size_t(width_)*height_*4]);
+            error=staging.pixels ? readLegacyBackBuffer(staging.pixels.get(),width_,height_,legacyBindFramebuffer_) : GL_OUT_OF_MEMORY;
+            if(error==GL_NO_ERROR)readbackIndex=index;
+            else{
+                staging.used.store(false,std::memory_order_release);
+                __android_log_print(ANDROID_LOG_WARN,"VirtualFrameGenDirect","GLES 1 framebuffer readback failed GL=0x%x",error);
+            }
+        }
         atomicMax(captureCopyCpuMax_,nowNs()-copyBegan);
-        if (error != GL_NO_ERROR) {
-            std::lock_guard<std::mutex> lock(mutex_);
-            slot.busy = false;
-            if (++captureErrors_ == 3) setFailure("could not copy the game's default framebuffer");
+        if(error!=GL_NO_ERROR){
+            releaseSlot();
+            if(++captureErrors_==3)setFailure("could not copy the game's default framebuffer");
             return false;
         }
-        captureErrors_ = 0;
-        fence=createSync_(display_,EGL_SYNC_FENCE_KHR,nullptr);
-        if(fence==EGL_NO_SYNC_KHR){std::lock_guard<std::mutex> lock(mutex_);slot.busy=false;setFailure("capture EGL fence creation failed");return false;}
-        glFlush();
-        lastCaptureNs_ = timestamp;
+        captureErrors_=0;
+        if(readbackIndex<0){
+            fence=createSync_(display_,EGL_SYNC_FENCE_KHR,nullptr);
+            if(fence==EGL_NO_SYNC_KHR){releaseSlot();setFailure("capture EGL fence creation failed");return false;}
+            glFlush();
+        }
+        lastCaptureNs_=timestamp;
         latestCaptureNs_.store(timestamp);
-        if(!captureInbox_.publish(size_t(slotIndex),CapturePayload{fence,timestamp,frameGenGeneration.load()})){
-            destroySync_(display_,fence);setFailure("capture inbox ownership violation");return false;
+        if(!captureInbox_.publish(size_t(slotIndex),CapturePayload{fence,timestamp,frameGenGeneration.load(),readbackIndex})){
+            if(fence!=EGL_NO_SYNC_KHR)destroySync_(display_,fence);
+            if(readbackIndex>=0)legacyReadbacks_[size_t(readbackIndex)].used.store(false,std::memory_order_release);
+            setFailure("capture inbox ownership violation");return false;
         }
         sourceCaptured_.fetch_add(1);queueCv_.notify_all();
         return true;
@@ -723,7 +772,17 @@ public:
 private:
     EGLDisplay display_;EGLConfig config_;EGLContext parent_;ANativeWindow* window_;int width_,height_;
     const bool sourceGles3_,sourceGles1_;
-    bool legacyCaptureProbed_ = false;
+    bool legacyCaptureProbed_=false,legacyReadback_=false,legacyCaptureImages_=true;
+    bool legacyReadbackLogged_=false;
+    struct LegacyReadback {std::atomic<bool> used{false};std::unique_ptr<uint8_t[]> pixels;};
+    std::array<LegacyReadback,2> legacyReadbacks_;
+    int reserveLegacyReadback(){
+        for(size_t i=0;i<legacyReadbacks_.size();++i){
+            bool free=false;
+            if(legacyReadbacks_[i].used.compare_exchange_strong(free,true,std::memory_order_acquire))return int(i);
+        }
+        return -1;
+    }
     LegacyBindFramebuffer legacyBindFramebuffer_ = nullptr;
     std::atomic<uint64_t> displayPeriodNs_;
     FrameGenerationTiming timing_;
@@ -833,7 +892,8 @@ private:
         const bool supportCaptureImage = surfaceControlApi.isBufferSupported(&desc) == 1;
         // ES1 is never asked to share an ES3 share group. Only an image and
         // producer/reader fences cross the client-version boundary.
-        if (sourceGles1_ && (share || !supportCaptureImage)) return false;
+        if (sourceGles1_ && share) return false;
+        legacyCaptureImages_=supportCaptureImage;
         isolatedContext_ = sourceGles1_ || (sourceGles3_ && !share && legacy[0] != '1' && supportCaptureImage);
         workerContext_=eglCreateContext(display_,cfg,isolatedContext_?EGL_NO_CONTEXT:parent_,contextAttrs);
         if(workerContext_==EGL_NO_CONTEXT&&isolatedContext_&&!sourceGles1_){
@@ -874,7 +934,7 @@ private:
                 return false;
             }
         }
-        if(isolatedContext_){
+        if(isolatedContext_ && (!sourceGles1_ || legacyCaptureImages_)){
             auto captureDesc=desc;captureDesc.usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
             bool supported=true;
             for(auto& slot:captureSlots_){
@@ -889,7 +949,6 @@ private:
                 if(glGetError()!=GL_NO_ERROR){supported=false;break;}
             }
             if(!supported){
-                if(sourceGles1_)return false; // ES1 cannot fall back to ES3 object sharing.
                 // Preserve the original shared-context path on drivers that
                 // cannot import the capture buffers. No work is in flight yet.
                 for(auto& slot:captureSlots_){
@@ -898,10 +957,13 @@ private:
                     if(slot.buffer)surfaceControlApi.releaseBuffer(slot.buffer);
                     slot={};
                 }
-                eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
-                eglDestroyContext(display_,workerContext_);workerContext_=EGL_NO_CONTEXT;
-                if(workerSurface_!=EGL_NO_SURFACE)eglDestroySurface(display_,workerSurface_);workerSurface_=EGL_NO_SURFACE;
-                if(!makeWorkerCurrent(true))return false;
+                if(sourceGles1_)legacyCaptureImages_=false;
+                else{
+                    eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+                    eglDestroyContext(display_,workerContext_);workerContext_=EGL_NO_CONTEXT;
+                    if(workerSurface_!=EGL_NO_SURFACE)eglDestroySurface(display_,workerSurface_);workerSurface_=EGL_NO_SURFACE;
+                    if(!makeWorkerCurrent(true))return false;
+                }
             }
         }
         if(!isolatedContext_)for(auto& slot:captureSlots_){
@@ -979,9 +1041,44 @@ private:
     }
     // mutex_ protects each ownership epoch; count a fence completion once,
     // including work retired before it could become a presentation candidate.
+    // Both reader contexts share regular ES3 textures. A fence gates
+    // use of the uploaded image just as for direct producer captures.
+    bool uploadLegacyFrame(DirectCaptureSlot& slot,int index){
+        auto& staging=legacyReadbacks_[size_t(index)];
+        GLint previous=0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
+        bool okay=true;
+        if(!slot.readbackTexture){
+            glGenTextures(1,&slot.readbackTexture);
+            okay=slot.readbackTexture&&allocateFrameGenTexture(slot.readbackTexture,width_,height_);
+        }
+        if(okay){
+            glBindTexture(GL_TEXTURE_2D,slot.readbackTexture);
+            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width_,height_,GL_RGBA,GL_UNSIGNED_BYTE,staging.pixels.get());
+            okay=glGetError()==GL_NO_ERROR;
+        }
+        glBindTexture(GL_TEXTURE_2D,GLuint(previous));
+        staging.used.store(false,std::memory_order_release);
+        if(!okay)return false;
+        slot.fence=createSync_(display_,EGL_SYNC_FENCE_KHR,nullptr);
+        if(slot.fence==EGL_NO_SYNC_KHR)return false;
+        glFlush();
+        if(!legacyReadbackLogged_){
+            legacyReadbackLogged_=true;
+            __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenDirect",
+                "GLES 1 framebuffer readback uploaded pipeline=%p",static_cast<void*>(this));
+        }
+        return true;
+    }
     void drainCapturesLocked(){
         captureInbox_.drainOrdered([&](size_t index,const CapturePayload& payload){
             auto& slot=captureSlots_[index];slot.fence=payload.fence;slot.timestamp=payload.timestamp;slot.version=payload.version;
+            slot.readback=payload.readbackIndex>=0;
+            if(slot.readback&&!uploadLegacyFrame(slot,payload.readbackIndex)){
+                slot.busy=slot.historyPending=slot.nativePending=false;
+                setFailure("GLES 1 framebuffer readback upload/fence failed");
+                return;
+            }
             frameGenAdmitCapture(captureQueue_,index,[&](size_t old){captureSlots_[old].historyPending=false;++captureAgeDrops_;});
             frameGenAdmitCapture(nativeQueue_,index,[&](size_t old){captureSlots_[old].nativePending=false;++nativeInputDrops_;});
             atomicMax(captureHighWater_,unsigned(captureQueue_.size()));
@@ -1046,7 +1143,7 @@ private:
             }
             const auto started=nowNs();
             glBindFramebuffer(GL_READ_FRAMEBUFFER,fbos[0]);
-            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,captureSlots_[index].texture,0);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,captureSlots_[index].inputTexture(),0);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbos[1]);
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,outputSlots_[size_t(output)].texture,0);
             if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE||glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){setFailure("native copy framebuffer unavailable");break;}
@@ -1380,7 +1477,7 @@ private:
             return;
         }
         gpuTimers_.begin(FrameGenerationGpuTimers::HistoryCopy);
-        const bool copied=copyTexture(input.texture, generator_->frames[generator_->write]);
+        const bool copied=copyTexture(input.inputTexture(), generator_->frames[generator_->write]);
         gpuTimers_.end();
         if (!copied) {
             setFailure("source frame history copy failed");
@@ -1494,6 +1591,7 @@ private:
             if (slot.fence != EGL_NO_SYNC_KHR) destroySync_(display_, slot.fence);
             if (slot.reuse != EGL_NO_SYNC_KHR) destroySync_(display_, slot.reuse);
             if (slot.nativeReuse != EGL_NO_SYNC_KHR) destroySync_(display_, slot.nativeReuse);
+            if (slot.readbackTexture) glDeleteTextures(1, &slot.readbackTexture);
             if (slot.texture) glDeleteTextures(1, &slot.texture);
             if(slot.image!=EGL_NO_IMAGE_KHR)destroyImage_(display_,slot.image);
             if(slot.buffer)surfaceControlApi.releaseBuffer(slot.buffer);
