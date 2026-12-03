@@ -1,6 +1,7 @@
 package com.yassernull.rootgameturbo.service
 
 import android.app.ActivityManager
+import android.app.Dialog
 import android.app.Service
 import android.content.Context
 import android.graphics.Color
@@ -13,22 +14,16 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -41,16 +36,21 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import java.io.File
 import java.util.Properties
+import java.util.function.Consumer
+import com.yassernull.rootgameturbo.R
+import com.yassernull.rootgameturbo.ui.components.floatingFpsText
+import com.yassernull.rootgameturbo.ui.components.floatingPanel
 import kotlin.math.abs
 
 class VirtualOverlayService : Service() {
-    private data class FpsMetrics(val native: Int, val generated: Int, val offscreen: Int, val displayed: Int)
+    private data class FpsMetrics(val native: Int, val generated: Int, val displayed: Int)
 
     private lateinit var window: WindowManager
     private var bubble: ImageView? = null
     private var bubbleAttached = false
-    private var panel: View? = null
+    private var panel: Dialog? = null
     private var panelLifecycleOwner: OverlayLifecycleOwner? = null
+    private var panelBlurListener: Consumer<Boolean>? = null
     private var fpsCounter: TextView? = null
     private var fpsCounterAttached = false
     private lateinit var bubbleParams: WindowManager.LayoutParams
@@ -125,12 +125,7 @@ class VirtualOverlayService : Service() {
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(38, 34, 50))
-                setStroke(dp(1).coerceAtLeast(1), Color.rgb(151, 117, 214))
-                cornerRadius = dp(14).toFloat()
-            }
-            elevation = dp(8).toFloat()
+            setBackgroundColor(Color.argb(156, 60, 60, 60))
             setOnTouchListener(FpsDragListener())
         }
         handler.post(guestVisibilityMonitor)
@@ -166,22 +161,10 @@ class VirtualOverlayService : Service() {
         }
         val view = fpsCounter ?: return
         val metrics = readFpsMetrics()
-        val fpsText = "${metrics.native + metrics.generated} ${getString(com.yassernull.rootgameturbo.R.string.fps_counter_native)}" +
-            if (metrics.offscreen > 0) " ${getString(com.yassernull.rootgameturbo.R.string.fps_counter_internal)}" else ""
-        val showGenerated = config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()
-        if (showGenerated) {
-            val displayed = if (metrics.displayed >= 0) {
-                getString(com.yassernull.rootgameturbo.R.string.fps_counter_displayed, metrics.displayed)
-            } else {
-                getString(com.yassernull.rootgameturbo.R.string.fps_counter_displayed_unavailable)
-            }
-            val text = "$fpsText  ·  ${metrics.generated} ${getString(com.yassernull.rootgameturbo.R.string.fps_counter_generated)}\n$displayed"
-            val styled = SpannableString(text)
-            styled.setSpan(ForegroundColorSpan(Color.rgb(130, 220, 255)), fpsText.length + 5, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            view.text = styled
-        } else {
-            view.text = fpsText
-        }
+        val generated = if (config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()) metrics.generated else 0
+        val text = floatingFpsText(this, metrics.native, generated, metrics.displayed)
+        if (view.text.toString() == text && fpsCounterAttached) return
+        view.text = text
         view.measure(
             View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.widthPixels, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST),
@@ -201,11 +184,10 @@ class VirtualOverlayService : Service() {
     }
 
     private fun readFpsMetrics(): FpsMetrics {
-        val config = configFile() ?: return FpsMetrics(0, 0, 0, -1)
+        val config = configFile() ?: return FpsMetrics(0, 0, -1)
         val now = System.currentTimeMillis()
         var native = 0
         var generated = 0
-        var offscreen = 0
         var displayed = 0
         var hasDisplayedMetric = false
         config.parentFile?.listFiles { file ->
@@ -216,7 +198,6 @@ class VirtualOverlayService : Service() {
             if (parts.size < 2) return@forEach
             native += parts[0].toIntOrNull()?.coerceAtLeast(0) ?: 0
             generated += parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0
-            if (parts.size > 2) offscreen += parts[2].toIntOrNull()?.coerceAtLeast(0) ?: 0
             if (parts.size > 3) {
                 val processDisplayed = parts[3].toIntOrNull() ?: -1
                 if (processDisplayed >= 0) {
@@ -225,7 +206,7 @@ class VirtualOverlayService : Service() {
                 }
             }
         }
-        return FpsMetrics(native, generated, offscreen, if (hasDisplayedMetric) displayed else -1)
+        return FpsMetrics(native, generated, if (hasDisplayedMetric) displayed else -1)
     }
 
     private fun hideFpsCounter() {
@@ -326,27 +307,46 @@ class VirtualOverlayService : Service() {
     }
 
     private fun dismissPanel() {
-        panel?.let { window.removeView(it) }
+        val dialog = panel ?: return
+        releasePanel(dialog)
+        dialog.dismiss()
+    }
+
+    private fun releasePanel(dialog: Dialog) {
+        if (panel !== dialog) return
         panel = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            panelBlurListener?.let { window.removeCrossWindowBlurEnabledListener(it) }
+        }
+        panelBlurListener = null
         panelLifecycleOwner?.destroy()
         panelLifecycleOwner = null
     }
 
     private fun updatePanelPosition() {
-        val visiblePanel = panel ?: return
+        val panelWindow = panel?.window ?: return
         positionPanelParams()
-        window.updateViewLayout(visiblePanel, panelParams)
+        applyPanelPosition(panelWindow)
+    }
+
+    private fun applyPanelPosition(panelWindow: Window) {
+        panelWindow.attributes = panelWindow.attributes.apply {
+            width = panelParams.width
+            height = panelParams.height
+            x = panelParams.x
+            y = panelParams.y
+        }
     }
 
     private fun positionPanelParams() {
         val metrics = resources.displayMetrics
-        val maxX = (metrics.widthPixels - dp(330)).coerceAtLeast(0)
+        val maxX = (metrics.widthPixels - panelParams.width).coerceAtLeast(0)
         val gap = dp(8)
         val rightX = bubbleParams.x + dp(54) + gap
-        panelParams.x = if (rightX + dp(330) <= metrics.widthPixels) {
+        panelParams.x = if (rightX + panelParams.width <= metrics.widthPixels) {
             rightX
         } else {
-            bubbleParams.x - dp(330) - gap
+            bubbleParams.x - panelParams.width - gap
         }.coerceIn(0, maxX)
         val maxY = (metrics.heightPixels - panelParams.height - dp(8)).coerceAtLeast(dp(8))
         panelParams.y = bubbleParams.y.coerceIn(dp(8), maxY)
@@ -358,71 +358,96 @@ class VirtualOverlayService : Service() {
             return
         }
         val lifecycleOwner = OverlayLifecycleOwner()
+        val blurred = mutableStateOf(false)
+        @Suppress("DEPRECATION")
+        val panelContext = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                createDisplayContext(window.defaultDisplay).createWindowContext(panelParams.type, null)
+            } else this
+        }.getOrElse {
+            lifecycleOwner.destroy()
+            android.util.Log.e(TAG, "Could not create the in-game floating window context", it)
+            return
+        }
+        val dialog = Dialog(panelContext, R.style.Theme_RGT_FloatingPanel)
+        val panelWindow = dialog.window ?: run { lifecycleOwner.destroy(); return }
         panelLifecycleOwner = lifecycleOwner
-        val compose = androidx.compose.ui.platform.ComposeView(this).apply {
+        val compose = androidx.compose.ui.platform.ComposeView(panelContext).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent {
                 com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme {
                     val config = readConfig()
                     val settingValues = config.stringPropertyNames().associateWith { config.getProperty(it) }
-                    androidx.compose.material3.Card(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh),
-                        elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 12.dp),
-                    ) {
-                        androidx.compose.foundation.layout.Column(
-                            Modifier.width(312.dp)
-                                .heightIn(max = MAX_PANEL_HEIGHT_DP.dp)
-                                .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                                .padding(18.dp),
-                        ) {
-                            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                androidx.compose.material3.Text("Game Turbo", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                                androidx.compose.material3.IconButton(onClick = {
-                                    dismissPanel()
-                                }) {
-                                    androidx.compose.material3.Text("×", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
-                                }
-                            }
-                            androidx.compose.material3.Text("Graphics", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                            com.yassernull.rootgameturbo.ui.components.gameFpsSlider(
-                                storedValue = settingValues["GAME_FPS"].orEmpty(),
-                                unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
-                                onUnlockValueChange = { updateConfig("VIRTUAL_UNLOCK_FPS", it) },
-                                onValueChange = { updateConfig("GAME_FPS", it) },
-                            )
-                            androidx.compose.material3.Text("Screen", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                            com.yassernull.rootgameturbo.ui.components.screenFpsSlider(
-                                storedValue = settingValues["SCREEN_FPS"].orEmpty(),
-                                onValueChange = { updateConfig("SCREEN_FPS", it) },
-                            )
-                            com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(
-                                storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
-                                onValueChange = { updateConfig("VIRTUAL_FPS_OVERLAY", it) },
-                            )
-                            androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                            com.yassernull.rootgameturbo.ui.components.frameGenerationSettings(
-                                values = settingValues,
-                                virtualMode = true,
-                                onSettingChange = { key, value -> updateConfig(key, value) },
-                            )
-                            androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                            com.yassernull.rootgameturbo.ui.components.motionBlurSettings(
-                                values = settingValues,
-                                onSettingChange = { key, value -> updateConfig(key, value) },
-                            )
-                        }
+                    floatingPanel(blurred = blurred.value, onHide = ::dismissPanel) {
+                        androidx.compose.material3.Text("Graphics", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        com.yassernull.rootgameturbo.ui.components.gameFpsSlider(
+                            storedValue = settingValues["GAME_FPS"].orEmpty(),
+                            unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
+                            onUnlockValueChange = { updateConfig("VIRTUAL_UNLOCK_FPS", it) },
+                            onValueChange = { updateConfig("GAME_FPS", it) },
+                        )
+                        androidx.compose.material3.Text("Screen", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        com.yassernull.rootgameturbo.ui.components.screenFpsSlider(
+                            storedValue = settingValues["SCREEN_FPS"].orEmpty(),
+                            onValueChange = { updateConfig("SCREEN_FPS", it) },
+                        )
+                        com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(
+                            storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
+                            onValueChange = { updateConfig("VIRTUAL_FPS_OVERLAY", it) },
+                        )
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        com.yassernull.rootgameturbo.ui.components.frameGenerationSettings(
+                            values = settingValues,
+                            virtualMode = true,
+                            onSettingChange = { key, value -> updateConfig(key, value) },
+                        )
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        com.yassernull.rootgameturbo.ui.components.motionBlurSettings(
+                            values = settingValues,
+                            onSettingChange = { key, value -> updateConfig(key, value) },
+                        )
                     }
                 }
             }
         }
-        panelParams.width = dp(330)
+        panelParams.width = dp(330).coerceAtMost(resources.displayMetrics.widthPixels)
         val availableHeight = (resources.displayMetrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
         panelParams.height = minOf(availableHeight, dp(MAX_PANEL_HEIGHT_DP))
         positionPanelParams()
-        panel = compose
-        window.addView(compose, panelParams)
+        dialog.setContentView(compose)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.setOnDismissListener { releasePanel(dialog) }
+        panelWindow.setType(panelParams.type)
+        panelWindow.setFormat(PixelFormat.TRANSLUCENT)
+        panelWindow.addFlags(panelParams.flags)
+        panelWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        panelWindow.setGravity(panelParams.gravity)
+        panelWindow.setBackgroundDrawable(GradientDrawable().apply {
+            // Window backdrop blur follows this drawable's rounded bounds.
+            setColor(Color.argb(1, 0, 0, 0))
+            cornerRadius = dp(24).toFloat()
+        })
+        applyPanelPosition(panelWindow)
+        panel = dialog
+        runCatching { dialog.show() }
+            .onSuccess {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val blurListener = Consumer<Boolean> { enabled ->
+                        if (panel === dialog) {
+                            panelWindow.setBackgroundBlurRadius(if (enabled) dp(24).coerceAtMost(80) else 0)
+                            blurred.value = enabled
+                        }
+                    }
+                    runCatching { window.addCrossWindowBlurEnabledListener(mainExecutor, blurListener) }
+                        .onSuccess { panelBlurListener = blurListener }
+                        .onFailure { android.util.Log.w(TAG, "Window backdrop blur is unavailable", it) }
+                }
+            }
+            .onFailure {
+                releasePanel(dialog)
+                android.util.Log.e(TAG, "Could not show the in-game floating panel", it)
+            }
     }
 
     private fun configFile(): File? = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null)?.let { File(File(filesDir, "config"), it) }

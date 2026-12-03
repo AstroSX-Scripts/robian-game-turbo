@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.RGT.FloatingPanel" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+    <string name="floating_hide">Hide floating window</string>
+    <string name="floating_fps">Fps: %1$d</string>
+    <string name="floating_generated_fps">Generated Fps: %1$d</string>
+    <string name="floating_displayed_fps">Displayed Fps: %1$s</string>
+</resources>
