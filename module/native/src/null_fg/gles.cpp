@@ -62,22 +62,19 @@ void bind(GLint unit, GLuint texture) { auto &a = api(); a.ActiveTexture(GL_TEXT
 }
 bool initializeGles(lsfg::gles::State &state) {
     state.nullfg = std::make_shared<Gles>(); auto &g = *state.nullfg; auto &a = api();
-    bool blending = nullFgFrameBlending();
-    if (!blending) { g.width = (state.extent.width + 7) / 8; g.height = (state.extent.height + 7) / 8; }
+    g.width = (state.extent.width + 7) / 8; g.height = (state.extent.height + 7) / 8;
     a.GenFramebuffers(1, &g.framebuffer);
-    for (auto &name : g.history) if (!texture(name, state.extent.width, state.extent.height, !blending) || !target(g, name, true)) return false;
-    if (!blending) {
-        for (auto &name : g.flow) if (!texture(name, g.width, g.height) || !target(g, name, true)) return false;
-        g.programs[0] = program(motionFragment);
-        if (!g.programs[0]) return false;
-    }
-    g.programs[1] = program(blending ? blendFragment : resolveFragment);
+    for (auto &name : g.history) if (!texture(name, state.extent.width, state.extent.height, true) || !target(g, name, true)) return false;
+    for (auto &name : g.flow) if (!texture(name, g.width, g.height) || !target(g, name, true)) return false;
+    g.programs[0] = program(motionFragment);
+    if (!g.programs[0]) return false;
+    g.programs[1] = program(resolveFragment);
     if (!g.programs[1]) return false;
     for (unsigned i = 0; i < 2; ++i) if (g.programs[i]) g.extent[i] = a.GetUniformLocation(g.programs[i], "nfExtent");
-    if (!blending) g.direction = a.GetUniformLocation(g.programs[0], "reverseFlow");
+    g.direction = a.GetUniformLocation(g.programs[0], "reverseFlow");
     a.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    RTX_INFO("[NullFG.EGL] ready x2: method=%s native=%ux%u flow=%ux%u; GLES-only GPU path, no Vulkan/AHB/DLL or CPU image readback",
-        blending ? "blend" : "motion", state.extent.width, state.extent.height, g.width, g.height);
+    RTX_INFO("[NullFG.EGL] ready x2: bidirectional motion interpolation native=%ux%u flow=%ux%u; GLES-only GPU path, no Vulkan/AHB/DLL or CPU image readback",
+        state.extent.width, state.extent.height, g.width, g.height);
     return glOkay("NullFG initialization");
 }
 bool presentGles(lsfg::gles::State &state, decltype(&eglSwapBuffers) swap, EGLBoolean &result) {
@@ -87,7 +84,7 @@ bool presentGles(lsfg::gles::State &state, decltype(&eglSwapBuffers) swap, EGLBo
     if (!target(g, g.history[s.writeIndex])) { state.disabled = true; return false; }
     a.BlitFramebuffer(0, 0, state.extent.width, state.extent.height, 0, 0, state.extent.width, state.extent.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     a.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    if (!nullFgFrameBlending()) { bind(0, g.history[s.writeIndex]); a.GenerateMipmap(GL_TEXTURE_2D); }
+    bind(0, g.history[s.writeIndex]); a.GenerateMipmap(GL_TEXTURE_2D);
     if (!glOkay("NullFG capture")) { state.disabled = true; return false; }
     s.performance.capture.add(fg::nowNs() - started);
     bool history = s.history;
@@ -103,22 +100,20 @@ bool presentGles(lsfg::gles::State &state, decltype(&eglSwapBuffers) swap, EGLBo
     }
     bind(0, g.history[1 - current]); bind(1, g.history[current]);
     bool okay = true;
-    if (!nullFgFrameBlending()) {
-        started = fg::nowNs();
-        a.UseProgram(g.programs[0]); a.Uniform2f(g.extent[0], state.extent.width, state.extent.height);
-        a.Viewport(0, 0, g.width, g.height);
-        for (unsigned direction = 0; direction < 2; ++direction) {
-            if (!target(g, g.flow[direction])) { okay = false; break; }
-            a.Uniform1i(g.direction, direction == 0 ? 1 : 0); a.DrawArrays(GL_TRIANGLES, 0, 3);
-        }
-        okay = okay && glOkay("NullFG motion");
-        s.performance.motion.add(fg::nowNs() - started);
+    started = fg::nowNs();
+    a.UseProgram(g.programs[0]); a.Uniform2f(g.extent[0], state.extent.width, state.extent.height);
+    a.Viewport(0, 0, g.width, g.height);
+    for (unsigned direction = 0; direction < 2; ++direction) {
+        if (!target(g, g.flow[direction])) { okay = false; break; }
+        a.Uniform1i(g.direction, direction == 0 ? 1 : 0); a.DrawArrays(GL_TRIANGLES, 0, 3);
     }
+    okay = okay && glOkay("NullFG motion");
+    s.performance.motion.add(fg::nowNs() - started);
     if (okay) {
         started = fg::nowNs();
         a.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0); a.Viewport(0, 0, state.extent.width, state.extent.height);
         a.UseProgram(g.programs[1]); a.Uniform2f(g.extent[1], state.extent.width, state.extent.height);
-        if (!nullFgFrameBlending()) { bind(2, g.flow[0]); bind(3, g.flow[1]); }
+        bind(2, g.flow[0]); bind(3, g.flow[1]);
         a.DrawArrays(GL_TRIANGLES, 0, 3);
         okay = glOkay("NullFG midpoint resolve");
         s.performance.interpolation.add(fg::nowNs() - started);
@@ -130,7 +125,7 @@ bool presentGles(lsfg::gles::State &state, decltype(&eglSwapBuffers) swap, EGLBo
         s.performance.present.add(fg::nowNs() - started);
         if (mid == EGL_TRUE) {
             ++s.generatedPresents;
-            if (s.generatedPresents == 1) RTX_INFO("[NullFG.EGL] first midpoint submitted method=%s; maxMultiplier=x2, not app-rendered or displayed FPS", nullFgFrameBlending() ? "blend" : "motion");
+            if (s.generatedPresents == 1) RTX_INFO("[NullFG.EGL] first motion-estimated midpoint submitted; maxMultiplier=x2, not app-rendered or displayed FPS");
         } else { a.EglGetError(); okay = false; }
     }
     if (!okay) { state.disabled = true; s.history = false; RTX_WARN("[NullFG.EGL] generation failed; restoring captured native image"); }

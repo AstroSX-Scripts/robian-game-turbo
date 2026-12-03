@@ -73,7 +73,7 @@ class VirtualMotionBlurTest {
         val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val config = File.createTempFile("vulkan-framegen-", ".conf", cache)
         fun enable(value: Boolean) {
-            config.writeText("SCREEN_FPS=30\nVIRTUAL_FRAMEGEN_X2=$value\nVIRTUAL_FRAMEGEN_LEVEL=2\nVIRTUAL_FRAMEGEN_BLEND=true\nVIRTUAL_MOTION_BLUR=false\n")
+            config.writeText("SCREEN_FPS=30\nVIRTUAL_FRAMEGEN_X2=$value\nVIRTUAL_FRAMEGEN_LEVEL=2\nVIRTUAL_MOTION_BLUR=false\n")
             NativeCore.setVirtualLiveConfig(config.absolutePath)
         }
         val reader = ImageReader.newInstance(128, 128, PixelFormat.RGBA_8888, 4)

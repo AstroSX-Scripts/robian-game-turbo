@@ -6,7 +6,7 @@ layout(binding=0) uniform sampler2D previousFrame;
 layout(binding=1) uniform sampler2D currentFrame;
 layout(binding=2,rgba8) uniform image2D forwardOut;
 layout(binding=7) uniform sampler2D previousIsolated;
-layout(push_constant) uniform Params { vec2 extent; float phase; float useMotion; vec2 flowScale; } params;
+layout(push_constant) uniform Params { vec2 extent; float phase; float reserved; vec2 flowScale; } params;
 float difference(vec3 a,vec3 b){return dot(abs(a-b),vec3(0.25,0.5,0.25));}
 bool inside(vec2 p){return all(greaterThanEqual(p,vec2(0)))&&all(lessThanEqual(p,vec2(1)));}
 // Rigid foreground translation with partial visibility at screen edges.

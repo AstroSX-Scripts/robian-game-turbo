@@ -445,7 +445,7 @@ VkResult presented(VkQueue queue, const VkPresentInfoKHR *info) {
     else { s->disabled = true; RTX_WARN("[FrameGen] native present failed: %d; bypass", result); }
     if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) observeGenerationCost(*s, nowNs() - workStarted);
     reportPresents(*s, firstGenerated);
-    if (settings().nullFg && firstGenerated) RTX_INFO("[NullFG.Vulkan] first midpoint submitted method=%s; maxMultiplier=x2; counters measure submissions, not app-rendered or displayed FPS", nullFgFrameBlending() ? "blend" : "motion");
+    if (settings().nullFg && firstGenerated) RTX_INFO("[NullFG.Vulkan] first motion-estimated midpoint submitted; maxMultiplier=x2; counters measure submissions, not app-rendered or displayed FPS");
     return result;
 }
 }

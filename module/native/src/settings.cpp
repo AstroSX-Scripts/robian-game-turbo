@@ -20,7 +20,7 @@
 
 namespace rtx {
 namespace {
-constexpr uint32_t wireMagic = 0x52475419, protocol = 14;
+constexpr uint32_t wireMagic = 0x52475419, protocol = 15;
 Settings current;
 std::string currentPackage;
 struct Request {
@@ -200,7 +200,7 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
         RTX_WARN("[SettingsIPC] connectCompanion failed package=%s errno=%d (%s)", currentPackage.c_str(), connectionError,
             connectionError ? std::strerror(connectionError) : "API returned no descriptor; inspect Zygisk companion startup logs");
     }
-    if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1 || reply.value.nullFg > 1 || reply.value.fpsOverlay > 1 || reply.value.motionBlur > 1 || reply.value.motionBlurDebug > 1 || reply.value.nullFgFrameBlending > 1 || reply.value.nullFgPresentLog > 1 || reply.value.nullFgPresentPacing > 1 ||
+    if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1 || reply.value.nullFg > 1 || reply.value.fpsOverlay > 1 || reply.value.motionBlur > 1 || reply.value.motionBlurDebug > 1 || reply.value.nullFgPresentLog > 1 || reply.value.nullFgPresentPacing > 1 ||
         !std::isfinite(reply.value.motionBlurStrength) || reply.value.motionBlurStrength < 0 || reply.value.motionBlurStrength > 1 ||
         reply.value.fpsLimit > 10000 || reply.value.multiplier < 1 || reply.value.multiplier > 16 || reply.value.screen.modeCount > screen::maxModes ||
         reply.value.lsfg.engine > lsfg::Off || reply.value.lsfg.performance > 1 || reply.value.lsfg.fp16 > 1 || reply.value.lsfg.hdr > 1 ||
@@ -223,7 +223,7 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     if (motionBlurEnabled()) RTX_INFO("[MotionBlur] selected strength=%.2f debug=%u; experimental directional screen effect; Vulkan/GLES surface checks pending; no FPS increase", current.motionBlurStrength, current.motionBlurDebug);
     if (motionBlurEnabled() && current.motionBlurDebug) RTX_INFO("[MotionBlur.Debug] left half shows estimated motion: red=X green=Y blue=confidence; right half shows blur; static/invalid flow is neutral yellow; diagnostic colors are not blur");
     if (current.nullFg) RTX_INFO("[NullFG] selected x2 target=%.3f generationAllowed=%d; positive FPS_LIMIT or SCREEN_FPS required; DLL not required; changes apply after app restart", frameLimitHz(), int(framegenPolicyAllowsGeneration()));
-    if (current.nullFg) RTX_INFO("[NullFG] frameBlending=%u method=%s; frame blending uses a 50/50 adjacent native pair without motion estimation; FPS target and native regression guards retained", current.nullFgFrameBlending, nullFgFrameBlending() ? "blend" : "motion");
+    if (current.nullFg) RTX_INFO("[NullFG] method=bidirectional-motion; adjacent source frames are motion-estimated before midpoint reconstruction");
     if (current.nullFg) RTX_INFO("[NullFG.Display] selected verbose=%u legacyPacingRequested=%u blockingOutputWait=0; platform feedback optional; composition latch and physical display confirmation are separate; accepted submissions do not prove unique displayed content", current.nullFgPresentLog, current.nullFgPresentPacing);
     RTX_INFO("[Settings] package=%s ENABLED=%s FPS_LIMIT=%u FRAMEGEN_LEVEL=x%u NULL_FG=%s effectiveFrameGen=x%u CPU_FILE=%s profileFields=0x%x; changes apply after app restart",
         packageName(), current.enabled ? "true" : "false", current.fpsLimit, current.multiplier, current.nullFg ? "true" : "false", framegenMultiplier(), current.cpuFile ? "true" : "false", current.fields);

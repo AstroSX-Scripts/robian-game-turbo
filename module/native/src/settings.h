@@ -30,7 +30,6 @@ struct Settings {
     uint32_t motionBlur = 0;
     float motionBlurStrength = .25f;
     uint32_t motionBlurDebug = 0;
-    uint32_t nullFgFrameBlending = 0;
     uint32_t nullFgPresentLog = 0;
     uint32_t nullFgPresentPacing = 0;
     int32_t gameFps = -1; // Missing key; use the legacy native FPS_LIMIT if set.
@@ -39,7 +38,6 @@ const Settings &settings();
 inline bool motionBlurEnabled() { return settings().motionBlur && settings().motionBlurStrength > 0; }
 inline lsfg::Engine framegenEngine() { return settings().nullFg ? lsfg::Null : lsfg::Engine(settings().lsfg.engine); }
 inline uint32_t framegenMultiplier() { return settings().nullFg ? 2u : settings().multiplier; }
-inline bool nullFgFrameBlending() { return settings().nullFg && settings().nullFgFrameBlending; }
 inline bool framegenPolicyAllowsGeneration() { return !settings().nullFg || frameLimitHz() > 0; }
 inline bool eglFrameGeneration() { return framegenPolicyAllowsGeneration() && (framegenEngine() == lsfg::Lossless || framegenEngine() == lsfg::Null) && framegenMultiplier() > 1; }
 inline bool eglPresentationHooks() { return eglFrameGeneration() || settings().fpsOverlay || motionBlurEnabled(); }

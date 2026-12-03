@@ -93,13 +93,13 @@ def texture(unit, data):
     gl("TexImage2D", None, U, I, I, I, I, I, U, U, P)(
         0x0DE1, 0, 0x8058, data.shape[1], data.shape[0], 0, 0x1908, 0x1401, data.ctypes.data)
 
-def render(p, width, height, phase=0, temporal=0, fine=2, reverse=0, mode=1):
+def render(p, width, height, phase=0, temporal=0, fine=2, reverse=0):
     gl("UseProgram", None, U)(p)
     location = gl("GetUniformLocation", I, U, C.c_char_p)
     ui = gl("Uniform1i", None, I, I)
     for key, unit in ((b"previousFrame", 0), (b"currentFrame", 1), (b"coarseSeed", 2),
                       (b"forwardFlow", 2), (b"backwardFlow", 3), (b"globalFlow", 4),
-                      (b"fgFine", fine), (b"fgMode", mode), (b"fgReverse", reverse),
+                      (b"fgFine", fine), (b"fgReverse", reverse),
                       (b"previousIsolated", 4), (b"fgTemporalValid", temporal)):
         ui(location(p, key), unit)
     gl("Uniform2f", None, I, F, F)(location(p, b"fgExtent"), 128, 64)
@@ -314,7 +314,7 @@ print('PASS camera rotation with opaque occlusion: all 15 phases, no duplicated/
 
 # A reverse field is anchored at the newer frame. Test historical transport
 # while fault-injecting a fresh coarse-search failure, as for recovery above.
-seed_only=program(sources[0].replace("int levels=fine?(mode==1?4:5):6;", "int levels=0;"))
+seed_only=program(sources[0].replace("int levels=fine?4:6;", "int levels=0;"))
 seed=np.full((8,16,4),(96,128,255,0),np.uint8)
 seed[:,3]=(80,128,255,0)
 texture(0,textured);texture(1,shifted);texture(2,seed)

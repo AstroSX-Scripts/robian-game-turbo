@@ -14,7 +14,7 @@ layout(binding=6,rgba8) uniform writeonly image2D backwardOut;
 #else
 layout(binding=6,rgba16f) uniform writeonly image2D backwardOut;
 #endif
-layout(push_constant) uniform Params { vec2 extent; float phase; float useMotion; vec2 flowScale; } params;
+layout(push_constant) uniform Params { vec2 extent; float phase; float reserved; vec2 flowScale; } params;
 
 float difference(vec3 a, vec3 b) {
     return dot(abs(a-b),vec3(0.25,0.5,0.25));
@@ -130,9 +130,9 @@ bool flatRegionMotion(sampler2D source,sampler2D target,vec2 p,vec2 invExtent,
     displacement=(fromLeft+fromRight)*0.5;
     return length(displacement)>=2.0;
 }
-vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,int mode,bool temporal,float transportSign) {
+vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,bool temporal,float transportSign) {
     vec2 invExtent=1.0/extent;
-    float radius=fine?(mode==1?3.0:2.0):8.0;
+    float radius=fine?3.0:8.0;
     vec3 refs[9];
     for(int i=0;i<9;++i)
         refs[i]=textureLod(source,clamp(p+taps[i]*radius*invExtent,0.5*invExtent,1.0-0.5*invExtent),0.0).rgb;
@@ -173,7 +173,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
         }
     }
     // Coarse grid searches the large motion range; fine grid refines locally.
-    int levels=fine?(mode==1?4:5):6;
+    int levels=fine?4:6;
     for(int level=0;level<6;++level) {
         if(level>=levels || cost<0.002) break;
         float stepSize=exp2(float((fine?3:5)-level));
@@ -181,7 +181,7 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
         for(int i=1;i<9;++i)
             consider(target,p,center+taps[i]*stepSize,invExtent,radius,refs,best,cost,score);
     }
-    if(fine && mode>=1){
+    if(fine){
         // Extra subpixel refinement, including alternatives at larger offsets.
         vec2 center=best;
         for(int i=1;i<9;++i) consider(target,p,center+taps[i]*2.0,invExtent,radius,refs,best,cost,score);
@@ -232,40 +232,6 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     // Vectors remain in half-resolution motion-image pixels on both grids.
     return vec4((best*2.0+128.0)/255.0,confidence,clamp(cost,0.0,1.0));
 }
-float midpointCost(sampler2D a,sampler2D b,vec2 p,vec2 v,vec2 invExtent,float radius) {
-    vec2 shift=0.5*v*invExtent;
-    if(!inside(p-shift)||!inside(p+shift))return 1.0;
-    float error=0.0;
-    for(int i=0;i<9;++i){
-        vec2 at=p+taps[i]*radius*invExtent;
-        error+=difference(textureLod(a,clamp(at-shift,0.0,1.0),0.0).rgb,
-                          textureLod(b,clamp(at+shift,0.0,1.0),0.0).rgb);
-    }
-    return error/9.0;
-}
-vec4 midpoint(sampler2D a,sampler2D b,sampler2D seed,vec2 p,vec2 extent,bool fine){
-    vec2 inv=1.0/extent,best=vec2(0);
-    float radius=fine?3.0:8.0;
-    float zero=midpointCost(a,b,p,best,inv,radius),cost=zero,score=zero;
-    if(fine){
-        vec2 v=decode(textureLod(seed,p,0.0));
-        float e=midpointCost(a,b,p,v,inv,radius);
-        if(e<score){best=v;cost=e;score=e;}
-    }
-    for(int level=0;level<6;++level){
-        float stepSize=exp2(float((fine?3:5)-level));
-        vec2 center=best;
-        for(int i=1;i<9;++i){
-            vec2 v=clamp(center+taps[i]*stepSize,vec2(-128),vec2(128));
-            float e=midpointCost(a,b,p,v,inv,radius),rank=e+0.00012*length(v);
-            if(rank<score){score=rank;cost=e;best=v;}
-        }
-    }
-    float q=(1.0-smoothstep(0.025,0.14,cost))*smoothstep(0.04,0.35,(zero-cost)/max(zero,0.008));
-    return vec4((best*2.0+128.0)/255.0,q,clamp(cost,0.0,1.0));
-}
-
-
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     ivec2 size=imageSize(forwardOut);
@@ -284,12 +250,7 @@ void main() {
         return;
     }
     bool fine=params.phase>0.5;
-    int mode=int(params.useMotion+0.5);
-    if(mode==3){
-        imageStore(forwardOut,p,midpoint(previousFrame,currentFrame,forwardSeed,uv,params.extent,fine));
-        imageStore(backwardOut,p,midpoint(currentFrame,previousFrame,backwardSeed,uv,params.extent,fine));
-    }else{
-        imageStore(forwardOut,p,estimate(previousFrame,currentFrame,forwardSeed,uv,params.extent,fine,mode,params.flowScale.x>0.5,-1.0));
-        imageStore(backwardOut,p,estimate(currentFrame,previousFrame,backwardSeed,uv,params.extent,fine,mode,params.flowScale.x>0.5,1.0));
-    }
+    bool temporal=params.flowScale.x>0.5;
+    imageStore(forwardOut,p,estimate(previousFrame,currentFrame,forwardSeed,uv,params.extent,fine,temporal,-1.0));
+    imageStore(backwardOut,p,estimate(currentFrame,previousFrame,backwardSeed,uv,params.extent,fine,temporal,1.0));
 }

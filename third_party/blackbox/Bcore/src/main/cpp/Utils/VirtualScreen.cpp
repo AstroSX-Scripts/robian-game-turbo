@@ -78,7 +78,7 @@ void refreshLiveConfig() {
     if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
     std::ifstream input(liveConfigPath);
     if (!input) return;
-    std::string line; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, blending = false, showFps = false, unlockFps = false; int frameGenLevel = 2, frameGenMode = -1;
+    std::string line; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
     auto options = virtual_blur::settings();
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
@@ -97,13 +97,6 @@ void refreshLiveConfig() {
         else if (key == "VIRTUAL_FRAMEGEN_LEVEL") {
             int level = std::atoi(value.c_str());
             frameGenLevel = level == 4 || level == 8 || level == 16 ? level : 2;
-        }
-        else if (key == "VIRTUAL_FRAMEGEN_BLEND") blending = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_ALGORITHM") {
-            char* end=nullptr;
-            const long mode=std::strtol(value.c_str(),&end,10);
-            if(end!=value.c_str() && *end=='\0' && mode>=0 && mode<virtual_blur::FG_ALGORITHM_COUNT)
-                frameGenMode=int(mode);
         }
         else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
         else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
@@ -130,7 +123,7 @@ void refreshLiveConfig() {
         lastFpsPublishNs = 0;
     }
     if (virtual_blur::enabled() != blur) virtual_blur::configure(blur);
-    virtual_blur::configureFrameGen(frameGen ? frameGenLevel : 0, blending, frameGenMode);
+    virtual_blur::configureFrameGen(frameGen ? frameGenLevel : 0);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
@@ -511,12 +504,12 @@ EGLBoolean swapWithDisplayMetric(const std::shared_ptr<Window>& window, EGLDispl
     if(reportNow-window->displayReportNs>=1000000000LL){
         const double seconds=double(reportNow-window->displayReportNs)/1e9;
         __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenCadence",
-            "api=GLES backend=IN_GAME nativeDisplayedFPS=%.1f syntheticDisplayedFPS=%.1f gapAvgMs=%.2f gapMinMs=%.2f gapMaxMs=%.2f gapSamples=%u invalidTimestamp=%u algorithm=%d",
+            "api=GLES backend=IN_GAME nativeDisplayedFPS=%.1f syntheticDisplayedFPS=%.1f gapAvgMs=%.2f gapMinMs=%.2f gapMaxMs=%.2f gapSamples=%u invalidTimestamp=%u",
             window->nativeDisplayed/seconds,window->syntheticDisplayed/seconds,
             window->displayGapCount?window->displayGapSum/(1e6*window->displayGapCount):-1.0,
             window->displayGapCount?window->displayGapMin/1e6:-1.0,
             window->displayGapCount?window->displayGapMax/1e6:-1.0,
-            window->displayGapCount,window->displayInvalid,virtual_blur::frameGenAlgorithm());
+            window->displayGapCount,window->displayInvalid);
         window->displayReportNs=reportNow;
         window->displayGapSum=window->displayGapMin=window->displayGapMax=0;
         window->displayGapCount=window->syntheticDisplayed=window->nativeDisplayed=window->displayInvalid=0;

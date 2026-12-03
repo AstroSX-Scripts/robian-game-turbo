@@ -68,7 +68,7 @@ bool prepareSwapchain(Device &d, const SurfaceQueries &q, const VkSwapchainCreat
     if (info.flags) return bypass("swapchain_flags");
     if (info.imageArrayLayers != 1) return bypass("array_layers");
     if (!pixels) return bypass("zero_extent");
-    if (null && !nullFgFrameBlending() && std::max(info.imageExtent.width, info.imageExtent.height) < 4) return bypass("null_fg_mipmap_extent");
+    if (null && std::max(info.imageExtent.width, info.imageExtent.height) < 4) return bypass("null_fg_mipmap_extent");
     if (pixels > config::framegenMaxPixels) {
         RTX_WARN("[FrameGen] extent budget: pixels=%llu max=%llu (module budget, not a GPU capability)",
             static_cast<unsigned long long>(pixels), static_cast<unsigned long long>(config::framegenMaxPixels));
@@ -117,9 +117,9 @@ bool prepareSwapchain(Device &d, const SurfaceQueries &q, const VkSwapchainCreat
     if (lossless || null) captureFeatures |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     if (work.width != info.imageExtent.width || work.height != info.imageExtent.height)
         captureFeatures |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
-    if (null && !nullFgFrameBlending()) captureFeatures |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+    if (null) captureFeatures |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
     if (!formatSupported(d, q, "capture", info.imageFormat, work,
-            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | (null && !nullFgFrameBlending() ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0), captureFeatures) ||
+            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | (null ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0), captureFeatures) ||
         !formatSupported(d, q, "output", lossless && settings().lsfg.hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM, work,
             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
         (null && !formatSupported(d, q, "null_fg_flow", VK_FORMAT_R8G8B8A8_UNORM, {(work.width+7)/8, (work.height+7)/8},

@@ -21,14 +21,9 @@ void configure(bool value);
 void configureSettings(const Settings& value);
 void drawGles(EGLDisplay display, EGLSurface surface);
 void drawColorCorrectionGles(EGLDisplay display, EGLSurface surface);
-enum FrameGenAlgorithm { FG_BLEND=0, FG_BALANCED=1, FG_ULTRA=2, FG_MIDPOINT=3,
-    FG_TEMPORAL=4, FG_PREDICTIVE=5, FG_CAMERA=6, FG_UI=7, FG_LAYER=8,
-    FG_HYBRID=9, FG_DEBUG=10, FG_ALGORITHM_COUNT=11 };
-void configureFrameGen(int multiplier, bool blending, int algorithm=-1);
-int frameGenAlgorithm();
+void configureFrameGen(int multiplier);
 bool frameGenEnabled();
 int frameGenMultiplier();
-bool frameGenUsesBlending();
 bool prepareFrameGenGles(EGLDisplay display, EGLSurface surface, int outputFrames);
 bool generateOffscreenFrameGles(EGLDisplay display, EGLSurface surface);
 void drawFrameGenGles(EGLSurface surface, float phase);

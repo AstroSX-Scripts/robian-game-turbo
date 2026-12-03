@@ -105,7 +105,7 @@ bool initialize(State &s) {
     s.images.resize(count); s.acquired.resize(count); s.ready.resize(count); s.readyEpoch.resize(count);
     for (auto &frame : s.frames) {
         auto usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        bool mipmaps = settings().nullFg && !nullFgFrameBlending();
+        bool mipmaps = settings().nullFg;
         if (mipmaps) usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         if (!image(s, frame, "history", s.workExtent, s.format, usage, mipmaps ? 3 : 1)) return false;
     }

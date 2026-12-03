@@ -1,8 +1,9 @@
 # Motion-compensated frame generation
 
-Virtual mode now defaults to motion interpolation for profiles that do not explicitly
-set the blending option. Existing explicit preferences remain unchanged. Disable
-Frame Blending for a previously saved profile to use the new path.
+Virtual frame generation has one fixed algorithm: Balanced. There is no
+algorithm index, setting or runtime variable; older `VIRTUAL_FRAMEGEN_ALGORITHM`
+and `VIRTUAL_FRAMEGEN_BLEND` entries are ignored. GLES and Vulkan always use
+the same bidirectional motion estimation and interpolation path.
 
 Vulkan and GLES estimate previous-to-current and current-to-previous block flow,
 including subpixel refinement, then inverse-warp at each intermediate phase.
@@ -18,7 +19,7 @@ For a native build on Termux, set RGT_GLSLC to the executable path if needed.
 Direct ndk-build users must generate both headers (see build_shaders.py) or pass
 RGT_FRAMEGEN_SHADER_DIR pointing to a directory containing them.
 
-Validation checklist: compare x2 and x4 with blending off; pan a textured scene,
+Validation checklist: compare x2 and x4; pan a textured scene,
 move across a foreground/background boundary, test stationary UI and scene cuts,
 and compare sourceFPS, generatedSubmitFPS, timedGeneratedFPS and GPU cost on
 real hardware. A successful submission alone does not prove a visible frame.
@@ -51,35 +52,19 @@ The additional history/flow images consume GPU memory and the second search
 pass increases compute cost. No extrapolation or three-frame prediction is
 implemented here.
 
-## Live algorithm comparison (Virtual Mode)
+## Fixed Balanced algorithm
 
-The floating settings panel writes VIRTUAL_FRAMEGEN_ALGORITHM: 0 Blending,
-1 Balanced, 2 Ultra Dense, 3 Midpoint, 4 Temporal, 5 Predictive.
-Explicit algorithm overrides legacy VIRTUAL_FRAMEGEN_BLEND. Choices are live.
-Dense modes use an 8-output-pixel flow grid and extra patch hypotheses.
-Midpoint uses symmetric block matching; Temporal uses the previous pair's
-flow field as a seed (three real frames indirectly, not a neural model).
-Predictive extrapolates after a real endpoint in compatible Vulkan and direct
-GLES; GLES in-game fallback and Vulkan app-specific present extensions use
-Temporal instead. Vulkan still submits one synchronous batch, so prediction
-is not proof of lower input latency. Occluded content is not reconstructed
-by a trained model. No DLSS/RIFE model or full image pyramid is included.
+Balanced uses the same two-grid bidirectional flow estimator in GLES and Vulkan,
+then validates coherent forward and backward hypotheses at each output pixel.
+The resolve includes endpoint refinement, local patch checks, global-motion
+candidates, isolated-translation validation, and fallback handling for weak or
+occluded matches. Diagnostic sampling inspects this production resolve; it does
+not switch generated frames to a debug interpolation path. The estimator works
+from captured images and has no access to game layers, depth, UI alpha or camera
+matrices.
 
-## Camera / UI / Layer-aware / Hybrid / Debug
-
-Live modes 6–10 add a global translation consensus pass, local affine
-motion approximation, contrast-based fade matching and a per-pixel
-choice between camera and local hypotheses. They operate only on final
-composited images: no true UI alpha, depth, camera matrices or separate
-engine layers are available. Debug colors generated frames green for
-accepted motion, blue for fade fallback and red for endpoint fallback;
-a yellow corner marker identifies synthetic frames even if motion fails.
-Native endpoints are not tinted. Record the display with a high-speed
-external camera to distinguish actual presentation from submission counts.
-The GLES in-game fallback now spaces swaps using absolute monotonic
-deadlines; this is host submission pacing, not proof of display cadence,
-and can reduce the source rate when the render thread is blocked.
-Neural FG is explicitly unavailable until a model and runtime are integrated.
+Presentation pacing remains backend-specific. It schedules generated output but
+does not select or alter the motion-estimation algorithm.
 
 When EGL display timestamps are available, VirtualFrameGenCadence reports
 native vs synthetic actually timestamped presentations, min/mean/max frame
@@ -96,16 +81,16 @@ or stale synthetic images are retired behind their GPU fence. Interpolation
 uses smoothed source cadence and estimated display-slot spacing, re-anchoring
 late pairs. This is an estimated refresh-grid scheduler, not a hardware
 vsync callback or a guarantee of display timing. Additional buffering may
-increase memory use and input latency. Predictive mode retains its own timing.
+increase memory use and input latency. All generated phases use Balanced.
 
 Direct GLES now counts unique kernel present-fence signal timestamps instead
 of transaction completion callbacks. Devices without usable sync-file timestamps
 report missing/untimestamped feedback rather than claiming exact displayed FPS.
 VirtualFrameGenCadence logs native/synthetic presentation rates, interval min,
 mean, max and deadline lateness; gpuLate and expired are cumulative counts.
-VirtualFrameGenMotion samples 576 pixels asynchronously every two seconds in
-non-Debug modes, comparing the candidate to both source endpoints. This is a
-novelty proxy, not proof of correct motion (blending can score well too).
+VirtualFrameGenMotion samples 576 pixels asynchronously every two seconds,
+comparing the candidate to both source endpoints. This is a novelty proxy, not
+proof of correct motion.
 Vulkan and in-game GLES presentation mechanisms are unchanged by this revision.
 
 ## Low-source-rate cadence and weak motion
@@ -116,20 +101,20 @@ Vulkan uses the full source period for output spacing instead of capping it at
 ring contains 12 slots, allowing eight outputs plus outstanding release fences;
 this increases GPU memory usage and does not guarantee that every slot is free.
 
-GLES and Vulkan probe nearby forward and backward vectors when the basic
-interpolation match is weak. Uncertain pixels in the basic and midpoint modes
-cross-fade rather than switch abruptly between the real endpoints. This reduces
-hard jumps but may introduce ghosting and is not true motion reconstruction.
+GLES and Vulkan probe nearby forward and backward vectors when the interpolation
+match is weak. Uncertain pixels use the resolve's endpoint and confidence
+handling; no alternate interpolation mode is selected. This may still introduce
+ghosting and is not true motion reconstruction.
 The implementation still uses two real endpoints, not recursive interpolation.
 Vulkan still uses the game's presentation queue. Check actual displayed timing
 and motion on hardware before claiming 120 FPS output.
 
 ## Sharp interpolation and isolated translation
 
-The standard and midpoint modes no longer cross-fade unwarped endpoints or
-mix a warped result with an unwarped silhouette. Low-confidence regions keep a
-real endpoint. A new conservative rigid-translation hypothesis is computed once
-per real pair: detect a stable flat background, refine the isolated foreground's
+The Balanced resolve avoids mixing a warped result with an unwarped silhouette.
+Low-confidence regions keep a real endpoint. A conservative rigid-translation
+hypothesis is computed once per real pair: detect a stable flat background,
+refine the isolated foreground's
 bounds, and validate its translated appearance. Accepted translations use
 subpixel inverse warping of both aligned endpoints. Reject clipped objects,
 changing shapes and textured backgrounds; those still use the local flow path.
@@ -228,8 +213,8 @@ corners skip that boundary search to avoid scanning a uniform background.
 The resolve selects initial flow cells using endpoint color and proximity at
 object edges. The isolated rigid-translation detector rejects sampled rows or
 columns containing separate foreground runs. GLES and Vulkan use matching
-flow estimation and edge selection logic. Detailed motion diagnostics can now
-sample modes 6 through 9 without selecting the tinted Debug mode.
+flow estimation and edge selection logic. Detailed motion diagnostics sample
+the same production Balanced resolve used to render frames.
 
 These changes retain the existing two-grid block matcher. They do **not**
 implement a four-to-five-level image pyramid, full-resolution dense flow,

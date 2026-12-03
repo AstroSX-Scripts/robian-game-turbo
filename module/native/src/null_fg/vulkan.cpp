@@ -16,7 +16,6 @@ struct Vulkan {
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkDescriptorSet set = VK_NULL_HANDLE;
     VkExtent2D grid{};
-    bool blending = false;
     ~Vulkan() {
         auto &a = device->api; auto d = device->handle;
         if (motion) a.DestroyPipeline(d, motion, nullptr);
@@ -60,24 +59,21 @@ void flowBarrier(fg::State &s, fg::Image &image, VkAccessFlags destination) {
 bool initialize(fg::State &s) {
     s.nullfg = std::make_shared<Vulkan>();
     auto &v = *s.nullfg; v.device = s.device;
-    v.blending = nullFgFrameBlending();
     auto &a = s.device->api; auto d = s.device->handle;
-    if (!v.blending) {
-        v.grid = {(s.extent.width + 7) / 8, (s.extent.height + 7) / 8};
-        for (auto image : {&v.forward, &v.backward})
-            if (!fg::allocateImage(s, *image, "null_fg_flow", v.grid, VK_FORMAT_R8G8B8A8_UNORM,
-                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)) return false;
-    }
+    v.grid = {(s.extent.width + 7) / 8, (s.extent.height + 7) / 8};
+    for (auto image : {&v.forward, &v.backward})
+        if (!fg::allocateImage(s, *image, "null_fg_flow", v.grid, VK_FORMAT_R8G8B8A8_UNORM,
+            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)) return false;
     VkSamplerCreateInfo sampling{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampling.minFilter = sampling.magFilter = VK_FILTER_LINEAR;
     sampling.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    sampling.maxLod = v.blending ? 0 : 2;
+    sampling.maxLod = 2;
     sampling.addressModeU = sampling.addressModeV = sampling.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     if (a.CreateSampler(d, &sampling, nullptr, &v.sampler) != VK_SUCCESS) return false;
     VkDescriptorSetLayoutBinding bindings[7]{};
-    uint32_t bindingCount = v.blending ? 3 : 7;
+    constexpr uint32_t bindingCount = 7;
     for (uint32_t i = 0; i < bindingCount; ++i) {
-        uint32_t binding = v.blending && i == 2 ? 6 : i;
+        uint32_t binding = i;
         bindings[i].binding = binding; bindings[i].descriptorCount = 1; bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         bindings[i].descriptorType = binding < 2 || binding == 4 || binding == 5 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     }
@@ -88,21 +84,18 @@ bool initialize(fg::State &s) {
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     layout.setLayoutCount = 1; layout.pSetLayouts = &v.descriptors; layout.pushConstantRangeCount = 1; layout.pPushConstantRanges = &range;
     if (a.CreatePipelineLayout(d, &layout, nullptr, &v.layout) != VK_SUCCESS) return false;
-    if (v.blending) {
-        if (!pipeline(v, blendShader, sizeof(blendShader), v.resolve)) return false;
-    } else if (!pipeline(v, motionShader, sizeof(motionShader), v.motion) || !pipeline(v, resolveShader, sizeof(resolveShader), v.resolve)) return false;
-    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, v.blending ? 2u : 4u}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, v.blending ? 1u : 3u}};
+    if (!pipeline(v, motionShader, sizeof(motionShader), v.motion) || !pipeline(v, resolveShader, sizeof(resolveShader), v.resolve)) return false;
+    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4u}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3u}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO}; pool.maxSets = 1; pool.poolSizeCount = 2; pool.pPoolSizes = sizes;
     if (a.CreateDescriptorPool(d, &pool, nullptr, &v.pool) != VK_SUCCESS) return false;
     VkDescriptorSetAllocateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     set.descriptorPool = v.pool; set.descriptorSetCount = 1; set.pSetLayouts = &v.descriptors;
     if (a.AllocateDescriptorSets(d, &set, &v.set) != VK_SUCCESS) return false;
-    RTX_INFO("[NullFG.Vulkan] ready x2: method=%s native=%ux%u flow=%ux%u; native resolution retained",
-        v.blending ? "blend" : "motion", s.extent.width, s.extent.height, v.grid.width, v.grid.height);
+    RTX_INFO("[NullFG.Vulkan] ready x2: bidirectional motion interpolation native=%ux%u flow=%ux%u; native resolution retained",
+        s.extent.width, s.extent.height, v.grid.width, v.grid.height);
     return true;
 }
 void prepare(fg::State &s) {
-    if (s.nullfg->blending) return;
     auto &image = s.frames[s.writeIndex]; auto &a = s.device->api;
     auto barrier = [&](uint32_t level, VkImageLayout from, VkImageLayout to, VkAccessFlags source, VkAccessFlags destination) {
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}; b.oldLayout = from; b.newLayout = to;
@@ -132,9 +125,9 @@ void motion(fg::State &s) {
         {v.sampler, v.forward.view, VK_IMAGE_LAYOUT_GENERAL}, {v.sampler, v.backward.view, VK_IMAGE_LAYOUT_GENERAL},
         {VK_NULL_HANDLE, s.generated.view, VK_IMAGE_LAYOUT_GENERAL}};
     VkWriteDescriptorSet writes[7]{};
-    uint32_t bindingCount = v.blending ? 3 : 7;
+    constexpr uint32_t bindingCount = 7;
     for (uint32_t i = 0; i < bindingCount; ++i) {
-        uint32_t binding = v.blending && i == 2 ? 6 : i;
+        uint32_t binding = i;
         writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}; writes[i].dstSet = v.set; writes[i].dstBinding = binding; writes[i].descriptorCount = 1;
         writes[i].descriptorType = binding < 2 || binding == 4 || binding == 5 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         writes[i].pImageInfo = &images[binding];
@@ -143,7 +136,6 @@ void motion(fg::State &s) {
     a.CmdBindDescriptorSets(s.command, VK_PIPELINE_BIND_POINT_COMPUTE, v.layout, 0, 1, &v.set, 0, nullptr);
     float params[4] = {float(s.extent.width), float(s.extent.height), 0, 0};
     a.CmdPushConstants(s.command, v.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), params);
-    if (v.blending) return;
     flowBarrier(s, v.forward, VK_ACCESS_SHADER_WRITE_BIT); flowBarrier(s, v.backward, VK_ACCESS_SHADER_WRITE_BIT);
     a.CmdBindPipeline(s.command, VK_PIPELINE_BIND_POINT_COMPUTE, v.motion);
     a.CmdDispatch(s.command, (v.grid.width + 7) / 8, (v.grid.height + 7) / 8, 1);

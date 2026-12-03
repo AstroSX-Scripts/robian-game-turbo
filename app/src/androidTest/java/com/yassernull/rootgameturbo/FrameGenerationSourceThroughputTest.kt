@@ -39,7 +39,7 @@ class FrameGenerationSourceThroughputTest {
         val error = AtomicReference<Throwable?>()
         var renderer: Thread? = null
         fun level(value: Int, fps: Int = 60) {
-            config.writeText("GAME_FPS=$fps\nSCREEN_FPS=120\nVIRTUAL_FRAMEGEN_X2=${value > 1}\nVIRTUAL_FRAMEGEN_LEVEL=$value\nVIRTUAL_FRAMEGEN_ALGORITHM=1\nVIRTUAL_MOTION_BLUR=false\n")
+            config.writeText("GAME_FPS=$fps\nSCREEN_FPS=120\nVIRTUAL_FRAMEGEN_X2=${value > 1}\nVIRTUAL_FRAMEGEN_LEVEL=$value\nVIRTUAL_MOTION_BLUR=false\n")
             NativeCore.setVirtualLiveConfig(config.absolutePath)
         }
         fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }

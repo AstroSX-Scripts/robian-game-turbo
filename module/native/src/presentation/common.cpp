@@ -47,7 +47,7 @@ void decision(fg::State &s, const char *api, uint64_t interval, bool selected) {
     uint64_t now=fg::nowNs();
     RTX_INFO("[NullFG.Decision] api=%s surface=0x%llx phase=%s sourceIntervalMs=%.3f target=%.2f baseline=%.2f credit=%.3f requested=%u history=%d selectedCapture=%d warmupRemainingMs=%.1f displayRejected=%d method=%s budgetScale=%.4f; selectedCapture with requested=0 primes the adjacent pair",
         api,static_cast<unsigned long long>(s.display.surface),phase,double(interval)/1e6,frameLimitHz(),s.target.baseline,s.target.credit,s.target.requested,int(s.history),int(selected),
-        s.target.warmupUntil>now ? double(s.target.warmupUntil-now)/1e6 : 0,int(s.display.generationRejected),nullFgFrameBlending() ? "blend" : "motion",s.target.budgetScale);
+        s.target.warmupUntil>now ? double(s.target.warmupUntil-now)/1e6 : 0,int(s.display.generationRejected),"motion",s.target.budgetScale);
 }
 void submitted(Tracker &t, Frame f, bool success, int result) {
     uint64_t end = fg::nowNs(); f.duration = end - f.submitted;
@@ -55,7 +55,7 @@ void submitted(Tracker &t, Frame f, bool success, int result) {
     if (!t.reportTime) t.reportTime = end;
     if (settings().nullFgPresentLog) RTX_INFO("[NullFG.Submit] api=%s surface=0x%llx serial=%llu id=%llu kind=%s result=%d accepted=%d submitNs=%llu callMs=%.3f gapMs=%.3f feedback=%s method=%s contentUnique=unverified",
         t.api, static_cast<unsigned long long>(t.surface), static_cast<unsigned long long>(f.serial), static_cast<unsigned long long>(f.id), kindName(f.kind), result, int(success),
-        static_cast<unsigned long long>(f.submitted), double(f.duration)/1e6, t.lastSubmit ? double(f.submitted-t.lastSubmit)/1e6 : 0.0, t.supported && f.feedback ? "pending" : "unavailable",nullFgFrameBlending() ? "blend" : "motion");
+        static_cast<unsigned long long>(f.submitted), double(f.duration)/1e6, t.lastSubmit ? double(f.submitted-t.lastSubmit)/1e6 : 0.0, t.supported && f.feedback ? "pending" : "unavailable","motion");
     if (success) {
         ++t.submitted[k]; t.lastSubmit = f.submitted; t.generatedLast = f.kind == Kind::Generated;
         if (t.supported && f.feedback) {

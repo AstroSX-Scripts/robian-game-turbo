@@ -44,7 +44,7 @@ bool Api::load() {
             LOAD(Uniform2f, "libGLESv2.so", "glUniform2f")
         }
         if (motionBlurEnabled()) { LOAD(Uniform1f, "libGLESv2.so", "glUniform1f") }
-        if (settings().nullFg && !nullFgFrameBlending()) {
+        if (settings().nullFg) {
             LOAD(GenerateMipmap, "libGLESv2.so", "glGenerateMipmap")
         }
         LOAD(CreateSync, "libEGL.so", "eglCreateSyncKHR") LOAD(DestroySync, "libEGL.so", "eglDestroySyncKHR")

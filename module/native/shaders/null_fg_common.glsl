@@ -3,7 +3,6 @@ vec4 nfAt(vec2 p, bool previous) {
     p = clamp(p, halfPixel, vec2(1.0) - halfPixel);
     return previous ? textureLod(previousFrame, p, 0.0) : textureLod(currentFrame, p, 0.0);
 }
-vec4 nfBlend(vec2 p) { return mix(nfAt(p, true), nfAt(p, false), 0.5); }
 float nfLuma(vec3 color) { return dot(color, vec3(0.25, 0.5, 0.25)); }
 float nfAnalyze(vec2 p, bool previous) {
     p = clamp(p, 0.5 / nfExtent, vec2(1.0) - 0.5 / nfExtent);

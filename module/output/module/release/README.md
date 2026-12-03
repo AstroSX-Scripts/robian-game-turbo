@@ -17,6 +17,13 @@ functions; if a nearby trampoline cannot be allocated, that hook is skipped.
 
 ## Current build: version 40, fresh deficit measurements and no blocking output spacing
 
+Virtual frame generation now has one fixed algorithm: Balanced. Algorithm
+indices, blending flags and alternate mode implementations were removed from
+the runtime and settings UI. The virtual engine applies the same bidirectional
+motion interpolation for every generated phase. NullFG's independent x2 path
+also always runs its motion estimator; `NULL_FG_FRAME_BLENDING` is no longer a
+supported setting.
+
 The supplied `11_11-09-27-59_482.log` contains ten accepted generated requests.
 Generation then stops in `native_rate_regressed` cooldowns. Native-only rates
 also vary substantially, so the log cannot attribute every slowdown to generation.
@@ -64,8 +71,8 @@ Verbose logging defaults to false. `NULL_FG_PRESENT_PACING` is retained for
 configuration compatibility but no longer enables blocking CPU spacing, even
 when an existing settings file sets it to true.
 Profiles override matching global keys. Restart the application after editing.
-The module continues using the ordinary Magisk Zygisk API. LSFG/legacy methods,
-NullFG motion/blend selection, Motion Blur and the SUBMIT/S overlay remain.
+The module continues using the ordinary Magisk Zygisk API. LSFG/legacy backend
+selection, NullFG motion estimation, Motion Blur and the SUBMIT/S overlay remain.
 
 ### Presentation feedback
 

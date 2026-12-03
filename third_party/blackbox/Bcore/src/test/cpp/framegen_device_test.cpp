@@ -45,7 +45,7 @@ void draw(GLuint p,int w,int h,float phase,int temporal){
     const char* names[]={"currentIsolated","previousFrame","currentFrame","forwardFlow","backwardFlow","globalFlow","previousIsolated"};
     int units[]={3,0,1,2,3,4,4};
     for(int i=0;i<7;++i)glUniform1i(glGetUniformLocation(p,names[i]),units[i]);
-    glUniform1i(glGetUniformLocation(p,"fgMode"),1);glUniform1i(glGetUniformLocation(p,"fgTemporalValid"),temporal);
+    glUniform1i(glGetUniformLocation(p,"fgTemporalValid"),temporal);
     glUniform2f(glGetUniformLocation(p,"fgExtent"),128,64);glUniform1f(glGetUniformLocation(p,"fgPhase"),phase);
     glViewport(0,0,w,h);glDrawArrays(GL_TRIANGLES,0,3);assert(glGetError()==GL_NO_ERROR);
 }

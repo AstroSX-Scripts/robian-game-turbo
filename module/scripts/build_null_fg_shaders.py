@@ -42,9 +42,7 @@ mains = {
     'motion': ('ivec2 cell=ivec2(gl_GlobalInvocationID.xy);ivec2 size=imageSize(forwardOutput);if(any(greaterThanEqual(cell,size)))return;vec2 p=(vec2(cell)+0.5)/vec2(size);imageStore(forwardOutput,cell,nfMotion(p,true));imageStore(backwardOutput,cell,nfMotion(p,false));',
                'color=nfMotion(uv,reverseFlow!=0);'),
     'resolve': ('ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(pixel,ivec2(nfExtent))))return;imageStore(generatedOutput,pixel,nfMiddle((vec2(pixel)+0.5)/nfExtent));',
-                'color=nfMiddle(uv);'),
-    'blend': ('ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(pixel,ivec2(nfExtent))))return;imageStore(generatedOutput,pixel,nfBlend((vec2(pixel)+0.5)/nfExtent));',
-              'color=nfBlend(uv);')
+                'color=nfMiddle(uv);')
 }
 with tempfile.TemporaryDirectory(prefix='null-fg-', dir=args.output.parent) as work:
     for name, (compute, fragment) in mains.items():

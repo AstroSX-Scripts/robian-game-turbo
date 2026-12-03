@@ -138,8 +138,6 @@ void parseProperties(const std::string &content, Settings &s, bool identity, ove
             if (valid) s.motionBlurStrength = strength;
         } else if (key == "NULL_FG") {
             valid = boolean(value, number); if (valid) s.nullFg = number;
-        } else if (key == "NULL_FG_FRAME_BLENDING") {
-            valid = boolean(value, number); if (valid) s.nullFgFrameBlending = number;
         } else if (key == "NULL_FG_PRESENT_LOG") {
             valid = boolean(value, number); if (valid) s.nullFgPresentLog = number;
         } else if (key == "NULL_FG_PRESENT_PACING") {
