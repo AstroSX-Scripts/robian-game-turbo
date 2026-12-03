@@ -4,6 +4,7 @@ import android.app.Activity
 import android.view.WindowManager
 import android.opengl.EGL14
 import android.opengl.EGLConfig
+import android.opengl.GLES10
 import android.opengl.GLES30
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -29,7 +30,12 @@ class FrameGenerationPlaybackTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun nativeAndGeneratedPlaybackKeepsOneBoundedTimeline() {
+    fun nativeAndGeneratedPlaybackKeepsOneBoundedTimeline() = verifyPlayback(3)
+
+    @Test
+    fun gles1SourceUsesIsolatedCaptureAndDisplaysGeneratedFrames() = verifyPlayback(1)
+
+    private fun verifyPlayback(clientVersion: Int) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val config = File.createTempFile("frame-playback-", ".conf", instrumentation.targetContext.cacheDir)
         val stop = AtomicBoolean(false)
@@ -61,8 +67,8 @@ class FrameGenerationPlaybackTest {
                                             check(EGL14.eglInitialize(d, null, 0, null, 0))
                                             val configs = arrayOfNulls<EGLConfig>(1)
                                             val count = IntArray(1)
-                                            check(EGL14.eglChooseConfig(d, intArrayOf(EGL14.EGL_RENDERABLE_TYPE, 0x40, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_NONE), 0, configs, 0, 1, count, 0))
-                                            c = EGL14.eglCreateContext(d, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+                                            check(EGL14.eglChooseConfig(d, intArrayOf(EGL14.EGL_RENDERABLE_TYPE, if (clientVersion == 1) 0x01 else 0x40, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_NONE), 0, configs, 0, 1, count, 0))
+                                            c = EGL14.eglCreateContext(d, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, clientVersion, EGL14.EGL_NONE), 0)
                                             s = EGL14.eglCreateWindowSurface(d, configs[0], holder.surface, intArrayOf(EGL14.EGL_NONE), 0)
                                             check(EGL14.eglMakeCurrent(d, s, s, c))
                                             val w = IntArray(1)
@@ -71,13 +77,23 @@ class FrameGenerationPlaybackTest {
                                             EGL14.eglQuerySurface(d, s, EGL14.EGL_HEIGHT, h, 0)
                                             dimensions.set("${w[0]}x${h[0]}")
                                             while (!stop.get()) {
-                                                GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
-                                                GLES30.glClearColor(0.05f, 0.05f, 0.05f, 1f)
-                                                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-                                                GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
-                                                GLES30.glScissor((frames.get() * 3) % (w[0] - 32), h[0] / 2, 32, 32)
-                                                GLES30.glClearColor(0.2f, 0.9f, 0.5f, 1f)
-                                                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+                                                if (clientVersion == 1) {
+                                                    GLES10.glDisable(GLES10.GL_SCISSOR_TEST)
+                                                    GLES10.glClearColor(0.05f, 0.05f, 0.05f, 1f)
+                                                    GLES10.glClear(GLES10.GL_COLOR_BUFFER_BIT)
+                                                    GLES10.glEnable(GLES10.GL_SCISSOR_TEST)
+                                                    GLES10.glScissor((frames.get() * 3) % (w[0] - 32), h[0] / 2, 32, 32)
+                                                    GLES10.glClearColor(0.2f, 0.9f, 0.5f, 1f)
+                                                    GLES10.glClear(GLES10.GL_COLOR_BUFFER_BIT)
+                                                } else {
+                                                    GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+                                                    GLES30.glClearColor(0.05f, 0.05f, 0.05f, 1f)
+                                                    GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+                                                    GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
+                                                    GLES30.glScissor((frames.get() * 3) % (w[0] - 32), h[0] / 2, 32, 32)
+                                                    GLES30.glClearColor(0.2f, 0.9f, 0.5f, 1f)
+                                                    GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+                                                }
                                                 check(EGL14.eglSwapBuffers(d, s)) { "eglSwapBuffers error=0x${EGL14.eglGetError().toString(16)} frames=${frames.get()} stopped=${stop.get()}" }
                                                 frames.incrementAndGet()
                                             }
@@ -104,13 +120,24 @@ class FrameGenerationPlaybackTest {
                 assertTrue("source renderer did not advance", frames.get() >= target)
             }
             awaitFrames(150)
-            level(4)
-            awaitFrames(330)
-            level(16, 5)
-            awaitFrames(355)
-            val command = "logcat -d --pid=${android.os.Process.myPid()} -s VirtualFrameGenDirect:I VirtualFrameGenPipeline:I"
+            if (clientVersion >= 3) {
+                level(4)
+                awaitFrames(330)
+                level(16, 5)
+                awaitFrames(355)
+            }
+            val command = "logcat -d --pid=${android.os.Process.myPid()} -s VirtualFrameGenDirect:I VirtualFrameGenPipeline:I VirtualFrameGenCadence:I"
             val log = ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }
             fun field(line: String, name: String): Double = Regex("(?:^| )$name=([0-9.]+)").find(line)?.groupValues?.get(1)?.toDouble() ?: -1.0
+            if (clientVersion == 1) {
+                val legacy = log.lineSequence().lastOrNull { it.contains("GLES 1 source using isolated EGLImage capture pipeline=") }
+                val id = legacy?.substringAfter("pipeline=")
+                assertTrue("GLES 1 isolated capture never started: $log", !id.isNullOrBlank())
+                val display = log.lineSequence().filter { it.contains("VirtualFrameGenCadence") && it.contains("pipeline=$id ") }
+                assertTrue("GLES 1 never displayed synthetic frames: $log",
+                    display.any { field(it, "nativeDisplayedFPS") > 20 && field(it, "syntheticDisplayedFPS") > 5 })
+                return
+            }
             val allDirect = log.lineSequence().filter { it.contains("size=${dimensions.get()}") }.toList()
             val direct = allDirect.filter { field(it, "sourceHookFPS") > 25 }
             assertTrue("direct playback not active: $log", direct.isNotEmpty())

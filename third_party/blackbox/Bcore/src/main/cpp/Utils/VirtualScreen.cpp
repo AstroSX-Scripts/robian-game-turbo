@@ -305,7 +305,9 @@ struct Window {
                 eglQueryContext(display, context, EGL_CONTEXT_CLIENT_VERSION, &frameGenClientVersion);
             }
         }
-        if (directUnavailable || frameGenClientVersion < 2) return false;
+        // GLES 1 uses the isolated EGLImage capture path. Do not attempt
+        // the in-game shader fallback if the driver cannot support it.
+        if (directUnavailable || frameGenClientVersion < 1) return false;
         if (!directFrameGen) {
             directFrameGen = virtual_blur::createDirectFrameGen(
                 display, eglConfig, context, native, width, height, frameGenClientVersion,

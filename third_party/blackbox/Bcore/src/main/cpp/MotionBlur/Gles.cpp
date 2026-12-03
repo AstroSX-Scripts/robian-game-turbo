@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <dlfcn.h>
 #include <map>
@@ -258,6 +259,32 @@ GLenum copyFrameGenBackBuffer(GLuint target, int width, int height, bool gles3) 
     glBindFramebuffer(framebufferTarget, GLuint(previousFramebuffer));
     glBindTexture(GL_TEXTURE_2D, GLuint(previousTexture));
     glActiveTexture(GLenum(previousUnit));
+    return glGetError();
+}
+// ES1 has no core FBO API. If the game uses OES FBOs, select the
+// default framebuffer only for the capture and restore the original binding.
+bool hasGlExtension(const char* list, const char* name) {
+    if (!list) return false;
+    const size_t length = strlen(name);
+    for (const char* p = list; (p = strstr(p, name)); p += length) {
+        if ((p == list || p[-1] == ' ') && (p[length] == '\0' || p[length] == ' ')) return true;
+    }
+    return false;
+}
+using LegacyBindFramebuffer = void (GL_APIENTRYP)(GLenum, GLuint);
+GLenum copyLegacyBackBuffer(GLuint texture, int width, int height, LegacyBindFramebuffer bindFramebuffer) {
+    GLint oldFramebuffer = 0, oldTexture = 0;
+    if (bindFramebuffer) {
+        // The OES framebuffer binding and target use the same tokens as ES2.
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFramebuffer);
+        if (oldFramebuffer) bindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTexture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    glBindTexture(GL_TEXTURE_2D, GLuint(oldTexture));
+    if (bindFramebuffer && oldFramebuffer) bindFramebuffer(GL_FRAMEBUFFER, GLuint(oldFramebuffer));
+    // No glActiveTexture call: the game's active unit never changes.
     return glGetError();
 }
 bool initializeFrameGen(FrameGenState& s){
@@ -565,7 +592,7 @@ public:
     DirectFrameGen(EGLDisplay display,EGLConfig config,EGLContext parent,ANativeWindow* window,
                    int width,int height,int clientVersion,float displayHz)
         :display_(display),config_(config),parent_(parent),window_(window),width_(width),height_(height),
-         sourceGles3_(clientVersion >= 3),
+         sourceGles3_(clientVersion >= 3),sourceGles1_(clientVersion == 1),
          displayPeriodNs_(displayHz > 0.f ? uint64_t(std::llround(1e9 / displayHz)) : 0),
          timing_(displayPeriodNs_),displayClock_(displayPeriodNs_),maxDisplayHz_(displayHz) {
         captureOwner_=captureOwner(parent_);
@@ -604,6 +631,24 @@ public:
         if(!captureLock.owns_lock()){++captureLockSkipped_;return false;}
         drainCaptureImports(captureOwner_);
         if(!ready()||failed()||stopping_.load())return false;
+        // Probe on the producer, not on the independent ES3 worker.
+        if (sourceGles1_ && !legacyCaptureProbed_) {
+            const auto* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+            if (!hasGlExtension(extensions, "GL_OES_EGL_image")) {
+                setFailure("GLES 1 source cannot import an EGLImage texture");
+                return false;
+            }
+            if (hasGlExtension(extensions, "GL_OES_framebuffer_object")) {
+                legacyBindFramebuffer_ = reinterpret_cast<LegacyBindFramebuffer>(
+                    eglGetProcAddress("glBindFramebufferOES"));
+                if (!legacyBindFramebuffer_) {
+                    setFailure("GLES 1 OES framebuffer binding entry point unavailable");
+                    return false;
+                }
+            }
+            legacyCaptureProbed_ = true;
+            __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGenDirect", "GLES 1 source using isolated EGLImage capture pipeline=%p", this);
+        }
         const uint64_t timestamp = nowNs();
         if(previousSwapTimestamp_&&timestamp>previousSwapTimestamp_&&timestamp-previousSwapTimestamp_<=500000000ULL){
             sourceSwapSampleNs_=timestamp-previousSwapTimestamp_;
@@ -640,7 +685,8 @@ public:
             }
             producer=imported;
         }
-        const GLenum error = copyFrameGenBackBuffer(producer, width_, height_, sourceGles3_);
+        const GLenum error = sourceGles1_ ? copyLegacyBackBuffer(producer, width_, height_, legacyBindFramebuffer_)
+                                          : copyFrameGenBackBuffer(producer, width_, height_, sourceGles3_);
         atomicMax(captureCopyCpuMax_,nowNs()-copyBegan);
         if (error != GL_NO_ERROR) {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -676,7 +722,9 @@ public:
     void markPreviousReleased(int index,int fence){if(index>=0)markReleased(size_t(index),fence);else if(fence>=0)close(fence);}
 private:
     EGLDisplay display_;EGLConfig config_;EGLContext parent_;ANativeWindow* window_;int width_,height_;
-    bool sourceGles3_;
+    const bool sourceGles3_,sourceGles1_;
+    bool legacyCaptureProbed_ = false;
+    LegacyBindFramebuffer legacyBindFramebuffer_ = nullptr;
     std::atomic<uint64_t> displayPeriodNs_;
     FrameGenerationTiming timing_;
     FrameGenerationDisplayClock displayClock_;
@@ -782,9 +830,13 @@ private:
         desc.format=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
         desc.usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT|AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
         char legacy[PROP_VALUE_MAX]{};__system_property_get("debug.rgt.fg.shared_capture",legacy);
-        isolatedContext_=sourceGles3_&&!share&&legacy[0]!='1'&&surfaceControlApi.isBufferSupported(&desc)==1;
+        const bool supportCaptureImage = surfaceControlApi.isBufferSupported(&desc) == 1;
+        // ES1 is never asked to share an ES3 share group. Only an image and
+        // producer/reader fences cross the client-version boundary.
+        if (sourceGles1_ && (share || !supportCaptureImage)) return false;
+        isolatedContext_ = sourceGles1_ || (sourceGles3_ && !share && legacy[0] != '1' && supportCaptureImage);
         workerContext_=eglCreateContext(display_,cfg,isolatedContext_?EGL_NO_CONTEXT:parent_,contextAttrs);
-        if(workerContext_==EGL_NO_CONTEXT&&isolatedContext_){
+        if(workerContext_==EGL_NO_CONTEXT&&isolatedContext_&&!sourceGles1_){
             isolatedContext_=false;workerContext_=eglCreateContext(display_,cfg,parent_,contextAttrs);
         }
         if(workerContext_==EGL_NO_CONTEXT)return false;
@@ -837,6 +889,7 @@ private:
                 if(glGetError()!=GL_NO_ERROR){supported=false;break;}
             }
             if(!supported){
+                if(sourceGles1_)return false; // ES1 cannot fall back to ES3 object sharing.
                 // Preserve the original shared-context path on drivers that
                 // cannot import the capture buffers. No work is in flight yet.
                 for(auto& slot:captureSlots_){
