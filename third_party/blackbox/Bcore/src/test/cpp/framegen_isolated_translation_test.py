@@ -353,3 +353,62 @@ for mode in (1,2,4):
         expected=render(exhaustive_resolve,256,128,phase/16,mode=mode)
         assert np.abs(current.astype(int)-expected.astype(int)).max()<=1,(mode,phase,"pruning changed resolve")
 print("PASS exhaustive-reference equivalence: flow modes/history/directions and all 15 rotating/occluded resolve phases")
+
+# Two independently moving objects cross gaps that are background in both
+# endpoints. The single-object shortcut cannot represent this scene.
+# Analytical flow isolates resolve behavior from the estimator.
+yy, xx = np.mgrid[:128, :256]
+background = np.empty((128, 256, 4), np.uint8)
+background[:, :, :3] = (28 + (yy % 8))[:, :, None]
+background[:, :, 3] = 255
+objects = ((56, 24, 32, (245, 60, 35, 255)), (160, 80, -32, (30, 245, 80, 255)))
+
+def layered_scene(t):
+    pixels = background.copy()
+    mask = np.zeros((128, 256), bool)
+    for x, y, dx, color in objects:
+        at = x + int(dx * t)
+        pixels[y:y + 24, at:at + 24, :] = color
+        mask[y:y + 24, at:at + 24] = True
+    return pixels, mask
+
+a, old_objects = layered_scene(0)
+b, new_objects = layered_scene(1)
+f = np.full((128, 256, 4), (128, 128, 255, 0), np.uint8)
+r = f.copy()
+for x, y, dx, _ in objects:
+    f[y:y + 24, x:x + 24, 0] = 128 + dx
+    r[y:y + 24, x + dx:x + dx + 24, 0] = 128 - dx
+texture(0, a); texture(1, b)
+texture(2, np.ascontiguousarray(f[4::8, 4::8]))
+texture(3, np.ascontiguousarray(r[4::8, 4::8]))
+texture(4, np.zeros((1, 4, 4), np.uint8))
+for pipeline in (resolve, compat):
+    tested_gaps = 0
+    for phase in range(1, 16):
+        t = phase / 16
+        expected, moving_objects = layered_scene(t)
+        # Ignore silhouette borders where the known flow changes abruptly.
+        interior = moving_objects & np.roll(moving_objects, 6, 0) & np.roll(moving_objects, -6, 0)
+        interior &= np.roll(moving_objects, 6, 1) & np.roll(moving_objects, -6, 1)
+        gap = interior & ~old_objects & ~new_objects
+        if not np.any(gap):
+            continue
+        tested_gaps += 1
+        actual = render(pipeline, 256, 128, t)
+        error = np.abs(actual.astype(int) - expected.astype(int))
+        assert error[gap].max() <= 2, (phase, error[gap].max(), 'intermediate object missing')
+        assert np.array_equal(actual[52:72], background[52:72]), (phase, 'unrelated static background changed')
+    assert tested_gaps >= 7
+print("PASS two independent objects in endpoint-background gaps, in advanced and compatibility resolve")
+
+
+# The Vulkan compute and GLES fragment shaders use the same recovery rule.
+signature = "bool resolveBetweenStationaryEndpoints("
+start, end = function_span(sources[1], signature)
+helper = sources[1][start:end]
+for source in (sources[3], *(header.parent.joinpath("shaders", name).read_text()
+                             for name in ("framegen.comp", "framegen_compat.comp"))):
+    start, end = function_span(source, signature)
+    assert source[start:end] == helper
+print("PASS endpoint-gap recovery logic stays in sync across all four shaders")

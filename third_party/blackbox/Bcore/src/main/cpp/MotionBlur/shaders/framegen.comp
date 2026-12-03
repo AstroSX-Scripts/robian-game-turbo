@@ -82,6 +82,36 @@ float evaluate(vec2 uv,float t,vec2 extent,vec2 displacement,out vec2 a,out vec2
     float photometric=1.0-smoothstep(0.025,0.14,error);
     return agreement*photometric*matching*confidence;
 }
+// Equal endpoint colors do not mean the output pixel is stationary: a moving
+// object may cross background that is visible at both source times. Accept a
+// nearby trajectory only when both warped endpoints verify that object.
+bool resolveBetweenStationaryEndpoints(vec2 uv,float t,vec2 extent,vec4 nativeColor,out vec4 result) {
+    ivec2 size=textureSize(forwardFlow,0);
+    ivec2 cell=clamp(ivec2(uv*vec2(size)),ivec2(0),size-1);
+    float best=0.55;
+    for(int ring=1;ring<=3;ring+=2){
+        for(int i=0;i<4;++i){
+            ivec2 offset=i<2?ivec2(i==0?-ring:ring,0):ivec2(0,i==2?-ring:ring);
+            ivec2 at=cell+offset;
+            if(any(lessThan(at,ivec2(0)))||any(greaterThanEqual(at,size)))continue;
+            for(int direction=0;direction<2;++direction){
+                vec4 hint=direction==0?texelFetch(forwardFlow,at,0):texelFetch(backwardFlow,at,0);
+                vec2 v=(direction==0?1.0:-1.0)*decode(hint);
+                if(hint.z<0.55||length(v)<4.0)continue;
+                vec2 a,b;
+                float q=evaluate(uv,t,extent,v,a,b);
+                if(q<=best)continue;
+                vec4 ca=sampleOld(a),cb=sampleNew(b);
+                if(min(difference(ca.rgb,nativeColor.rgb),difference(cb.rgb,nativeColor.rgb))<0.065)continue;
+                best=q;
+                result=mix(ca,cb,t);
+            }
+        }
+        if(best>=0.85)break;
+    }
+    return best>0.55;
+}
+
 // Experimental extrapolation from two observed frames. Never use a future
 // real frame, and reject positions with weak forward/backward correspondence.
 vec4 predict(vec2 uv,float t,vec2 extent) {
@@ -206,8 +236,11 @@ vec4 synthesize(vec2 uv,float t,vec2 extent,int mode) {
     vec4 newColor=textureLod(currentFrame,uv,0.0);
     vec4 fallback=t<0.5?oldColor:newColor;
     vec4 f=textureLod(forwardFlow,uv,0.0),b=textureLod(backwardFlow,uv,0.0);
-    if(difference(sampleOld(uv).rgb,sampleNew(uv).rgb)<0.008 &&
-       max(length(decode(f)),length(decode(b)))<1.0) return newColor;
+    if(difference(oldColor.rgb,newColor.rgb)<0.008){
+        vec4 recovered;
+        if(resolveBetweenStationaryEndpoints(uv,t,extent,newColor,recovered))return recovered;
+        if(max(length(decode(f)),length(decode(b)))<1.0)return newColor;
+    }
     // Test both endpoint hypotheses. At occlusion boundaries one may be
     // better than the average, but it must still be supported by both fields.
     vec2 a1,b1,a2,b2;
