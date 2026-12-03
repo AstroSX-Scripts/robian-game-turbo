@@ -44,7 +44,7 @@ class FrameGenerationPlaybackTest {
         val error = AtomicReference<Throwable?>()
         var renderer: Thread? = null
         fun level(value: Int, fps: Int = 30) {
-            config.writeText("SCREEN_FPS=$fps\nVIRTUAL_FRAMEGEN_X2=true\nVIRTUAL_FRAMEGEN_LEVEL=$value\nVIRTUAL_FRAMEGEN_ALGORITHM=1\nVIRTUAL_MOTION_BLUR=false\n")
+            config.writeText("GAME_FPS=$fps\nSCREEN_FPS=120\nVIRTUAL_FRAMEGEN_X2=true\nVIRTUAL_FRAMEGEN_LEVEL=$value\nVIRTUAL_FRAMEGEN_ALGORITHM=1\nVIRTUAL_MOTION_BLUR=false\n")
             NativeCore.setVirtualLiveConfig(config.absolutePath)
         }
         try {
@@ -173,7 +173,7 @@ class FrameGenerationPlaybackTest {
         } finally {
             stop.set(true)
             renderer?.join(5000)
-            config.writeText("VIRTUAL_FRAMEGEN_X2=false\nSCREEN_FPS=0\n")
+            config.writeText("VIRTUAL_FRAMEGEN_X2=false\nGAME_FPS=0\nSCREEN_FPS=0\n")
             NativeCore.setVirtualLiveConfig(config.absolutePath)
             NativeCore.setVirtualLiveConfig("")
             NativeCore.setVirtualDisplayMaxRefreshRate(0f)

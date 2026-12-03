@@ -73,14 +73,17 @@ VkResult presented(VkQueue queue, const VkPresentInfoKHR *info) {
 }
 double frameLimitHz() {
     const auto &s = settings();
-    if (s.screen.fps < 0) return 0; // SCREEN_FPS=Max overrides FPS_LIMIT.
-    double limit = s.fpsLimit;
     if ((s.screen.fields & screen::Fps) && std::isfinite(s.screen.fps) && s.screen.fps >= 1 && s.screen.fps <= 1000)
-        limit = limit > 0 ? std::min(limit, double(s.screen.fps)) : s.screen.fps;
-    return limit;
+        return s.screen.fps;
+    // Honor legacy manually configured output targets, never treat Game Fps as one.
+    return s.screen.fps >= 0 && s.gameFps < 0 ? s.fpsLimit : 0;
+}
+double gameFrameLimitHz() {
+    const auto &s = settings();
+    return s.gameFps >= 0 ? double(s.gameFps) : double(s.fpsLimit);
 }
 uint64_t frameIntervalNs() {
-    double limit = frameLimitHz();
+    double limit = gameFrameLimitHz();
     return limit > 0 ? uint64_t(std::ceil(1000000000.0 / limit)) : 0;
 }
 void paceFrame() {
@@ -90,7 +93,7 @@ void paceFrame() {
     if (inPace) return;
     inPace = true;
     static std::atomic<bool> announced{false};
-    if (!announced.exchange(true)) RTX_INFO("[FrameLimit] native presentation pacing active cap=%.3f/s; stable deadlines with small early wake tolerance; generated frames do not consume native pacing slots", frameLimitHz());
+    if (!announced.exchange(true)) RTX_INFO("[FrameLimit] native presentation pacing active cap=%.3f/s; stable deadlines with small early wake tolerance; generated frames do not consume native pacing slots", gameFrameLimitHz());
     std::lock_guard<std::mutex> lock(pacing);
     uint64_t now = monotonicNs();
     if (!nextFrame || now > nextFrame + interval) nextFrame = now;
@@ -112,8 +115,8 @@ void registerFrameLimitHooks() {
     generation = eglPresentationHooks();
 #endif
     if (!generation && !frameIntervalNs() && !(settings().screen.fields & screen::Resolution)) return;
-    if (frameIntervalNs()) RTX_INFO("[FrameLimit] configured effective=%.3f/s FPS_LIMIT=%u SCREEN_FPS=%.3f; native cap and frame-generation output target; generated frames fill the measured deficit",
-        frameLimitHz(), settings().fpsLimit, (settings().screen.fields & screen::Fps) ? double(settings().screen.fps) : 0.0);
+    if (frameIntervalNs()) RTX_INFO("[FrameLimit] configured source=%.3f/s GAME_FPS=%d SCREEN_FPS=%.3f; independent native and output rates",
+        gameFrameLimitHz(), settings().gameFps, (settings().screen.fields & screen::Fps) ? double(settings().screen.fps) : 0.0);
     addHook(hook("libEGL.so", "eglSwapBuffers", swapped, swap));
     addHook(hook("libEGL.so", "eglSwapBuffersWithDamageKHR", damagedKhr, damageKhr));
     addHook(hook("libEGL.so", "eglSwapBuffersWithDamageEXT", damagedExt, damageExt));

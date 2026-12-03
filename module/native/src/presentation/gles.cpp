@@ -74,6 +74,7 @@ void pollGles(lsfg::gles::State &s) {
     expire(t); report(t);
 }
 EGLBoolean swapGles(lsfg::gles::State &s, decltype(&eglSwapBuffers) original, Kind kind) {
+    paceOutputCeiling(s.gpu.frame.display);
     if (!settings().nullFg) return original(s.display,s.surface);
     initializeTracker(s); pollGles(s);
     auto &t=s.gpu.frame.display;

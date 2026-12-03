@@ -100,6 +100,7 @@ import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
+import com.yassernull.rootgameturbo.ui.components.gameFpsSlider
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
 import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
@@ -544,6 +545,15 @@ private fun mainScreen(
                     }
 
                     Spacer(Modifier.size(20.dp))
+                    Text("Graphics", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+                    gameFpsSlider(
+                        storedValue = settingValues["GAME_FPS"].orEmpty(),
+                        enabled = activeApp != null,
+                        unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
+                        onUnlockValueChange = { saveSetting("VIRTUAL_UNLOCK_FPS", it) },
+                    ) { saveSetting("GAME_FPS", it) }
+
+                    Spacer(Modifier.size(20.dp))
                     Text("Screen", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     configDropdownRow(
                         "Resolution",
@@ -558,8 +568,6 @@ private fun mainScreen(
                     )
                     screenFpsSlider(
                         storedValue = settingValues["SCREEN_FPS"].orEmpty(),
-                        unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
-                        onUnlockValueChange = { saveSetting("VIRTUAL_UNLOCK_FPS", it) },
                     ) { saveSetting("SCREEN_FPS", it) }
                     fpsCounterSettings(settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(), enabled = activeApp != null) {
                         saveSetting("VIRTUAL_FPS_OVERLAY", it)
@@ -812,6 +820,13 @@ private fun mainScreen(
                             configTextRow("Driver Info", settingValues["DRIVER_INFO"].orEmpty(), "") { saveSetting("DRIVER_INFO", it) }
                         }
                     }
+
+                    Spacer(Modifier.size(20.dp))
+                    Text("Graphics", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+                    gameFpsSlider(
+                        storedValue = settingValues["GAME_FPS"].orEmpty(),
+                        enabled = activeApp != null,
+                    ) { saveSetting("GAME_FPS", it) }
 
                     Spacer(Modifier.size(20.dp))
                     Text("Screen", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))

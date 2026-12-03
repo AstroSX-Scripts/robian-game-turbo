@@ -2,6 +2,7 @@
 #include "GlesRaster.h"
 #include "../MotionBlur/MotionBlur.h"
 #include "../MotionBlur/FrameGenerationTiming.h"
+#include "../MotionBlur/FrameRateLimits.h"
 #include "Dobby/dobby.h"
 #include <jni.h>
 #include <android/log.h>
@@ -33,6 +34,7 @@ namespace {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
 std::atomic<int64_t> interval{0};
 std::atomic<float> physicalMaxRefreshRate{0.f};
+std::atomic<float> configuredDisplayRate{0.f};
 std::atomic<bool> bypassVsync{false};
 std::string liveConfigPath;
 std::atomic<int64_t> nextLiveConfigCheckNs{0};
@@ -76,14 +78,19 @@ void refreshLiveConfig() {
     if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
     std::ifstream input(liveConfigPath);
     if (!input) return;
-    std::string line; float fps = 0.f; bool maxFps = false, blur = false, frameGen = false, blending = false, showFps = false, unlockFps = false; int frameGenLevel = 2, frameGenMode = -1;
+    std::string line; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, blending = false, showFps = false, unlockFps = false; int frameGenLevel = 2, frameGenMode = -1;
     auto options = virtual_blur::settings();
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
         auto key = line.substr(0, split), value = line.substr(split + 1);
-        if (key == "SCREEN_FPS") {
-            maxFps = value == "Max" || value == "max";
-            char* end = nullptr; fps = std::strtof(value.c_str(), &end); if (end == value.c_str()) fps = 0.f;
+        if (key == "SCREEN_FPS" || key == "GAME_FPS") {
+            char* end = nullptr;
+            const auto parsed = std::strtof(value.c_str(), &end);
+            const float rate = end != value.c_str() && *end == '\0' ? virtual_blur::validFrameRate(parsed) : 0.f;
+            if (key == "SCREEN_FPS") {
+                screenHz = rate;
+                maxFps = value == "Max" || value == "max";
+            } else fps = rate;
         }
         else if (key == "VIRTUAL_MOTION_BLUR") blur = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_X2") frameGen = value == "true";
@@ -108,9 +115,9 @@ void refreshLiveConfig() {
         else if (key == "VIRTUAL_MOTION_BLUR_TIMEOUT_MS") options.timeoutMs = std::clamp(std::atoi(value.c_str()), 16, 250);
         else if (key == "VIRTUAL_MOTION_BLUR_MEMORY_MB") options.memoryMb = std::clamp(std::atoi(value.c_str()), 8, 128);
     }
-    const bool hasFpsTarget = std::isfinite(fps) && fps > 0.f && fps <= 1000.f;
-    interval = hasFpsTarget ? int64_t(std::ceil(1000000000.0 / fps)) : 0;
-    bypassVsync = maxFps || (hasFpsTarget && unlockFps);
+    interval = int64_t(virtual_blur::frameRatePeriod(fps));
+    configuredDisplayRate = screenHz;
+    bypassVsync = maxFps || unlockFps;
     if (!showFps && fpsOverlayEnabled.exchange(false)) {
         nativePresents = 0; generatedPresents = 0; offscreenGenerations = 0; displayedPresents = 0;
         lastFpsPublishNs = 0;
@@ -174,17 +181,31 @@ struct Pacer {
     int64_t next = 0;
     int64_t lastSourceFrame = 0;
     int64_t fgStep = 0;
+    uint64_t lastOutput = 0;
 
     int inGameOutputFrames(int multiplier, int64_t timestamp) {
         std::lock_guard<std::mutex> lock(mutex);
         const int64_t elapsed = timestamp - lastSourceFrame;
         lastSourceFrame = timestamp;
-        const float refresh = physicalMaxRefreshRate.load();
+        const float refresh = virtualFrameGenDisplayCeilingHz();
         const int64_t cap=interval.load();
         const int64_t source=cap>0?cap:((elapsed>0&&elapsed<=500000000LL)?elapsed:33333333);
-        const int output=refresh>0.f?std::clamp(int(std::lround(refresh*double(source)/1e9)),1,multiplier):std::min(multiplier,2);
-        fgStep=std::clamp(source/output,int64_t(1000000),int64_t(50000000));
+        const auto displayPeriod=virtual_blur::frameRatePeriod(refresh);
+        const int output=displayPeriod?int(virtual_blur::frameGenLimitedCount(source,displayPeriod,multiplier)):std::min(multiplier,2);
+        fgStep=int64_t(virtual_blur::frameGenOutputStep(source,unsigned(output),displayPeriod));
         return output;
+    }
+
+    void waitOutputLimit() {
+        const auto period = virtualFrameGenConfiguredDisplayPeriod();
+        if (!period) return;
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto deadline = lastOutput + period;
+        if (lastOutput && deadline > uint64_t(nowNs())) {
+            const timespec at{time_t(deadline / 1000000000ULL), long(deadline % 1000000000ULL)};
+            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr) == EINTR) {}
+        }
+        lastOutput = uint64_t(nowNs());
     }
 
     int64_t outputStep(){std::lock_guard<std::mutex> lock(mutex);return fgStep;}
@@ -332,7 +353,8 @@ struct Window {
         const int64_t targetInterval = interval.load();
         const float sourceHz = targetInterval > 0 ? float(1e9 / targetInterval) : std::round(measuredSourceHz);
         float target = multiplier > 1 ? sourceHz * multiplier : (targetInterval > 0 ? sourceHz : 0.f);
-        const float displayMax = physicalMaxRefreshRate.load();
+        const float displayMax = virtualFrameGenDisplayCeilingHz();
+        if (target <= 0.f && configuredDisplayRate.load() > 0.f) target = displayMax;
         if (displayMax > 0.f) target = std::min(target, displayMax);
         const int64_t now = nowNs();
         std::lock_guard<std::mutex> lock(frameRateMutex);
@@ -706,6 +728,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     }
 
     auto present = [&](bool fullDamage,bool synthetic=false) {
+        if (pacer && multiplier > 1) pacer->waitOutputLimit();
         return swapWithDisplayMetric(window, d, s, [&] { return call(fullDamage || scaledWindow); },synthetic);
     };
     uint64_t generatedSubmitted = 0;
@@ -816,7 +839,7 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
     // display even if the game starts with generation off or at x2.
     const int64_t cap = interval.load();
     const unsigned spareImages = virtual_blur::frameGenSpareImages(
-        physicalMaxRefreshRate.load(), cap > 0 ? 1e9 / cap : 0.0, virtual_blur::frameGenMultiplier());
+        virtualFrameGenDisplayCeilingHz(), cap > 0 ? 1e9 / cap : 0.0, virtual_blur::frameGenMultiplier());
     VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk, spareImages);
     if (info) __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u result=%d", info->imageExtent.width, info->imageExtent.height, result);
     return result;
@@ -831,7 +854,7 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
         pacer = entry;
     }
     pacer->wait();
-    VkResult result = virtual_blur::present(queue, info, presentVk, physicalMaxRefreshRate.load());
+    VkResult result = virtual_blur::present(queue, info, presentVk, virtualFrameGenDisplayCeilingHz());
     if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) recordFps(false);
     return result;
 }
@@ -887,6 +910,13 @@ void recordVirtualFrameGenMetrics(uint64_t generatedSubmitted, uint64_t displaye
     publishFpsIfDue();
 }
 
+float virtualFrameGenDisplayCeilingHz() {
+    return virtual_blur::frameGenDisplayCeiling(configuredDisplayRate.load(), physicalMaxRefreshRate.load());
+}
+uint64_t virtualFrameGenConfiguredDisplayPeriod() {
+    return configuredDisplayRate.load() > 0.f ? virtual_blur::frameRatePeriod(virtualFrameGenDisplayCeilingHz()) : 0;
+}
+
 void updateVirtualVulkanFrameRate(VkSurfaceKHR surface, float sourceHz) {
     if (auto window = findVk(surface)) window->applyFrameRate(sourceHz);
 }
@@ -912,6 +942,7 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
     requestedHeight = requestedWidth ? height : 0;
     interval = std::isfinite(fps) && fps > 0 && fps <= 1000 ? int64_t(std::ceil(1000000000.0 / fps)) : 0;
     bypassVsync = false;
+    configuredDisplayRate = 0.f;
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
     if(requestedWidth||interval)installVirtualPresentationHooks();

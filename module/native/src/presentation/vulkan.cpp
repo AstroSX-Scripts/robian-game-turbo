@@ -82,6 +82,7 @@ void pollVulkan(fg::State &s) {
     expire(t); report(t);
 }
 VkResult presentVulkan(fg::State &s, VkQueue queue, const VkPresentInfoKHR *info, PFN_vkQueuePresentKHR original, Kind kind) {
+    paceOutputCeiling(s.display);
     if (!settings().nullFg || !info || info->swapchainCount!=1 || info->pNext) return original(queue,info);
     initializeTracker(s); pollVulkan(s); auto &t=s.display;
     traceSpacing(t,kind);

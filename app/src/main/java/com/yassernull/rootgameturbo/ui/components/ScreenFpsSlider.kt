@@ -51,12 +51,12 @@ fun screenFpsSlider(
 
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("FPS", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Refresh Rate", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
                 when (fps.roundToInt()) {
                     DEFAULT_POSITION -> stringResource(R.string.screen_fps_default)
                     MAX_POSITION -> stringResource(R.string.screen_fps_max)
-                    else -> "${fps.roundToInt()} FPS"
+                    else -> "${fps.roundToInt()} Hz"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -120,6 +120,50 @@ fun screenFpsSlider(
                     stringResource(R.string.screen_fps_exceeds_physical, fps.roundToInt(), maxHz),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun gameFpsSlider(
+    storedValue: String,
+    enabled: Boolean = true,
+    unlockValue: String? = null,
+    onUnlockValueChange: ((String) -> Unit)? = null,
+    onValueChange: (String) -> Unit,
+) {
+    val configured = storedValue.toIntOrNull()?.coerceIn(0, MAX_FPS) ?: 0
+    var fps by remember(storedValue) { mutableFloatStateOf(configured.toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Game Fps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(
+                if (fps.roundToInt() == 0) stringResource(R.string.screen_fps_default) else "${fps.roundToInt()} FPS",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = fps,
+            onValueChange = { fps = it.roundToInt().toFloat() },
+            onValueChangeFinished = { onValueChange(fps.roundToInt().toString()) },
+            valueRange = 0f..MAX_FPS.toFloat(),
+            enabled = enabled,
+        )
+        Text(
+            "Limits the game's original frames. Generated frames can go higher, up to the Screen refresh rate.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (onUnlockValueChange != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Allow unsynchronized game frames", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = unlockValue.toBoolean(),
+                    enabled = enabled,
+                    onCheckedChange = { onUnlockValueChange(it.toString()) },
                 )
             }
         }

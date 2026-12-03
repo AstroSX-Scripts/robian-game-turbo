@@ -277,7 +277,7 @@ public final class VirtualScreen {
         for (Display.Mode mode : display.getSupportedModes()) {
             displayMax = Math.max(displayMax, mode.getRefreshRate());
         }
-        float targetRefreshRate = refreshRate > 0 ? refreshRate * frameGenMultiplier
+        float targetRefreshRate = refreshRate > 0 ? refreshRate
                 : frameGenMultiplier > 1 ? displayMax : 0f;
         if (displayMax > 0) targetRefreshRate = Math.min(targetRefreshRate, displayMax);
         if (targetRefreshRate > 0) {

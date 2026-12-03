@@ -33,6 +33,7 @@ struct Settings {
     uint32_t nullFgFrameBlending = 0;
     uint32_t nullFgPresentLog = 0;
     uint32_t nullFgPresentPacing = 0;
+    int32_t gameFps = -1; // Missing key; use the legacy native FPS_LIMIT if set.
 };
 const Settings &settings();
 inline bool motionBlurEnabled() { return settings().motionBlur && settings().motionBlurStrength > 0; }

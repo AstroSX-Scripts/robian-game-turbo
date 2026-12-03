@@ -4,10 +4,25 @@
 #include "../framegen/state.h"
 #include "../log.h"
 #include <algorithm>
+#include <cerrno>
+#include <cmath>
+#include <time.h>
 
 namespace rtx::display {
 const char *kindName(Kind kind) { return kind == Kind::Native ? "native" : "generated"; }
 void identify(Tracker &t, const char *api, uint64_t surface) { t.api = api; t.surface = surface; }
+void paceOutputCeiling(Tracker &t) {
+    const auto &screenConfig = settings().screen;
+    if (!(screenConfig.fields & screen::Fps) || !std::isfinite(screenConfig.fps) || screenConfig.fps < 1.f ||
+        (!settings().nullFg && framegenEngine() != lsfg::Lossless) || framegenMultiplier() < 2) return;
+    const auto period = uint64_t(std::ceil(1000000000.0 / screenConfig.fps));
+    const auto deadline = t.lastOutputCapSubmit + period;
+    if (t.lastOutputCapSubmit && deadline > fg::nowNs()) {
+        const timespec at{time_t(deadline / 1000000000ULL), long(deadline % 1000000000ULL)};
+        while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr) == EINTR) {}
+    }
+    t.lastOutputCapSubmit = fg::nowNs();
+}
 void traceSpacing(Tracker &t, Kind kind) {
     if (!settings().nullFgPresentLog || !t.lastSubmit || (kind == Kind::Native && !t.generatedLast)) return;
     uint64_t gap = std::max(frameIntervalNs(), t.refresh);

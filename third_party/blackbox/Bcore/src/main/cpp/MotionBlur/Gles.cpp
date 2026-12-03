@@ -1,6 +1,7 @@
 #include "MotionBlur.h"
 #include "FrameGenerationShaders.h"
 #include "FrameGenerationTiming.h"
+#include "FrameRateLimits.h"
 #include "FrameGenerationScheduler.h"
 #include "FrameGenerationDisplayClock.h"
 #include "FrameGenerationReadback.h"
@@ -788,6 +789,10 @@ private:
     FrameGenerationTiming timing_;
     FrameGenerationDisplayClock displayClock_;
     float maxDisplayHz_=0,lastRateVote_=0;
+    uint64_t outputPeriod() const {
+        const float ceiling = virtualFrameGenDisplayCeilingHz();
+        return std::max(displayClock_.period(),frameRatePeriod(ceiling > 0.f ? ceiling : maxDisplayHz_));
+    }
     uint64_t lastCaptureNs_ = 0;
     unsigned captureErrors_ = 0;
     std::mutex captureMutex_;
@@ -1156,7 +1161,7 @@ private:
                 std::lock_guard<std::mutex> lock(mutex_);
                 captureSlots_[index].nativeReuse=reuse;captureSlots_[index].nativePending=false;
             }
-            const auto deadline=frameGenAlignDisplay(source+playbackDelayNs_.load(),displayClock_.period(),displayClock_.phase());
+            const auto deadline=frameGenAlignDisplay(source+playbackDelayNs_.load(),outputPeriod(),displayClock_.phase());
             if(!enqueueOutput(output,deadline,false,version,source,source,started))break;
             ++nativeCopies_;
         }
@@ -1207,7 +1212,7 @@ private:
         // The reserve includes native buffers already in the ring. Requiring
         // the entire reserve to stay empty double-counts native ownership and
         // rejects healthy 30->120 playback around 18/24 occupied buffers.
-        const unsigned reserve=frameGenNativeReserve(playbackDelayNs_.load(),nativeCapturePeriodNs_.load(),displayClock_.period());
+        const unsigned reserve=frameGenNativeReserve(playbackDelayNs_.load(),nativeCapturePeriodNs_.load(),outputPeriod());
         if(frameGenCanAcquireOutput(free,nativeBusy,reserve,synthetic)){
             for(size_t i=0;i<outputSlots_.size();++i)if(!outputSlots_[i].busy){
                 auto& slot=outputSlots_[i];
@@ -1292,7 +1297,8 @@ private:
             surfaceControlApi.setBuffer(tx,control_,slot.buffer,acquire);
         }
         surfaceControlApi.setDesiredPresentTime(tx, int64_t(desiredNs));
-        const float vote=std::min(maxDisplayHz_>0?maxDisplayHz_:float(1e9/displayClock_.period()),float(1e9/sourceSwapPeriodNs_.load())*std::max(1,frameGenMultiplier()));
+        const float ceiling=virtualFrameGenDisplayCeilingHz();
+        const float vote=std::min(ceiling>0.f?ceiling:float(1e9/outputPeriod()),float(1e9/std::max<uint64_t>(1,sourceSwapPeriodNs_.load()))*std::max(1,frameGenMultiplier()));
         if(surfaceControlApi.setFrameRate&&std::abs(vote-lastRateVote_)>1.f){surfaceControlApi.setFrameRate(tx,control_,vote,0);lastRateVote_=vote;}
         if(!surfaceVisible_){lastCompletionNs_=nowNs();surfaceControlApi.setVisibility(tx,control_,ASURFACE_TRANSACTION_VISIBILITY_SHOW);}
         if(!surfaceControlApi.setBufferWithRelease)lastOutputSlot_=slotIndex;
@@ -1428,9 +1434,10 @@ private:
     }
     void presentLoop(){
         setpriority(PRIO_PROCESS,0,-4);
+        uint64_t lastOutputDeadline=0;
         while(!stopping_&&!failed()){
             pollFeedback();pollOutputFences();pollPreparedGpu();
-            const auto now=nowNs(),refresh=displayClock_.period();
+            const auto now=nowNs(),refresh=outputPeriod();
             const auto latest=latestCaptureNs_.load();
             // Hide only for stream inactivity/lifecycle, never for an individual
             // late synthetic frame or delayed compositor timing callback.
@@ -1438,6 +1445,10 @@ private:
             const auto slot=presentation_.slot(now,refresh,displayClock_.phase());
             if(!presentation_.due(now)){
                 std::unique_lock<std::mutex> lock(mutex_);queueCv_.wait_for(lock,std::chrono::microseconds(500));continue;
+            }
+            const auto configuredPeriod=virtualFrameGenConfiguredDisplayPeriod();
+            if(configuredPeriod&&!frameGenOutputSlotAllowed(lastOutputDeadline,slot,configuredPeriod)){
+                presentation_.finish(displayClock_.phase());continue;
             }
             PreparedOutput selected;std::vector<PreparedOutput> retired;
             {
@@ -1459,6 +1470,7 @@ private:
             if(selected.slot>=0){
                 selected.deadline=slot;
                 if(!publishPrepared(selected))break;
+                lastOutputDeadline=slot;
                 presentation_.publish(selected.logical);displayedLogical_=selected.logical;
             }
             presentation_.finish(displayClock_.phase());
@@ -1498,7 +1510,7 @@ private:
         const uint64_t delta = timestamp > previousTimestamp_ ? timestamp - previousTimestamp_ : 0;
         if(delta)nativeCapturePeriodNs_=delta;
         currentPairTimestamp_=timestamp;
-        displayPeriodNs_=displayClock_.period();timing_.updateDisplay(displayClock_.period(),displayClock_.phase());
+        displayPeriodNs_=outputPeriod();timing_.updateDisplay(outputPeriod(),displayClock_.phase());
         const int multiplier = frameGenMultiplier();
         const int mode=frameGenAlgorithm();
         const unsigned version=frameGenGeneration.load();
@@ -1570,7 +1582,7 @@ private:
             "pipeline=%p captureQueueHigh=%u/%zu outputBusyHigh=%u/%zu preparedHigh=%u captureFencePendingPolls=%llu captureAgeDrops=%llu captureWaitMaxMs=%.2f gpuQueueCompletionMaxMs=%.2f playbackDelayMs=%.2f deadlineRetimed=%llu layerNativeBypass=%llu displayClock=%d actualRefreshHz=%.3f detailedDiagnostics=%d outputBackpressurePolls=%llu completionCallbackAgeMs=%.2f timelineReanchors=%u nativeSwapPeriodMs=%.2f gpuCompleted=%llu syntheticGpuCompleted=%llu nativeCopies=%llu nativeInputDrops=%llu admissionSkipped=%llu superseded=%llu targetContentAgeMaxMs=%.2f nativeCopyGpuMaxMs=%.2f gpuAdmissionLimited=%llu syntheticFlightHigh=%u directAhbFrames=%llu stagedAhbFrames=%llu nativeReserveBlocked=%llu outputRingFull=%llu nativeBusyHigh=%u isolatedContext=%d captureCopyCpuMaxMs=%.2f captureLockSkipped=%llu captureHookCpuMaxMs=%.2f captureInbox=1 sourceCaptureAvgMs=%.2f sourcePaceAvgMs=%.2f sourceSwapAvgMs=%.2f sourceSwapMaxMs=%.2f sourceHookMaxMs=%.2f",
             static_cast<void*>(this),captureHighWater_.exchange(0),captureSlots_.size(),outputHighWater_.exchange(0),outputSlots_.size(),preparedHighWater_.exchange(0),
             (unsigned long long)captureFencePending_.load(),(unsigned long long)captureAgeDrops_.load(),captureWaitMax_.exchange(0)/1e6,gpuCompleteMax_.exchange(0)/1e6,playbackDelayNs_.load()/1e6,
-            (unsigned long long)retimed_.load(),(unsigned long long)layerBypass_.load(),displayClock_.source(),1e9/displayClock_.period(),detailedMotionDiagnostics(),(unsigned long long)outputBackpressure_.load(),completion?(now>completion?(now-completion)/1e6:0.0):-1.0,timelineReanchors_.load(),sourceSwapPeriodNs_.load()/1e6,(unsigned long long)gpuCompleted_.load(),(unsigned long long)syntheticGpuCompleted_.load(),(unsigned long long)nativeCopies_.load(),(unsigned long long)nativeInputDrops_.load(),(unsigned long long)admissionSkipped_.load(),(unsigned long long)superseded_.load(),contentAgeMaxNs_.exchange(0)/1e6,nativeGpuMaxNs_.exchange(0)/1e6,(unsigned long long)gpuAdmissionLimited_.load(),syntheticFlightHigh_.exchange(0),(unsigned long long)directAhbFrames_.load(),(unsigned long long)stagedAhbFrames_.load(),(unsigned long long)nativeReserveBlocked_.load(),(unsigned long long)outputRingFull_.load(),nativeBusyHigh_.exchange(0),isolatedContext_,captureCopyCpuMax_.exchange(0)/1e6,(unsigned long long)captureLockSkipped_.load(),captureHookCpuMax_.exchange(0)/1e6,captureAverage,paceAverage,swapAverage,sourceSwapMax_.exchange(0)/1e6,sourceHookMax_.exchange(0)/1e6);
+            (unsigned long long)retimed_.load(),(unsigned long long)layerBypass_.load(),displayClock_.source(),1e9/outputPeriod(),detailedMotionDiagnostics(),(unsigned long long)outputBackpressure_.load(),completion?(now>completion?(now-completion)/1e6:0.0):-1.0,timelineReanchors_.load(),sourceSwapPeriodNs_.load()/1e6,(unsigned long long)gpuCompleted_.load(),(unsigned long long)syntheticGpuCompleted_.load(),(unsigned long long)nativeCopies_.load(),(unsigned long long)nativeInputDrops_.load(),(unsigned long long)admissionSkipped_.load(),(unsigned long long)superseded_.load(),contentAgeMaxNs_.exchange(0)/1e6,nativeGpuMaxNs_.exchange(0)/1e6,(unsigned long long)gpuAdmissionLimited_.load(),syntheticFlightHigh_.exchange(0),(unsigned long long)directAhbFrames_.load(),(unsigned long long)stagedAhbFrames_.load(),(unsigned long long)nativeReserveBlocked_.load(),(unsigned long long)outputRingFull_.load(),nativeBusyHigh_.exchange(0),isolatedContext_,captureCopyCpuMax_.exchange(0)/1e6,(unsigned long long)captureLockSkipped_.load(),captureHookCpuMax_.exchange(0)/1e6,captureAverage,paceAverage,swapAverage,sourceSwapMax_.exchange(0)/1e6,sourceHookMax_.exchange(0)/1e6);
         lastSourceCount_=source;lastCapturedCount_=captured;lastGeneratedCount_=generated;lastGeneratedSubmittedCount_=generatedSubmitted;lastSubmittedCount_=submitted;lastPresentedCount_=presented;lastMetricNs_=now;
     }
     void teardownWorker(){
@@ -1641,7 +1653,7 @@ private:
                 drainCapturesLocked();recycleCapturesLocked();
                 if(!captureQueue_.empty()){
                     const auto next=captureQueue_.front();auto& input=captureSlots_[next];
-                    const auto refresh=displayClock_.period();
+                    const auto refresh=outputPeriod();
                     const auto delta=previousTimestamp_&&input.timestamp>previousTimestamp_?input.timestamp-previousTimestamp_:0;
                     const auto count=delta?unsigned(std::clamp<long>(std::lround(double(delta)/refresh),1,std::max(1,frameGenMultiplier()))):1;
                     const auto firstLogical=delta?previousTimestamp_+delta/count:input.timestamp;

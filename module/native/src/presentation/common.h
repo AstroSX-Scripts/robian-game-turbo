@@ -13,6 +13,7 @@ struct Frame {
 struct Tracker {
     const char *api = "unknown";
     uint64_t surface = 0, nextSerial = 1, nextId = 1, refresh = 0;
+    uint64_t lastOutputCapSubmit = 0;
     uint64_t lastSubmit = 0, lastActual = 0, lastPoll = 0, reportTime = 0;
     uint64_t submitted[2]{}, confirmed[2]{}, notDisplayed[2]{}, unknown[2]{}, failed[2]{};
     uint64_t latched[2]{}, notLatched[2]{};
@@ -25,6 +26,7 @@ struct Tracker {
 const char *kindName(Kind kind);
 void identify(Tracker &tracker, const char *api, uint64_t surface);
 void traceSpacing(Tracker &tracker, Kind kind);
+void paceOutputCeiling(Tracker &tracker);
 Frame begin(Tracker &tracker, Kind kind, uint64_t id, bool feedback);
 void decision(fg::State &state, const char *api, uint64_t sourceInterval, bool selected);
 void submitted(Tracker &tracker, Frame frame, bool success, int result);

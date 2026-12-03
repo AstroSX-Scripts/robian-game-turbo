@@ -118,6 +118,9 @@ void parseProperties(const std::string &content, Settings &s, bool identity, ove
         bool valid = true; uint32_t field = 0;
         if (key == "ENABLED") {
             valid = boolean(value, number); s.enabled = valid ? number : 0;
+        } else if (key == "GAME_FPS") {
+            valid = integer(value, 10, 240, number);
+            if (valid) s.gameFps = int32_t(number);
         } else if (key == "FPS_LIMIT") {
             valid = integer(value, 10, 10000, number); if (valid) s.fpsLimit = number;
         } else if (key == "CPU_FILE") {

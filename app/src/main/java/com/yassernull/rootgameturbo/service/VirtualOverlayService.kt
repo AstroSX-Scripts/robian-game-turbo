@@ -385,10 +385,16 @@ class VirtualOverlayService : Service() {
                                     androidx.compose.material3.Text("×", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
                                 }
                             }
-                            com.yassernull.rootgameturbo.ui.components.screenFpsSlider(
-                                storedValue = settingValues["SCREEN_FPS"].orEmpty(),
+                            androidx.compose.material3.Text("Graphics", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                            com.yassernull.rootgameturbo.ui.components.gameFpsSlider(
+                                storedValue = settingValues["GAME_FPS"].orEmpty(),
                                 unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
                                 onUnlockValueChange = { updateConfig("VIRTUAL_UNLOCK_FPS", it) },
+                                onValueChange = { updateConfig("GAME_FPS", it) },
+                            )
+                            androidx.compose.material3.Text("Screen", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                            com.yassernull.rootgameturbo.ui.components.screenFpsSlider(
+                                storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                                 onValueChange = { updateConfig("SCREEN_FPS", it) },
                             )
                             com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(

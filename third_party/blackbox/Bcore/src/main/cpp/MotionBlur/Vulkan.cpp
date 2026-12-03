@@ -1,5 +1,6 @@
 #include "MotionBlur.h"
 #include "FrameGenerationTiming.h"
+#include "FrameRateLimits.h"
 #include "FrameGenerationDiagnostics.h"
 #include "shaders.h"
 #include "../Dobby/dobby.h"
@@ -126,7 +127,7 @@ struct Chain {
     std::map<uint32_t, TimingEntry> pendingTiming;
     uint64_t lastActualPresent = 0, maxActualGap = 0, maxPresentLate = 0;
     uint32_t timingSamples = 0;
-    uint64_t acquireNs = 0, paceNs = 0, presentNs = 0, lastNativeDeadline = 0;
+    uint64_t acquireNs = 0, paceNs = 0, presentNs = 0, lastNativeDeadline = 0, lastCappedSubmit = 0;
     std::mutex mutex;
     Chain(std::shared_ptr<Device> d,VkSwapchainKHR chain,const VkSwapchainCreateInfoKHR& info):
         device(d),handle(chain),extent(info.imageExtent),format(info.imageFormat),presentMode(info.presentMode),surface(info.surface){
@@ -764,6 +765,18 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     std::lock_guard<std::mutex> lock(s->mutex);
     const bool blur = enabled();
     const int multiplier = frameGenMultiplier();
+    const auto configuredPeriod = multiplier > 1 ? virtualFrameGenConfiguredDisplayPeriod() : 0;
+    auto cappedPresent = [&](const VkPresentInfoKHR* presentInfo) {
+        if (configuredPeriod) {
+            const auto deadline = s->lastCappedSubmit + configuredPeriod;
+            if (s->lastCappedSubmit && deadline > nowNs()) {
+                const timespec at{time_t(deadline/1000000000ULL),long(deadline%1000000000ULL)};
+                while (clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&at,nullptr)==EINTR) {}
+            }
+            s->lastCappedSubmit=nowNs();
+        } else s->lastCappedSubmit=0;
+        return original(queue,presentInfo);
+    };
     if ((!blur && multiplier <= 1) || s->failed) {
         if (s->hintMultiplier > 1 && multiplier <= 1) {
             updateVirtualVulkanFrameRate(s->surface, 0.f);
@@ -779,7 +792,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         s->lastActualPresent=s->maxActualGap=s->maxPresentLate=0;
         s->nativeCount = s->generatedCount = 0;
         s->lastReport = s->acquireNs = s->paceNs = s->presentNs = 0;
-        return original(queue, info);
+        return cappedPresent(info);
     }
 
     bool allowExtra = multiplier > 1 && !s->frameGenFailed;
@@ -787,7 +800,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     for (auto node = static_cast<const VkBaseInStructure*>(info->pNext); node; node = node->pNext) {
         if (node->sType == VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR) {
             s->history = false;
-            return original(queue, info);
+            return cappedPresent(info);
         }
         // Preserve per-image IDs and fences on the app's real present. Unknown
         // extensions may describe a device mask, an image layout, or app pacing.
@@ -804,7 +817,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     }
     if (family == UINT32_MAX || (s->queue && s->queue != queue) || (!allowExtra && !blur)) {
         s->history = false;
-        return original(queue, info);
+        return cappedPresent(info);
     }
     const uint64_t now = nowNs();
     collectPresentationTiming(*s);
@@ -823,18 +836,17 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
                 s->refreshPeriod = cycle.refreshDuration;
         }
     }
-    const uint64_t period = s->refreshPeriod ? s->refreshPeriod :
-        (displayHz > 0.f ? uint64_t(std::llround(1e9 / displayHz)) : 0);
+    const uint64_t period = std::max(s->refreshPeriod, frameRatePeriod(displayHz));
     if (!blur && period && s->sourcePeriod && s->sourcePeriod < period * 5 / 4) {
         s->history = false;
-        return original(queue, info);
+        return cappedPresent(info);
     }
     if (!s->prepared) {
         s->prepared = initialize(*s, family);
         if (!s->prepared) {
             s->failed = true;
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen", "Unsupported Vulkan queue or image resources");
-            return original(queue, info);
+            return cappedPresent(info);
         }
         s->queue = queue;
     }
@@ -844,12 +856,12 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
             s->frameGenFailed = true;
             allowExtra = false;
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen", "Cannot initialize Vulkan interpolation resources; see shader or allocation diagnostics");
-            if (!blur) return original(queue, info);
+            if (!blur) return cappedPresent(info);
         }
     }
 
     const uint32_t real = info->pImageIndices[0];
-    if (real >= s->slots.size()) return original(queue, info);
+    if (real >= s->slots.size()) return cappedPresent(info);
     auto& api = s->device->api;
     const VkDevice device = s->device->handle;
     auto& slot = s->slots[real];
@@ -860,7 +872,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
             if (info->pResults) info->pResults[0] = fenceStatus;
             return fenceStatus;
         }
-        return original(queue, info);
+        return cappedPresent(info);
     }
     if(slot.diagnosticPending){
         void* data=nullptr;
@@ -877,7 +889,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         delta <= uint64_t(s->options.timeoutMs) * 1000000;
     uint32_t requested = allowExtra && recent && s->fgFlowInitialized ? uint32_t(multiplier - 1) : 0;
     if (requested && period) {
-        const auto displayFrames = std::clamp(std::lround(double(s->sourcePeriod) / period), 1L, long(maxPhases));
+        const auto displayFrames = frameGenLimitedCount(s->sourcePeriod, period, int(maxPhases));
         requested = std::min(requested, uint32_t(displayFrames - 1));
     }
     requested = std::min(requested, uint32_t(slot.acquireSemaphores.size()));
@@ -898,7 +910,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     if (!record(*s, slot, real, blurFrame, algorithm, requested && motion, strength) ||
         api.ResetFences(device, 1, &slot.fence) != VK_SUCCESS) {
         s->failed = true;
-        return original(queue, info);
+        return cappedPresent(info);
     }
 
     // No allocation or command recording after acquiring a spare. The app's
@@ -953,7 +965,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         s->failed = true;
         s->history = false;
         if (status == VK_ERROR_OUT_OF_HOST_MEMORY || status == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
-            if (!count) return original(queue, info);
+            if (!count) return cappedPresent(info);
             commands[0] = slot.copyReal;
             for (uint32_t i = 0; i < count; ++i) commands[i + 1] = s->copyToPresent[extras[i]];
             submit.commandBufferCount = 1 + count;
@@ -1029,7 +1041,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         }
         const uint64_t presentStart = nowNs();
         if(synthetic&&detailedMotionDiagnostics())__android_log_print(ANDROID_LOG_DEBUG,"VirtualFrameGenPhase","api=Vulkan pair=%llu ordinal=%u count=%u phase=%.6f deadline=%llu temporalValid=%d",(unsigned long long)now,ordinal,count,frameGenPhase(ordinal+(predictive?0:1),count),(unsigned long long)deadline,s->temporalValid);
-        const VkResult result = original(queue, &present);
+        const VkResult result = cappedPresent(&present);
         s->presentNs += nowNs() - presentStart;
         if(count&&driverTiming&&s->device->pastTiming&&
            (!synthetic||interpolated)&&(result==VK_SUCCESS||result==VK_SUBOPTIMAL_KHR)){

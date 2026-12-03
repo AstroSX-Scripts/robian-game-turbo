@@ -1,5 +1,8 @@
 #pragma once
 #include <cstdint>
+
+float virtualFrameGenDisplayCeilingHz();
+uint64_t virtualFrameGenConfiguredDisplayPeriod();
 #include <vulkan/vulkan_core.h>
 
 // Shared EGL/Vulkan resolvers must be hooked once, including when GPU spoofing is off.
