@@ -122,6 +122,9 @@
     <string name="screen_fps_unlock">تجاوز حد تردد الشاشة</string>
     <string name="screen_fps_unlock_note">مع قيمة FPS رقمية، يطلب إرسال إطارات OpenGL دون مزامنة. خيار الأقصى يفعل ذلك تلقائيًا. قد تفرض اللعبة أو تعريف الرسوميات حدًا أقل.</string>
     <string name="screen_fps_exceeds_physical">قد ترسم اللعبة حتى %1$d FPS المطلوبة؛ تعرض الشاشة %2$d إطار مختلف في الثانية كحد أقصى.</string>
+    <string name="touch_sensitivity_title">حساسية اللمس</string>
+    <string name="touch_sensitivity_value">الحساسية: %1$+d</string>
+    <string name="touch_sensitivity_note">يغيّر سرعة سحب الكاميرا يمينًا بنسبة 10٪ لكل درجة، حتى مع استخدام عصا الحركة يسارًا. 0 دون تغيير، و-5 نصف السرعة، و+10 ضعفها. تبقى أزرار اليسار وحركة التكبير بإصبعين دون تغيير.</string>
     <string name="frame_generation_enable">مولّد الإطارات</string>
     <string name="frame_generation_level">مستوى التوليد</string>
     <string name="frame_generation_virtual_x2">Balanced x2</string>

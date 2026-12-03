@@ -34,14 +34,15 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import java.io.File
-import java.util.Properties
-import java.util.function.Consumer
 import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.ui.components.ColorCorrectionValues
 import com.yassernull.rootgameturbo.ui.components.floatingFpsText
 import com.yassernull.rootgameturbo.ui.components.floatingPanel
 import com.yassernull.rootgameturbo.ui.components.gameColorCorrectionSettings
+import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
+import java.io.File
+import java.util.Properties
+import java.util.function.Consumer
 import kotlin.math.abs
 
 class VirtualOverlayService : Service() {
@@ -398,6 +399,7 @@ class VirtualOverlayService : Service() {
                             storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                             onValueChange = { updateConfig("SCREEN_FPS", it) },
                         )
+                        touchSensitivitySettings(settingValues) { key, value -> updateConfig(key, value) }
                         com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(
                             storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
                             onValueChange = { updateConfig("VIRTUAL_FPS_OVERLAY", it) },

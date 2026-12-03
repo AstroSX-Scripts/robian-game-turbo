@@ -99,9 +99,10 @@ import com.yassernull.rootgameturbo.core.shareVirtualDiagnostics
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
-import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
 import com.yassernull.rootgameturbo.ui.components.gameFpsSlider
+import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
+import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
@@ -569,6 +570,11 @@ private fun mainScreen(
                     screenFpsSlider(
                         storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                     ) { saveSetting("SCREEN_FPS", it) }
+                    touchSensitivitySettings(
+                        values = settingValues,
+                        enabled = activeApp != null,
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
                     fpsCounterSettings(settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(), enabled = activeApp != null) {
                         saveSetting("VIRTUAL_FPS_OVERLAY", it)
                     }

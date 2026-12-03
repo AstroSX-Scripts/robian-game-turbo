@@ -126,6 +126,9 @@
     <string name="screen_fps_unlock">Unlock FPS above screen refresh</string>
     <string name="screen_fps_unlock_note">For a numbered FPS target, requests unsynchronized OpenGL swaps. Max does this automatically. The game or driver may still impose a lower limit.</string>
     <string name="screen_fps_exceeds_physical">The game may render up to the requested %1$d FPS; this screen can display at most %2$d distinct frames per second.</string>
+    <string name="touch_sensitivity_title">Touch sensitivity</string>
+    <string name="touch_sensitivity_value">Sensitivity: %1$+d</string>
+    <string name="touch_sensitivity_note">Adjusts right-side camera drags by 10% per step, including while using the left movement control. 0 is unchanged; -5 is half speed and +10 is double speed. Left-side controls and right-side pinch gestures stay unchanged.</string>
     <string name="frame_generation_enable">Frame generator</string>
     <string name="frame_generation_level">Generation level</string>
     <string name="frame_generation_virtual_x2">Balanced x2</string>
