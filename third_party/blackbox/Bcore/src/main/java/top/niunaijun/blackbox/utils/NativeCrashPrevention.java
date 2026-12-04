@@ -87,22 +87,8 @@ public class NativeCrashPrevention {
     
     
     private static void installSignalHandlers() {
-        try {
-            
-            
-            Slog.d(TAG, "Signal handlers prepared (requires native implementation)");
-            
-            
-            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
-                @Override
-                public void uncaughtException(Thread thread, Throwable throwable) {
-                    handleNativeCrash(thread, throwable);
-                }
-            });
-            
-        } catch (Exception e) {
-            Slog.w(TAG, "Failed to install signal handlers: " + e.getMessage());
-        }
+        // Java uncaught exception handlers cannot recover native signals.
+        // Native crash reporting is owned by Android and the existing diagnostic capture.
     }
     
     

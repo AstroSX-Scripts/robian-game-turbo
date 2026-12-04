@@ -63,6 +63,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback;
 import top.niunaijun.blackbox.app.dispatcher.AppServiceDispatcher;
 import top.niunaijun.blackbox.core.CrashHandler;
+import top.niunaijun.blackbox.core.GuestDiagnostics;
 import top.niunaijun.blackbox.core.IBActivityThread;
 import top.niunaijun.blackbox.core.IOCore;
 import top.niunaijun.blackbox.core.NativeCore;
@@ -358,6 +359,7 @@ public class BActivityThread extends IBActivityThread.Stub {
     public synchronized void handleBindApplication(String packageName, String processName) {
         if (isInit())
             return;
+        GuestDiagnostics.start(BlackBoxCore.getContext(), packageName, processName);
         try {
             CrashHandler.create();
         } catch (Throwable ignored) {
@@ -368,7 +370,13 @@ public class BActivityThread extends IBActivityThread.Stub {
         if (packageInfo.providers == null) {
             packageInfo.providers = new ProviderInfo[]{};
         }
-        mProviders.addAll(Arrays.asList(packageInfo.providers));
+        mProviders.clear();
+        java.util.HashSet<String> providerKeys = new java.util.HashSet<>();
+        for (ProviderInfo provider : packageInfo.providers) {
+            if (provider == null) continue;
+            String key = provider.packageName + "/" + provider.name;
+            if (providerKeys.add(key)) mProviders.add(provider);
+        }
 
         Object boundApplication = BRActivityThread.get(BlackBoxCore.mainThread()).mBoundApplication();
 
@@ -399,7 +407,17 @@ public class BActivityThread extends IBActivityThread.Stub {
             BRCompatibility.get().setTargetSdkVersion(applicationInfo.targetSdkVersion);
         }
 
+        GuestDiagnostics.event("NATIVE_INIT", "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
+        String capturePath = GuestDiagnostics.nativeCapturePath();
+        if (capturePath != null) {
+            try {
+                NativeCore.installVirtualCrashCapture(capturePath);
+            } catch (Throwable error) {
+                GuestDiagnostics.event("NATIVE_CAPTURE_FAILED", "Unable to install native capture", error);
+            }
+        }
+        GuestDiagnostics.event("IO_REDIRECT", "Enabling guest IO redirection", null);
         assert packageContext != null;
         IOCore.get().enableRedirect(packageContext);
 
@@ -425,6 +443,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
         Application application;
         try {
+            GuestDiagnostics.event("BEFORE_APPLICATION", "Configuring guest application", null);
             onBeforeCreateApplication(packageName, processName, packageContext);
             
             
@@ -472,10 +491,13 @@ public class BActivityThread extends IBActivityThread.Stub {
             BRActivityThread.get(BlackBoxCore.mainThread())._set_mInitialApplication(mInitialApplication);
             ContextCompat.fix((Context) BRActivityThread.get(BlackBoxCore.mainThread()).getSystemContext());
             ContextCompat.fix(mInitialApplication);
+            GuestDiagnostics.event("INSTALL_PROVIDERS", "count=" + bindData.providers.size(), null);
             installProviders(mInitialApplication, bindData.processName, bindData.providers);
 
             onBeforeApplicationOnCreate(packageName, processName, application);
+            GuestDiagnostics.event("APPLICATION_ON_CREATE", application.getClass().getName(), null);
             AppInstrumentation.get().callApplicationOnCreate(application);
+            GuestDiagnostics.event("APPLICATION_READY", application.getClass().getName(), null);
             onAfterApplicationOnCreate(packageName, processName, application);
 
             HookManager.get().checkEnv(HCallbackProxy.class);
@@ -1018,18 +1040,25 @@ public class BActivityThread extends IBActivityThread.Stub {
     private void installProviders(Context context, String processName, List<ProviderInfo> provider) {
         long origId = Binder.clearCallingIdentity();
         try {
+            java.util.HashSet<String> installedProviders = new java.util.HashSet<>();
             for (ProviderInfo providerInfo : provider) {
+                if (providerInfo == null) continue;
                 try {
                     // Skip known anti-virtual-environment detection providers.
                     if (providerInfo.name != null && isAntiDetectProvider(providerInfo.name)) {
                         Slog.w(TAG, "Skipping anti-detect ContentProvider: " + providerInfo.name);
                         continue;
                     }
-                    if (processName.equals(providerInfo.processName) ||
-                            providerInfo.processName.equals(context.getPackageName()) || providerInfo.multiprocess) {
-                        installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
+                    String providerProcess = providerInfo.processName != null ? providerInfo.processName : providerInfo.packageName;
+                    if (java.util.Objects.equals(processName, providerProcess) ||
+                            java.util.Objects.equals(providerProcess, context.getPackageName()) || providerInfo.multiprocess) {
+                        String key = providerInfo.packageName + "/" + providerInfo.name;
+                        if (installedProviders.add(key)) {
+                            installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
+                        }
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable error) {
+                    Slog.e(TAG, "Failed to install provider " + providerInfo.name, error);
                 }
             }
         } finally {

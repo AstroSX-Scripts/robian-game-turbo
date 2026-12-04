@@ -3,6 +3,7 @@
 package top.niunaijun.blackbox.utils;
 
 import android.util.Log;
+import top.niunaijun.blackbox.core.GuestDiagnostics;
 
 
 public final class Slog {
@@ -43,31 +44,37 @@ public final class Slog {
 
     
     public static int w(String tag, String msg) {
+        GuestDiagnostics.event("WARN/" + tag, msg, null);
         return Log.println(Log.WARN, tag, msg);
     }
 
     
     public static int w(String tag, String msg, Throwable tr) {
+        GuestDiagnostics.event("WARN/" + tag, msg, tr);
         return Log.println(Log.WARN, tag,
                 msg + '\n' + Log.getStackTraceString(tr));
     }
 
     public static int w(String tag, Throwable tr) {
+        GuestDiagnostics.event("WARN/" + tag, "", tr);
         return Log.println(Log.WARN, tag, Log.getStackTraceString(tr));
     }
 
     
     public static int e(String tag, String msg) {
+        GuestDiagnostics.event("ERROR/" + tag, msg, null);
         return Log.println(Log.ERROR, tag, msg);
     }
 
     
     public static int e(String tag, String msg, Throwable tr) {
+        GuestDiagnostics.event("ERROR/" + tag, msg, tr);
         return Log.println(Log.ERROR, tag,
                 msg + '\n' + Log.getStackTraceString(tr));
     }
 
     public static int println(int priority, String tag, String msg) {
+        if (priority >= Log.WARN) GuestDiagnostics.event("LOG/" + tag, msg, null);
         return Log.println(priority, tag, msg);
     }
 }

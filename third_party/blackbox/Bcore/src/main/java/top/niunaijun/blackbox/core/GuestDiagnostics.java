@@ -1,0 +1,183 @@
+package top.niunaijun.blackbox.core;
+
+import android.content.Context;
+import android.os.Process;
+import android.os.SystemClock;
+import android.util.Log;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.Properties;
+
+/** Bounded, per-process diagnostic journal. No guest behavior is changed by recording. */
+public final class GuestDiagnostics {
+    private static final String TAG = "RGT-Crash";
+    private static final int LIMIT = 128 * 1024;
+    private static RandomAccessFile journal;
+    private static RandomAccessFile crash;
+    private static File nativeFile;
+    private static String guest;
+    private static String process;
+    private static boolean target;
+    private static boolean fatalWritten;
+    private static boolean writing;
+    private static long window;
+    private static int count;
+    private static int dropped;
+    private GuestDiagnostics() {}
+
+    /** Called before guest IO redirection and Application creation. */
+    public static synchronized void start(Context host, String packageName, String processName) {
+        if (journal != null || writing) return;
+        writing = true;
+        try {
+            File root = host.getFilesDir();
+            File marker = new File(root, "virtual-diagnostic-session");
+            String session;
+            String selected;
+            try (BufferedReader reader = new BufferedReader(new FileReader(marker))) {
+                session = reader.readLine();
+                selected = reader.readLine();
+            }
+            if (session == null || !session.matches("[0-9]{1,19}") || selected == null) return;
+            File dir = new File(root, "virtual-diagnostics/" + session);
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            String pid = Integer.toString(Process.myPid());
+            Properties identity = new Properties();
+            identity.setProperty("package", packageName);
+            identity.setProperty("process", processName);
+            identity.setProperty("bound_at", Long.toString(System.currentTimeMillis()));
+            try (FileOutputStream out = new FileOutputStream(new File(dir, pid + ".identity"))) {
+                identity.store(out, "Guest process identity");
+            }
+            guest = packageName;
+            process = processName;
+            target = packageName.equals(selected);
+            journal = new RandomAccessFile(new File(dir, pid + ".events"), "rw");
+            journal.setLength(0);
+            crash = new RandomAccessFile(new File(dir, pid + ".java"), "rw");
+            crash.setLength(0);
+            nativeFile = new File(dir, pid + ".native");
+        } catch (Throwable ignored) {
+            // Diagnostics must not prevent guest startup.
+        } finally {
+            writing = false;
+        }
+        event("BIND", "package=" + packageName + " process=" + processName, null);
+        if (target && journal != null) startTracerObservation();
+    }
+
+    // Observation only: read the kernel's reported TracerPid of our own process.
+    // Do not attach, detach, signal, modify or interfere with another process.
+    private static void startTracerObservation() {
+        try {
+            Thread watcher = new Thread(() -> {
+                String previous = null;
+                // Startup is the reported failure window. Stop after 60 seconds.
+                long deadline = SystemClock.elapsedRealtime() + 60000;
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    String tracer = readTracerPid();
+                    if (!tracer.equals(previous)) {
+                        event("TRACER_STATUS", "TracerPid=" + tracer, null);
+                        Log.i("RGT-Crash-Evidence", "pid=" + Process.myPid() + " TracerPid=" + tracer);
+                        previous = tracer;
+                    }
+                    try { Thread.sleep(500); }
+                    catch (InterruptedException interrupted) { return; }
+                }
+            }, "rgt-tracer-observer");
+            watcher.setDaemon(true);
+            watcher.start();
+        } catch (Throwable ignored) {
+            // Optional diagnostic; do not fail guest startup.
+        }
+    }
+
+    private static String readTracerPid() {
+        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/self/status"))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("TracerPid:")) {
+                    String value = line.substring("TracerPid:".length()).trim();
+                    return value.matches("[0-9]+") ? value : "unavailable";
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "unavailable";
+    }
+
+    public static synchronized String nativeCapturePath() {
+        return target && nativeFile != null ? nativeFile.getAbsolutePath() : null;
+    }
+
+    public static synchronized void event(String stage, String message, Throwable error) {
+        if (journal == null || writing) return;
+        writing = true;
+        try {
+            long now = SystemClock.elapsedRealtime();
+            if (now - window >= 1000) {
+                if (dropped != 0) append("RATE_LIMIT", "dropped=" + dropped);
+                window = now;
+                count = 0;
+                dropped = 0;
+            }
+            if (++count > 32) { dropped++; return; }
+            String detail = message == null ? "" : message;
+            if (error != null) detail += " | " + stack(error);
+            append(stage, detail);
+        } catch (Throwable ignored) {
+        } finally {
+            writing = false;
+        }
+    }
+
+    private static void append(String stage, String detail) throws IOException {
+        // Single-line records prevent multiline messages from obscuring event boundaries.
+        String clean = detail.replace('\r', ' ').replace('\n', ' ');
+        if (clean.length() > 2048) clean = clean.substring(0, 2048);
+        byte[] bytes = (System.currentTimeMillis() + " " + SystemClock.elapsedRealtime()
+                + " tid=" + Process.myTid() + " " + stage + " " + clean + "\n")
+                .getBytes(StandardCharsets.UTF_8);
+        long size = journal.length();
+        if (size + bytes.length > LIMIT) {
+            // Keep the newest half; align the retained bytes to a record boundary.
+            byte[] tail = new byte[(int) Math.min(size, LIMIT / 2)];
+            journal.seek(size - tail.length);
+            journal.readFully(tail);
+            int first = 0;
+            while (first < tail.length && tail[first++] != '\n') {}
+            journal.seek(0);
+            journal.write(tail, first, tail.length - first);
+            journal.setLength(tail.length - first);
+        }
+        journal.seek(journal.length());
+        journal.write(bytes);
+    }
+
+    private static String stack(Throwable error) {
+        StringWriter out = new StringWriter();
+        error.printStackTrace(new PrintWriter(out));
+        return out.toString();
+    }
+
+    public static synchronized void fatal(Thread thread, Throwable error) {
+        if (crash == null || writing || fatalWritten) return;
+        writing = true;
+        try {
+            String trace = stack(error);
+            if (trace.length() > 64 * 1024) trace = trace.substring(0, 64 * 1024);
+            String report = "Package: " + guest + "\nProcess: " + process
+                    + "\nPID: " + Process.myPid() + "\nThread: " + thread.getName()
+                    + "\nTime: " + System.currentTimeMillis() + "\n" + trace;
+            crash.seek(0);
+            crash.write(report.getBytes(StandardCharsets.UTF_8));
+            crash.setLength(crash.getFilePointer());
+            fatalWritten = true;
+            crash.getFD().sync();
+            Log.e(TAG, "Java crash package=" + guest + " process=" + process
+                    + " pid=" + Process.myPid(), error);
+        } catch (Throwable ignored) {
+        } finally {
+            writing = false;
+        }
+    }
+}

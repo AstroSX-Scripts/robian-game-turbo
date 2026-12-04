@@ -70,31 +70,39 @@ int sandboxMkdirAt(int dir, const char* path, mode_t mode) {
     std::string storage;
     return originalMkdirAt(dir, mapped(path, storage, "mkdirat"), mode);
 }
+static bool needsMode(int flags) {
+    if (flags & O_CREAT) return true;
+#ifdef O_TMPFILE
+    return (flags & O_TMPFILE) == O_TMPFILE;
+#else
+    return false;
+#endif
+}
 int sandboxOpen(const char* path, int flags, ...) {
     std::string storage;
     const char* resolved = mapped(path, storage, "open");
-    if (!(flags & O_CREAT)) return originalOpen(resolved, flags);
+    if (!needsMode(flags)) return originalOpen(resolved, flags);
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
     return originalOpen(resolved, flags, mode);
 }
 int sandboxOpen64(const char* path, int flags, ...) {
     std::string storage;
     const char* resolved = mapped(path, storage, "open64");
-    if (!(flags & O_CREAT)) return originalOpen64(resolved, flags);
+    if (!needsMode(flags)) return originalOpen64(resolved, flags);
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
     return originalOpen64(resolved, flags, mode);
 }
 int sandboxOpenAt(int dir, const char* path, int flags, ...) {
     std::string storage;
     const char* resolved = mapped(path, storage, "openat");
-    if (!(flags & O_CREAT)) return originalOpenAt(dir, resolved, flags);
+    if (!needsMode(flags)) return originalOpenAt(dir, resolved, flags);
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
     return originalOpenAt(dir, resolved, flags, mode);
 }
 int sandboxOpenAt64(int dir, const char* path, int flags, ...) {
     std::string storage;
     const char* resolved = mapped(path, storage, "openat64");
-    if (!(flags & O_CREAT)) return originalOpenAt64(dir, resolved, flags);
+    if (!needsMode(flags)) return originalOpenAt64(dir, resolved, flags);
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
     return originalOpenAt64(dir, resolved, flags, mode);
 }

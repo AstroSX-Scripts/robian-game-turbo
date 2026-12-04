@@ -90,7 +90,7 @@ public class BlackBoxCore extends ClientConfiguration {
             Slog.d(TAG, "Simple crash fix installed at class loading time");
             
             StackTraceFilter.install();
-            Slog.d(TAG, "Stack trace filter installed at class loading time");
+            Slog.d(TAG, "Original exception stack traces preserved");
             
             SocialMediaAppCrashPrevention.initialize();
             Slog.d(TAG, "Social media app crash prevention initialized at class loading time");
@@ -102,7 +102,7 @@ public class BlackBoxCore extends ClientConfiguration {
             Slog.d(TAG, "Native crash prevention initialized at class loading time");
             
             CrashMonitor.initialize();
-            Slog.d(TAG, "Comprehensive crash monitoring initialized at class loading time");
+            Slog.d(TAG, "Passive crash monitoring initialized at class loading time");
         } catch (Exception e) {
             Slog.w(TAG, "Failed to install simple crash fix or stack trace filter at class loading: " + e.getMessage());
         }

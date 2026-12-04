@@ -35,144 +35,35 @@ public class IJobServiceProxy extends BinderInvocationStub {
         replaceSystemService(Context.JOB_SCHEDULER_SERVICE);
     }
 
+    private static int argumentIndex(Method method, Object[] args, Class<?> type) {
+        if (args == null) return -1;
+        Class<?>[] types = method.getParameterTypes();
+        for (int i = 0; i < Math.min(types.length, args.length); i++) {
+            if (types[i] == type && args[i] != null) return i;
+        }
+        return -1;
+    }
+
     @ProxyMethod("schedule")
     public static class Schedule extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            int index = argumentIndex(method, args, JobInfo.class);
+            if (index < 0 || !(args[index] instanceof JobInfo)) {
+                Slog.w(TAG, "Schedule: no JobInfo for " + method.toGenericString());
+                return android.app.job.JobScheduler.RESULT_FAILURE;
+            }
+            JobInfo proxy;
             try {
-                
-                if (args == null || args.length == 0) {
-                    Slog.w(TAG, "Schedule: No arguments provided, returning RESULT_FAILURE");
-                    return 0; 
-                }
-                
-                if (args[0] == null) {
-                    Slog.w(TAG, "Schedule: args[0] is null, returning RESULT_FAILURE");
-                    return 0; 
-                }
-                
-                if (!(args[0] instanceof JobInfo)) {
-                    Slog.w(TAG, "Schedule: args[0] is not JobInfo: " + args[0].getClass().getSimpleName());
-                    
-                    return handleNonJobInfoSchedule(who, method, args);
-                }
-                
-                JobInfo jobInfo = (JobInfo) args[0];
-                Slog.d(TAG, "Schedule: Processing JobInfo for package: " + jobInfo.getService().getPackageName());
-                
-                
-                try {
-                    JobInfo proxyJobInfo = BlackBoxCore.getBJobManager().schedule(jobInfo);
-                    if (proxyJobInfo != null) {
-                        args[0] = proxyJobInfo;
-                        Slog.d(TAG, "Schedule: Successfully created proxy JobInfo");
-                        return method.invoke(who, args);
-                    }
-                } catch (Exception e) {
-                    Slog.w(TAG, "Schedule: BlackBox job manager failed, trying system fallback", e);
-                }
-                
-                
-                return scheduleWithUIDSpoofing(who, method, args, jobInfo);
-                
-            } catch (Exception e) {
-                Slog.e(TAG, "Schedule: Error processing job", e);
-                
-                
-                if (isUIDValidationError(e)) {
-                    Slog.w(TAG, "UID validation failed for job scheduling, returning RESULT_FAILURE: " + e.getCause().getMessage());
-                    return 0; 
-                }
-                
-                
-                try {
-                    return method.invoke(who, args);
-                } catch (Exception fallbackException) {
-                    Slog.e(TAG, "Schedule: Fallback also failed", fallbackException);
-                    return 0; 
-                }
+                proxy = BlackBoxCore.getBJobManager().schedule((JobInfo) args[index]);
+            } catch (Exception error) {
+                Slog.e(TAG, "Schedule: virtual job registration failed", error);
+                return android.app.job.JobScheduler.RESULT_FAILURE;
             }
-        }
-        
-        
-        private Object handleNonJobInfoSchedule(Object who, Method method, Object[] args) throws Throwable {
-            try {
-                
-                if (args[0] instanceof String) {
-                    String workId = (String) args[0];
-                    Slog.d(TAG, "Schedule: Handling WorkManager string ID: " + workId);
-                    
-                    
-                    JobInfo minimalJobInfo = createMinimalJobInfo(workId);
-                    if (minimalJobInfo != null) {
-                        args[0] = minimalJobInfo;
-                        return method.invoke(who, args);
-                    }
-                }
-                
-                
-                return method.invoke(who, args);
-            } catch (Exception e) {
-                Slog.w(TAG, "Schedule: Failed to handle non-JobInfo schedule", e);
-                return 0; 
-            }
-        }
-        
-        
-        private Object scheduleWithUIDSpoofing(Object who, Method method, Object[] args, JobInfo jobInfo) throws Throwable {
-            try {
-                
-                String targetPackage = jobInfo.getService().getPackageName();
-                Slog.d(TAG, "Schedule: Attempting UID spoofing for package: " + targetPackage);
-                
-                
-                UIDSpoofingHelper.logUIDInfo("job_schedule", targetPackage);
-                
-                
-                if (UIDSpoofingHelper.needsUIDSpoofing("job_schedule", targetPackage)) {
-                    Slog.d(TAG, "Schedule: UID spoofing needed, attempting to bypass validation");
-                    
-                    
-                    
-                    Slog.w(TAG, "Schedule: UID spoofing not fully implemented, returning RESULT_FAILURE");
-                    return 0; 
-                } else {
-                    Slog.d(TAG, "Schedule: No UID spoofing needed, proceeding normally");
-                    return method.invoke(who, args);
-                }
-                
-            } catch (Exception e) {
-                Slog.w(TAG, "Schedule: UID spoofing failed", e);
-                return 0; 
-            }
-        }
-        
-        
-        private JobInfo createMinimalJobInfo(String workId) {
-            try {
-                
-                
-                Slog.d(TAG, "Schedule: Creating minimal JobInfo for work ID: " + workId);
-                return null; 
-            } catch (Exception e) {
-                Slog.w(TAG, "Schedule: Failed to create minimal JobInfo", e);
-                return null;
-            }
-        }
-        
-        
-        private boolean isUIDValidationError(Exception e) {
-            if (e.getCause() instanceof IllegalArgumentException) {
-                String message = e.getCause().getMessage();
-                return message != null && message.contains("cannot schedule job");
-            }
-            
-            if (e.getCause() instanceof android.os.RemoteException) {
-                String message = e.getCause().getMessage();
-                return message != null && message.contains("cannot schedule job");
-            }
-            
-            return false;
+            if (proxy == null) return android.app.job.JobScheduler.RESULT_FAILURE;
+            Object[] forwarded = args.clone();
+            forwarded[index] = proxy;
+            return method.invoke(who, forwarded);
         }
     }
 
@@ -181,13 +72,14 @@ public class IJobServiceProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             try {
-                Integer jobId = (Integer) args[0];
+                int index = argumentIndex(method, args, int.class);
+                Integer jobId = index < 0 ? null : (Integer) args[index];
                 if (jobId == null) {
                     Slog.w(TAG, "Cancel: JobId is null");
                     return method.invoke(who, args);
                 }
                 
-                args[0] = BlackBoxCore.getBJobManager()
+                args[index] = BlackBoxCore.getBJobManager()
                         .cancel(BActivityThread.getAppConfig().processName, jobId);
                 return method.invoke(who, args);
             } catch (Exception e) {
@@ -215,140 +107,22 @@ public class IJobServiceProxy extends BinderInvocationStub {
     public static class Enqueue extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            int index = argumentIndex(method, args, JobInfo.class);
+            if (index < 0 || !(args[index] instanceof JobInfo)) {
+                Slog.w(TAG, "Enqueue: no JobInfo for " + method.toGenericString());
+                return android.app.job.JobScheduler.RESULT_FAILURE;
+            }
+            JobInfo proxy;
             try {
-                
-                if (args == null || args.length == 0) {
-                    Slog.w(TAG, "Enqueue: No arguments provided, returning RESULT_FAILURE");
-                    return 0; 
-                }
-                
-                if (args[0] == null) {
-                    Slog.w(TAG, "Enqueue: args[0] is null, returning RESULT_FAILURE");
-                    return 0; 
-                }
-                
-                if (!(args[0] instanceof JobInfo)) {
-                    Slog.w(TAG, "Enqueue: args[0] is not JobInfo: " + args[0].getClass().getSimpleName());
-                    
-                    return handleNonJobInfoEnqueue(who, method, args);
-                }
-                
-                JobInfo jobInfo = (JobInfo) args[0];
-                Slog.d(TAG, "Enqueue: Processing JobInfo for package: " + jobInfo.getService().getPackageName());
-                
-                
-                try {
-                    JobInfo proxyJobInfo = BlackBoxCore.getBJobManager().schedule(jobInfo);
-                    if (proxyJobInfo != null) {
-                        args[0] = proxyJobInfo;
-                        Slog.d(TAG, "Enqueue: Successfully created proxy JobInfo");
-                        return method.invoke(who, args);
-                    }
-                } catch (Exception e) {
-                    Slog.w(TAG, "Enqueue: BlackBox job manager failed, trying system fallback", e);
-                }
-                
-                
-                return enqueueWithUIDSpoofing(who, method, args, jobInfo);
-                
-            } catch (Exception e) {
-                Slog.e(TAG, "Enqueue: Error processing job", e);
-                
-                
-                if (isUIDValidationError(e)) {
-                    Slog.w(TAG, "UID validation failed for job enqueuing, returning RESULT_FAILURE: " + e.getCause().getMessage());
-                    return 0; 
-                }
-                
-                
-                try {
-                    return method.invoke(who, args);
-                } catch (Exception fallbackException) {
-                    Slog.e(TAG, "Enqueue: Fallback also failed", fallbackException);
-                    return 0; 
-                }
+                proxy = BlackBoxCore.getBJobManager().schedule((JobInfo) args[index]);
+            } catch (Exception error) {
+                Slog.e(TAG, "Enqueue: virtual job registration failed", error);
+                return android.app.job.JobScheduler.RESULT_FAILURE;
             }
-        }
-        
-        
-        private Object handleNonJobInfoEnqueue(Object who, Method method, Object[] args) throws Throwable {
-            try {
-                
-                if (args[0] instanceof String) {
-                    String workId = (String) args[0];
-                    Slog.d(TAG, "Enqueue: Handling WorkManager string ID: " + workId);
-                    
-                    
-                    JobInfo minimalJobInfo = createMinimalJobInfo(workId);
-                    if (minimalJobInfo != null) {
-                        args[0] = minimalJobInfo;
-                        return method.invoke(who, args);
-                    }
-                }
-                
-                
-                return method.invoke(who, args);
-            } catch (Exception e) {
-                Slog.w(TAG, "Enqueue: Failed to handle non-JobInfo enqueue", e);
-                return 0; 
-            }
-        }
-        
-        
-        private Object enqueueWithUIDSpoofing(Object who, Method method, Object[] args, JobInfo jobInfo) throws Throwable {
-            try {
-                
-                String targetPackage = jobInfo.getService().getPackageName();
-                Slog.d(TAG, "Enqueue: Attempting UID spoofing for package: " + targetPackage);
-                
-                
-                UIDSpoofingHelper.logUIDInfo("job_enqueue", targetPackage);
-                
-                
-                if (UIDSpoofingHelper.needsUIDSpoofing("job_enqueue", targetPackage)) {
-                    Slog.d(TAG, "Enqueue: UID spoofing needed, attempting to bypass validation");
-                    
-                    
-                    
-                    Slog.w(TAG, "Enqueue: UID spoofing not fully implemented, returning RESULT_FAILURE");
-                    return 0; 
-                } else {
-                    Slog.d(TAG, "Enqueue: No UID spoofing needed, proceeding normally");
-                    return method.invoke(who, args);
-                }
-                
-            } catch (Exception e) {
-                Slog.w(TAG, "Enqueue: UID spoofing failed", e);
-                return 0; 
-            }
-        }
-        
-        
-        private JobInfo createMinimalJobInfo(String workId) {
-            try {
-                
-                
-                Slog.d(TAG, "Enqueue: Creating minimal JobInfo for work ID: " + workId);
-                return null; 
-            } catch (Exception e) {
-                Slog.w(TAG, "Enqueue: Failed to create minimal JobInfo", e);
-                return null;
-            }
-        }
-        
-        
-        private boolean isUIDValidationError(Exception e) {
-            if (e.getCause() instanceof IllegalArgumentException) {
-                String message = e.getCause().getMessage();
-                return message != null && message.contains("cannot schedule job");
-            }
-            
-            if (e.getCause() instanceof android.os.RemoteException) {
-                String message = e.getCause().getMessage();
-                return message != null && message.contains("cannot schedule job");
-            }
-            
-            return false;
+            if (proxy == null) return android.app.job.JobScheduler.RESULT_FAILURE;
+            Object[] forwarded = args.clone();
+            forwarded[index] = proxy;
+            return method.invoke(who, forwarded);
         }
     }
 

@@ -80,14 +80,14 @@ bool parseMemoryMapLine(const char* line, MemoryMap& result) {
 }
 
 size_t readMemoryMaps(MemoryMap* maps, size_t capacity) {
-    const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+    const int fd = static_cast<int>(syscall(SYS_openat, AT_FDCWD, "/proc/self/maps", O_RDONLY | O_CLOEXEC, 0));
     if (fd < 0) return 0;
     char line[512];
     size_t used = 0, count = 0;
     bool overflow = false;
     char chunk[4096];
     while (count < capacity) {
-        const ssize_t bytes = read(fd, chunk, sizeof(chunk));
+        const ssize_t bytes = syscall(SYS_read, fd, chunk, sizeof(chunk));
         if (bytes <= 0) break;
         for (ssize_t i = 0; i < bytes; ++i) {
             const char c = chunk[i];
@@ -107,7 +107,7 @@ size_t readMemoryMaps(MemoryMap* maps, size_t capacity) {
             if (count == capacity) break;
         }
     }
-    close(fd);
+    syscall(SYS_close, fd);
     return count;
 }
 
@@ -279,19 +279,19 @@ void writeMachineFrames(uintptr_t pc, uintptr_t lr, uintptr_t fp, uintptr_t sp,
 void writeMaps() {
     // open/read/write are async-signal-safe. Keep the map with the recorded PC
     // so an address can be resolved even if Android did not create a tombstone.
-    int maps = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+    int maps = static_cast<int>(syscall(SYS_openat, AT_FDCWD, "/proc/self/maps", O_RDONLY | O_CLOEXEC, 0));
     if (maps < 0) return;
     writeText("maps:\n");
     char buffer[4096];
     size_t total = 0;
-    while (total < 256 * 1024) {
-        ssize_t count = read(maps, buffer, sizeof(buffer));
+    while (total < 1024 * 1024) {
+        ssize_t count = syscall(SYS_read, maps, buffer, sizeof(buffer));
         if (count <= 0) break;
         int fd = recordFd.load(std::memory_order_relaxed);
         if (fd < 0 || write(fd, buffer, static_cast<size_t>(count)) < 0) break;
         total += static_cast<size_t>(count);
     }
-    close(maps);
+    syscall(SYS_close, maps);
     writeText("\n--- END NATIVE EVENT ---\n");
 }
 
@@ -322,9 +322,9 @@ void recordEvent(const char* kind, int signal, const siginfo_t* info, uintptr_t 
     writeNumber("lr: ", lr, true);
     writeNumber("fp: ", fp, true);
     writeNumber("sp: ", sp, true);
-    MemoryMap maps[maxMemoryMaps];
-    const size_t mapCount = readMemoryMaps(maps, maxMemoryMaps);
-    writeMachineFrames(pc, lr, fp, sp, maps, mapCount);
+    // Do not dereference potentially corrupt stack memory in a fatal signal handler.
+    if (pc) writeNumber("frame: ", pc, true);
+    if (lr && lr != pc) writeNumber("frame: ", lr, true);
 
     uintptr_t origin[ maxOriginFrames ];
     size_t originCount = 0;
