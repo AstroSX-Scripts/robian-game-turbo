@@ -345,21 +345,19 @@ texture(0, a); texture(1, b)
 seed = np.full((8,16,4), (134,126,255,0), np.uint8)
 seed[::2,::2] = (128,128,0,255)
 texture(2, seed)
-for mode in (1,2,4):
-    for fine in (0,1):
-        for reverse in (0,1):
-            for temporal in (0,1):
-                current = render(motion,32,16,mode=mode,fine=fine,reverse=reverse,temporal=temporal)
-                expected = render(exhaustive_flow,32,16,mode=mode,fine=fine,reverse=reverse,temporal=temporal)
-                assert np.array_equal(current,expected), (mode,fine,reverse,temporal,"pruning changed flow")
+for fine in (0,1):
+    for reverse in (0,1):
+        for temporal in (0,1):
+            current = render(motion,32,16,fine=fine,reverse=reverse,temporal=temporal)
+            expected = render(exhaustive_flow,32,16,fine=fine,reverse=reverse,temporal=temporal)
+            assert np.array_equal(current,expected), (fine,reverse,temporal,"pruning changed flow")
 f[::4,::4,2]=0
 back[1::4,1::4,3]=255
 texture(2,f); texture(3,back);texture(4,np.zeros((1,4,4),np.uint8))
-for mode in (1,2,4):
-    for phase in range(1,16):
-        current=render(resolve,256,128,phase/16,mode=mode)
-        expected=render(exhaustive_resolve,256,128,phase/16,mode=mode)
-        assert np.abs(current.astype(int)-expected.astype(int)).max()<=1,(mode,phase,"pruning changed resolve")
+for phase in range(1,16):
+    current=render(resolve,256,128,phase/16)
+    expected=render(exhaustive_resolve,256,128,phase/16)
+    assert np.abs(current.astype(int)-expected.astype(int)).max()<=1,(phase,"pruning changed resolve")
 print("PASS exhaustive-reference equivalence: flow modes/history/directions and all 15 rotating/occluded resolve phases")
 
 # Two independently moving objects cross gaps that are background in both
@@ -421,199 +419,22 @@ for source in (sources[3], *(header.parent.joinpath("shaders", name).read_text()
     assert source[start:end] == helper
 print("PASS endpoint-gap recovery logic stays in sync across all four shaders")
 
-# End-to-end: the real motion shaders infer vectors from two RGB endpoints.
-# A separately rendered analytical image at each phase is the reference;
-# no reference vectors are supplied to the estimator or the resolver.
-def motion_scene(t, start, end, angle, scale, half_size):
-    yy, xx = np.mgrid[:128, :256].astype(float)
-    x = xx + 0.5 - (start[0] + (end[0] - start[0]) * t)
-    y = yy + 0.5 - (start[1] + (end[1] - start[1]) * t)
-    theta, zoom = angle * t, 1.0 + (scale - 1.0) * t
-    u = (np.cos(theta) * x + np.sin(theta) * y) / zoom
-    v = (-np.sin(theta) * x + np.cos(theta) * y) / zoom
-    mask = (abs(u) < half_size[0]) & (abs(v) < half_size[1])
-    shade = 27 * (np.sin(u / 2.8) + np.cos((v + u) / 3.7))
-    pixels = np.full((128, 256, 4), (11, 16, 22, 255), np.uint8)
-    pixels[mask, :3] = np.rint((240, 125, 63) + shade[mask, None]).clip(0, 255)
-    return pixels, mask
-
-def render_motion_flow(prog, mode, fine_dims):
-    fields = []
-    for reverse in (0, 1):
-        texture(2, np.full((2, 4, 4), (128, 128, 0, 0), np.uint8))
-        texture(2, render(prog, 4, 2, fine=0, reverse=reverse, mode=mode))
-        fields.append(render(prog, *fine_dims, fine=1, reverse=reverse, mode=mode))
-    return fields
-
-def no_endpoint_refinement(source):
-    start, stop = function_span(source, "vec2 refineEndpoint(")
-    return source[:start] + source[start:source.index("{", start) + 1] + "return v;}" + source[stop:]
-
-guard = "if(fine && cost>0.010 && variation>0.025)"
-assert guard in sources[0]
-translation_motion = program(sources[0].replace(guard, "if(false)"))
-translation_resolve = program(no_endpoint_refinement(sources[1]))
-motion_cases = (
-    ("straight", (62, 40), (94, 40), 0.0, 1.0, (17, 15)),
-    ("rotate and grow", (111, 62), (119, 57), 0.44, 1.24, (27, 18)),
-    ("rotate and shrink", (101, 60), (96, 66), -0.49, 0.76, (28, 20)),
-    ("rotation only", (110, 54), (110, 54), -0.30, 1.0, (26, 19)),
-    ("scale only", (117, 61), (117, 61), 0.0, 1.32, (23, 15)),
-)
-for mode, dims in ((1, (16, 8)), (1, (32, 16)), (2, (32, 16))):
-    for label, *scene in motion_cases:
-        a, am = motion_scene(0, *scene)
-        b, bm = motion_scene(1, *scene)
-        texture(0, a); texture(1, b)
-        deltas = []
-        for flow_prog, resolve_prog in ((translation_motion, translation_resolve), (motion, resolve)):
-            forward, backward = render_motion_flow(flow_prog, mode, dims)
-            texture(2, forward); texture(3, backward)
-            texture(4, np.zeros((1, 4, 4), np.uint8))
-            errors = []
-            for i in range(1, 16):
-                expected, mask = motion_scene(i / 16, *scene)
-                motion_area = am | bm | mask
-                actual = render(resolve_prog, 256, 128, i / 16, mode=mode)
-                errors.append(np.abs(actual.astype(int) - expected.astype(int))[motion_area, :3].mean())
-            deltas.append(np.mean(errors))
-        before, after = deltas
-        assert after <= before + 0.2, (mode, dims, label, before, after)
-        if label in ("rotation only", "scale only"):
-            assert after < 0.85 * before, (mode, dims, label, before, after)
-        print(f"PASS inferred motion {mode}/{dims[0]} {label}: RGB error {before:.2f} -> {after:.2f}")
-
+# Vulkan and GLES share the whole motion estimator (block search and spatial
+# propagation) and the whole trajectory resolve. End-to-end image quality on
+# linear and nonlinear motion is covered by framegen_motion_quality_test.py,
+# which runs the complete production pass sequence with half-float fields.
 vk_flow = (header.parent / "shaders/framegen_flow.comp").read_text()
-for signature in ("void considerShape(", "vec4 estimate("):
-    gs, ge = function_span(sources[0], signature)
-    vs, ve = function_span(vk_flow, signature)
-    assert sources[0][gs:ge] == vk_flow[vs:ve]
-print("PASS rotation/scale estimator source parity between Vulkan and GLES")
+marker = "const vec2 taps[9]"
+assert sources[0][sources[0].index(marker):sources[0].index("void main() {")] == \
+    vk_flow[vk_flow.index(marker):vk_flow.index("void main() {")]
+print("PASS motion estimator and propagation source parity between Vulkan and GLES")
+vk_resolve = (header.parent / "shaders/framegen.comp").read_text()
+marker = "// Sample a block field at a continuous position."
+assert sources[1][sources[1].index(marker):sources[1].index("void main(){color=synthesize")] == \
+    vk_resolve[vk_resolve.index(marker):vk_resolve.index("void main() {")]
 for gles, vulkan in ((sources[1], "framegen.comp"), (sources[3], "framegen_compat.comp")):
-    vk_resolve = (header.parent / "shaders" / vulkan).read_text()
+    vk_text = (header.parent / "shaders" / vulkan).read_text()
     gs, ge = function_span(gles, "vec4 edgeFlow(")
-    vs, ve = function_span(vk_resolve, "vec4 edgeFlow(")
-    assert gles[gs:ge] == vk_resolve[vs:ve]
-print("PASS edge-aware resolve source parity between Vulkan and GLES")
-
-# Compare inferred flow against independently rendered intermediate frames.
-# Full-frame PSNR/SSIM and silhouette disagreement are reported together so a
-# large stationary background cannot conceal a missing moving object.
-def image_metrics(actual, expected, background_color):
-    rgb = actual[:, :, :3].astype(np.float64)
-    truth = expected[:, :, :3].astype(np.float64)
-    mse = np.mean((rgb - truth) ** 2)
-
-    # SSIM over non-overlapping 8x8 luma windows.
-    luma = rgb @ np.array([0.2126, 0.7152, 0.0722])
-    reference = truth @ np.array([0.2126, 0.7152, 0.0722])
-    x = luma.reshape(16, 8, 32, 8).transpose(0, 2, 1, 3)
-    y = reference.reshape(16, 8, 32, 8).transpose(0, 2, 1, 3)
-    mx, my = x.mean((2, 3)), y.mean((2, 3))
-    vx, vy = ((x - mx[:, :, None, None]) ** 2).mean((2, 3)), ((y - my[:, :, None, None]) ** 2).mean((2, 3))
-    covariance = ((x - mx[:, :, None, None]) * (y - my[:, :, None, None])).mean((2, 3))
-    c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
-    ssim = np.mean(((2 * mx * my + c1) * (2 * covariance + c2)) /
-                   ((mx ** 2 + my ** 2 + c1) * (vx + vy + c2)))
-
-    foreground = np.max(np.abs(rgb - background_color), axis=2) > 35
-    expected_foreground = np.max(np.abs(truth - background_color), axis=2) > 35
-    boundary_error = np.count_nonzero(foreground ^ expected_foreground)
-    return mse, ssim, boundary_error
-
-def boxes(positions, colors, background_color=(8, 12, 18)):
-    pixels = np.empty((128, 256, 4), np.uint8)
-    pixels[:, :, :3] = background_color
-    pixels[:, :, 3] = 255
-    for (x, y), color in zip(positions, colors):
-        left, top = int(round(x)), int(round(y))
-        pixels[top:top + 28, left:left + 28, :3] = color
-    return pixels
-
-old_zero = "if(zero<0.004){"
-legacy_motion = program(sources[0].replace(old_zero,
-    "if(zero<0.004) return vec4(vec2(128.0/255.0),1.0,zero); if(false){", 1))
-colors = ((240, 58, 35), (35, 215, 95))
-paths = (
-    ("straight", ((45, 35), (155, 77)), ((57, 35), (143, 77))),
-    ("independent", ((45, 35), (155, 77)), ((57, 43), (143, 69))),
-    ("crossing", ((85, 43), (125, 43)), ((97, 43), (113, 43))),
-    ("reverse", ((57, 43), (143, 69)), ((45, 35), (155, 77))),
-    ("accelerate", ((45, 35), (155, 77)), ((63, 47), (149, 73))),
-    ("decelerate", ((63, 47), (149, 73)), ((69, 51), (147, 71))),
-)
-trajectory_rng = np.random.default_rng(47)
-random_paths = []
-positions = np.array(((45, 35), (155, 77)), dtype=int)
-for pair in range(8):
-    velocity = trajectory_rng.integers(-12, 13, size=(2, 2))
-    following = positions + velocity
-    random_paths.append((f"random-{pair}", tuple(map(tuple, positions)),
-                         tuple(map(tuple, following))))
-    positions = following
-for label, start, end in (*paths, *random_paths):
-    texture(0, boxes(start, colors))
-    texture(1, boxes(end, colors))
-    measurements = []
-    for estimator, dimensions in ((legacy_motion, (32, 16)), (motion, (32, 16))):
-        forward, backward = render_motion_flow(estimator, 1, dimensions)
-        texture(2, forward)
-        texture(3, backward)
-        texture(4, np.zeros((1, 4, 4), np.uint8))
-        frames = []
-        for phase in (0.25, 0.5, 0.75):
-            positions = tuple((ax + (bx - ax) * phase, ay + (by - ay) * phase)
-                              for (ax, ay), (bx, by) in zip(start, end))
-            actual = render(resolve, 256, 128, phase, mode=1)
-            frames.append(image_metrics(actual, boxes(positions, colors), np.array((8, 12, 18))))
-        measurements.append(np.mean(frames, axis=0))
-    old, new = measurements
-    old_psnr = 10 * np.log10(255 ** 2 / max(old[0], 1e-12))
-    new_psnr = 10 * np.log10(255 ** 2 / max(new[0], 1e-12))
-    print(f"QUALITY {label}: PSNR {old_psnr:.2f}->{new_psnr:.2f} dB, "
-          f"SSIM {old[1]:.4f}->{new[1]:.4f}, boundary {old[2]:.1f}->{new[2]:.1f} pixels")
-    assert new_psnr >= old_psnr - 0.1, (label, old, new)
-
-for label, *scene in motion_cases:
-    old, _ = motion_scene(0, *scene)
-    new, _ = motion_scene(1, *scene)
-    texture(0, old)
-    texture(1, new)
-    forward, backward = render_motion_flow(motion, 1, (32, 16))
-    texture(2, forward)
-    texture(3, backward)
-    texture(4, np.zeros((1, 4, 4), np.uint8))
-    scores = []
-    for phase in (0.25, 0.5, 0.75):
-        expected, _ = motion_scene(phase, *scene)
-        actual = render(resolve, 256, 128, phase, mode=1)
-        scores.append(image_metrics(actual, expected, np.array((11, 16, 22))))
-    mse, ssim, boundary = np.mean(scores, axis=0)
-    print(f"QUALITY {label}: PSNR {10 * np.log10(255 ** 2 / max(mse, 1e-12)):.2f} dB, "
-          f"SSIM {ssim:.4f}, boundary {boundary:.1f} pixels")
-
-camera_rng = np.random.default_rng(9)
-camera_background = camera_rng.integers(25, 180, size=(128, 256, 3), dtype=np.uint8)
-def camera_and_hud(t):
-    pixels = np.empty((128, 256, 4), np.uint8)
-    shift = int(round(t * 12))
-    pixels[:, :, :3] = np.roll(camera_background, shift, axis=1)
-    pixels[:, :, 3] = 255
-    pixels[8:28, 12:70, :3] = (220, 40, 220)
-    return pixels
-
-texture(0, camera_and_hud(0))
-texture(1, camera_and_hud(1))
-forward, backward = render_motion_flow(motion, 1, (32, 16))
-texture(2, forward)
-texture(3, backward)
-texture(4, np.zeros((1, 4, 4), np.uint8))
-for phase in (0.25, 0.5, 0.75):
-    expected = camera_and_hud(phase)
-    actual = render(resolve, 256, 128, phase, mode=1)
-    mse = np.mean((actual[:, :, :3].astype(float) - expected[:, :, :3].astype(float)) ** 2)
-    hud_error = np.mean(np.abs(actual[10:26, 14:68, :3].astype(float) -
-                               expected[10:26, 14:68, :3].astype(float)))
-    print(f"QUALITY camera/HUD phase={phase:.2f}: PSNR "
-          f"{10 * np.log10(255 ** 2 / max(mse, 1e-12)):.2f} dB, HUD error {hud_error:.2f}")
-    assert hud_error < 1.0
+    vs, ve = function_span(vk_text, "vec4 edgeFlow(")
+    assert gles[gs:ge] == vk_text[vs:ve]
+print("PASS trajectory resolve and edge-aware lookup source parity between Vulkan and GLES")

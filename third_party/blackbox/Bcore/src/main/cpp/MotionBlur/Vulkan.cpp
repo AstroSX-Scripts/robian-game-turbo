@@ -8,6 +8,7 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <algorithm>
+#include <iterator>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -22,6 +23,8 @@
 namespace virtual_blur {
 namespace {
 constexpr uint32_t maxPhases = 16;
+// Odd, so the last spatial propagation pass writes the published flow fields.
+constexpr unsigned frameGenPropagationPasses = 3;
 constexpr uint32_t frameGenShader[] =
 #include <framegen.spv.inc>
 ;
@@ -112,10 +115,11 @@ struct Chain {
     bool frameGenPrepared = false, frameGenFailed = false;
     VkPipeline interpolate = VK_NULL_HANDLE, estimateFlow = VK_NULL_HANDLE, globalFlow = VK_NULL_HANDLE;
     VkPipeline isolatedFlow = VK_NULL_HANDLE, recoveryFlow = VK_NULL_HANDLE;
-    Image fgForward, fgBackward, fgCoarseForward, fgCoarseBackward, fgGlobalForward, fgGlobalBackward, fgGlobalScratch, fgFrames[2];
+    Image fgForward, fgBackward, fgForwardRaw, fgBackwardRaw, fgCoarseForward, fgCoarseBackward, fgGlobalForward, fgGlobalBackward, fgGlobalScratch, fgFrames[2];
     VkExtent2D fgExtent{};
     VkDescriptorPool fgPool = VK_NULL_HANDLE;
-    VkDescriptorSet fgSets[8]{};
+    // 0-1 coarse, 2-3 fine, 4-5 resolve, 6-7 global, 8-9 propagate raw->final, 10-11 final->raw.
+    VkDescriptorSet fgSets[12]{};
     bool fgFlowInitialized = false;
     VkCommandBuffer phases[2][frameGenPhaseCacheSize]{};
     uint32_t preparedCounts[2]{};
@@ -162,7 +166,7 @@ struct Chain {
         if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
         if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
         if(sampler)a.DestroySampler(d,sampler,nullptr);
-        for(auto i:{frames[0],frames[1],raw,flow,output,guide,fgForward,fgBackward,fgCoarseForward,fgCoarseBackward,fgGlobalForward,fgGlobalBackward,fgGlobalScratch,fgFrames[0],fgFrames[1]}){
+        for(auto i:{frames[0],frames[1],raw,flow,output,guide,fgForward,fgBackward,fgForwardRaw,fgBackwardRaw,fgCoarseForward,fgCoarseBackward,fgGlobalForward,fgGlobalBackward,fgGlobalScratch,fgFrames[0],fgFrames[1]}){
             if(i.view)a.DestroyImageView(d,i.view,nullptr);
             if(i.handle)a.DestroyImage(d,i.handle,nullptr);
             if(i.memory)a.FreeMemory(d,i.memory,nullptr);
@@ -421,7 +425,7 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
     // shader reads the motion branch at runtime.
     if (s.frameGenPrepared) {
         if (!s.fgFlowInitialized) {
-            for (auto image : {s.fgForward,s.fgBackward,s.fgCoarseForward,s.fgCoarseBackward,s.fgGlobalForward,s.fgGlobalBackward,s.fgGlobalScratch,s.fgFrames[0],s.fgFrames[1]})
+            for (auto image : {s.fgForward,s.fgBackward,s.fgForwardRaw,s.fgBackwardRaw,s.fgCoarseForward,s.fgCoarseBackward,s.fgGlobalForward,s.fgGlobalBackward,s.fgGlobalScratch,s.fgFrames[0],s.fgFrames[1]})
                 barrier(s,cmd,image.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
                         VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
         }
@@ -435,8 +439,8 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
         for (unsigned stage=0;stage<3u;++stage) {
             const bool fine=stage==1,global=stage==2;
             a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,global?s.globalFlow:s.estimateFlow);
-            const Image forward=global?(s.write?s.fgGlobalBackward:s.fgGlobalForward):(fine?s.fgForward:s.fgCoarseForward);
-            const Image backward=global?s.fgGlobalScratch:(fine?s.fgBackward:s.fgCoarseBackward);
+            const Image forward=global?(s.write?s.fgGlobalBackward:s.fgGlobalForward):(fine?s.fgForwardRaw:s.fgCoarseForward);
+            const Image backward=global?s.fgGlobalScratch:(fine?s.fgBackwardRaw:s.fgCoarseBackward);
             for (auto field:{forward,backward})
                 barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
             const float params[]={float(s.fgExtent.width),float(s.fgExtent.height),float(stage),0.f,s.temporalValid?1.f:0.f,1.f};
@@ -459,6 +463,23 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
             }
             for(auto field:{forward,backward})
                 barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+            if(fine){
+                // Spatial propagation (phase 3). Independent block matches
+                // cannot resolve textureless or edge-aligned blocks, nor
+                // represent rotation/scale. Odd pass count ends in fgForward.
+                a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.estimateFlow);
+                for(unsigned pass=0;pass<frameGenPropagationPasses;++pass){
+                    const bool toFinal=pass%2==0;
+                    for(auto field:{toFinal?s.fgForward:s.fgForwardRaw,toFinal?s.fgBackward:s.fgBackwardRaw})
+                        barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+                    const float propagate[]={float(s.fgExtent.width),float(s.fgExtent.height),3.f,0.f,0.f,1.f};
+                    a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.fgSets[s.write+(toFinal?8:10)],0,nullptr);
+                    a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(propagate),propagate);
+                    a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
+                    for(auto field:{toFinal?s.fgForward:s.fgForwardRaw,toFinal?s.fgBackward:s.fgBackwardRaw})
+                        barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+                }
+            }
         }
     }
     if(estimateMotion && slot.diagnosticBuffer && detailedMotionDiagnostics()){
@@ -571,26 +592,32 @@ bool prepareFrameGeneration(Chain& s) {
     const uint32_t cw=(s.fgExtent.width+31)/32,ch=(s.fgExtent.height+31)/32;
     if(!allocate(s,s.fgForward,w,h,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
        !allocate(s,s.fgBackward,w,h,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
+       !allocate(s,s.fgForwardRaw,w,h,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
+       !allocate(s,s.fgBackwardRaw,w,h,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
        !allocate(s,s.fgCoarseForward,cw,ch,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
        !allocate(s,s.fgCoarseBackward,cw,ch,usage,VK_FORMAT_R16G16B16A16_SFLOAT)||
        !allocate(s,s.fgGlobalForward,4,1,usage|VK_IMAGE_USAGE_TRANSFER_SRC_BIT)||!allocate(s,s.fgGlobalBackward,4,1,usage|VK_IMAGE_USAGE_TRANSFER_SRC_BIT)||!allocate(s,s.fgGlobalScratch,4,1,usage))return false;
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,40},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,24}};
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,60},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,36}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets=8;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
+    pool.maxSets=12;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
     if(api.CreateDescriptorPool(s.device->handle,&pool,nullptr,&s.fgPool)!=VK_SUCCESS)return false;
-    VkDescriptorSetLayout layouts[]={s.descriptors,s.descriptors,s.descriptors,s.descriptors,s.descriptors,s.descriptors,s.descriptors,s.descriptors};
+    VkDescriptorSetLayout layouts[12];
+    std::fill(std::begin(layouts),std::end(layouts),s.descriptors);
     VkDescriptorSetAllocateInfo sets{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    sets.descriptorPool=s.fgPool;sets.descriptorSetCount=8;sets.pSetLayouts=layouts;
+    sets.descriptorPool=s.fgPool;sets.descriptorSetCount=12;sets.pSetLayouts=layouts;
     if(api.AllocateDescriptorSets(s.device->handle,&sets,s.fgSets)!=VK_SUCCESS)return false;
-    for(unsigned n=0;n<8;++n) {
+    for(unsigned n=0;n<12;++n) {
         const unsigned current=n%2;
-        const bool coarse=n<2,resolve=n>=4&&n<6,global=n>=6;
+        const bool coarse=n<2,fine=n>=2&&n<4,resolve=n>=4&&n<6,global=n>=6&&n<8;
+        const bool toFinal=n>=8&&n<10,toRaw=n>=10;
         const Image currentGlobal=current?s.fgGlobalBackward:s.fgGlobalForward;
         const Image previousGlobal=current?s.fgGlobalForward:s.fgGlobalBackward;
-        const Image writeF=global?currentGlobal:(coarse?s.fgCoarseForward:s.fgForward);
-        const Image writeB=global?s.fgGlobalScratch:(coarse?s.fgCoarseBackward:s.fgBackward);
-        const Image readF=coarse||resolve?s.fgForward:s.fgCoarseForward;
-        const Image readB=coarse||resolve?s.fgBackward:s.fgCoarseBackward;
+        // The fine search writes raw fields; propagation ping-pongs them
+        // and its last pass publishes fgForward/fgBackward.
+        const Image writeF=global?currentGlobal:coarse?s.fgCoarseForward:(fine||toRaw)?s.fgForwardRaw:s.fgForward;
+        const Image writeB=global?s.fgGlobalScratch:coarse?s.fgCoarseBackward:(fine||toRaw)?s.fgBackwardRaw:s.fgBackward;
+        const Image readF=(coarse||resolve||toRaw)?s.fgForward:toFinal?s.fgForwardRaw:s.fgCoarseForward;
+        const Image readB=(coarse||resolve||toRaw)?s.fgBackward:toFinal?s.fgBackwardRaw:s.fgCoarseBackward;
         const Image currentImage=s.fgFrames[current];
         const Image previousImage=s.fgFrames[1-current];
         Image images[]={previousImage,currentImage,writeF,readF,s.output,readB,writeB,global?previousGlobal:currentGlobal};

@@ -75,61 +75,6 @@ void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius
     float rank=error+penalty;
     if(rank<score) { best=candidate;cost=error;score=rank; }
 }
-// Try a local similarity transform without changing the encoded flow format.
-void considerShape(sampler2D target,vec2 p,vec2 shift,vec2 transform,vec2 invExtent,
-                   float radius,vec3 refs[9],float centerError,inout vec2 best,inout vec2 shape,
-                   inout float cost,inout float score) {
-    shift=clamp(shift,vec2(-128),vec2(128));
-    vec2 center=p+shift*invExtent;
-    if(!inside(center))return;
-    float penalty=0.00008*length(shift)+0.006+0.008*length(transform-vec2(1,0));
-    float sum=centerError>=0.0?centerError:difference(refs[0],textureLod(target,center,0.0).rgb);
-    if(sum/9.0+penalty>=score)return;
-    for(int i=1;i<9;++i){
-        vec2 o=taps[i]*radius;
-        o=vec2(transform.x*o.x-transform.y*o.y,transform.y*o.x+transform.x*o.y);
-        vec2 at=center+o*invExtent;
-        if(!inside(at))return;
-        sum+=difference(refs[i],textureLod(target,at,0.0).rgb);
-        if(sum/9.0+penalty>=score)return;
-    }
-    float error=sum/9.0;
-    best=shift;shape=transform;cost=error;score=error+penalty;
-}
-// Identical interior samples cannot establish that a compact flat region is
-// stationary. Match its four visible boundaries before accepting zero flow.
-bool regionBounds(sampler2D image,vec2 p,vec2 invExtent,vec3 center,out vec4 bounds){
-    bounds=vec4(0);
-    for(int side=0;side<4;++side){
-        vec2 direction=side==0?vec2(-1,0):side==1?vec2(1,0):side==2?vec2(0,-1):vec2(0,1);
-        bool found=false;
-        for(int distance=1;distance<=48;++distance){
-            vec2 at=p+direction*float(distance)*invExtent;
-            if(!inside(at))return false;
-            if(difference(center,textureLod(image,at,0.0).rgb)>0.06){
-                bounds[side]=float(distance);found=true;break;
-            }
-        }
-        if(!found)return false;
-    }
-    return true;
-}
-bool flatRegionMotion(sampler2D source,sampler2D target,vec2 p,vec2 invExtent,
-                      vec3 center,out vec2 displacement){
-    vec3 corner0=textureLod(source,vec2(0.01),0.0).rgb;
-    if(difference(center,corner0)<0.02 &&
-       difference(center,textureLod(source,vec2(0.99,0.01),0.0).rgb)<0.02 &&
-       difference(center,textureLod(source,vec2(0.01,0.99),0.0).rgb)<0.02 &&
-       difference(center,textureLod(source,vec2(0.99),0.0).rgb)<0.02)return false;
-    vec4 a,b;
-    if(!regionBounds(source,p,invExtent,center,a)||
-       !regionBounds(target,p,invExtent,center,b))return false;
-    vec2 fromLeft=vec2(a.x-b.x,a.z-b.z);
-    vec2 fromRight=vec2(b.y-a.y,b.w-a.w);
-    if(any(greaterThan(abs(fromLeft-fromRight),vec2(2.0))))return false;
-    displacement=(fromLeft+fromRight)*0.5;
-    return length(displacement)>=2.0;
-}
 vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,bool temporal,float transportSign) {
     vec2 invExtent=1.0/extent;
     float radius=fine?3.0:8.0;
@@ -137,13 +82,13 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     for(int i=0;i<9;++i)
         refs[i]=textureLod(source,clamp(p+taps[i]*radius*invExtent,0.5*invExtent,1.0-0.5*invExtent),0.0).rgb;
     vec2 best=vec2(0);
+    float variation=0.0;
+    for(int i=1;i<9;++i) variation=max(variation,difference(refs[0],refs[i]));
+    // A textureless patch matches every displacement inside its region, so
+    // it carries no motion evidence. Report it as unknown, not stationary.
+    float structure=smoothstep(0.01,0.06,variation);
     float zero=patchCost(target,p,best,invExtent,radius,refs),cost=zero,score=zero;
-    if(zero<0.004){
-        vec2 displacement;
-        if(fine&&flatRegionMotion(source,target,p,invExtent,refs[0],displacement))
-            return vec4((displacement*2.0+128.0)/255.0,0.95,zero);
-        return vec4(vec2(128.0/255.0),1.0,zero);
-    }
+    if(zero<0.004)return vec4(vec2(128.0/255.0),structure,zero);
     if(fine || temporal) {
         // Select a coarse parent using the actual fine patch cost instead of
         // blindly interpolating across motion boundaries.
@@ -188,55 +133,121 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
         center=best;
         for(int i=1;i<9;++i) consider(target,p,center+taps[i]*0.5,invExtent,radius,refs,best,cost,score);
     }
-    float variation=0.0;
-    for(int i=1;i<9;++i) variation=max(variation,difference(refs[0],refs[i]));
-    // Only revisit textured blocks whose translation remains ambiguous.
-    if(fine && cost>0.010 && variation>0.025){
-        float sr=6.0;
-        for(int i=0;i<9;++i)refs[i]=textureLod(source,clamp(p+taps[i]*sr*invExtent,0.5*invExtent,1.0-0.5*invExtent),0.0).rgb;
-        vec2 oldBest=best,shape=vec2(1,0);
-        float scoreOld=score,costOld=cost;
-        // Score the center once per displacement, not once per transform.
-        // Keep small-motion seeds even when a greedy match wandered.
-        for(int k=0;k<10;++k){
-            vec2 shift=k==0?oldBest:taps[k-1]*2.5;
-            vec2 center=p+clamp(shift,vec2(-128),vec2(128))*invExtent;
-            if(!inside(center))continue;
-            float centerError=difference(refs[0],textureLod(target,center,0.0).rgb);
-            if(centerError/9.0+0.006>=score)continue;
-            for(int i=0;i<5;++i){
-                float angle=float(i-2)*0.32;
-                vec2 rot=vec2(cos(angle),sin(angle));
-                for(int j=0;j<3;++j){
-                    if(i==2&&j==1)continue;
-                    float scale=j==0?0.74:(j==1?1.0:1.35);
-                    considerShape(target,p,shift,rot*scale,invExtent,sr,refs,centerError,
-                                  best,shape,cost,score);
-                }
-            }
-        }
-        if(shape!=vec2(1,0)){
-            for(int i=0;i<3;++i){
-                vec2 center=best,tr=shape;
-                for(int j=1;j<9;++j)
-                    considerShape(target,p,center+taps[j]*exp2(float(1-i)),tr,invExtent,sr,
-                                  refs,-1.0,best,shape,cost,score);
-            }
-        }
-        float onSamePatch=patchCost(target,p,oldBest,invExtent,sr,refs);
-        if(shape!=vec2(1,0)&&cost+0.008>=onSamePatch){best=oldBest;cost=costOld;score=scoreOld;}
-    }
     float improvement=max(0.0,zero-cost)/max(zero,0.008);
     float confidence=(1.0-smoothstep(0.035,0.15,cost))*
-        smoothstep(0.04,0.45,improvement)*mix(0.35,1.0,smoothstep(0.008,0.065,variation));
+        smoothstep(0.04,0.45,improvement)*structure;
     // Vectors remain in half-resolution motion-image pixels on both grids.
     return vec4((best*2.0+128.0)/255.0,confidence,clamp(cost,0.0,1.0));
+}
+// Spatial candidate propagation (true-motion search). An independent block
+// search cannot resolve textureless or edge-aligned blocks: every shift
+// along the ambiguous direction has the same patch cost. Test the vectors
+// of neighbouring blocks and a robust local affine prediction (exact for
+// rotation, scaling and shear) against this block's own patch, and break
+// near-ties toward the motion of the surrounding surface.
+vec4 propagate(sampler2D field,sampler2D source,sampler2D target,ivec2 cell,vec2 extent){
+    ivec2 size=textureSize(field,0);
+    cell=clamp(cell,ivec2(0),size-1);
+    vec2 p=(vec2(cell)+0.5)/vec2(size);
+    vec2 invExtent=1.0/extent;
+    const float radius=3.0;
+    vec3 refs[9];
+    for(int i=0;i<9;++i)
+        refs[i]=textureLod(source,clamp(p+taps[i]*radius*invExtent,0.5*invExtent,1.0-0.5*invExtent),0.0).rgb;
+    float variation=0.0;
+    for(int i=1;i<9;++i) variation=max(variation,difference(refs[0],refs[i]));
+    float structure=smoothstep(0.01,0.06,variation);
+    vec4 own=texelFetch(field,cell,0);
+    vec2 vs[25];float ws[25];
+    float total=0.0;
+    vec3 ax=vec3(decode(own).x,0,0),ay=vec3(decode(own).y,0,0);
+    for(int y=-2;y<=2;++y)for(int x=-2;x<=2;++x){
+        int k=(y+2)*5+x+2;
+        ivec2 at=clamp(cell+ivec2(x,y),ivec2(0),size-1);
+        vec4 s=texelFetch(field,at,0);
+        float shade=difference(refs[0],textureLod(source,(vec2(at)+0.5)/vec2(size),0.0).rgb)/0.08;
+        vs[k]=decode(s);
+        ws[k]=exp(-0.2*float(x*x+y*y))*s.z*(1.0-smoothstep(0.045,0.17,s.w))/(1.0+shade*shade);
+        total+=ws[k];
+    }
+    // Robust local affine fit v(x)=v0+A*x over the same-surface neighbours.
+    vec2 fitted=decode(own);
+    if(total>1e-3){
+        for(int pass=0;pass<3;++pass){
+            mat3 m=mat3(0);vec3 rx=vec3(0),ry=vec3(0);float support=0.0;
+            for(int k=0;k<25;++k){
+                vec3 basis=vec3(1.0,float(k%5-2),float(k/5-2));
+                float w=ws[k];
+                if(pass>0){
+                    vec2 predicted=vec2(dot(ax,basis),dot(ay,basis));
+                    float r=length(vs[k]-predicted)/(1.0+0.08*length(predicted));
+                    w/=1.0+r*r*r*r;
+                }
+                m+=w*outerProduct(basis,basis);rx+=w*vs[k].x*basis;ry+=w*vs[k].y*basis;support+=w;
+            }
+            if(support<1e-4)break;
+            m[1][1]+=0.15*support;m[2][2]+=0.15*support;
+            mat3 inv=inverse(m);ax=inv*rx;ay=inv*ry;
+        }
+        fitted=vec2(ax.x,ay.x);
+    }
+    vec2 best=decode(own);float bestCost=1e3,bestScore=1e3;
+    for(int k=-2;k<25;++k){
+        if(k>=0&&(abs(k%5-2)>1||abs(k/5-2)>1)&&k!=2&&k!=10&&k!=14&&k!=22)continue;
+        vec2 c=k==-2?decode(own):(k==-1?fitted:vs[k]);
+        c=clamp(c,vec2(-128),vec2(128));
+        if(!inside(p+c*invExtent))continue;
+        float bias=0.0;
+        for(int j=0;j<25;++j)bias+=ws[j]*min(length(c-vs[j]),4.0);
+        bias/=max(total,1e-3);
+        float cost=patchCost(target,p,c,invExtent,radius,refs);
+        float score=cost+0.004*bias;
+        if(score<bestScore){bestScore=score;bestCost=cost;best=c;}
+    }
+    // Subpixel polish of the winner on the block's own patch.
+    vec2 center=best;
+    for(int i=1;i<9;++i){
+        vec2 c=center+taps[i]*0.5;
+        float bias=0.0;
+        for(int j=0;j<25;++j)bias+=ws[j]*min(length(c-vs[j]),4.0);
+        bias/=max(total,1e-3);
+        float cost=patchCost(target,p,c,invExtent,radius,refs);
+        if(cost+0.004*bias<bestScore){bestScore=cost+0.004*bias;bestCost=cost;best=c;}
+    }
+    // Parabolic sub-pixel fit of the patch cost. Half-pixel quantisation
+    // misaligns both endpoint samples and doubles every sharp edge.
+    {
+        float c0=patchCost(target,p,best,invExtent,radius,refs);
+        float xm=patchCost(target,p,best-vec2(0.5,0),invExtent,radius,refs);
+        float xp=patchCost(target,p,best+vec2(0.5,0),invExtent,radius,refs);
+        float ym=patchCost(target,p,best-vec2(0,0.5),invExtent,radius,refs);
+        float yp=patchCost(target,p,best+vec2(0,0.5),invExtent,radius,refs);
+        float cx=xm-2.0*c0+xp,cy=ym-2.0*c0+yp;
+        vec2 offset=vec2(cx>1e-5?0.25*(xm-xp)/cx:0.0,cy>1e-5?0.25*(ym-yp)/cy:0.0);
+        best+=clamp(offset,vec2(-0.25),vec2(0.25));
+    }
+    float consensus=0.0,coverage=0.0;
+    for(int j=0;j<25;++j){
+        float d=length(best-vs[j]);
+        consensus+=ws[j]*exp(-0.5*d*d);
+        coverage+=exp(-0.2*float((j%5-2)*(j%5-2)+(j/5-2)*(j/5-2)));
+    }
+    consensus=clamp(consensus/coverage*2.0,0.0,1.0);
+    float matched=1.0-smoothstep(0.035,0.15,bestCost);
+    float confidence=matched*max(structure,0.9*consensus);
+    return vec4((best*2.0+128.0)/255.0,confidence,clamp(bestCost,0.0,1.0));
 }
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     ivec2 size=imageSize(forwardOut);
     if(any(greaterThanEqual(p,size))) return;
     vec2 uv=(vec2(p)+0.5)/vec2(size);
+    // Phase 3: spatial propagation over the fine block fields.
+    if(params.phase>2.5){
+        imageStore(forwardOut,p,propagate(forwardSeed,previousFrame,currentFrame,p,params.extent));
+        imageStore(backwardOut,p,propagate(backwardSeed,currentFrame,previousFrame,p,params.extent));
+        return;
+    }
     if(params.phase>1.5){
         // The optional isolated-motion pipeline owns texel 1. Reset it
         // every pair, including when the optional pipeline was rejected.

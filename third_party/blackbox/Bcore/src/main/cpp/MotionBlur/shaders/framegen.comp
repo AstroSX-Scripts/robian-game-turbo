@@ -131,18 +131,73 @@ bool resolveBetweenStationaryEndpoints(vec2 uv,float t,vec2 extent,vec4 nativeCo
     return best>0.55;
 }
 
-// Field samples are anchored to their own frame. Refine a destination
-// hypothesis by sampling that field at its projected endpoint.
-vec2 refineEndpoint(sampler2D flow,vec2 uv,float phase,vec2 extent,vec2 v){
-    vec2 initial=v;
-    for(int i=0;i<3;++i){
-        vec2 p=uv-phase*v/extent;
-        if(!inside(p))return initial;
-        vec4 s=textureLod(flow,p,0.0);
-        if(s.z<0.3)return initial;
-        v=mix(v,decode(s),0.7);
+// Sample a block field at a continuous position. Inside one surface the
+// field varies smoothly (rotation and scaling give a linear field), so it is
+// interpolated; across a motion boundary only cells moving like the
+// reference hypothesis contribute, so two objects are never averaged.
+vec2 fieldAt(sampler2D field,vec2 p,vec2 reference){
+    ivec2 size=textureSize(field,0);
+    vec2 g=p*vec2(size)-0.5;
+    ivec2 base=ivec2(floor(g));
+    vec2 f=g-vec2(base);
+    // Cells of another motion layer get no weight. Where no cell supports
+    // the hypothesis, the layer is absent here: keep the hypothesis instead
+    // of silently replacing it by the other layer's vector.
+    vec2 sum=reference*0.05;float total=0.05;
+    for(int y=0;y<2;++y)for(int x=0;x<2;++x){
+        vec2 v=decode(texelFetch(field,clamp(base+ivec2(x,y),ivec2(0),size-1),0));
+        float d=length(v-reference)/(1.5+0.1*length(reference));
+        float w=(x==0?1.0-f.x:f.x)*(y==0?1.0-f.y:f.y)*exp(-d*d);
+        sum+=w*v;total+=w;
     }
-    return v;
+    return sum/total;
+}
+// Fields are anchored at their source frame: the pixel reaching uv at time
+// t left x0 with x0+t*F(x0)=uv. Solve for the trajectory through uv rather
+// than reusing the vector stored at uv (wrong for rotation and scaling).
+vec2 projectForward(vec2 uv,float t,vec2 extent,vec2 d){
+    for(int i=0;i<2;++i){
+        vec2 a=uv-t*d/extent;
+        if(!inside(a))break;
+        d=fieldAt(forwardFlow,a,d);
+    }
+    return d;
+}
+vec2 projectBackward(vec2 uv,float t,vec2 extent,vec2 d){
+    for(int i=0;i<2;++i){
+        vec2 b=uv+(1.0-t)*d/extent;
+        if(!inside(b))break;
+        d=-fieldAt(backwardFlow,b,-d);
+    }
+    return d;
+}
+// Photometric agreement of the two endpoint samples of one trajectory. The
+// centre must agree; of the eight neighbours only the better half is used,
+// so a pixel on an object's own silhouette (half of its neighbourhood is a
+// different surface) is not rejected, while a repetitive-texture match whose
+// whole neighbourhood disagrees still is.
+float trajectoryError(vec2 a,vec2 b,vec2 px){
+    float centre=difference(sampleOld(a).rgb,sampleNew(b).rgb);
+    if(centre>=0.14)return centre;
+    float e[4];
+    for(int i=0;i<4;++i){
+        vec2 o=(i<2?vec2(i==0?-1.0:1.0,0.0):vec2(0.0,i==2?-1.0:1.0))*px;
+        e[i]=difference(sampleOld(clamp(a+o,0.0,1.0)).rgb,sampleNew(clamp(b+o,0.0,1.0)).rgb);
+    }
+    // Mean of the two smallest neighbour errors.
+    for(int i=0;i<2;++i)for(int j=i+1;j<4;++j)if(e[j]<e[i]){float s=e[i];e[i]=e[j];e[j]=s;}
+    return max(centre,0.5*(e[0]+e[1]));
+}
+// Does the frame-0 pixel at p move with displacement w (and frame 1 at q)?
+float movesOld(vec2 p,vec2 w,vec2 extent){
+    vec2 q=p+w/extent;
+    if(!inside(q))return 0.0;
+    return 1.0-smoothstep(0.03,0.09,difference(sampleOld(p).rgb,sampleNew(q).rgb));
+}
+float movesNew(vec2 q,vec2 w,vec2 extent){
+    vec2 p=q-w/extent;
+    if(!inside(p))return 0.0;
+    return 1.0-smoothstep(0.03,0.09,difference(sampleOld(p).rgb,sampleNew(q).rgb));
 }
 
 float diagnosticFallback=0.0,diagnosticQuality=1.0;
@@ -151,59 +206,80 @@ vec4 synthesize(vec2 uv,float t,vec2 extent) {
     if(isolatedResolve(uv,t,extent,isolated))return isolated;
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
-    vec4 fallback=t<0.5?oldColor:newColor;
     vec4 f=edgeFlow(forwardFlow,previousFrame,uv),b=edgeFlow(backwardFlow,currentFrame,uv);
     if(difference(oldColor.rgb,newColor.rgb)<0.008){
         vec4 recovered;
         if(resolveBetweenStationaryEndpoints(uv,t,extent,newColor,recovered))return recovered;
         if(max(length(decode(f)),length(decode(b)))<1.0)return newColor;
     }
-    // Verify both endpoint hypotheses, then refine weak matches locally.
-    vec2 a1,b1,a2,b2;
-    float q1=evaluate(uv,t,extent,decode(f),a1,b1);
-    float q2=evaluate(uv,t,extent,-decode(b),a2,b2);
-    bool first=q1>=q2;
-    float q=max(q1,q2);
-    if(q<0.42){
-        vec2 a,bpos;
-        vec2 vf=refineEndpoint(forwardFlow,uv,t,extent,decode(f));
-        vec2 vr=-refineEndpoint(backwardFlow,uv,1.0-t,extent,decode(b));
-        float cq=evaluate(uv,t,extent,vf,a,bpos);
-        if(cq>q){q=cq;a1=a;b1=bpos;first=true;}
-        cq=evaluate(uv,t,extent,vr,a,bpos);
-        if(cq>q){q=cq;a1=a;b1=bpos;first=true;}
+    // Two motion layers near this pixel: the best supported vector among
+    // the surrounding forward and backward cells, and the best supported
+    // vector that moves differently from it (the other side of a boundary).
+    ivec2 size=textureSize(forwardFlow,0);
+    ivec2 base=ivec2(floor(uv*vec2(size)-0.5));
+    vec2 c[8];float cw[8];
+    for(int i=0;i<4;++i){
+        ivec2 at=clamp(base+ivec2(i&1,i>>1),ivec2(0),size-1);
+        vec4 sf=texelFetch(forwardFlow,at,0),sb=texelFetch(backwardFlow,at,0);
+        c[i]=decode(sf);cw[i]=sf.z*(1.0-smoothstep(0.045,0.17,sf.w))+0.001;
+        c[i+4]=-decode(sb);cw[i+4]=sb.z*(1.0-smoothstep(0.045,0.17,sb.w))+0.001;
     }
+    int first=0;
+    for(int i=1;i<8;++i)if(cw[i]>cw[first])first=i;
+    // The second layer is the best supported vector that differs from the
+    // first, not the most different one: occlusion zones produce outliers.
+    vec2 layer0=c[first],layer1=layer0;float separation=0.0;
+    for(int i=0;i<8;++i){
+        float s=cw[i]*smoothstep(1.0,2.0,length(c[i]-layer0));
+        if(s>separation){separation=s;layer1=c[i];}
+    }
+    // Below two motion pixels the occlusion band is narrower than the
+    // filtering footprint, and layer membership cannot be decided.
+    bool layered=length(layer1-layer0)>2.0;
+    vec2 px=1.0/extent;
+    vec4 result=t<0.5?oldColor:newColor;
+    float q=0.0,occlusionQ=0.0;vec4 occlusion=result;
+    vec2 tried[5];
+    tried[0]=projectForward(uv,t,extent,layer0);
+    tried[1]=projectBackward(uv,t,extent,layer0);
+    tried[2]=projectForward(uv,t,extent,layer1);
+    tried[3]=projectBackward(uv,t,extent,layer1);
     vec4 camera=texelFetch(globalFlow,ivec2(0),0);
-    if(q<0.42&&camera.z>0.5&&length(decode(camera))>0.5){
-        vec2 a,bpos;float candidate=evaluate(uv,t,extent,decode(camera),a,bpos);
-        if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
-    }
-    // Try nearby hypotheses only when both direct matches are weak.
-    if(q<0.42){
-        vec2 cell=1.0/vec2(textureSize(forwardFlow,0));
-        for(int ring=1;ring<=2;++ring){
-            float radius=ring==1?1.0:3.0;
-            for(int i=0;i<4;++i){
-                vec2 at=clamp(uv+radius*(i<2?vec2(i==0?-cell.x:cell.x,0):vec2(0,i==2?-cell.y:cell.y)),0.0,1.0);
-                vec2 a,bpos;
-                vec2 vf=decode(textureLod(forwardFlow,at,0.0));
-                vec2 vb=-decode(textureLod(backwardFlow,at,0.0));
-                if(length(vf)>0.5){
-                    float candidate=evaluate(uv,t,extent,vf,a,bpos);
-                    if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
-                }
-                if(length(vb)>0.5){
-                    float candidate=evaluate(uv,t,extent,vb,a,bpos);
-                    if(candidate>q){q=candidate;a1=a;b1=bpos;first=true;}
-                }
-            }
-            if(q>=0.42)break;
+    tried[4]=camera.z>0.5?decode(camera):layer0;
+    for(int i=0;i<5;++i){
+        if(i>=2&&i<4&&!layered)continue;
+        vec2 d=tried[i];
+        vec2 a=uv-t*d/extent,bp=uv+(1.0-t)*d/extent;
+        bool inA=inside(a),inB=inside(bp);
+        if(inA&&inB){
+            float score=1.0-smoothstep(0.025,0.14,trajectoryError(a,bp,px));
+            if(score>q){q=score;result=mix(sampleOld(a),sampleNew(bp),t);}
+        }
+        if(i==4||!layered)continue;
+        // Occlusion: this layer is visible at only one endpoint when the
+        // other endpoint's pixel belongs to (moves with) the other layer.
+        vec2 other=i<2?tried[2]:tried[0];
+        float hiddenNew=inB?movesNew(bp,other,extent):1.0;
+        float hiddenOld=inA?movesOld(a,other,extent):1.0;
+        // The visible sample must itself be moving along this trajectory
+        // according to its own field, or a neighbouring surface (e.g. a
+        // static occluder) would be pulled into the revealed area.
+        float tolerance=1.5+0.1*length(d);
+        if(inA){
+            float own=1.0-smoothstep(tolerance,2.5*tolerance,length(decode(textureLod(forwardFlow,a,0.0))-d));
+            float s=hiddenNew*(1.0-movesOld(a,other,extent))*own*0.8;
+            if(s>occlusionQ){occlusionQ=s;occlusion=sampleOld(a);}
+        }
+        if(inB){
+            float own=1.0-smoothstep(tolerance,2.5*tolerance,length(decode(textureLod(backwardFlow,bp,0.0))+d));
+            float s=hiddenOld*(1.0-movesNew(bp,other,extent))*own*0.8;
+            if(s>occlusionQ){occlusionQ=s;occlusion=sampleNew(bp);}
         }
     }
+    if(q<0.5&&occlusionQ>q){q=occlusionQ;result=occlusion;}
     diagnosticQuality=q;
-    if(q<0.18){diagnosticFallback=1.0;return fallback;}
-    vec2 a=first?a1:a2,bpos=first?b1:b2;
-    return mix(textureLod(previousFrame,a,0.0),textureLod(currentFrame,bpos,0.0),t);
+    if(q<0.1){diagnosticFallback=1.0;return t<0.5?oldColor:newColor;}
+    return result;
 }
 
 void main() {

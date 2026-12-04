@@ -300,8 +300,10 @@ void drawGles(EGLDisplay display,EGLSurface surface) {
 namespace {
 std::atomic<int> frameGenLevel{0};
 std::atomic<unsigned> frameGenGeneration{0};
+// Odd, so the last propagation pass writes the published flow textures.
+constexpr int frameGenPropagationPasses=3;
 struct FrameGenState {
-    EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},coarse[2]{},global[2]{},programs[4]{},vao=0,fbo=0;
+    EGLContext context; int width,height,flowWidth,flowHeight; GLuint frames[2]{},flow[2]{},flowRaw[2]{},coarse[2]{},global[2]{},programs[4]{},vao=0,fbo=0;
     GLuint offscreen=0,diagnosticTexture=0,recoveryTexture=0;
     bool compatibilityResolve=false;
     unsigned write=0,version=0; uint64_t last=0; bool history=false,failed=false,announced=false,flowReady=false;
@@ -311,7 +313,7 @@ struct FrameGenState {
 
     // Motion is estimated on a coarse grid; resolved frames retain full surface resolution.
     FrameGenState(EGLContext c,int w,int h):context(c),width(w),height(h),flowWidth((w+7)/8),flowHeight((h+7)/8){}
-    void release(){for(auto& d:diagnostics)d.release();glDeleteTextures(2,frames);glDeleteTextures(2,flow);glDeleteTextures(2,coarse);glDeleteTextures(2,global);if(recoveryTexture)glDeleteTextures(1,&recoveryTexture);if(diagnosticTexture)glDeleteTextures(1,&diagnosticTexture);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
+    void release(){for(auto& d:diagnostics)d.release();glDeleteTextures(2,frames);glDeleteTextures(2,flow);glDeleteTextures(2,flowRaw);glDeleteTextures(2,coarse);glDeleteTextures(2,global);if(recoveryTexture)glDeleteTextures(1,&recoveryTexture);if(diagnosticTexture)glDeleteTextures(1,&diagnosticTexture);if(offscreen)glDeleteTextures(1,&offscreen);for(auto p:programs)if(p)glDeleteProgram(p);if(vao)glDeleteVertexArrays(1,&vao);if(fbo)glDeleteFramebuffers(1,&fbo);}
 };
 std::map<Key,std::unique_ptr<FrameGenState>> frameGenStates;
 std::multimap<EGLContext,std::unique_ptr<FrameGenState>> retiredFrameGen;
@@ -418,9 +420,10 @@ bool initializeFrameGen(FrameGenState& s){
     glUniform1i(glGetUniformLocation(s.programs[1],"forwardFlow"),2);
     glUniform1i(glGetUniformLocation(s.programs[1],"backwardFlow"),3);
     glUniform1i(glGetUniformLocation(s.programs[1],"globalFlow"),4);
-    glGenVertexArrays(1,&s.vao);glGenFramebuffers(1,&s.fbo);glGenTextures(2,s.frames);glGenTextures(2,s.flow);glGenTextures(2,s.coarse);glGenTextures(2,s.global);
+    glGenVertexArrays(1,&s.vao);glGenFramebuffers(1,&s.fbo);glGenTextures(2,s.frames);glGenTextures(2,s.flow);glGenTextures(2,s.flowRaw);glGenTextures(2,s.coarse);glGenTextures(2,s.global);
     for(auto frame:s.frames)if(!allocateFrameGenTexture(frame,s.width,s.height))return false;
     for(auto image:s.flow)if(!allocateFrameGenTexture(image,s.flowWidth,s.flowHeight,GL_RGBA16F))return false;
+    for(auto image:s.flowRaw)if(!allocateFrameGenTexture(image,s.flowWidth,s.flowHeight,GL_RGBA16F))return false;
     for(auto image:s.coarse)if(!allocateFrameGenTexture(image,(s.width+63)/64,(s.height+63)/64,GL_RGBA16F))return false;
     for(auto image:s.global)if(!allocateFrameGenTexture(image,4,1))return false;
     return true;
@@ -505,9 +508,23 @@ void drawFrameGen(FrameGenState& s,float phase,GLuint target=0,bool flipOutput=f
             for(int i=0;i<(stage==2?1:2);++i){
                 glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,stage?s.coarse[i]:s.flow[i]);glBindSampler(2,0);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
-                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,stage==2?s.global[s.write]:(stage?s.flow[i]:s.coarse[i]),0);
+                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,stage==2?s.global[s.write]:(stage?s.flowRaw[i]:s.coarse[i]),0);
                 glUniform1i(glGetUniformLocation(s.programs[0],"fgReverse"),i);
                 glDrawArrays(GL_TRIANGLES,0,3);
+            }
+            if(stage==1){
+                // Spatial propagation: independent block matches cannot
+                // resolve textureless or edge-aligned blocks, nor represent
+                // rotation/scale. Three ping-pong passes end in s.flow.
+                glUniform1i(glGetUniformLocation(s.programs[0],"fgFine"),3);
+                for(int pass=0;pass<frameGenPropagationPasses;++pass){
+                    for(int i=0;i<2;++i){
+                        glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,pass%2?s.flow[i]:s.flowRaw[i]);glBindSampler(2,0);
+                        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,pass%2?s.flowRaw[i]:s.flow[i],0);
+                        glUniform1i(glGetUniformLocation(s.programs[0],"fgReverse"),i);
+                        glDrawArrays(GL_TRIANGLES,0,3);
+                    }
+                }
             }
         }
         if(timers)timers->end();

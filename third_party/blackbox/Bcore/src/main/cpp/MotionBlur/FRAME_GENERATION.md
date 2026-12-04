@@ -264,3 +264,93 @@ the standalone throughput test still failed during generation retirement
 the present change is not verified for production playback. Per-stage GPU
 latency, GPU memory, and random-scene captures of the built app still need
 measurement with a stable on-device session.
+
+## Nonlinear motion: propagation estimator and trajectory resolve
+
+### Why straight motion worked and curved/rotating motion did not
+
+Straight motion of a single object on a flat background was handled by the
+isolated rigid-translation detector, not by the local flow path. With that
+detector disabled, a translating flat square fell from 68.8 dB to 25.5 dB in
+the end-to-end test, the same level as the rotating cases. The local path had
+these defects:
+
+* Textureless blocks returned "zero motion, confidence 1.0", although a flat
+  patch matches every displacement inside its region (aperture problem).
+* Blocks were searched independently; the only tie-breaker was a penalty on
+  vector length, so ambiguous and edge-aligned blocks drifted toward zero.
+  Over half of the blocks of a moving flat object had more than 2 px error.
+* The similarity (rotation/scale) retry stored the translation found under a
+  rotated patch together with the rotated patch's cost as confidence. This
+  wrote confident, unrelated vectors (e.g. (-7.7,-15.6) for true (6.8,2.5)).
+* The resolve read the vector stored at the output pixel instead of the one
+  at the trajectory's source point, chose one 8 px cell per pixel (no
+  representation of a rotating, linearly varying field), required forward and
+  backward fields, both confidences and a full 3x3 patch to agree, and
+  otherwise switched to the nearer real frame. Every pixel revealed or covered
+  by a moving object fails that test, so silhouettes tore and popped.
+
+### Estimator
+
+After the fine search, three ping-pong propagation passes (`fgFine==3` in
+GLES, push-constant phase 3 in Vulkan) re-evaluate each block against its own
+patch using: its vector, the vectors of nearby blocks, and a robust local
+affine prediction (iteratively reweighted least squares over a 5x5 block
+neighbourhood weighted by confidence and colour similarity). The affine model
+is exact for rotation, scaling and shear. A small consensus bias breaks
+near-ties toward the surrounding surface instead of toward zero; the winner
+gets a half-pixel polish and a parabolic sub-pixel fit. Textureless blocks
+now report zero confidence and are filled only by propagation. The rotated-
+patch retry and the flat-region boundary heuristic were removed. The fine
+search writes `flowRaw`/`fgForwardRaw` fields; the last propagation pass writes
+the published fields. Flow encoding and all other passes are unchanged.
+
+### Resolve
+
+For each output pixel the resolve takes the best supported vector of the
+surrounding forward/backward cells and the best supported vector that moves
+differently (two motion layers). Each layer is projected to its trajectory
+through the pixel by fixed-point iteration on the field (x0 + t*F(x0) = uv),
+using only cells of the same layer, so rotating fields are interpolated and
+objects are not averaged. Trajectories are verified photometrically with a
+silhouette-tolerant test (centre plus the better two of four neighbours). If
+none verifies and the layers differ by more than two motion pixels, occlusion
+is resolved one-sidedly: a layer is shown from the endpoint where it is
+visible when the other endpoint's pixel moves with the other layer and the
+visible sample's own field confirms the trajectory. The isolated translation
+path, stationary-gap recovery, camera candidate and nearest-endpoint fallback
+are kept. The compatibility resolve is unchanged.
+
+### Measurements
+
+`src/test/cpp/framegen_motion_quality_test.py` runs the production GLES pass
+sequence (RGBA16F fields, propagation, metadata history) on Mesa and compares
+each generated phase with an independently rendered image. Before -> after,
+motion-region PSNR / mean gross-error pixels per frame (pixels no 1 px
+misalignment can explain):
+
+| scene | before | after |
+|---|---|---|
+| linear flat / textured | 68.8 / 0.0, 51.9 / 0.0 | unchanged |
+| curve (translation only) | 30.6 / 0.0 | unchanged |
+| arrow on curve, turning with heading | 18.8 / 38.8 | 22.4 / 3.9 |
+| textured rect on curve, turning | 21.2 / 63.3 | 26.1 / 3.5 |
+| flat arrow spinning while moving | 20.8 / 19.1 | 23.7 / 0.4 |
+| textured rect spinning while moving | 24.2 / 13.1 | 28.3 / 0.1 |
+| accelerating, spinning arrow | 26.8 / 1.6 | 27.3 / 0.1 |
+| irregular random walk with rotation | 20.0 / 9.2 | 19.5 / 5.1 |
+| two objects, curve + spin | 21.9 / 30.9 | 23.3 / 7.6 |
+| flat square on panning texture | 21.5 / 29.6 | 22.1 / 20.0 |
+
+In-place rotation of a single flat shape is roughly unchanged in PSNR (about
+-1 dB on rotate-flat) with fewer gross errors. On Mesa (CPU, not a GPU proxy
+for absolute time) motion estimation costs about 2.5-3x and the per-generated-
+frame resolve about 1.1-1.6x the previous implementation. Two extra
+flow-sized RGBA16F images are allocated per direction set.
+
+Remaining limits: a flat object moving over a textured background has motion
+evidence only at its trailing edge, so its leading edge still errs; detail
+smaller than one 8 px block (e.g. concave corners of a rotating shape) is
+approximated; two frames cannot reveal a direction change inside one source
+interval. Device GPU time and visual results in real games still need to be
+measured with the existing GPU timers.
