@@ -192,6 +192,8 @@ def obj_layer(cx, cy, ang, scale, shape, textured, color):
     elif shape == "arrow":  # asymmetric: body + head
         m = ((np.abs(v) < 7) & (u > -24) & (u < 6)) | ((u >= 6) & (u < 24) & (np.abs(v) < (24 - u) * 0.9))
     elif shape == "tri": m = (v > -14) & (v < 14 - 0) & (np.abs(u) < (14 - v) * 0.75)
+    elif shape == "disc": m = u * u + v * v < 15 * 15
+    elif shape == "small": m = (np.abs(u) < 11) & (np.abs(v) < 11)
     if textured:
         col = np.stack([color[0] + 35 * np.sin(u / 3.1) + 20 * np.cos(v / 2.3),
                         color[1] + 35 * np.cos((u + v) / 3.7),
@@ -270,6 +272,25 @@ SCENES = {
                                                   dict(path=line(230, 60, -5, 3, spin=-0.2), shape="square", tex=False, color=(235, 120, 50))]),
     "pan-rotating-obj": dict(bg=panbg(4), objects=[dict(path=line(160, 90, 3, 0, spin=0.2), shape="rect", tex=False, color=(240, 240, 240))]),
     "pan-linear-obj":   dict(bg=panbg(4), objects=[dict(path=line(80, 90, 9, 0), shape="square", tex=False, color=(240, 240, 240))]),
+    "many-flat":        dict(bg=flatbg, objects=[
+        dict(path=line(40, 40, 6, 3), shape="square", tex=False, color=(240, 80, 80)),
+        dict(path=line(90, 60, -4, 5), shape="small", tex=False, color=(110, 230, 120)),
+        dict(path=line(150, 40, 3, -2), shape="tri", tex=False, color=(250, 195, 60)),
+        dict(path=line(220, 60, -7, 2), shape="disc", tex=False, color=(255, 110, 180)),
+        dict(path=line(250, 130, -5, -4), shape="small", tex=False, color=(190, 120, 250)),
+        dict(path=line(60, 140, 8, -1), shape="disc", tex=False, color=(70, 140, 250)),
+        dict(path=line(140, 120, 2, 6), shape="tri", tex=False, color=(90, 240, 200)),
+        dict(path=line(200, 150, -3, -5), shape="square", tex=False, color=(250, 130, 50)),
+        dict(path=line(110, 100, 7, 4), shape="small", tex=False, color=(130, 170, 250)),
+    ]),
+    "many-flat-fast":   dict(bg=flatbg, objects=[
+        dict(path=line(-44, 4, 28, 12), shape="square", tex=False, color=(240, 80, 80)),
+        dict(path=line(322, 18, -24, 14), shape="small", tex=False, color=(110, 230, 120)),
+        dict(path=line(96, -18, 18, 16), shape="tri", tex=False, color=(250, 195, 60)),
+        dict(path=line(350, 170, -30, -10), shape="disc", tex=False, color=(255, 110, 180)),
+        dict(path=line(-36, 176, 32, -12), shape="disc", tex=False, color=(70, 140, 250)),
+        dict(path=line(176, 222, -12, -24), shape="square", tex=False, color=(250, 130, 50)),
+    ], frames=5),
     "pan-hud-rotating": dict(bg=hud(panbg(5)), objects=[dict(path=circle(180, 100, 30, 0.2, heading=True), shape="arrow", tex=False, color=(80, 220, 120))]),
 }
 
@@ -293,8 +314,9 @@ def metrics(actual, expected, mask_region, fg_true):
 
 def psnr(m): return 10 * math.log10(255 ** 2 / max(m, 1e-9))
 
-def run(name, frames=8, phases=(0.25, 0.5, 0.75)):
+def run(name, phases=(0.25, 0.5, 0.75)):
     sc = SCENES[name]
+    frames = sc.get("frames", 8)
     pl = Pipeline()
     res = []
     for k in range(frames):
@@ -338,6 +360,8 @@ LIMITS = {
     "pan-rotating-obj":    (21.0, 3.5),
     "pan-linear-obj":      (20.0, 26.0),
     "pan-hud-rotating":    (22.0, 21.0),
+    "many-flat":           (21.0, 55.0),
+    "many-flat-fast":      (17.0, 360.0),
 }
 
 def hud_error():

@@ -109,16 +109,23 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
             }
         }
     }
-    // Evaluate distant hypotheses independently. Greedy hill climbing from
-    // zero cannot cross a high-error interval after a sudden large jump.
+    // The coarse grid searches its whole range exhaustively: its sparse
+    // patch has a piecewise-constant cost on flat-shaded content, so greedy
+    // descent stops on a plateau far from the true shift. On repetitive
+    // texture a distant alias may fit marginally better, so it must beat the
+    // previous frame's motion clearly.
     if(!fine){
-        for(int i=1;i<9;++i){
-            consider(target,p,taps[i]*64.0,invExtent,radius,refs,best,cost,score);
-            consider(target,p,taps[i]*96.0,invExtent,radius,refs,best,cost,score);
-        }
+        vec2 prior=best;float priorScore=score;
+        score-=0.01;
+        for(int y=-15;y<=15;++y)for(int x=-15;x<=15;++x)
+            consider(target,p,vec2(x,y)*4.0,invExtent,radius,refs,best,cost,score);
+        if(best==prior)score=priorScore;
+        vec2 center=best;
+        for(int i=1;i<9;++i)consider(target,p,center+taps[i]*2.0,invExtent,radius,refs,best,cost,score);
+        center=best;
+        for(int i=1;i<9;++i)consider(target,p,center+taps[i],invExtent,radius,refs,best,cost,score);
     }
-    // Coarse grid searches the large motion range; fine grid refines locally.
-    int levels=fine?4:6;
+    int levels=fine?4:0;
     for(int level=0;level<6;++level) {
         if(level>=levels || cost<0.002) break;
         float stepSize=exp2(float((fine?3:5)-level));

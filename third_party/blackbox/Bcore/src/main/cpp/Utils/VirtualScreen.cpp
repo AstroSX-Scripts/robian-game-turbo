@@ -163,6 +163,7 @@ PFNEGLSWAPBUFFERSWITHDAMAGEEXTPROC swapDamageExt = nullptr;
 PFNEGLGETNEXTFRAMEIDANDROIDPROC getNextFrameIdAndroid = nullptr;
 PFNEGLGETFRAMETIMESTAMPSANDROIDPROC getFrameTimestampsAndroid = nullptr;
 PFNEGLGETFRAMETIMESTAMPSUPPORTEDANDROIDPROC getFrameTimestampSupportedAndroid = nullptr;
+PFNEGLPRESENTATIONTIMEANDROIDPROC presentationTimeAndroid = nullptr;
 PFN_vkCreateAndroidSurfaceKHR createVk = nullptr;
 PFN_vkDestroySurfaceKHR destroyVk = nullptr;
 PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR capsVk = nullptr;
@@ -181,6 +182,7 @@ struct Pacer {
     int64_t lastSourceFrame = 0;
     int64_t fgStep = 0;
     uint64_t lastOutput = 0;
+    int64_t lastDeadline = 0;
 
     int inGameOutputFrames(int multiplier, int64_t timestamp) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -208,6 +210,15 @@ struct Pacer {
     }
 
     int64_t outputStep(){std::lock_guard<std::mutex> lock(mutex);return fgStep;}
+    // Continue the previous batch's display timeline when it is still ahead,
+    // otherwise start at now; never queue a catch-up burst.
+    int64_t batchStart(int64_t now, int64_t step, int frames) {
+        std::lock_guard<std::mutex> lock(mutex);
+        const int64_t next = lastDeadline + step;
+        const int64_t start = lastDeadline && next >= now && next <= now + step ? next : now;
+        lastDeadline = start + step * (frames - 1);
+        return start;
+    }
     void wait() {
         int64_t step = interval.load();
         if (!step) return;
@@ -346,14 +357,14 @@ struct Window {
         if (width > 0 && height > 0 && geometry) geometry(native, width, height, 0);
         applyFrameRate(0.f);
     }
-    void applyFrameRate(float measuredSourceHz) {
+    void applyFrameRate(float) {
         if (!setWindowFrameRate) return;
         const int multiplier = virtual_blur::frameGenMultiplier();
         const int64_t targetInterval = interval.load();
-        const float sourceHz = targetInterval > 0 ? float(1e9 / targetInterval) : std::round(measuredSourceHz);
+        const float sourceHz = targetInterval > 0 ? float(1e9 / targetInterval) : 0.f;
         float target = multiplier > 1 ? sourceHz * multiplier : (targetInterval > 0 ? sourceHz : 0.f);
         const float displayMax = virtualFrameGenDisplayCeilingHz();
-        if (target <= 0.f && configuredDisplayRate.load() > 0.f) target = displayMax;
+        if (target <= 0.f && (configuredDisplayRate.load() > 0.f || multiplier > 1)) target = displayMax;
         if (displayMax > 0.f) target = std::min(target, displayMax);
         const int64_t now = nowNs();
         std::lock_guard<std::mutex> lock(frameRateMutex);
@@ -732,21 +743,27 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         preparedNs = nowNs() - began;
     }
 
-    auto present = [&](bool fullDamage,bool synthetic=false) {
-        if (pacer && multiplier > 1) pacer->waitOutputLimit();
-        return swapWithDisplayMetric(window, d, s, [&] { return call(fullDamage || scaledWindow); },synthetic);
-    };
     uint64_t generatedSubmitted = 0;
     const int64_t firstBegan = nowNs();
     const int64_t outputStep=generated&&pacer?pacer->outputStep():0;
+    // With vsync on, the compositor holds each queued buffer until its
+    // presentation time, so the game thread does not sleep between the
+    // generated and real presents and keeps its own frame rate.
+    const bool timed = outputStep > 0 && presentationTimeAndroid && !bypassVsync.load();
+    const int64_t firstDeadline = timed ? pacer->batchStart(firstBegan, outputStep, outputFrames) : 0;
+    auto present = [&](bool fullDamage,bool synthetic,int ordinal) {
+        if (timed) presentationTimeAndroid(d, s, firstDeadline + outputStep * ordinal);
+        else if (pacer && multiplier > 1) pacer->waitOutputLimit();
+        return swapWithDisplayMetric(window, d, s, [&] { return call(fullDamage || scaledWindow); },synthetic);
+    };
     auto paceOutput=[&](int ordinal){
-        if(!outputStep)return;
+        if(!outputStep||timed)return;
         const int64_t target=firstBegan+outputStep*ordinal;
         if(target<=nowNs())return;
         timespec deadline{time_t(target/1000000000LL),long(target%1000000000LL)};
         while(clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&deadline,nullptr)==EINTR){}
     };
-    EGLBoolean result = present(blur || generated,generated);
+    EGLBoolean result = present(blur || generated,generated,0);
     const int64_t firstSwapNs = nowNs() - firstBegan;
     int64_t extraDrawsNs = 0, extraSwapsNs = 0;
     if (generated) {
@@ -762,7 +779,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
             extraDrawsNs += nowNs() - drawBegan;
             paceOutput(phase);
             const int64_t swapBegan = nowNs();
-            result = present(true,true);
+            result = present(true,true,phase);
             extraSwapsNs += nowNs() - swapBegan;
         }
 
@@ -776,7 +793,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         extraDrawsNs += nowNs() - drawBegan;
         paceOutput(outputFrames-1);
         const int64_t swapBegan = nowNs();
-        result = present(true);
+        result = present(true,false,outputFrames-1);
         extraSwapsNs += nowNs() - swapBegan;
     }
     if (result) recordFps(false);
@@ -995,6 +1012,8 @@ void installVirtualPresentationHooks() {
             getProcAddress("eglGetFrameTimestampsANDROID"));
         getFrameTimestampSupportedAndroid = reinterpret_cast<PFNEGLGETFRAMETIMESTAMPSUPPORTEDANDROIDPROC>(
             getProcAddress("eglGetFrameTimestampSupportedANDROID"));
+        presentationTimeAndroid = reinterpret_cast<PFNEGLPRESENTATIONTIMEANDROIDPROC>(
+            getProcAddress("eglPresentationTimeANDROID"));
     }
     hook(egl, "eglCreateWindowSurface", reinterpret_cast<void*>(createdEgl), createEgl);
     hook(egl, "eglCreatePlatformWindowSurface", reinterpret_cast<void*>(createdPlatform), createPlatform);

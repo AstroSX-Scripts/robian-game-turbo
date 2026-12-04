@@ -204,8 +204,8 @@ protocol is shared with the diagnostics and recovery passes. Vulkan uses a
 separate global compute shader so its storage-image declarations match that
 metadata format. Local displacement is no longer rounded before storage and
 the local search accepts candidates as far as 128 half-resolution pixels.
-The coarse pass also evaluates distant hypotheses independently of its greedy
-refinement, so an abrupt jump can cross a high-error interval. Compact flat
+The coarse pass searches its whole range exhaustively (see "Exhaustive coarse
+search" below). Compact flat
 regions are checked against their visible bounds before zero flow is accepted;
 small apparent displacements are left to the ordinary matcher because their
 boundary measurements are too ambiguous. Cells matching all four image
@@ -354,3 +354,61 @@ smaller than one 8 px block (e.g. concave corners of a rotating shape) is
 approximated; two frames cannot reveal a direction change inside one source
 interval. Device GPU time and visual results in real games still need to be
 measured with the existing GPU timers.
+
+## Exhaustive coarse search
+
+Several flat-shaded objects moving fast (the device recording showed torn,
+block-notched squares and circles) broke the coarse search. Its nine-tap
+patch samples a 64 px cell sparsely, so on flat-shaded content its cost is
+piecewise constant: greedy descent (steps 32, 16, ... 1 from zero or from the
+two 64/96 px jumps) stopped on a plateau and reported a wrong vector, often
+the saturated 64 px jump, with full confidence. The fine search and the
+propagation passes then spread it. With a single object the isolated
+translation path hid this; with several objects, or motion beyond the fine
+search's reach (about 30 output px per source frame), it showed directly.
+
+The coarse grid now evaluates every shift on a 4 half-pixel lattice up to 60
+half-resolution pixels in each axis, then refines at steps 2 and 1. Candidates
+stop being sampled once their partial cost exceeds the best, so most of the
+961 lattice shifts cost one or two taps; coarse cells are few (about 650 at
+1080x2400). On
+repetitive texture a distant alias can fit marginally better than the true
+shift, so a lattice shift must beat the previous frame's motion by 0.01.
+
+Measured with the scenes added to the quality test (gross-error pixels per
+generated frame, before -> after): nine flat shapes at 3-9 px per frame
+60.4 -> 47.8; six flat shapes at 25-35 px per frame 451.4 -> 314.1. Other
+scenes stay within their limits. The remaining error in the fast scene is
+mostly a 1-3 px offset of whole shape edges, not tearing: sub-pixel vectors in
+textureless interiors come only from propagation.
+
+## Frame rate collapse with frame generation (display hint feedback)
+
+Symptom: a game running at about 25-30 fps fell to 10-15 fps with x2 on, and
+kept falling over a minute (session log: sourceFPS 21 -> 16 -> 10 while the
+game's own frame time stayed roughly constant). Most of each frame was spent
+inside the present calls.
+
+Cause: when no game FPS cap was configured, `applyFrameRate` hinted the
+window with `measured source fps x multiplier`. The compositor honours that
+rate and consumes buffers at it, and every real frame is followed by
+`multiplier - 1` generated presents, so the game could not exceed
+`hint / multiplier` = the rate it had just measured. Any dip, even a startup
+hitch, became a fixed point: measured 10 fps -> hint 20 Hz -> 10 fps again.
+
+The hint is now derived only from a configured cap. Without a cap, an active
+generator requests the display ceiling, so the compositor never throttles the
+layer below what generation needs. With a cap, the hint is cap x multiplier
+as before. The same function serves the GLES and Vulkan paths.
+
+Related changes in the same pass:
+* The GLES in-game path no longer sleeps on the game thread between generated
+  presents. It tags each present with `eglPresentationTimeANDROID` and
+  continues the previous batch's timeline; without vsync bypass and where the
+  extension exists. The sleep added about half a source period to every frame.
+* The resolve evaluates trajectories lazily: a pixel with one motion layer
+  whose first projected trajectory verifies is finished after that single
+  test, and the stationary-shortcut field lookups run only for stationary
+  pixels. Quality-test results are unchanged.
+* The coarse search lattice is 4 half-pixels rather than 2.
+

@@ -103,16 +103,23 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
             }
         }
     }
-    // Evaluate distant hypotheses independently. Greedy hill climbing from
-    // zero cannot cross a high-error interval after a sudden large jump.
+    // The coarse grid searches its whole range exhaustively: its sparse
+    // patch has a piecewise-constant cost on flat-shaded content, so greedy
+    // descent stops on a plateau far from the true shift. On repetitive
+    // texture a distant alias may fit marginally better, so it must beat the
+    // previous frame's motion clearly.
     if(!fine){
-        for(int i=1;i<9;++i){
-            consider(target,p,taps[i]*64.0,invExtent,radius,refs,best,cost,score);
-            consider(target,p,taps[i]*96.0,invExtent,radius,refs,best,cost,score);
-        }
+        vec2 prior=best;float priorScore=score;
+        score-=0.01;
+        for(int y=-15;y<=15;++y)for(int x=-15;x<=15;++x)
+            consider(target,p,vec2(x,y)*4.0,invExtent,radius,refs,best,cost,score);
+        if(best==prior)score=priorScore;
+        vec2 center=best;
+        for(int i=1;i<9;++i)consider(target,p,center+taps[i]*2.0,invExtent,radius,refs,best,cost,score);
+        center=best;
+        for(int i=1;i<9;++i)consider(target,p,center+taps[i],invExtent,radius,refs,best,cost,score);
     }
-    // Coarse grid searches the large motion range; fine grid refines locally.
-    int levels=fine?4:6;
+    int levels=fine?4:0;
     for(int level=0;level<6;++level) {
         if(level>=levels || cost<0.002) break;
         float stepSize=exp2(float((fine?3:5)-level));
@@ -454,8 +461,8 @@ vec4 synthesize(vec2 uv,float t,vec2 extent) {
     if(isolatedResolve(uv,t,extent,isolated))return isolated;
     vec4 oldColor=textureLod(previousFrame,uv,0.0);
     vec4 newColor=textureLod(currentFrame,uv,0.0);
-    vec4 f=edgeFlow(forwardFlow,previousFrame,uv),b=edgeFlow(backwardFlow,currentFrame,uv);
     if(difference(oldColor.rgb,newColor.rgb)<0.008){
+        vec4 f=edgeFlow(forwardFlow,previousFrame,uv),b=edgeFlow(backwardFlow,currentFrame,uv);
         vec4 recovered;
         if(resolveBetweenStationaryEndpoints(uv,t,extent,newColor,recovered))return recovered;
         if(max(length(decode(f)),length(decode(b)))<1.0)return newColor;
@@ -487,16 +494,20 @@ vec4 synthesize(vec2 uv,float t,vec2 extent) {
     vec2 px=1.0/extent;
     vec4 result=t<0.5?oldColor:newColor;
     float q=0.0,occlusionQ=0.0;vec4 occlusion=result;
-    vec2 tried[5];
-    tried[0]=projectForward(uv,t,extent,layer0);
-    tried[1]=projectBackward(uv,t,extent,layer0);
-    tried[2]=projectForward(uv,t,extent,layer1);
-    tried[3]=projectBackward(uv,t,extent,layer1);
     vec4 camera=texelFetch(globalFlow,ivec2(0),0);
-    tried[4]=camera.z>0.5?decode(camera):layer0;
+    vec2 pathA=projectForward(uv,t,extent,layer0);
+    vec2 pathB=layered?projectForward(uv,t,extent,layer1):layer1;
     for(int i=0;i<5;++i){
         if(i>=2&&i<4&&!layered)continue;
-        vec2 d=tried[i];
+        // A single motion layer whose first trajectory is photometrically
+        // verified needs no further hypotheses.
+        if(!layered&&q>0.9)break;
+        vec2 d;
+        if(i==0)d=pathA;
+        else if(i==1)d=projectBackward(uv,t,extent,layer0);
+        else if(i==2)d=pathB;
+        else if(i==3)d=projectBackward(uv,t,extent,layer1);
+        else d=camera.z>0.5?decode(camera):layer0;
         vec2 a=uv-t*d/extent,bp=uv+(1.0-t)*d/extent;
         bool inA=inside(a),inB=inside(bp);
         if(inA&&inB){
@@ -506,7 +517,7 @@ vec4 synthesize(vec2 uv,float t,vec2 extent) {
         if(i==4||!layered)continue;
         // Occlusion: this layer is visible at only one endpoint when the
         // other endpoint's pixel belongs to (moves with) the other layer.
-        vec2 other=i<2?tried[2]:tried[0];
+        vec2 other=i<2?pathB:pathA;
         float hiddenNew=inB?movesNew(bp,other,extent):1.0;
         float hiddenOld=inA?movesOld(a,other,extent):1.0;
         // The visible sample must itself be moving along this trajectory
