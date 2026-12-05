@@ -39,7 +39,10 @@ struct Ndk {
     void (*readerDelete)(AImageReader*) = nullptr;
     int32_t (*readerWindow)(AImageReader*, ANativeWindow**) = nullptr;
     int32_t (*readerListener)(AImageReader*, ImageListener*) = nullptr;
-    int32_t (*acquireLatest)(AImageReader*, AImage**, int*) = nullptr;
+    // Not AImageReader_acquireLatestImageAsync: on the frames it skips it can
+    // hand back an acquire fence it has also given away as a release fence, so
+    // the descriptor is closed under us (fdsan abort in the GL driver).
+    int32_t (*acquireNext)(AImageReader*, AImage**, int*) = nullptr;
     void (*imageDelete)(AImage*, int) = nullptr;
     int32_t (*imageBuffer)(const AImage*, AHardwareBuffer**) = nullptr;
     int32_t (*imageTimestamp)(const AImage*, int64_t*) = nullptr;
@@ -141,6 +144,7 @@ private:
     void releaseImage(AImage* image);
     void consumed(uint64_t count);
     void sizeWindow(int width, int height);
+    bool acquireLatest(AImage** image, int* fence);
     void processFrame(AImage* image, int fence);
     bool present(int64_t when);
     void hintFrameRate();

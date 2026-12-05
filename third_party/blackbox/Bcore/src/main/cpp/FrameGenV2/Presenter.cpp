@@ -352,6 +352,26 @@ void Session::sizeWindow(int width, int height) {
              nativeHeight, fixed ? "fixed-size" : "default");
 }
 
+// The newest queued frame. Each older one goes back to the game with its own
+// acquire fence as the release fence (the fence's ownership goes with it).
+bool Session::acquireLatest(AImage** image, int* fence) {
+    const Ndk& api = ndk();
+    AImage* latest = nullptr;
+    int latestFence = -1;
+    if (api.acquireNext(reader_, &latest, &latestFence) != 0 || !latest) return false;
+    for (;;) {
+        AImage* next = nullptr;
+        int nextFence = -1;
+        if (api.acquireNext(reader_, &next, &nextFence) != 0 || !next) break;
+        api.imageDelete(latest, latestFence);
+        latest = next;
+        latestFence = nextFence;
+    }
+    *image = latest;
+    *fence = latestFence;
+    return true;
+}
+
 void Session::processFrame(AImage* image, int fence) {
     const Ndk& api = ndk();
     AHardwareBuffer* buffer = nullptr;
@@ -452,7 +472,7 @@ void Session::run() {
         const uint64_t count = queued_.load();
         AImage* image = nullptr;
         int fence = -1;
-        if (ndk().acquireLatest(reader_, &image, &fence) != 0 || !image) continue;
+        if (!acquireLatest(&image, &fence)) continue;
         consumed(count);
         processFrame(image, fence);
         const int64_t now = nowNs();

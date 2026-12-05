@@ -25,7 +25,7 @@ Ndk load() {
     bind(media, "AImageReader_delete", api.readerDelete);
     bind(media, "AImageReader_getWindow", api.readerWindow);
     bind(media, "AImageReader_setImageListener", api.readerListener);
-    bind(media, "AImageReader_acquireLatestImageAsync", api.acquireLatest);
+    bind(media, "AImageReader_acquireNextImageAsync", api.acquireNext);
     bind(media, "AImage_deleteAsync", api.imageDelete);
     bind(media, "AImage_getHardwareBuffer", api.imageBuffer);
     bind(media, "AImage_getTimestamp", api.imageTimestamp);
@@ -35,7 +35,7 @@ Ndk load() {
     bind(android, "ANativeWindow_setFrameRate", api.setFrameRate);
     if (!api.setFrameRate) bind(window, "ANativeWindow_setFrameRate", api.setFrameRate);
     api.ok = api.readerNew && api.readerDelete && api.readerWindow && api.readerListener &&
-             api.acquireLatest && api.imageDelete && api.imageBuffer && api.imageTimestamp &&
+             api.acquireNext && api.imageDelete && api.imageBuffer && api.imageTimestamp &&
              api.bufferDescribe && api.bufferAcquire && api.bufferRelease;
     if (!api.ok) FGV2_LOG(ANDROID_LOG_WARN, "AImageReader/AHardwareBuffer APIs unavailable (Android 8.0+ required)");
     return api;
