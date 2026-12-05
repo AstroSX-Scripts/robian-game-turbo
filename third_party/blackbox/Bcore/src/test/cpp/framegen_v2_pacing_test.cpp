@@ -6,48 +6,36 @@ using namespace fgv2;
 
 int main() {
     const double hz60 = 1e9 / 60.0;
-    const double hz120 = 1e9 / 120.0;
+    const double fps200 = 1e9 / 200.0;
 
     // Off, x1 or no frame pair: present the real frame at once.
-    assert(planPhases(1, hz60, 60.f, 0, true).phases == 1);
-    assert(planPhases(2, hz60, 60.f, 0, false).phases == 1);
-    assert(planPhases(2, hz60, 60.f, 0, false).stepNs == 0);
+    assert(planPhases(1, hz60, 0, true).phases == 1);
+    assert(planPhases(2, hz60, 0, false).phases == 1);
+    assert(planPhases(2, hz60, 0, false).stepNs == 0);
 
-    // x2 at 120 Hz without a cap: the game is paced to 60 fps, one refresh per phase.
-    PhasePlan plan = planPhases(2, hz120, 120.f, 0, true);
+    // The game is never paced to the display: a 200 fps game with x2 gets
+    // two frames per real frame, 2.5 ms apart (400 fps).
+    PhasePlan plan = planPhases(2, fps200, 0, true);
     assert(plan.phases == 2);
-    assert(plan.stepNs == int64_t(hz120));
+    assert(plan.stepNs == int64_t(fps200 / 2));
 
-    // A slow game (30 fps) at 120 Hz with x4: four phases of one refresh each.
-    plan = planPhases(4, 1e9 / 30.0, 120.f, 0, true);
-    assert(plan.phases == 4);
-    assert(plan.stepNs == int64_t(hz120));
-
-    // The multiplier caps the phases even for a very slow game.
-    plan = planPhases(2, 1e9 / 20.0, 120.f, 0, true);
-    assert(plan.phases == 2);
-    assert(plan.stepNs == int64_t((1e9 / 20.0) / 2));
-
-    // A real-frame cap at the display rate leaves no room for in-between frames.
-    assert(planPhases(4, hz60, 60.f, int64_t(hz60), true).phases == 1);
-
-    // A 40 fps cap at 120 Hz with x8: three phases, never more than fit.
-    plan = planPhases(8, 1e9 / 40.0, 120.f, int64_t(1e9 / 40.0), true);
-    assert(plan.phases == 3);
-    assert(plan.stepNs >= int64_t(hz120));
-
-    // Unknown display rate falls back to 60 Hz.
-    plan = planPhases(2, 0.0, 0.f, 0, true);
-    assert(plan.phases == 2);
-    assert(plan.stepNs == int64_t(hz60));
-
-    // Never present faster than the display.
+    // Every multiplier applies in full, spread over the game's period.
     for (int m : {2, 4, 8, 16})
-        for (double period : {1e6, hz120, hz60, 1e9 / 24.0, 1e9 / 10.0}) {
-            plan = planPhases(m, period, 90.f, 0, true);
-            assert(plan.phases >= 1 && plan.phases <= m);
-            if (plan.phases > 1) assert(plan.stepNs >= int64_t(1e9 / 90.0));
+        for (double period : {1e6, fps200, hz60, 1e9 / 24.0, 1e9 / 10.0}) {
+            plan = planPhases(m, period, 0, true);
+            assert(plan.phases == m);
+            assert(plan.stepNs == int64_t(period / m));
         }
+
+    // A frame cap longer than the measured period spaces the phases by the cap.
+    plan = planPhases(4, fps200, int64_t(1e9 / 40.0), true);
+    assert(plan.phases == 4);
+    assert(plan.stepNs == int64_t((1e9 / 40.0) / 4));
+
+    // No period known yet: all phases at once.
+    plan = planPhases(2, 0.0, 0, true);
+    assert(plan.phases == 2);
+    assert(plan.stepNs == 0);
 
     // Batch start continues the timeline, otherwise starts now.
     const int64_t step = 8333333;

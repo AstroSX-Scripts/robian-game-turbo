@@ -43,10 +43,15 @@ These open-source frame generators were compared for use on Android:
    - Static pixels (HUD) are copied exactly.
    - Scene cuts are held, not blended.
 8. **Pacing.** Frames are queued with `eglPresentationTimeANDROID` on one
-   display timeline (`Pacing.h`):
-   - The game is paced to display/multiplier.
-   - A slower game gets fewer in-between frames.
-   - Frames are never shown faster than the display.
+   timeline (`Pacing.h`):
+   - The game's frame rate comes first: it is never paced to the display and
+     never waits for the presenter.
+   - Every real frame gets the full multiplier, spread over the game's own
+     frame period. A game at 200 fps with x2 gives 400 frames a second.
+   - Presents do not wait for vsync; the compositor drops frames the display
+     cannot show.
+   - When the presenter falls behind, it takes the newest real frame and
+     skips the older ones.
    - Frames are never queued as a catch-up burst.
 
 ## Changes from the reference
@@ -55,8 +60,7 @@ These open-source frame generators were compared for use on Android:
 - A scene-cut hold replaces the cross-fade.
 - An exact path for still pixels keeps HUDs sharp.
 - A dominant-motion fill for occluded blocks replaces zero or garbage vectors.
-- Back-pressure on the game: it waits for the presenter, with a 100 ms timeout.
-  This keeps latency at one frame.
+- No back-pressure on the game: it never waits for the presenter.
 
 ## Validation
 

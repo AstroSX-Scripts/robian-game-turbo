@@ -22,7 +22,6 @@ constexpr uint64_t kUsageColorOutput = 1ULL << 9;               // AHARDWAREBUFF
 constexpr int32_t kReaderImages = 2;                            // the presenter holds at most one, briefly
 constexpr size_t kMaxImports = 8;
 constexpr int64_t kMaxSourcePeriodNs = 250000000LL;
-constexpr auto kQueueWait = std::chrono::milliseconds(100);
 constexpr auto kIdleWait = std::chrono::milliseconds(100);
 constexpr auto kStartWait = std::chrono::seconds(3);
 
@@ -112,14 +111,11 @@ void Session::onImage(void* context, AImageReader*) {
     session->wake_.notify_one();
 }
 
-// Game thread, after its present returned. Keeps the game at most one frame
-// ahead of the presenter, which paces it like a display queue would.
+// Game thread, after its present returned. Never waits: the game runs at its
+// own rate and the presenter takes the newest frame, skipping any it could
+// not keep up with.
 void Session::queued() {
-    const uint64_t count = queued_.fetch_add(1) + 1;
-    std::unique_lock<std::mutex> lock(mutex_);
-    consumedChanged_.wait_for(lock, kQueueWait, [&] {
-        return consumed_ + 1 >= count || stopping_ || state_ != State::Running;
-    });
+    queued_.fetch_add(1);
 }
 
 void Session::consumed(uint64_t count) {
@@ -201,7 +197,10 @@ bool Session::setupEgl() {
         FGV2_LOG(ANDROID_LOG_WARN, "Cannot make the presenter context current (0x%x)", eglGetError());
         return false;
     }
-    eglSwapInterval(display_, 1);
+    // Presents never wait for the display: frames beyond its rate are
+    // dropped by the compositor instead of slowing the presenter (and with
+    // it the game).
+    eglSwapInterval(display_, 0);
     frameWidth_ = width_;
     frameHeight_ = height_;
     return true;
@@ -412,8 +411,7 @@ void Session::processFrame(AImage* image, int fence) {
     if (stamp <= 0 || std::llabs(stamp - now) > 1000000000LL) stamp = now;
     period_ = updatePeriod(period_, lastStamp_, stamp, kMaxSourcePeriodNs);
     lastStamp_ = stamp;
-    const PhasePlan plan = planPhases(settings.multiplier, period_, settings.displayHz, settings.sourceCapNs,
-                                      gpu_.hasPair());
+    const PhasePlan plan = planPhases(settings.multiplier, period_, settings.sourceCapNs, gpu_.hasPair());
     const int phases = plan.phases;
 
     EGLint outputWidth = 0, outputHeight = 0;

@@ -6,9 +6,9 @@
 // every new game frame it estimates optical flow once (hierarchical block
 // matching on a luma pyramid, after AMD FidelityFX Optical Flow) and then
 // presents the interpolated in-between frames followed by the real frame,
-// paced with eglPresentationTimeANDROID. The game thread only queues its
-// frame and, at most one frame ahead of the presenter, waits for it to be
-// taken. See README.md in this directory.
+// spread over the game's frame period with eglPresentationTimeANDROID. The
+// game thread only queues its frame and never waits for the presenter. See
+// README.md in this directory.
 #include <android/native_window.h>
 #include <cstdint>
 #include <memory>
@@ -42,7 +42,7 @@ std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int hei
 ANativeWindow* sessionWindow(const std::shared_ptr<Session>& session);
 
 // Called on the game thread right after a frame was queued to sessionWindow().
-// Waits, bounded, until the presenter has taken the previous frame.
+// Counts it; never blocks.
 void sourceQueued(const std::shared_ptr<Session>& session);
 
 // Stops the presenter and frees the reader. Call after the game's EGL

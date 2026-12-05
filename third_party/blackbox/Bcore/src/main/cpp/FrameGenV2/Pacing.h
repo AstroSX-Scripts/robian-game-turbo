@@ -11,19 +11,15 @@ struct PhasePlan {
     int64_t stepNs;  // spacing of those frames on the display, 0 = present at once
 };
 
-// The multiplier is the most frames shown per real frame. Without a real-frame
-// cap the game is paced to display/multiplier so every phase gets a refresh;
-// a slower game gets fewer phases, never more than fit before its next frame.
-inline PhasePlan planPhases(int multiplier, double periodNs, float displayHz,
-                            int64_t sourceCapNs, bool canInterpolate) {
+// The game's frame rate comes first: it is never paced to the display. Every
+// real frame gets the full multiplier, spread evenly over the game's own
+// frame period (or its frame cap, when that is longer). Frames the display
+// cannot show are dropped by the compositor, never held back from the game.
+inline PhasePlan planPhases(int multiplier, double periodNs, int64_t sourceCapNs, bool canInterpolate) {
     const int requested = std::max(1, multiplier);
     if (requested <= 1 || !canInterpolate) return {1, 0};
-    const double display = displayHz > 0.f ? 1e9 / double(displayHz) : 1e9 / 60.0;
-    const double target = sourceCapNs > 0 ? double(sourceCapNs) : requested * display;
-    const double source = std::max(periodNs, target);
-    const int phases = std::clamp(int(std::lround(source / display)), 1, requested);
-    if (phases <= 1) return {1, 0};
-    return {phases, int64_t(std::max(display, source / phases))};
+    const double source = std::max(periodNs, double(std::max<int64_t>(0, sourceCapNs)));
+    return {requested, source > 0.0 ? int64_t(source / requested) : 0};
 }
 
 // First present time of a batch: continue the display timeline while its next
