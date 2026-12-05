@@ -223,7 +223,7 @@ GameSize lastGameSize{0, 0};
 // Size diagnostics are limited: the platform drops a busy game's log lines.
 std::atomic<int> sizeLogBudget{24};
 bool sizeLog() { return sizeLogBudget.fetch_sub(1) > 0; }
-bool rememberedGameSize(ANativeWindow* window, int& width, int& height);
+bool rememberedGameSize(ANativeWindow* window, int& width, int& height, bool& exact);
 void rememberGameSize(ANativeWindow* window, int width, int height);
 struct Window {
     ANativeWindow* native;
@@ -233,9 +233,13 @@ struct Window {
     // Frame Generation v2 redirect: the game renders into the session's
     // window and the session presents to |native|.
     std::shared_ptr<fgv2::Session> frameGen;
-    // Buffer size the game set on a redirected window (0 = the window's own).
-    // It reads it back from the window, as it would without the redirect.
+    // Buffer size the game renders at on a redirected window (0 = the
+    // window's own): the redirect's buffers and its EGL surface have it.
     std::atomic<int> gameWidth{0}, gameHeight{0};
+    // Size the game set on this very window handle, which it reads back from
+    // it. Any other read gets the window's own size: the presenter sizes the
+    // window to scaled frames, and engines map touches with that size.
+    std::atomic<int> reportedWidth{0}, reportedHeight{0};
     Pacer pacer;
     std::deque<EGLuint64KHR> pendingDisplayFrames;
     bool displayTimestampSupportChecked = false;
@@ -271,11 +275,16 @@ struct Window {
         int bufferWidth = width, bufferHeight = height;
         if (bufferWidth <= 0 || bufferHeight <= 0) {
             int setWidth = 0, setHeight = 0;
-            if (rememberedGameSize(native, setWidth, setHeight)) {
+            bool exact = false;
+            if (rememberedGameSize(native, setWidth, setHeight, exact)) {
                 bufferWidth = setWidth;
                 bufferHeight = setHeight;
                 gameWidth = setWidth;
                 gameHeight = setHeight;
+                if (exact) {
+                    reportedWidth = setWidth;
+                    reportedHeight = setHeight;
+                }
             } else {
                 bufferWidth = ANativeWindow_getWidth(native);
                 bufferHeight = ANativeWindow_getHeight(native);
@@ -328,9 +337,10 @@ std::set<EglKey> uncappedEglSurfaces;
 std::map<VkSurfaceKHR, std::shared_ptr<Window>> vkWindows;
 std::map<VkQueue, std::shared_ptr<Pacer>> vkPacers;
 std::map<VkSwapchainKHR, std::weak_ptr<Window>> vkSwapchains;
-bool rememberedGameSize(ANativeWindow* window, int& width, int& height) {
+bool rememberedGameSize(ANativeWindow* window, int& width, int& height, bool& exact) {
     std::lock_guard<std::mutex> lock(registry);
     auto found = gameSizes.find(window);
+    exact = found != gameSizes.end();
     const GameSize size = found != gameSizes.end() ? found->second : lastGameSize;
     if (size.width <= 0 || size.height <= 0) return false;
     width = size.width;
@@ -593,6 +603,8 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
                 const bool reset = width <= 0 || height <= 0;
                 tracked->gameWidth = reset ? 0 : width;
                 tracked->gameHeight = reset ? 0 : height;
+                tracked->reportedWidth = reset ? 0 : width;
+                tracked->reportedHeight = reset ? 0 : height;
                 rememberGameSize(window, width, height);
             }
             return true;
@@ -625,7 +637,6 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
             const bool reset = width <= 0 || height <= 0;
             only->gameWidth = reset ? 0 : width;
             only->gameHeight = reset ? 0 : height;
-            rememberGameSize(only->native, width, height);
         }
         if (sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
             "Game set %dx%d on window %p (redirects %d, result %d)", width, height, window, redirects, result);
@@ -643,8 +654,13 @@ int32_t redirectedSize(ANativeWindow* window, bool wantWidth) {
         std::lock_guard<std::mutex> lock(registry);
         auto pick = [&](const std::shared_ptr<Window>& tracked) -> int32_t {
             if (tracked->native != window || !tracked->frameGen) return 0;
-            const int w = tracked->gameWidth.load(), h = tracked->gameHeight.load();
-            return w > 0 && h > 0 ? (wantWidth ? w : h) : 0;
+            const int w = tracked->reportedWidth.load(), h = tracked->reportedHeight.load();
+            if (w > 0 && h > 0) return wantWidth ? w : h;
+            // A scaled redirect: the presenter set the window to the frame
+            // size, so answer with the size the window had before it.
+            if (tracked->gameWidth.load() > 0 && tracked->sourceWidth > 0 && tracked->sourceHeight > 0)
+                return wantWidth ? tracked->sourceWidth : tracked->sourceHeight;
+            return 0;
         };
         for (const auto& entry : eglWindows) if (int32_t size = pick(entry.second)) return size;
         for (const auto& entry : vkWindows) if (int32_t size = pick(entry.second)) return size;

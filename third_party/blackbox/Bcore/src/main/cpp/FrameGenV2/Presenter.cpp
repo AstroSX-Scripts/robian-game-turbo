@@ -216,6 +216,9 @@ void Session::teardownEgl() {
     eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);
     if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
+    // Hand the window back at its own size: the next session and the game
+    // read it from there.
+    if (window_ && surface_ != EGL_NO_SURFACE) ANativeWindow_setBuffersGeometry(window_, 0, 0, 0);
     surface_ = EGL_NO_SURFACE;
     context_ = EGL_NO_CONTEXT;
     eglReleaseThread();
