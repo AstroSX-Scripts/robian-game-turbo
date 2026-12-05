@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 #include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 namespace {
@@ -61,6 +63,8 @@ FILE* (*originalFopen)(const char*, const char*) = nullptr;
 DIR* (*originalOpendir)(const char*) = nullptr;
 int (*originalRename)(const char*, const char*) = nullptr;
 int (*originalUnlink)(const char*) = nullptr;
+int (*originalStatfs)(const char*, struct statfs*) = nullptr;
+int (*originalStatvfs)(const char*, struct statvfs*) = nullptr;
 
 int sandboxMkdir(const char* path, mode_t mode) {
     std::string storage;
@@ -139,6 +143,25 @@ int sandboxUnlink(const char* path) {
     return originalUnlink(mapped(path, storage, "unlink"));
 }
 
+// Free and total space of a redirected path must come from its destination:
+// the source usually does not exist outside the sandbox, and StatFs then
+// reports 0 bytes (games refuse to save). bionic's statvfs calls statfs, so a
+// call entering through statvfs is mapped there only.
+thread_local bool inStatvfs = false;
+int sandboxStatfs(const char* path, struct statfs* result) {
+    if (inStatvfs) return originalStatfs(path, result);
+    std::string storage;
+    return originalStatfs(mapped(path, storage, "statfs"), result);
+}
+int sandboxStatvfs(const char* path, struct statvfs* result) {
+    std::string storage;
+    const char* resolved = mapped(path, storage, "statvfs");
+    inStatvfs = true;
+    const int rc = originalStatvfs(resolved, result);
+    inStatvfs = false;
+    return rc;
+}
+
 template<class Function>
 void hook(void* libc, const char* name, void* replacement, Function& original,
           std::set<void*>& hooked) {
@@ -168,6 +191,8 @@ void installHooks() {
     hook(libc, "opendir", reinterpret_cast<void*>(sandboxOpendir), originalOpendir, hooked);
     hook(libc, "rename", reinterpret_cast<void*>(sandboxRename), originalRename, hooked);
     hook(libc, "unlink", reinterpret_cast<void*>(sandboxUnlink), originalUnlink, hooked);
+    hook(libc, "statfs", reinterpret_cast<void*>(sandboxStatfs), originalStatfs, hooked);
+    hook(libc, "statvfs", reinterpret_cast<void*>(sandboxStatvfs), originalStatvfs, hooked);
     dlclose(libc);
 }
 }
