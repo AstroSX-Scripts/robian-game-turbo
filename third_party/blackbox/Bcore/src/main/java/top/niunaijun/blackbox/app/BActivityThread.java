@@ -148,6 +148,24 @@ public class BActivityThread extends IBActivityThread.Stub {
         return currentActivityThread().mInitialApplication;
     }
 
+    // Android 15+ reads ActivityThread.currentApplication() without a null check
+    // on every configuration change, including the one at activity launch.
+    // Guest loaders (APK shells that swap in the real Application) can leave it
+    // null inside the virtual process; put the guest application back.
+    public static void ensureInitialApplication() {
+        try {
+            Application guest = currentActivityThread().mInitialApplication;
+            if (guest == null) return;
+            Object mainThread = BlackBoxCore.mainThread();
+            if (BRActivityThread.get(mainThread).mInitialApplication() == null) {
+                BRActivityThread.get(mainThread)._set_mInitialApplication(guest);
+                Slog.w(TAG, "Restored ActivityThread.mInitialApplication cleared by " + guest.getClass().getName());
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "Unable to check ActivityThread.mInitialApplication", t);
+        }
+    }
+
     public static int getAppPid() {
         return getAppConfig() == null ? -1 : getAppConfig().bpid;
     }
@@ -498,6 +516,7 @@ public class BActivityThread extends IBActivityThread.Stub {
             GuestDiagnostics.event("APPLICATION_ON_CREATE", application.getClass().getName(), null);
             AppInstrumentation.get().callApplicationOnCreate(application);
             GuestDiagnostics.event("APPLICATION_READY", application.getClass().getName(), null);
+            ensureInitialApplication();
             onAfterApplicationOnCreate(packageName, processName, application);
 
             HookManager.get().checkEnv(HCallbackProxy.class);
