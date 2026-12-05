@@ -104,6 +104,14 @@ public final class VirtualScreen {
         try { info.getClass().getField(name).set(info, value); }
         catch (Exception ignored) { /* Optional fields differ across Android versions. */ }
     }
+    /**
+     * The display size this process reports for a window currently {@code currentWidth} by
+     * {@code currentHeight}, or null if the resolution is not overridden.
+     */
+    public static int[] reportedSize(int currentWidth, int currentHeight) {
+        return width == 0 ? null : logicalSize(currentWidth, currentHeight);
+    }
+
     private static int[] logicalSize(int currentWidth, int currentHeight) {
         if (width == 0) return new int[]{currentWidth, currentHeight};
         return currentWidth > currentHeight

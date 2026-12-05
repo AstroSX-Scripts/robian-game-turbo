@@ -1,12 +1,14 @@
 package top.niunaijun.blackbox.utils;
 
 import android.app.Activity;
+import android.graphics.Matrix;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.Window;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
+import top.niunaijun.blackbox.core.VirtualScreen;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -18,10 +20,19 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 
-/** Applies the per-game swipe multiplier to touch events in virtual app windows. */
+/**
+ * Applies the per-game swipe multiplier to touch events in virtual app windows and,
+ * when asked, maps touches into the reduced game resolution.
+ */
 public final class TouchSensitivityController {
     private static final String TAG = "TouchSensitivity";
     private static final String SETTING_KEY = "VIRTUAL_TOUCH_SENSITIVITY";
+    /**
+     * Some games size their controls from the display, which a reduced resolution
+     * reports smaller than the window that receives the touches. With this set, touches
+     * are scaled from window coordinates into that reported display size.
+     */
+    private static final String MAP_KEY = "VIRTUAL_TOUCH_MAP_RESOLUTION";
 
     private TouchSensitivityController() {
     }
@@ -58,6 +69,8 @@ public final class TouchSensitivityController {
         private float gestureScale = 1f;
         private int lastLoggedAdjustment = Integer.MIN_VALUE;
         private boolean loggedTransform;
+        private boolean loggedSpaces;
+        private Matrix gestureMap;
 
         TouchCallback(Activity activity, Window.Callback callback, String packageName) {
             this.activity = activity;
@@ -73,10 +86,52 @@ public final class TouchSensitivityController {
             }
 
             MotionEvent event = (MotionEvent) args[0];
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                Properties settings = readSettings();
+                gestureAdjustment = logAdjustment(parseAdjustment(settings.getProperty(SETTING_KEY)));
+                gestureMap = gestureMatrix(Boolean.parseBoolean(settings.getProperty(MAP_KEY, "false").trim()), event);
+            }
+            if (gestureMap == null) return handle(method, args, event);
+
+            // One matrix for the whole gesture, so a rotation mid-gesture cannot make it jump.
+            MotionEvent mapped = MotionEvent.obtain(event);
+            try {
+                mapped.transform(gestureMap);
+                Object[] mappedArgs = args.clone();
+                mappedArgs[0] = mapped;
+                return handle(method, mappedArgs, mapped);
+            } finally {
+                mapped.recycle();
+            }
+        }
+
+        /** Window to reported display coordinates, or null to leave touches as they are. */
+        private Matrix gestureMatrix(boolean enabled, MotionEvent event) {
+            Window window = activity.getWindow();
+            android.view.View decor = window == null ? null : window.peekDecorView();
+            int windowWidth = decor == null ? 0 : decor.getWidth();
+            int windowHeight = decor == null ? 0 : decor.getHeight();
+            int[] display = windowWidth > 0 && windowHeight > 0
+                    ? VirtualScreen.reportedSize(windowWidth, windowHeight) : null;
+            if (!loggedSpaces) {
+                loggedSpaces = true;
+                android.util.Log.i(TAG, "touch package=" + packageName + " window=" + windowWidth + "x" + windowHeight +
+                        " display=" + (display == null ? "unchanged" : display[0] + "x" + display[1]) +
+                        " first=" + Math.round(event.getX()) + "," + Math.round(event.getY()) +
+                        " raw=" + Math.round(event.getRawX()) + "," + Math.round(event.getRawY()) +
+                        " mapToResolution=" + enabled);
+            }
+            if (!enabled || display == null) return null;
+            if (display[0] == windowWidth && display[1] == windowHeight) return null;
+            Matrix matrix = new Matrix();
+            matrix.setScale((float) display[0] / windowWidth, (float) display[1] / windowHeight);
+            return matrix;
+        }
+
+        private Object handle(Method method, Object[] args, MotionEvent event) throws Throwable {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 pointers.clear();
-                gestureAdjustment = readSensitivity();
                 gestureScale = 1f + gestureAdjustment / 10f;
                 loggedTransform = false;
                 addPointer(event, event.getActionIndex(), 1f);
@@ -219,15 +274,15 @@ public final class TouchSensitivityController {
             }
         }
 
-        private int readSensitivity() {
+        private Properties readSettings() {
             File config = new File(new File(BlackBoxCore.getContext().getFilesDir(), "config"), packageName);
             Properties properties = new Properties();
             try (FileInputStream input = new FileInputStream(config)) {
                 properties.load(input);
-                return logAdjustment(parseAdjustment(properties.getProperty(SETTING_KEY)));
-            } catch (Exception error) {
-                return logAdjustment(0);
+            } catch (Exception ignored) {
+                // A missing or unreadable file keeps the defaults.
             }
+            return properties;
         }
 
         private int logAdjustment(int adjustment) {

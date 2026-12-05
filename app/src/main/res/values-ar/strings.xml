@@ -125,6 +125,8 @@
     <string name="touch_sensitivity_title">حساسية اللمس</string>
     <string name="touch_sensitivity_value">الحساسية: %1$+d</string>
     <string name="touch_sensitivity_note">يغيّر سرعة سحب الكاميرا يمينًا بنسبة 10٪ لكل درجة، حتى مع استخدام عصا الحركة يسارًا. 0 دون تغيير، و-5 نصف السرعة، و+10 ضعفها. تبقى أزرار اليسار وحركة التكبير بإصبعين دون تغيير.</string>
+    <string name="touch_map_title">مطابقة اللمس لدقة اللعبة</string>
+    <string name="touch_map_note">فعّله إذا لم تستجب الأزرار عند الضغط عليها بعد تقليل الدقة. بعض الألعاب تضع أزرارها حسب حجم الشاشة المصغّر، وهذا الخيار يحوّل لمساتك لتطابقه. اتركه مغلقًا في الألعاب التي يعمل فيها اللمس أصلًا.</string>
     <string name="frame_generation_enable">مولّد الإطارات</string>
     <string name="frame_generation_level">مستوى التوليد</string>
     <string name="frame_generation_virtual_x2">Balanced x2</string>

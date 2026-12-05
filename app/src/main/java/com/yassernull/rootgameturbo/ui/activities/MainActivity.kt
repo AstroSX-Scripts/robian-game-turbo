@@ -105,6 +105,7 @@ import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
 import com.yassernull.rootgameturbo.ui.components.resolutionReduced
 import com.yassernull.rootgameturbo.ui.components.resolutionSlider
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
+import com.yassernull.rootgameturbo.ui.components.touchResolutionSettings
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.rootgameturbo.ui.components.upscalerSettings
 import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
@@ -616,6 +617,11 @@ private fun mainScreen(
                     Spacer(Modifier.size(20.dp))
                     Text("Touch", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     touchSensitivitySettings(
+                        values = settingValues,
+                        enabled = activeApp != null,
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
+                    touchResolutionSettings(
                         values = settingValues,
                         enabled = activeApp != null,
                         onSettingChange = { key, value -> saveSetting(key, value) },

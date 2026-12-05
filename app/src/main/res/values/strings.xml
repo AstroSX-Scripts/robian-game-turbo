@@ -129,6 +129,8 @@
     <string name="touch_sensitivity_title">Touch sensitivity</string>
     <string name="touch_sensitivity_value">Sensitivity: %1$+d</string>
     <string name="touch_sensitivity_note">Adjusts right-side camera drags by 10% per step, including while using the left movement control. 0 is unchanged; -5 is half speed and +10 is double speed. Left-side controls and right-side pinch gestures stay unchanged.</string>
+    <string name="touch_map_title">Map touch to game resolution</string>
+    <string name="touch_map_note">Turn on if buttons do not respond where you tap after lowering the resolution. Some games place their controls using the lowered screen size; this scales your touches to match. Leave it off for games whose touch already works.</string>
     <string name="frame_generation_enable">Frame generator</string>
     <string name="frame_generation_level">Generation level</string>
     <string name="frame_generation_virtual_x2">Balanced x2</string>
