@@ -148,10 +148,12 @@ public class BActivityThread extends IBActivityThread.Stub {
         return currentActivityThread().mInitialApplication;
     }
 
-    // Android 15+ reads ActivityThread.currentApplication() without a null check
-    // on every configuration change, including the one at activity launch.
-    // Guest loaders (APK shells that swap in the real Application) can leave it
-    // null inside the virtual process; put the guest application back.
+    // Android 15+ reads ActivityThread.currentApplication() and its
+    // getApplicationContext() without null checks on every configuration
+    // change, including the one at activity launch. Guest loaders (APK shells
+    // that swap in the real Application) can clear ActivityThread's
+    // mInitialApplication and LoadedApk's mApplication inside the virtual
+    // process; put the guest application back where they are null.
     public static void ensureInitialApplication() {
         try {
             Application guest = currentActivityThread().mInitialApplication;
@@ -161,9 +163,23 @@ public class BActivityThread extends IBActivityThread.Stub {
                 BRActivityThread.get(mainThread)._set_mInitialApplication(guest);
                 Slog.w(TAG, "Restored ActivityThread.mInitialApplication cleared by " + guest.getClass().getName());
             }
+            Context base = guest.getBaseContext();
+            while (base instanceof ContextWrapper && ((ContextWrapper) base).getBaseContext() != null) {
+                base = ((ContextWrapper) base).getBaseContext();
+            }
+            restoreLoadedApkApplication(base == null ? null : BRContextImpl.get(base).mPackageInfo(), guest);
+            if (currentActivityThread().mBoundApplication != null) {
+                restoreLoadedApkApplication(currentActivityThread().getPackageInfo(), guest);
+            }
         } catch (Throwable t) {
-            Slog.w(TAG, "Unable to check ActivityThread.mInitialApplication", t);
+            Slog.w(TAG, "Unable to check the guest application references", t);
         }
+    }
+
+    private static void restoreLoadedApkApplication(Object loadedApk, Application guest) {
+        if (loadedApk == null || BRLoadedApk.get(loadedApk).mApplication() != null) return;
+        BRLoadedApk.get(loadedApk)._set_mApplication(guest);
+        Slog.w(TAG, "Restored LoadedApk.mApplication cleared by " + guest.getClass().getName());
     }
 
     public static int getAppPid() {
