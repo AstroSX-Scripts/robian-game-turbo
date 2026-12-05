@@ -41,6 +41,41 @@ public final class Arm32Bridge {
     }
     public static File proxyDirectory(String pkg) { return new File(plugin(pkg), "proxy"); }
     public static boolean isTranslated(String pkg) { return new File(plugin(pkg), ".ready").isFile(); }
+    // Identifies the APK set a profile was prepared for: path, size and time of each file.
+    private static String fingerprint(File[] apks) {
+        StringBuilder value = new StringBuilder();
+        for (File apk : apks) value.append(apk.getAbsolutePath()).append('|').append(apk.length()).append('|').append(apk.lastModified()).append('\n');
+        return value.toString();
+    }
+    /**
+     * A profile is valid only for the APKs it was prepared from. A package replaced by a build with
+     * ARM64 (or no) libraries keeps its old marker unless the install path cleared it, and the
+     * guest would then load ARM32 proxies instead of its own libraries. Checked on every lookup;
+     * after the first check this is a stat of each APK.
+     */
+    public static boolean isTranslatedFor(String pkg, ApplicationInfo info, File base) {
+        if (!isTranslated(pkg)) return false;
+        File[] apks = apkFiles(info, base);
+        File source = new File(plugin(pkg), ".source");
+        String current = fingerprint(apks);
+        try {
+            if (source.isFile() && current.equals(new String(Files.readAllBytes(source.toPath()), StandardCharsets.UTF_8))) return true;
+            if (canTranslate(apks)) {
+                Files.write(source.toPath(), current.getBytes(StandardCharsets.UTF_8));
+                return true;
+            }
+            clearTranslation(pkg);
+            Log.w("Arm32Bridge", "Dropped a stale ARM32 profile for " + pkg + ": the installed APK does not need translation");
+            return false;
+        } catch (Exception error) {
+            Log.w("Arm32Bridge", "Cannot validate the ARM32 profile of " + pkg, error);
+            return true;
+        }
+    }
+    /** Removes the package's profile (translated libraries, proxies, markers). */
+    public static void removeProfile(String pkg) {
+        top.niunaijun.blackbox.utils.FileUtils.deleteDir(plugin(pkg));
+    }
     public static void clearTranslation(String pkg) throws IOException {
         File marker = new File(plugin(pkg), ".ready");
         if (marker.exists() && !marker.delete()) throw new IOException("Cannot reset ARM32 profile");
@@ -107,6 +142,7 @@ public final class Arm32Bridge {
                 proxy.setReadOnly();
             }
         }
+        Files.write(new File(root, ".source").toPath(), fingerprint(apks).getBytes(StandardCharsets.UTF_8));
         Files.write(marker.toPath(), VERSION.getBytes(StandardCharsets.UTF_8));
         Log.i("Arm32Bridge", "Prepared ARM32 libraries for " + pkg);
     }

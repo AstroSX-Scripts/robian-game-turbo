@@ -148,6 +148,40 @@ public class BActivityThread extends IBActivityThread.Stub {
         return currentActivityThread().mInitialApplication;
     }
 
+    // Android 15+ reads ActivityThread.currentApplication() and its
+    // getApplicationContext() without null checks on every configuration
+    // change, including the one at activity launch. Guest loaders (APK shells
+    // that swap in the real Application) can clear ActivityThread's
+    // mInitialApplication and LoadedApk's mApplication inside the virtual
+    // process; put the guest application back where they are null.
+    public static void ensureInitialApplication() {
+        try {
+            Application guest = currentActivityThread().mInitialApplication;
+            if (guest == null) return;
+            Object mainThread = BlackBoxCore.mainThread();
+            if (BRActivityThread.get(mainThread).mInitialApplication() == null) {
+                BRActivityThread.get(mainThread)._set_mInitialApplication(guest);
+                Slog.w(TAG, "Restored ActivityThread.mInitialApplication cleared by " + guest.getClass().getName());
+            }
+            Context base = guest.getBaseContext();
+            while (base instanceof ContextWrapper && ((ContextWrapper) base).getBaseContext() != null) {
+                base = ((ContextWrapper) base).getBaseContext();
+            }
+            restoreLoadedApkApplication(base == null ? null : BRContextImpl.get(base).mPackageInfo(), guest);
+            if (currentActivityThread().mBoundApplication != null) {
+                restoreLoadedApkApplication(currentActivityThread().getPackageInfo(), guest);
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "Unable to check the guest application references", t);
+        }
+    }
+
+    private static void restoreLoadedApkApplication(Object loadedApk, Application guest) {
+        if (loadedApk == null || BRLoadedApk.get(loadedApk).mApplication() != null) return;
+        BRLoadedApk.get(loadedApk)._set_mApplication(guest);
+        Slog.w(TAG, "Restored LoadedApk.mApplication cleared by " + guest.getClass().getName());
+    }
+
     public static int getAppPid() {
         return getAppConfig() == null ? -1 : getAppConfig().bpid;
     }
@@ -203,7 +237,32 @@ public class BActivityThread extends IBActivityThread.Stub {
         return mBoundApplication != null;
     }
 
+    // A stub slot can be reused: when a guest process dies, the system may
+    // redeliver a binding to its proxy service into the next guest started on
+    // that slot. Binding that component's app here would take this process
+    // over (a game process turned into com.android.vending, then killed), so a
+    // component of another guest process is refused.
+    public static boolean ownsComponent(String packageName, String processName) {
+        AppConfig config = getAppConfig();
+        String ownPackage = config != null ? config.packageName : null;
+        String ownProcess = config != null ? config.processName : null;
+        AppBindData bound = currentActivityThread().mBoundApplication;
+        if (ownPackage == null && bound != null) {
+            ownPackage = bound.appInfo != null ? bound.appInfo.packageName : null;
+            ownProcess = bound.processName;
+        }
+        if (ownPackage == null) return true;
+        boolean owned = ownPackage.equals(packageName)
+                && (processName == null || ownProcess == null || ownProcess.equals(processName));
+        if (!owned) {
+            Slog.w(TAG, "Refused " + packageName + " (" + processName + ") in the process of "
+                    + ownProcess);
+        }
+        return owned;
+    }
+
     public Service createService(ServiceInfo serviceInfo, IBinder token) {
+        if (!ownsComponent(serviceInfo.packageName, serviceInfo.processName)) return null;
         if (!BActivityThread.currentActivityThread().isInit()) {
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
@@ -259,6 +318,7 @@ public class BActivityThread extends IBActivityThread.Stub {
     }
 
     public JobService createJobService(ServiceInfo serviceInfo) {
+        if (!ownsComponent(serviceInfo.packageName, serviceInfo.processName)) return null;
         if (!BActivityThread.currentActivityThread().isInit()) {
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
@@ -498,6 +558,7 @@ public class BActivityThread extends IBActivityThread.Stub {
             GuestDiagnostics.event("APPLICATION_ON_CREATE", application.getClass().getName(), null);
             AppInstrumentation.get().callApplicationOnCreate(application);
             GuestDiagnostics.event("APPLICATION_READY", application.getClass().getName(), null);
+            ensureInitialApplication();
             onAfterApplicationOnCreate(packageName, processName, application);
 
             HookManager.get().checkEnv(HCallbackProxy.class);
@@ -1049,9 +1110,13 @@ public class BActivityThread extends IBActivityThread.Stub {
                         Slog.w(TAG, "Skipping anti-detect ContentProvider: " + providerInfo.name);
                         continue;
                     }
+                    // As on Android, a process runs only the providers declared
+                    // for it. Installing the main process's providers in every
+                    // process starts them where the app does not expect them:
+                    // the Play Store's :background and :quick_launch crash with a
+                    // ClassCastException that way.
                     String providerProcess = providerInfo.processName != null ? providerInfo.processName : providerInfo.packageName;
-                    if (java.util.Objects.equals(processName, providerProcess) ||
-                            java.util.Objects.equals(providerProcess, context.getPackageName()) || providerInfo.multiprocess) {
+                    if (java.util.Objects.equals(processName, providerProcess) || providerInfo.multiprocess) {
                         String key = providerInfo.packageName + "/" + providerInfo.name;
                         if (installedProviders.add(key)) {
                             installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);

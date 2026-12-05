@@ -1,0 +1,112 @@
+// Frame Generation v2: settings, run-time NDK binding and session lifetime.
+#include "Internal.h"
+#include <algorithm>
+#include <dlfcn.h>
+#include <time.h>
+
+namespace fgv2 {
+namespace {
+
+std::atomic<int> gMultiplier{1};
+std::atomic<float> gDisplayHz{0.f};
+std::atomic<int64_t> gSourceCapNs{0};
+std::atomic<void (*)()> gGenerated{nullptr};
+thread_local bool gPresenterThread = false;
+
+template<class T> void bind(void* library, const char* name, T& target) {
+    target = library ? reinterpret_cast<T>(dlsym(library, name)) : nullptr;
+}
+
+Ndk load() {
+    Ndk api;
+    void* media = dlopen("libmediandk.so", RTLD_NOW | RTLD_LOCAL);
+    void* window = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
+    void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+    bind(media, "AImageReader_newWithUsage", api.readerNew);
+    bind(media, "AImageReader_delete", api.readerDelete);
+    bind(media, "AImageReader_getWindow", api.readerWindow);
+    bind(media, "AImageReader_setImageListener", api.readerListener);
+    bind(media, "AImageReader_acquireNextImageAsync", api.acquireNext);
+    bind(media, "AImage_deleteAsync", api.imageDelete);
+    bind(media, "AImage_getHardwareBuffer", api.imageBuffer);
+    bind(media, "AImage_getTimestamp", api.imageTimestamp);
+    bind(window, "AHardwareBuffer_describe", api.bufferDescribe);
+    bind(window, "AHardwareBuffer_acquire", api.bufferAcquire);
+    bind(window, "AHardwareBuffer_release", api.bufferRelease);
+    bind(android, "ANativeWindow_setFrameRate", api.setFrameRate);
+    if (!api.setFrameRate) bind(window, "ANativeWindow_setFrameRate", api.setFrameRate);
+    api.ok = api.readerNew && api.readerDelete && api.readerWindow && api.readerListener &&
+             api.acquireNext && api.imageDelete && api.imageBuffer && api.imageTimestamp &&
+             api.bufferDescribe && api.bufferAcquire && api.bufferRelease;
+    if (!api.ok) FGV2_LOG(ANDROID_LOG_WARN, "AImageReader/AHardwareBuffer APIs unavailable (Android 8.0+ required)");
+    return api;
+}
+
+}  // namespace
+
+const Ndk& ndk() {
+    static const Ndk api = load();
+    return api;
+}
+
+Pacing pacing() {
+    return {gMultiplier.load(std::memory_order_relaxed), gDisplayHz.load(std::memory_order_relaxed),
+            gSourceCapNs.load(std::memory_order_relaxed)};
+}
+
+void notifyGenerated() {
+    if (auto callback = gGenerated.load(std::memory_order_relaxed)) callback();
+}
+
+void markPresenterThread() { gPresenterThread = true; }
+
+int64_t nowNs() {
+    timespec time{};
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return int64_t(time.tv_sec) * 1000000000LL + time.tv_nsec;
+}
+
+void configure(int multiplier) {
+    // Above x8 in-between frames cost more than they show: a saved higher
+    // level runs at x8.
+    const int value = multiplier >= 1 ? std::min(multiplier, kMaxMultiplier) : 1;
+    if (gMultiplier.exchange(value) != value)
+        FGV2_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);
+}
+
+int multiplier() { return gMultiplier.load(std::memory_order_relaxed); }
+
+void setPacing(float displayHz, int64_t sourceCapNs) {
+    gDisplayHz.store(displayHz > 0.f && displayHz <= 1000.f ? displayHz : 0.f, std::memory_order_relaxed);
+    gSourceCapNs.store(sourceCapNs > 0 ? sourceCapNs : 0, std::memory_order_relaxed);
+}
+
+bool onPresenterThread() { return gPresenterThread; }
+
+void setGeneratedFrameCallback(void (*callback)()) { gGenerated.store(callback); }
+
+std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int height) {
+    if (!window || width <= 0 || height <= 0 || width > 16384 || height > 16384 || gPresenterThread) return nullptr;
+    if (!ndk().ok) return nullptr;
+    auto session = std::make_shared<Session>(window, width, height);
+    if (!session->start()) {
+        FGV2_LOG(ANDROID_LOG_WARN, "Redirect unavailable for %dx%d; the game presents directly", width, height);
+        return nullptr;
+    }
+    return session;
+}
+
+ANativeWindow* sessionWindow(const std::shared_ptr<Session>& session) {
+    return session ? session->readerWindow() : nullptr;
+}
+
+void sourceQueued(const std::shared_ptr<Session>& session) {
+    if (session) session->queued();
+}
+
+void destroySession(std::shared_ptr<Session>& session) {
+    if (session) session->stop();
+    session.reset();
+}
+
+}  // namespace fgv2

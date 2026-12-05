@@ -1,10 +1,10 @@
 #pragma once
 #include <EGL/egl.h>
 #include <vulkan/vulkan.h>
-#include <android/native_window.h>
-#include <memory>
 #include <cstdint>
 
+// Motion blur and color correction for virtual guests. Frame generation lives
+// in ../FrameGenV2 and shares nothing with this module.
 namespace virtual_blur {
 struct Settings {
     float strength=4.f,exposureMs=16.667f;
@@ -12,7 +12,6 @@ struct Settings {
     int scale=1,timeoutMs=150,memoryMb=128;
     bool debug=false,log=false;
 };
-class DirectFrameGen;
 Settings settings();
 bool enabled();
 bool colorCorrectionEnabled();
@@ -29,28 +28,12 @@ enum UpscaleMode { UpscaleOff = 0, UpscaleSgsr = 1, UpscaleSgsrQuality = 2, Upsc
 bool drawUpscaleGles(EGLDisplay display, EGLSurface surface, int inputWidth, int inputHeight, int mode);
 // True when the current context accepts GLES 3 calls and ESSL 3.00 shaders.
 bool currentContextSupportsGles3(EGLDisplay display);
-void configureFrameGen(int multiplier);
-bool frameGenEnabled();
-int frameGenMultiplier();
-bool prepareFrameGenGles(EGLDisplay display, EGLSurface surface, int outputFrames);
-bool generateOffscreenFrameGles(EGLDisplay display, EGLSurface surface);
-void drawFrameGenGles(EGLSurface surface, float phase);
-void finishFrameGenGles(EGLDisplay display, EGLSurface surface);
-std::shared_ptr<DirectFrameGen> createDirectFrameGen(EGLDisplay display, EGLConfig config,
-                                                     EGLContext gameContext, ANativeWindow* window,
-                                                     int width, int height, int clientVersion, float displayHz);
-bool captureDirectFrameGen(const std::shared_ptr<DirectFrameGen>& pipeline);
-void drainDirectCaptureImports();
-void recordDirectSourceTiming(const std::shared_ptr<DirectFrameGen>& pipeline,uint64_t capture,uint64_t pace,uint64_t swap,uint64_t hook);
-bool directFrameGenActive(const std::shared_ptr<DirectFrameGen>& pipeline);
-bool directFrameGenFailed(const std::shared_ptr<DirectFrameGen>& pipeline);
-void releaseDirectFrameGen(std::shared_ptr<DirectFrameGen>& pipeline);
 void releaseSurface(EGLDisplay display, EGLSurface surface);
 void releaseContext(EGLContext context);
 void installVulkan();
 void* routeVulkan(const char* name, void* resolved);
 VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                         const VkAllocationCallbacks* allocator, VkSwapchainKHR* out,
-                        PFN_vkCreateSwapchainKHR original, unsigned spareImages);
-VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original, float displayHz);
+                        PFN_vkCreateSwapchainKHR original);
+VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original);
 }

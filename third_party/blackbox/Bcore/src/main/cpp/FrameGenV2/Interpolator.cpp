@@ -1,0 +1,485 @@
+// GPU side of Frame Generation v2: frame ring, luma pyramid, hierarchical
+// bidirectional block matching, per-phase motion field splatting and the
+// final occlusion-aware interpolation. Runs only on the presenter thread.
+#include "Internal.h"
+#include "Shaders.h"
+#include <algorithm>
+#include <initializer_list>
+#include <string>
+
+namespace fgv2 {
+namespace {
+
+constexpr float kLambda = 4.f;            // SAD penalty per pixel of distance to the prediction
+constexpr float kCell = 16.f;             // L0 block (8 half-resolution pixels) in full-resolution pixels
+constexpr float kConfidenceScale = 1.f / 32.f;  // mean absolute difference at which confidence reaches 0
+// A block whose best match still differs by more than this (0..255 luma) found
+// no counterpart; when half the blocks are like that in both directions the
+// frames show different scenes. Tracked motion stays near 0..3.
+constexpr float kSceneCutCost = 6.f;
+constexpr float kSceneCutFraction = 0.5f;
+constexpr float kFilledCost = 32.f;       // occlusion-filled blocks: zero splat confidence
+// Above this fraction of unmatched blocks the motion is too fast to track:
+// show the nearer real frame rather than a garbled one.
+constexpr float kHoldFraction = 0.3f;
+
+GLuint compileShader(GLenum type, const std::string& source, const char* name) {
+    GLuint shader = glCreateShader(type);
+    if (!shader) return 0;
+    const char* text = source.c_str();
+    glShaderSource(shader, 1, &text, nullptr);
+    glCompileShader(shader);
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (ok != GL_TRUE) {
+        char log[1024] = {};
+        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+        FGV2_LOG(ANDROID_LOG_WARN, "Shader %s failed to compile: %s", name, log);
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+GLuint linkProgram(std::initializer_list<GLuint> shaders, const char* name, bool bindPosition) {
+    bool complete = true;
+    for (GLuint shader : shaders) complete = complete && shader != 0;
+    GLuint program = complete ? glCreateProgram() : 0;
+    if (program) {
+        for (GLuint shader : shaders) glAttachShader(program, shader);
+        if (bindPosition) glBindAttribLocation(program, 0, "aPosition");
+        glLinkProgram(program);
+    }
+    for (GLuint shader : shaders) if (shader) glDeleteShader(shader);
+    if (!program) return 0;
+    GLint ok = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (ok != GL_TRUE) {
+        char log[1024] = {};
+        glGetProgramInfoLog(program, sizeof(log), nullptr, log);
+        FGV2_LOG(ANDROID_LOG_WARN, "Program %s failed to link: %s", name, log);
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
+GLuint graphics(const char* vertex, const char* fragment, const char* name) {
+    return linkProgram({compileShader(GL_VERTEX_SHADER, vertex, name),
+                        compileShader(GL_FRAGMENT_SHADER, fragment, name)}, name, true);
+}
+
+GLuint computeProgram(const char* defines, const char* body, const char* name) {
+    return linkProgram({compileShader(GL_COMPUTE_SHADER,
+                                      std::string("#version 310 es\n") + defines + body, name)},
+                       name, false);
+}
+
+void samplers(GLuint program, std::initializer_list<const char*> names) {
+    glUseProgram(program);
+    GLint unit = 0;
+    for (const char* name : names) {
+        const GLint location = glGetUniformLocation(program, name);
+        if (location >= 0) glUniform1i(location, unit);
+        ++unit;
+    }
+}
+
+GLint at(GLuint program, const char* name) { return glGetUniformLocation(program, name); }
+
+GLuint makeTexture(GLenum format, int width, int height, GLenum filter) {
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, format, width, height);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return texture;
+}
+
+GLuint makeFramebuffer(GLuint texture) {
+    if (!texture) return 0;
+    GLuint framebuffer = 0;
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glDeleteFramebuffers(1, &framebuffer);
+        framebuffer = 0;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return framebuffer;
+}
+
+void deleteTexture(GLuint& texture) {
+    if (texture) glDeleteTextures(1, &texture);
+    texture = 0;
+}
+
+void deleteFramebuffer(GLuint& framebuffer) {
+    if (framebuffer) glDeleteFramebuffers(1, &framebuffer);
+    framebuffer = 0;
+}
+
+void deleteProgram(GLuint& program) {
+    if (program) glDeleteProgram(program);
+    program = 0;
+}
+
+void bindTexture(int unit, GLuint texture) {
+    glActiveTexture(GL_TEXTURE0 + unit);
+    glBindTexture(GL_TEXTURE_2D, texture);
+}
+
+int groups(int count, int size) { return (count + size - 1) / size; }
+
+void drainErrors() {
+    for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {}
+}
+
+// Tilers can skip loading the old contents of a target that is fully redrawn.
+void bindTarget(GLuint framebuffer, int width, int height) {
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    const GLenum attachment = framebuffer ? GL_COLOR_ATTACHMENT0 : GL_COLOR;
+    glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
+    glViewport(0, 0, width, height);
+}
+
+}  // namespace
+
+bool Gpu::init(bool compute) {
+    drainErrors();
+    static const GLfloat triangle[] = {-1.f, -1.f, 3.f, -1.f, -1.f, 3.f};
+    glGenVertexArrays(1, &vao_);
+    glGenBuffers(1, &vbo_);
+    glBindVertexArray(vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(triangle), triangle, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DITHER);
+
+    ingest_ = graphics(shaders::kVertex, shaders::kIngest, "ingest");
+    if (!ingest_) {
+        ingest_ = graphics(shaders::kVertexLegacy, shaders::kIngestLegacy, "ingest-legacy");
+        legacyIngest_ = ingest_ != 0;
+    }
+    blit_ = graphics(shaders::kVertex, shaders::kBlit, "blit");
+    if (!ingest_ || !blit_) {
+        release();
+        return false;
+    }
+    samplers(ingest_, {"uSource"});
+    samplers(blit_, {"uSource"});
+
+    if (compute) {
+        luma_ = graphics(shaders::kVertex, shaders::kLuma, "luma");
+        downsample_ = graphics(shaders::kVertex, shaders::kDownsample, "downsample");
+        interpolate_ = graphics(shaders::kVertex, shaders::kInterpolate, "interpolate");
+        flowTop_ = computeProgram("#define RADIUS 8\n", shaders::kFlow, "flow-top");
+        flowRefine_ = computeProgram("#define RADIUS 4\n#define PREDICT 1\n", shaders::kFlow, "flow-refine");
+        median_ = computeProgram("", shaders::kMedian, "median");
+        stats_ = computeProgram("", shaders::kStats, "stats");
+        occlusion_ = computeProgram("", shaders::kOcclusion, "occlusion");
+        clear_ = computeProgram("", shaders::kClear, "clear");
+        splat_ = computeProgram("", shaders::kSplat, "splat");
+        resolve_ = computeProgram("", shaders::kResolve, "resolve");
+        interpolation_ = luma_ && downsample_ && interpolate_ && flowTop_ && flowRefine_ &&
+                         median_ && stats_ && occlusion_ && clear_ && splat_ && resolve_;
+        if (interpolation_) {
+            samplers(luma_, {"uSource"});
+            samplers(downsample_, {"uSource"});
+            samplers(interpolate_, {"uPrev", "uCur", "uPrevLuma", "uCurLuma", "uFieldF", "uFieldB",
+                                    "uFlowF", "uFlowB", "uStats"});
+            samplers(flowTop_, {"uSource", "uTarget", "uCoarse"});
+            samplers(flowRefine_, {"uSource", "uTarget", "uCoarse"});
+            samplers(median_, {"uFlow"});
+            samplers(stats_, {"uFlowF", "uFlowB"});
+            samplers(occlusion_, {"uFlowF", "uFlowB", "uStats"});
+            samplers(splat_, {"uFlowF", "uFlowB"});
+            samplers(resolve_, {"uFlowF", "uFlowB"});
+        } else {
+            for (GLuint* program : {&luma_, &downsample_, &interpolate_, &flowTop_, &flowRefine_,
+                                    &median_, &stats_, &occlusion_, &clear_, &splat_, &resolve_})
+                deleteProgram(*program);
+        }
+    }
+    glUseProgram(0);
+    FGV2_LOG(ANDROID_LOG_INFO, "GPU ready: interpolation=%d ingest=%s", interpolation_ ? 1 : 0,
+             legacyIngest_ ? "essl1" : "essl3");
+    return true;
+}
+
+void Gpu::release() {
+    freeSized();
+    for (GLuint* program : {&ingest_, &blit_, &luma_, &downsample_, &interpolate_, &flowTop_,
+                            &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_, &resolve_})
+        deleteProgram(*program);
+    if (vbo_) glDeleteBuffers(1, &vbo_);
+    if (vao_) glDeleteVertexArrays(1, &vao_);
+    vbo_ = vao_ = 0;
+    interpolation_ = false;
+}
+
+bool Gpu::allocate(int width, int height) {
+    freeSized();
+    drainErrors();
+    width_ = width;
+    height_ = height;
+    for (Frame& frame : frames_) {
+        frame.color = makeTexture(GL_RGBA8, width, height, GL_LINEAR);
+        frame.colorFbo = makeFramebuffer(frame.color);
+        if (!frame.colorFbo || glGetError() != GL_NO_ERROR) {
+            FGV2_LOG(ANDROID_LOG_ERROR, "Cannot allocate %dx%d frame textures", width, height);
+            freeSized();
+            return false;
+        }
+    }
+    sizeInterpolates_ = interpolation_ && allocateAnalysis();
+    if (interpolation_ && !sizeInterpolates_) {
+        freeAnalysis();
+        FGV2_LOG(ANDROID_LOG_WARN, "Interpolation unavailable at %dx%d; presenting real frames", width, height);
+    }
+    return true;
+}
+
+bool Gpu::allocateAnalysis() {
+    const int width0 = std::max(1, width_ / 2), height0 = std::max(1, height_ / 2);
+    if (width0 < 16 || height0 < 16) return false;
+    levels_ = 1;
+    while (levels_ < kMaxLevels && (width0 >> levels_) >= 32 && (height0 >> levels_) >= 32) ++levels_;
+    for (int level = 0; level < levels_; ++level) {
+        levelWidth_[level] = std::max(1, width0 >> level);
+        levelHeight_[level] = std::max(1, height0 >> level);
+        gridWidth_[level] = groups(levelWidth_[level], 8);
+        gridHeight_[level] = groups(levelHeight_[level], 8);
+    }
+    const int cells = gridWidth_[0] * gridHeight_[0];
+    if (cells >= (1 << 20) - 1) return false;  // block ids use 20 bits of the splat key
+    for (Frame& frame : frames_) {
+        for (int level = 0; level < levels_; ++level) {
+            frame.luma[level] = makeTexture(GL_R8, levelWidth_[level], levelHeight_[level], GL_LINEAR);
+            frame.lumaFbo[level] = makeFramebuffer(frame.luma[level]);
+            if (!frame.lumaFbo[level]) return false;
+        }
+        frame.pyramid = false;
+    }
+    for (int level = 0; level < levels_; ++level) {
+        flowF_[level] = makeTexture(GL_RGBA16F, gridWidth_[level], gridHeight_[level], GL_NEAREST);
+        flowB_[level] = makeTexture(GL_RGBA16F, gridWidth_[level], gridHeight_[level], GL_NEAREST);
+    }
+    smoothF_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
+    smoothB_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
+    fieldF_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
+    fieldB_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
+    statsTexture_ = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
+    glGenBuffers(2, keys_);
+    for (GLuint buffer : keys_) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, GLsizeiptr(cells) * 4, nullptr, GL_DYNAMIC_COPY);
+    }
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    return glGetError() == GL_NO_ERROR;
+}
+
+void Gpu::freeAnalysis() {
+    for (Frame& frame : frames_) {
+        for (int level = 0; level < kMaxLevels; ++level) {
+            deleteFramebuffer(frame.lumaFbo[level]);
+            deleteTexture(frame.luma[level]);
+        }
+        frame.pyramid = false;
+    }
+    for (int level = 0; level < kMaxLevels; ++level) {
+        deleteTexture(flowF_[level]);
+        deleteTexture(flowB_[level]);
+    }
+    for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_}) deleteTexture(*texture);
+    if (keys_[0] || keys_[1]) glDeleteBuffers(2, keys_);
+    keys_[0] = keys_[1] = 0;
+    levels_ = 0;
+    sizeInterpolates_ = false;
+}
+
+void Gpu::freeSized() {
+    freeAnalysis();
+    for (Frame& frame : frames_) {
+        deleteFramebuffer(frame.colorFbo);
+        deleteTexture(frame.color);
+    }
+    previous_ = current_ = -1;
+    width_ = height_ = 0;
+}
+
+void Gpu::drawTriangle() {
+    glBindVertexArray(vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+void Gpu::barrier() {
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT |
+                    GL_SHADER_STORAGE_BARRIER_BIT);
+}
+
+bool Gpu::ingest(GLuint externalTexture, int width, int height) {
+    if (width <= 0 || height <= 0) return false;
+    if (width != width_ || height != height_ || !frames_[0].colorFbo) {
+        if (!allocate(width, height)) return false;
+    }
+    const int slot = current_ < 0 ? 0 : 1 - current_;
+    bindTarget(frames_[slot].colorFbo, width, height);
+    glUseProgram(ingest_);
+    glUniform2f(at(ingest_, "uInvSize"), 1.f / float(width), 1.f / float(height));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, externalTexture);
+    drawTriangle();
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+    previous_ = current_;
+    current_ = slot;
+    frames_[slot].pyramid = false;
+    return true;
+}
+
+void Gpu::buildPyramid(Frame& frame) {
+    glUseProgram(luma_);
+    bindTexture(0, frame.color);
+    bindTarget(frame.lumaFbo[0], levelWidth_[0], levelHeight_[0]);
+    glUniform2f(at(luma_, "uScale"), 2.f / float(width_), 2.f / float(height_));
+    drawTriangle();
+    glUseProgram(downsample_);
+    for (int level = 1; level < levels_; ++level) {
+        bindTexture(0, frame.luma[level - 1]);
+        bindTarget(frame.lumaFbo[level], levelWidth_[level], levelHeight_[level]);
+        glUniform2f(at(downsample_, "uScale"), 2.f / float(levelWidth_[level - 1]),
+                    2.f / float(levelHeight_[level - 1]));
+        drawTriangle();
+    }
+    frame.pyramid = true;
+}
+
+void Gpu::estimate(int level, bool forward) {
+    const Frame& source = frames_[forward ? previous_ : current_];
+    const Frame& target = frames_[forward ? current_ : previous_];
+    const bool top = level == levels_ - 1;
+    const GLuint program = top ? flowTop_ : flowRefine_;
+    GLuint* flow = forward ? flowF_ : flowB_;
+    glUseProgram(program);
+    bindTexture(0, source.luma[level]);
+    bindTexture(1, target.luma[level]);
+    bindTexture(2, top ? 0 : flow[level + 1]);
+    glBindImageTexture(0, flow[level], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glUniform2i(at(program, "uSize"), levelWidth_[level], levelHeight_[level]);
+    glUniform2i(at(program, "uCoarseGrid"), top ? 1 : gridWidth_[level + 1], top ? 1 : gridHeight_[level + 1]);
+    glUniform1i(at(program, "uSubpixel"), level == 0 ? 1 : 0);
+    glUniform1f(at(program, "uLambda"), kLambda);
+    glDispatchCompute(GLuint(gridWidth_[level]), GLuint(gridHeight_[level]), 1);
+}
+
+void Gpu::analyze() {
+    if (!hasPair()) return;
+    if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
+    if (!frames_[current_].pyramid) buildPyramid(frames_[current_]);
+    for (int level = levels_ - 1; level >= 0; --level) {
+        estimate(level, true);
+        estimate(level, false);
+        barrier();
+    }
+    const GLuint gx = GLuint(groups(gridWidth_[0], 8)), gy = GLuint(groups(gridHeight_[0], 8));
+    glUseProgram(median_);
+    glUniform2i(at(median_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    bindTexture(0, flowF_[0]);
+    glBindImageTexture(0, smoothF_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glDispatchCompute(gx, gy, 1);
+    bindTexture(0, flowB_[0]);
+    glBindImageTexture(0, smoothB_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glDispatchCompute(gx, gy, 1);
+    barrier();
+    glUseProgram(stats_);
+    glUniform2i(at(stats_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform1f(at(stats_, "uThreshold"), kSceneCutCost);
+    glUniform1f(at(stats_, "uFraction"), kSceneCutFraction);
+    bindTexture(0, smoothF_);
+    bindTexture(1, smoothB_);
+    glBindImageTexture(0, statsTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    glDispatchCompute(1, 1, 1);
+    barrier();
+    // The median-filtered flow is final except in occluded blocks; the result
+    // goes back into the L0 flow textures, which are free at this point.
+    glUseProgram(occlusion_);
+    glUniform2i(at(occlusion_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform1f(at(occlusion_, "uFilledCost"), kFilledCost);
+    bindTexture(0, smoothF_);
+    bindTexture(1, smoothB_);
+    bindTexture(2, statsTexture_);
+    glBindImageTexture(0, flowF_[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glBindImageTexture(1, flowB_[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glDispatchCompute(gx, gy, 2);
+    barrier();
+}
+
+void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
+    if (!hasPair()) {
+        drawCurrent(outputWidth, outputHeight);
+        return;
+    }
+    const int cells = gridWidth_[0] * gridHeight_[0];
+    const GLuint gx = GLuint(groups(gridWidth_[0], 8)), gy = GLuint(groups(gridHeight_[0], 8));
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, keys_[0]);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, keys_[1]);
+
+    glUseProgram(clear_);
+    glUniform1i(at(clear_, "uCount"), cells);
+    glDispatchCompute(GLuint(groups(cells, 64)), 1, 1);
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+
+    glUseProgram(splat_);
+    bindTexture(0, flowF_[0]);
+    bindTexture(1, flowB_[0]);
+    glUniform2i(at(splat_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform1f(at(splat_, "uT"), t);
+    glUniform1f(at(splat_, "uCell"), kCell);
+    glUniform1f(at(splat_, "uConfidenceScale"), kConfidenceScale);
+    glDispatchCompute(gx, gy, 2);
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+
+    glUseProgram(resolve_);
+    bindTexture(0, flowF_[0]);
+    bindTexture(1, flowB_[0]);
+    glBindImageTexture(0, fieldF_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glBindImageTexture(1, fieldB_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glUniform2i(at(resolve_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glDispatchCompute(gx, gy, 2);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+
+    bindTarget(0, outputWidth, outputHeight);
+    glUseProgram(interpolate_);
+    const Frame& previous = frames_[previous_];
+    const Frame& current = frames_[current_];
+    const GLuint units[] = {previous.color, current.color, previous.luma[0], current.luma[0],
+                            fieldF_, fieldB_, flowF_[0], flowB_[0], statsTexture_};
+    for (int unit = 0; unit < 9; ++unit) bindTexture(unit, units[unit]);
+    glUniform2f(at(interpolate_, "uSourceSize"), float(width_), float(height_));
+    glUniform2f(at(interpolate_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
+    glUniform2f(at(interpolate_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    glUniform2i(at(interpolate_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform1f(at(interpolate_, "uCell"), kCell);
+    glUniform1f(at(interpolate_, "uT"), t);
+    glUniform1f(at(interpolate_, "uHoldFraction"), kHoldFraction);
+    drawTriangle();
+}
+
+void Gpu::drawCurrent(int outputWidth, int outputHeight) {
+    if (current_ < 0) return;
+    bindTarget(0, outputWidth, outputHeight);
+    glUseProgram(blit_);
+    bindTexture(0, frames_[current_].color);
+    glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    drawTriangle();
+}
+
+}  // namespace fgv2

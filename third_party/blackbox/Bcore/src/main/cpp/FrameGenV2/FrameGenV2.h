@@ -1,0 +1,53 @@
+#pragma once
+// Frame Generation v2.
+//
+// The game renders into an AImageReader that stands in for its window. A
+// presenter thread with its own GLES 3.1 context owns the real window: for
+// every new game frame it estimates optical flow once (hierarchical block
+// matching on a luma pyramid, after AMD FidelityFX Optical Flow) and then
+// presents the interpolated in-between frames followed by the real frame,
+// spread over the game's frame period with eglPresentationTimeANDROID. The
+// game thread only queues its frame and never waits for the presenter. See
+// README.md in this directory.
+#include <android/native_window.h>
+#include <cstdint>
+#include <memory>
+
+namespace fgv2 {
+
+class Session;
+
+// Frames per real frame: 1 (off) to kMaxMultiplier. Applies live to running sessions.
+constexpr int kMaxMultiplier = 8;
+void configure(int multiplier);
+int multiplier();
+
+// Display ceiling in Hz (0 = unknown) and the real-frame cap period in ns
+// (0 = none). The presenter derives the number of phases from these.
+void setPacing(float displayHz, int64_t sourceCapNs);
+
+// True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
+// entry points must call straight through to the original when this is set.
+bool onPresenterThread();
+
+// Counts frames the presenter generated (for the FPS overlay).
+void setGeneratedFrameCallback(void (*callback)());
+
+// Creates a redirect for |window| at the given buffer size. Returns nullptr
+// when the device lacks the required APIs (Android 8.0+, GLES 3 and
+// EGL_ANDROID_get_native_client_buffer) or the presenter could not start; the
+// caller then renders to |window| as usual.
+std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int height);
+
+// The window the game must render into instead of the real one.
+ANativeWindow* sessionWindow(const std::shared_ptr<Session>& session);
+
+// Called on the game thread right after a frame was queued to sessionWindow().
+// Counts it; never blocks.
+void sourceQueued(const std::shared_ptr<Session>& session);
+
+// Stops the presenter and frees the reader. Call after the game's EGL
+// surface or Vulkan surface on sessionWindow() was destroyed.
+void destroySession(std::shared_ptr<Session>& session);
+
+}  // namespace fgv2

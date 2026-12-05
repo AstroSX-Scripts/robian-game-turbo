@@ -17,6 +17,7 @@ import android.content.res.AssetManager;
 import android.content.res.Resources;
 import android.os.Build;
 
+import java.io.File;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -31,6 +32,8 @@ import top.niunaijun.blackbox.core.env.BEnvironment;
 import top.niunaijun.blackbox.entity.pm.InstallOption;
 import top.niunaijun.blackbox.utils.ArrayUtils;
 import top.niunaijun.blackbox.utils.FileUtils;
+import top.niunaijun.blackbox.utils.NativeUtils;
+import top.niunaijun.blackbox.utils.Slog;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
 
 
@@ -302,7 +305,16 @@ public class PackageManagerCompat {
             ai.nativeLibraryDir = BEnvironment.getAppLibDir(ai.packageName).getAbsolutePath();
         }
         if (top.niunaijun.blackbox.core.Arm32Bridge.isTranslated(ai.packageName)) {
-            ai.nativeLibraryDir = top.niunaijun.blackbox.core.Arm32Bridge.proxyDirectory(ai.packageName).getAbsolutePath();
+            if (top.niunaijun.blackbox.core.Arm32Bridge.isTranslatedFor(ai.packageName, p.applicationInfo, new File(sourceDir))) {
+                ai.nativeLibraryDir = top.niunaijun.blackbox.core.Arm32Bridge.proxyDirectory(ai.packageName).getAbsolutePath();
+            } else if (!p.installOption.isFlag(InstallOption.FLAG_SYSTEM)) {
+                // The stale profile hid the package's own libraries: install them as CopyExecutor would.
+                try {
+                    NativeUtils.copyNativeLib(new File(sourceDir), BEnvironment.getAppLibDir(ai.packageName));
+                } catch (Exception e) {
+                    Slog.w("PackageManagerCompat", "Cannot copy native libraries of " + ai.packageName, e);
+                }
+            }
         }
         ai.processName = BPackageManagerService.fixProcessName(p.packageName, ai.packageName);
         ai.publicSourceDir = sourceDir;

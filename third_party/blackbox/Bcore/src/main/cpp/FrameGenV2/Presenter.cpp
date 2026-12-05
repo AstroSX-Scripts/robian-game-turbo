@@ -1,0 +1,499 @@
+// Presenter thread of Frame Generation v2. It owns the game's real window:
+// takes each frame the game queued to the AImageReader, copies it, releases
+// it at once (the game never waits on interpolation work), and presents the
+// in-between frames followed by the real frame on the display timeline.
+#include "Internal.h"
+#include "Pacing.h"
+#include <algorithm>
+#include <cerrno>
+#include <cmath>
+#include <cstring>
+#include <poll.h>
+#include <pthread.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+namespace fgv2 {
+namespace {
+
+constexpr int32_t kFormatPrivate = 0x22;                        // AIMAGE_FORMAT_PRIVATE
+constexpr uint64_t kUsageSampled = 1ULL << 8;                   // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
+constexpr uint64_t kUsageColorOutput = 1ULL << 9;               // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
+constexpr int32_t kReaderImages = 2;                            // the presenter holds at most one, briefly
+constexpr size_t kMaxImports = 8;
+constexpr int64_t kMaxSourcePeriodNs = 250000000LL;
+constexpr auto kIdleWait = std::chrono::milliseconds(100);
+constexpr auto kStartWait = std::chrono::seconds(3);
+
+bool hasExtension(const char* list, const char* name) {
+    if (!list || !name) return false;
+    const size_t length = std::strlen(name);
+    for (const char* at = list; (at = std::strstr(at, name)) != nullptr; at += length) {
+        const bool left = at == list || at[-1] == ' ';
+        const bool right = at[length] == '\0' || at[length] == ' ';
+        if (left && right) return true;
+    }
+    return false;
+}
+
+template<class T> T proc(const char* name) { return reinterpret_cast<T>(eglGetProcAddress(name)); }
+
+}  // namespace
+
+Session::Session(ANativeWindow* window, int width, int height)
+    : window_(window), width_(width), height_(height) {
+    ANativeWindow_acquire(window_);
+}
+
+Session::~Session() {
+    stop();
+}
+
+bool Session::start() {
+    const Ndk& api = ndk();
+    if (api.readerNew(width_, height_, kFormatPrivate, kUsageSampled | kUsageColorOutput,
+                      kReaderImages, &reader_) != 0 || !reader_) {
+        reader_ = nullptr;
+        FGV2_LOG(ANDROID_LOG_WARN, "AImageReader %dx%d unavailable", width_, height_);
+        return false;
+    }
+    if (api.readerWindow(reader_, &readerWindow_) != 0 || !readerWindow_) {
+        FGV2_LOG(ANDROID_LOG_WARN, "AImageReader window unavailable");
+        stop();
+        return false;
+    }
+    listener_.context = this;
+    listener_.onImageAvailable = &Session::onImage;
+    if (api.readerListener(reader_, &listener_) != 0) {
+        FGV2_LOG(ANDROID_LOG_WARN, "AImageReader listener rejected");
+        stop();
+        return false;
+    }
+    thread_ = std::thread(&Session::run, this);
+    std::unique_lock<std::mutex> lock(mutex_);
+    const bool settled = started_.wait_for(lock, kStartWait, [&] { return state_ != State::Starting; });
+    const bool running = settled && state_ == State::Running;
+    lock.unlock();
+    if (!running) {
+        stop();
+        return false;
+    }
+    FGV2_LOG(ANDROID_LOG_INFO, "Session %dx%d started", width_, height_);
+    return true;
+}
+
+void Session::stop() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        stopping_ = true;
+    }
+    wake_.notify_all();
+    consumedChanged_.notify_all();
+    if (thread_.joinable()) thread_.join();
+    if (reader_) {
+        ndk().readerListener(reader_, nullptr);
+        ndk().readerDelete(reader_);  // also frees readerWindow_
+        reader_ = nullptr;
+        readerWindow_ = nullptr;
+    }
+    if (window_) {
+        ANativeWindow_release(window_);
+        window_ = nullptr;
+    }
+}
+
+void Session::onImage(void* context, AImageReader*) {
+    auto* session = static_cast<Session*>(context);
+    {
+        std::lock_guard<std::mutex> lock(session->mutex_);
+        session->pending_ = true;
+    }
+    session->wake_.notify_one();
+}
+
+// Game thread, after its present returned. Never waits: the game runs at its
+// own rate and the presenter takes the newest frame, skipping any it could
+// not keep up with.
+void Session::queued() {
+    queued_.fetch_add(1);
+}
+
+void Session::consumed(uint64_t count) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        consumed_ = std::max(consumed_, count);
+    }
+    consumedChanged_.notify_all();
+}
+
+bool Session::setupEgl() {
+    display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    // Never eglTerminate this display: the game shares it.
+    if (display_ == EGL_NO_DISPLAY || eglInitialize(display_, nullptr, nullptr) != EGL_TRUE) {
+        FGV2_LOG(ANDROID_LOG_WARN, "EGL display unavailable");
+        return false;
+    }
+    const char* extensions = eglQueryString(display_, EGL_EXTENSIONS);
+    nativeClientBuffer_ = proc<PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC>("eglGetNativeClientBufferANDROID");
+    createImage_ = proc<PFNEGLCREATEIMAGEKHRPROC>("eglCreateImageKHR");
+    destroyImage_ = proc<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
+    imageTarget_ = proc<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>("glEGLImageTargetTexture2DOES");
+    if (!hasExtension(extensions, "EGL_ANDROID_get_native_client_buffer") ||
+        !hasExtension(extensions, "EGL_ANDROID_image_native_buffer") ||
+        !nativeClientBuffer_ || !createImage_ || !destroyImage_ || !imageTarget_) {
+        FGV2_LOG(ANDROID_LOG_WARN, "EGL cannot import hardware buffers");
+        return false;
+    }
+    createSync_ = proc<PFNEGLCREATESYNCKHRPROC>("eglCreateSyncKHR");
+    destroySync_ = proc<PFNEGLDESTROYSYNCKHRPROC>("eglDestroySyncKHR");
+    waitSync_ = proc<PFNEGLWAITSYNCKHRPROC>("eglWaitSyncKHR");
+    clientWaitSync_ = proc<PFNEGLCLIENTWAITSYNCKHRPROC>("eglClientWaitSyncKHR");
+    dupFence_ = proc<PFNEGLDUPNATIVEFENCEFDANDROIDPROC>("eglDupNativeFenceFDANDROID");
+    nativeFence_ = hasExtension(extensions, "EGL_ANDROID_native_fence_sync") &&
+                   hasExtension(extensions, "EGL_KHR_wait_sync") &&
+                   createSync_ && destroySync_ && waitSync_ && dupFence_;
+    if (!hasExtension(extensions, "EGL_KHR_fence_sync")) clientWaitSync_ = nullptr;
+    if (hasExtension(extensions, "EGL_ANDROID_presentation_time"))
+        presentationTime_ = proc<PFNEGLPRESENTATIONTIMEANDROIDPROC>("eglPresentationTimeANDROID");
+
+    if (eglBindAPI(EGL_OPENGL_ES_API) != EGL_TRUE) return false;
+    const EGLint configAttributes[] = {
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE};
+    EGLConfig configs[64];
+    EGLint count = 0;
+    if (eglChooseConfig(display_, configAttributes, configs, 64, &count) != EGL_TRUE || count <= 0) {
+        FGV2_LOG(ANDROID_LOG_WARN, "No GLES 3 window config");
+        return false;
+    }
+    config_ = configs[0];
+    for (EGLint i = 0; i < count; ++i) {
+        EGLint red = 0, green = 0, blue = 0, alpha = 0;
+        eglGetConfigAttrib(display_, configs[i], EGL_RED_SIZE, &red);
+        eglGetConfigAttrib(display_, configs[i], EGL_GREEN_SIZE, &green);
+        eglGetConfigAttrib(display_, configs[i], EGL_BLUE_SIZE, &blue);
+        eglGetConfigAttrib(display_, configs[i], EGL_ALPHA_SIZE, &alpha);
+        if (red == 8 && green == 8 && blue == 8 && (alpha == 8 || alpha == 0)) {
+            config_ = configs[i];
+            break;
+        }
+    }
+    const EGLint context31[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_NONE};
+    const EGLint context30[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, context31);
+    compute_ = context_ != EGL_NO_CONTEXT;
+    if (!compute_) context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, context30);
+    if (context_ == EGL_NO_CONTEXT) {
+        FGV2_LOG(ANDROID_LOG_WARN, "GLES 3 context unavailable (0x%x)", eglGetError());
+        return false;
+    }
+    sizeWindow(width_, height_);
+    surface_ = eglCreateWindowSurface(display_, config_, window_, nullptr);
+    if (surface_ == EGL_NO_SURFACE) {
+        FGV2_LOG(ANDROID_LOG_WARN, "Cannot create the window surface (0x%x)", eglGetError());
+        return false;
+    }
+    if (eglMakeCurrent(display_, surface_, surface_, context_) != EGL_TRUE) {
+        FGV2_LOG(ANDROID_LOG_WARN, "Cannot make the presenter context current (0x%x)", eglGetError());
+        return false;
+    }
+    // Presents never wait for the display: frames beyond its rate are
+    // dropped by the compositor instead of slowing the presenter (and with
+    // it the game).
+    eglSwapInterval(display_, 0);
+    frameWidth_ = width_;
+    frameHeight_ = height_;
+    return true;
+}
+
+void Session::teardownEgl() {
+    if (display_ == EGL_NO_DISPLAY) return;
+    if (context_ != EGL_NO_CONTEXT && eglGetCurrentContext() == context_) {
+        gpu_.release();
+        dropImports();
+    }
+    eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);
+    if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
+    // Hand the window back at its own size: the next session and the game
+    // read it from there.
+    if (window_ && surface_ != EGL_NO_SURFACE) ANativeWindow_setBuffersGeometry(window_, 0, 0, 0);
+    surface_ = EGL_NO_SURFACE;
+    context_ = EGL_NO_CONTEXT;
+    eglReleaseThread();
+}
+
+GLuint Session::import(AHardwareBuffer* buffer) {
+    for (Import& entry : imports_) {
+        if (entry.buffer == buffer) {
+            entry.used = ++importClock_;
+            return entry.texture;
+        }
+    }
+    EGLClientBuffer client = nativeClientBuffer_(buffer);
+    if (!client) return 0;
+    const EGLint attributes[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+    EGLImageKHR image = createImage_(display_, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, client, attributes);
+    if (image == EGL_NO_IMAGE_KHR) {
+        FGV2_LOG(ANDROID_LOG_WARN, "eglCreateImageKHR failed (0x%x)", eglGetError());
+        return 0;
+    }
+    while (glGetError() != GL_NO_ERROR) {}
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    imageTarget_(GL_TEXTURE_EXTERNAL_OES, static_cast<GLeglImageOES>(image));
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+    if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, &texture);
+        destroyImage_(display_, image);
+        FGV2_LOG(ANDROID_LOG_WARN, "Cannot bind a game buffer to a texture");
+        return 0;
+    }
+    if (imports_.size() >= kMaxImports) {
+        auto oldest = std::min_element(imports_.begin(), imports_.end(),
+                                       [](const Import& a, const Import& b) { return a.used < b.used; });
+        glDeleteTextures(1, &oldest->texture);
+        destroyImage_(display_, oldest->image);
+        ndk().bufferRelease(oldest->buffer);
+        imports_.erase(oldest);
+    }
+    // The reference keeps the pointer unique for as long as it is cached.
+    ndk().bufferAcquire(buffer);
+    imports_.push_back({buffer, image, texture, ++importClock_});
+    return texture;
+}
+
+void Session::dropImports() {
+    for (Import& entry : imports_) {
+        glDeleteTextures(1, &entry.texture);
+        destroyImage_(display_, entry.image);
+        ndk().bufferRelease(entry.buffer);
+    }
+    imports_.clear();
+}
+
+// The game's rendering of the buffer may still be in flight.
+void Session::waitFence(int fence) {
+    if (fence < 0) return;
+    if (nativeFence_) {
+        const EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence, EGL_NONE};
+        EGLSyncKHR sync = createSync_(display_, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
+        if (sync != EGL_NO_SYNC_KHR) {  // EGL now owns the descriptor
+            waitSync_(display_, sync, 0);
+            destroySync_(display_, sync);
+            return;
+        }
+    }
+    pollfd descriptor{fence, POLLIN, 0};
+    while (poll(&descriptor, 1, 1000) < 0 && errno == EINTR) {}
+    close(fence);
+}
+
+// Returns the buffer to the game as soon as the copy has executed on the GPU.
+void Session::releaseImage(AImage* image) {
+    int fence = -1;
+    if (nativeFence_) {
+        EGLSyncKHR sync = createSync_(display_, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
+        if (sync != EGL_NO_SYNC_KHR) {
+            glFlush();
+            fence = dupFence_(display_, sync);
+            destroySync_(display_, sync);
+        }
+    }
+    if (fence < 0) {
+        if (clientWaitSync_ && createSync_ && destroySync_) {
+            EGLSyncKHR sync = createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr);
+            if (sync != EGL_NO_SYNC_KHR) {
+                clientWaitSync_(display_, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, 1000000000ULL);
+                destroySync_(display_, sync);
+            } else {
+                glFinish();
+            }
+        } else {
+            glFinish();
+        }
+    }
+    ndk().imageDelete(image, fence);
+}
+
+void Session::hintFrameRate() {
+    const Pacing settings = pacing();
+    const float hz = settings.displayHz > 0.f ? settings.displayHz : 0.f;
+    if (hz == hintedHz_ || !ndk().setFrameRate) return;
+    hintedHz_ = hz;
+    if (hz > 0.f) ndk().setFrameRate(window_, hz, 0);
+}
+
+bool Session::present(int64_t when) {
+    if (when > 0 && presentationTime_) presentationTime_(display_, surface_, when);
+    if (eglSwapBuffers(display_, surface_) == EGL_TRUE) return true;
+    const EGLint error = eglGetError();
+    if (error == EGL_BAD_SURFACE || error == EGL_BAD_NATIVE_WINDOW || error == EGL_CONTEXT_LOST) {
+        surfaceLost_ = true;
+        FGV2_LOG(ANDROID_LOG_WARN, "Window lost (0x%x); frames are dropped until the game recreates it", error);
+    }
+    return false;
+}
+
+// Frames of the window's own size use its default buffers, exactly as the game
+// would: a fixed size stops the driver pre-rotating them for a rotated display,
+// and the display hardware then shows the window black. Only scaled frames
+// (resolution override) need an explicit size, which the compositor scales.
+void Session::sizeWindow(int width, int height) {
+    ANativeWindow_setBuffersGeometry(window_, 0, 0, 0);
+    const int nativeWidth = ANativeWindow_getWidth(window_);
+    const int nativeHeight = ANativeWindow_getHeight(window_);
+    const bool fixed = width != nativeWidth || height != nativeHeight;
+    if (fixed) ANativeWindow_setBuffersGeometry(window_, width, height, 0);
+    FGV2_LOG(ANDROID_LOG_INFO, "Output %dx%d on a %dx%d window (%s buffers)", width, height, nativeWidth,
+             nativeHeight, fixed ? "fixed-size" : "default");
+}
+
+// The newest queued frame. Each older one goes back to the game with its own
+// acquire fence as the release fence (the fence's ownership goes with it).
+bool Session::acquireLatest(AImage** image, int* fence, int* skipped) {
+    const Ndk& api = ndk();
+    AImage* latest = nullptr;
+    int latestFence = -1;
+    if (api.acquireNext(reader_, &latest, &latestFence) != 0 || !latest) return false;
+    for (;;) {
+        AImage* next = nullptr;
+        int nextFence = -1;
+        if (api.acquireNext(reader_, &next, &nextFence) != 0 || !next) break;
+        api.imageDelete(latest, latestFence);
+        ++*skipped;
+        latest = next;
+        latestFence = nextFence;
+    }
+    *image = latest;
+    *fence = latestFence;
+    return true;
+}
+
+void Session::processFrame(AImage* image, int fence) {
+    const Ndk& api = ndk();
+    AHardwareBuffer* buffer = nullptr;
+    BufferDesc description{};
+    int64_t stamp = 0;
+    if (api.imageBuffer(image, &buffer) != 0 || !buffer) {
+        if (fence >= 0) close(fence);
+        api.imageDelete(image, -1);
+        return;
+    }
+    api.bufferDescribe(buffer, &description);
+    api.imageTimestamp(image, &stamp);
+    const int width = int(description.width), height = int(description.height);
+    if (width != frameWidth_ || height != frameHeight_) {
+        dropImports();  // buffers of the old size are gone
+        frameWidth_ = width;
+        frameHeight_ = height;
+        sizeWindow(width, height);
+    }
+    const GLuint texture = import(buffer);
+    waitFence(fence);
+    if (!texture) {
+        api.imageDelete(image, -1);
+        return;
+    }
+    const bool ingested = gpu_.ingest(texture, width, height);
+    releaseImage(image);
+    if (!ingested || surfaceLost_) return;
+    ++framesIn_;
+
+    // Pacing. The real-frame period comes from the frames' queue times; the
+    // in-between frames are spread over it.
+    const Pacing settings = pacing();
+    const int64_t now = nowNs();
+    if (stamp <= 0 || std::llabs(stamp - now) > 1000000000LL) stamp = now;
+    period_ = updatePeriod(period_, lastStamp_, stamp, kMaxSourcePeriodNs);
+    lastStamp_ = stamp;
+    const PhasePlan plan = planPhases(settings.multiplier, period_, settings.sourceCapNs, gpu_.hasPair());
+    // Only as many in-between frames as the presenter keeps up with: a
+    // skipped real frame makes the next pair too far apart to interpolate.
+    const int phases = plan.phases > 1 ? budget_.update(plan.phases, skipped_) : 1;
+
+    EGLint outputWidth = 0, outputHeight = 0;
+    eglQuerySurface(display_, surface_, EGL_WIDTH, &outputWidth);
+    eglQuerySurface(display_, surface_, EGL_HEIGHT, &outputHeight);
+    if (outputWidth <= 0 || outputHeight <= 0) {
+        outputWidth = width;
+        outputHeight = height;
+    }
+
+    if (phases <= 1) {
+        gpu_.drawCurrent(outputWidth, outputHeight);
+        present(0);
+        lastPresent_ = 0;
+        return;
+    }
+    const int64_t step = plan.stepNs * plan.phases / phases;
+    // Continue the display timeline; never queue a burst to catch up.
+    const int64_t base = batchStart(lastPresent_, step, now);
+    gpu_.analyze();
+    for (int phase = 1; phase < phases; ++phase) {
+        gpu_.drawPhase(float(phase) / float(phases), outputWidth, outputHeight);
+        if (!present(base + step * (phase - 1))) return;
+        ++framesGenerated_;
+        notifyGenerated();
+    }
+    gpu_.drawCurrent(outputWidth, outputHeight);
+    lastPresent_ = base + step * (phases - 1);
+    present(lastPresent_);
+}
+
+void Session::run() {
+    markPresenterThread();
+    pthread_setname_np(pthread_self(), "FrameGenV2");
+    setpriority(PRIO_PROCESS, 0, -4);
+    const bool ready = setupEgl() && gpu_.init(compute_);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        state_ = ready ? State::Running : State::Failed;
+    }
+    started_.notify_all();
+    consumedChanged_.notify_all();
+    if (!ready) {
+        teardownEgl();
+        return;
+    }
+    FGV2_LOG(ANDROID_LOG_INFO, "Presenter ready: GLES %s, interpolation %s, fences %s, timed present %s",
+             compute_ ? "3.1" : "3.0", gpu_.interpolationAvailable() ? "on" : "off",
+             nativeFence_ ? "native" : "cpu", presentationTime_ ? "on" : "off");
+    reportAt_ = nowNs() + 5000000000LL;
+    for (;;) {
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            wake_.wait_for(lock, kIdleWait, [&] { return pending_ || stopping_; });
+            if (stopping_) break;
+            pending_ = false;
+        }
+        hintFrameRate();
+        const uint64_t count = queued_.load();
+        AImage* image = nullptr;
+        int fence = -1;
+        int skipped = 0;
+        if (!acquireLatest(&image, &fence, &skipped)) continue;
+        skipped_ = skipped;
+        framesSkipped_ += uint64_t(skipped);
+        consumed(count);
+        processFrame(image, fence);
+        const int64_t now = nowNs();
+        if (now >= reportAt_) {
+            const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
+            FGV2_LOG(ANDROID_LOG_INFO,
+                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d (keeping up with x%d), display %.0f Hz",
+                     framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, pacing().multiplier,
+                     std::max(1, budget_.budget), pacing().displayHz);
+            framesIn_ = framesGenerated_ = framesSkipped_ = 0;
+            reportAt_ = now + 5000000000LL;
+        }
+    }
+    teardownEgl();
+}
+
+}  // namespace fgv2
