@@ -356,7 +356,7 @@ void Session::sizeWindow(int width, int height) {
 
 // The newest queued frame. Each older one goes back to the game with its own
 // acquire fence as the release fence (the fence's ownership goes with it).
-bool Session::acquireLatest(AImage** image, int* fence) {
+bool Session::acquireLatest(AImage** image, int* fence, int* skipped) {
     const Ndk& api = ndk();
     AImage* latest = nullptr;
     int latestFence = -1;
@@ -366,6 +366,7 @@ bool Session::acquireLatest(AImage** image, int* fence) {
         int nextFence = -1;
         if (api.acquireNext(reader_, &next, &nextFence) != 0 || !next) break;
         api.imageDelete(latest, latestFence);
+        ++*skipped;
         latest = next;
         latestFence = nextFence;
     }
@@ -405,14 +406,16 @@ void Session::processFrame(AImage* image, int fence) {
     ++framesIn_;
 
     // Pacing. The real-frame period comes from the frames' queue times; the
-    // phase count fills the display with at most the requested multiplier.
+    // in-between frames are spread over it.
     const Pacing settings = pacing();
     const int64_t now = nowNs();
     if (stamp <= 0 || std::llabs(stamp - now) > 1000000000LL) stamp = now;
     period_ = updatePeriod(period_, lastStamp_, stamp, kMaxSourcePeriodNs);
     lastStamp_ = stamp;
     const PhasePlan plan = planPhases(settings.multiplier, period_, settings.sourceCapNs, gpu_.hasPair());
-    const int phases = plan.phases;
+    // Only as many in-between frames as the presenter keeps up with: a
+    // skipped real frame makes the next pair too far apart to interpolate.
+    const int phases = plan.phases > 1 ? budget_.update(plan.phases, skipped_) : 1;
 
     EGLint outputWidth = 0, outputHeight = 0;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &outputWidth);
@@ -428,7 +431,7 @@ void Session::processFrame(AImage* image, int fence) {
         lastPresent_ = 0;
         return;
     }
-    const int64_t step = plan.stepNs;
+    const int64_t step = plan.stepNs * plan.phases / phases;
     // Continue the display timeline; never queue a burst to catch up.
     const int64_t base = batchStart(lastPresent_, step, now);
     gpu_.analyze();
@@ -473,15 +476,20 @@ void Session::run() {
         const uint64_t count = queued_.load();
         AImage* image = nullptr;
         int fence = -1;
-        if (!acquireLatest(&image, &fence)) continue;
+        int skipped = 0;
+        if (!acquireLatest(&image, &fence, &skipped)) continue;
+        skipped_ = skipped;
+        framesSkipped_ += uint64_t(skipped);
         consumed(count);
         processFrame(image, fence);
         const int64_t now = nowNs();
         if (now >= reportAt_) {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
-            FGV2_LOG(ANDROID_LOG_INFO, "real %.1f fps, generated %.1f fps, x%d, display %.0f Hz",
-                     framesIn_ / seconds, framesGenerated_ / seconds, pacing().multiplier, pacing().displayHz);
-            framesIn_ = framesGenerated_ = 0;
+            FGV2_LOG(ANDROID_LOG_INFO,
+                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d (keeping up with x%d), display %.0f Hz",
+                     framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, pacing().multiplier,
+                     std::max(1, budget_.budget), pacing().displayHz);
+            framesIn_ = framesGenerated_ = framesSkipped_ = 0;
             reportAt_ = now + 5000000000LL;
         }
     }

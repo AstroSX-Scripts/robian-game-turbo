@@ -37,11 +37,19 @@ These open-source frame generators were compared for use on Android:
 7. **Per in-between frame:**
    - Vectors are splatted to time t with `atomicMax` on (confidence, block) keys.
    - A resolve pass fills holes.
-   - A final pass scores each pixel's candidates (forward, backward, the most
-     different neighbour, zero) against the luma of both frames.
-   - Occluded pixels take the side that sees them.
+   - A final pass scores each pixel's candidates against the luma of both
+     frames: forward, backward, the most different neighbour of each, zero,
+     and the forward and backward fields blended over the four nearest cells
+     (overlapped block motion compensation, so pans and zooms have no
+     16-pixel block edges).
+   - Occluded pixels take the side that sees them. A pixel no candidate
+     explains is taken from the nearer frame alone, never as a blend of two
+     mismatched images (a double image).
    - Static pixels (HUD) are copied exactly.
    - Scene cuts are held, not blended.
+   - Fast-motion response: when 30% or more of the blocks find no match, the
+     motion is beyond what the flow tracks and the nearer real frame is shown
+     instead of a garbled one (as in AMD Fluid Motion Frames 2.1).
 8. **Pacing.** Frames are queued with `eglPresentationTimeANDROID` on one
    timeline (`Pacing.h`):
    - The game's frame rate comes first: it is never paced to the display and
@@ -51,7 +59,10 @@ These open-source frame generators were compared for use on Android:
    - Presents do not wait for vsync; the compositor drops frames the display
      cannot show.
    - When the presenter falls behind, it takes the newest real frame and
-     skips the older ones.
+     skips the older ones. A skip lowers the number of in-between frames by
+     a quarter (`PhaseBudget`): a pair that spans several game frames has
+     too much motion to interpolate cleanly. After 60 real frames without a
+     skip it rises by one, up to the multiplier.
    - Frames are never queued as a catch-up burst.
 
 ## Changes from the reference

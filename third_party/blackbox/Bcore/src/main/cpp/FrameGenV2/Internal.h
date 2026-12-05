@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameGenV2.h"
+#include "Pacing.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl31.h>
@@ -144,7 +145,7 @@ private:
     void releaseImage(AImage* image);
     void consumed(uint64_t count);
     void sizeWindow(int width, int height);
-    bool acquireLatest(AImage** image, int* fence);
+    bool acquireLatest(AImage** image, int* fence, int* skipped);
     void processFrame(AImage* image, int fence);
     bool present(int64_t when);
     void hintFrameRate();
@@ -186,7 +187,9 @@ private:
     int64_t lastStamp_ = 0, lastPresent_ = 0;
     double period_ = 0.0;
     float hintedHz_ = -1.f;
-    uint64_t framesIn_ = 0, framesGenerated_ = 0;
+    uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;
+    PhaseBudget budget_;
+    int skipped_ = 0;  // real frames skipped before the one being processed
     int64_t reportAt_ = 0;
 };
 

@@ -19,6 +19,9 @@ constexpr float kConfidenceScale = 1.f / 32.f;  // mean absolute difference at w
 constexpr float kSceneCutCost = 6.f;
 constexpr float kSceneCutFraction = 0.5f;
 constexpr float kFilledCost = 32.f;       // occlusion-filled blocks: zero splat confidence
+// Above this fraction of unmatched blocks the motion is too fast to track:
+// show the nearer real frame rather than a garbled one.
+constexpr float kHoldFraction = 0.3f;
 
 GLuint compileShader(GLenum type, const std::string& source, const char* name) {
     GLuint shader = glCreateShader(type);
@@ -466,6 +469,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform2i(at(interpolate_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(interpolate_, "uCell"), kCell);
     glUniform1f(at(interpolate_, "uT"), t);
+    glUniform1f(at(interpolate_, "uHoldFraction"), kHoldFraction);
     drawTriangle();
 }
 

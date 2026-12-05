@@ -247,7 +247,8 @@ void main() {
 // Frame statistics, one work group: r = scene change (most blocks found no
 // good match in either direction), gb = dominant motion of the forward flow
 // (vector median of 256 blocks sampled on a grid; in games the camera's
-// motion, i.e. the background layer), a = 1.
+// motion, i.e. the background layer), a = fraction of blocks without a good
+// match (fast motion beyond what the flow tracks).
 inline constexpr const char* kStats = R"(
 precision highp float;
 precision highp int;
@@ -291,8 +292,9 @@ void main() {
     barrier();
     if (index == 0) {
         vec2 dominant = sSample[int(sBest & 255u)];
-        float cut = float(sBad) > uFraction * float(count) ? 1.0 : 0.0;
-        imageStore(uStats, ivec2(0), vec4(cut, dominant, 1.0));
+        float bad = float(sBad) / float(max(count, 1));
+        float cut = bad > uFraction ? 1.0 : 0.0;
+        imageStore(uStats, ivec2(0), vec4(cut, dominant, bad));
     }
 }
 )";
@@ -462,10 +464,20 @@ void main() {
 //    its two endpoints: both fields at its cell, the most different vector
 //    of each field in the 3x3 cells around it (near a motion boundary, the
 //    motion of the other side) and zero.
+//  * Two more candidates are the fields bilinearly blended over the four
+//    nearest cells (overlapped block motion compensation): smooth camera
+//    pans, zooms and rotations then have no 16-pixel block edges. They are
+//    scored only where they differ from the cell's own vector.
 //  * When even the best candidate disagrees, the pixel is being covered or
 //    uncovered. Forward/backward consistency at both endpoints finds the
 //    candidate exactly one frame's flow confirms (the background around a
-//    moving object) and the pixel is taken from that frame alone.
+//    moving object) and the pixel is taken from that frame alone. A pixel
+//    that no candidate explains is taken from the nearer frame alone along
+//    the best vector: blending two mismatched images is what reads as a
+//    smeared double image.
+//  * Motion too fast for the flow (many blocks without a match) shows the
+//    nearer real frame instead of a garbled one, like the fast-motion
+//    response of AMD Fluid Motion Frames 2.1.
 inline constexpr const char* kInterpolate = R"(#version 300 es
 precision highp float;
 precision highp int;
@@ -484,6 +496,7 @@ uniform vec2 uInvOutput;
 uniform ivec2 uGrid;
 uniform float uCell;
 uniform float uT;
+uniform float uHoldFraction;
 out vec4 oColor;
 
 // Sum of three luma differences above which no candidate explains the pixel.
@@ -503,10 +516,28 @@ ivec2 cellOf(vec2 position) {
     return clamp(ivec2(floor(position / uCell)), ivec2(0), uGrid - 1);
 }
 
+// The field blended over the four cells around x, valid cells only.
+vec4 blended(highp sampler2D field, vec2 x) {
+    vec2 cell = x / uCell - 0.5;
+    ivec2 base = ivec2(floor(cell));
+    vec2 f = cell - vec2(base);
+    vec4 sum = vec4(0.0);
+    float weight = 0.0;
+    for (int j = 0; j < 4; ++j) {
+        ivec2 o = ivec2(j & 1, j >> 1);
+        vec4 v = texelFetch(field, clamp(base + o, ivec2(0), uGrid - 1), 0);
+        float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) * v.w;
+        sum += v * w;
+        weight += w;
+    }
+    return weight > 0.001 ? vec4(sum.xyz / weight, 1.0) : vec4(0.0);
+}
+
 void main() {
     vec2 uv = gl_FragCoord.xy * uInvOutput;
     uv.y = 1.0 - uv.y;
-    if (texelFetch(uStats, ivec2(0), 0).r > 0.5) {
+    vec4 stats = texelFetch(uStats, ivec2(0), 0);
+    if (stats.r > 0.5 || stats.a > uHoldFraction) {
         if (uT < 0.5) oColor = vec4(texture(uPrev, uv).rgb, 1.0);
         else oColor = vec4(texture(uCur, uv).rgb, 1.0);
         return;
@@ -519,11 +550,16 @@ void main() {
     }
     vec2 x = uv * uSourceSize;
     ivec2 n0 = cellOf(x);
-    vec4 candidates[4];
+    vec4 candidates[6];
     candidates[0] = texelFetch(uFieldF, n0, 0);
     candidates[1] = texelFetch(uFieldB, n0, 0);
     candidates[2] = vec4(0.0);
     candidates[3] = vec4(0.0);
+    candidates[4] = blended(uFieldF, x);
+    candidates[5] = blended(uFieldB, x);
+    // Where the blend equals the cell's own vector it adds nothing.
+    if (candidates[0].w > 0.5 && distance(candidates[4].xy, candidates[0].xy) < 0.5) candidates[4].w = 0.0;
+    if (candidates[1].w > 0.5 && distance(candidates[5].xy, candidates[1].xy) < 0.5) candidates[5].w = 0.0;
     float spreadF = 0.25, spreadB = 0.25;
     for (int i = 0; i < 9; ++i) {
         if (i == 4) continue;
@@ -537,18 +573,22 @@ void main() {
     }
     vec2 best = vec2(0.0);
     float bestError = matchError(x, best) - 0.005;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 6; ++i) {
         if (candidates[i].w < 0.5) continue;
-        float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i >= 2 ? 0.01 : 0.0);
+        float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i == 2 || i == 3 ? 0.01 : 0.0);
         if (e < bestError) { bestError = e; best = candidates[i].xy; }
     }
     float wP = 1.0 - uT;
     float wC = uT;
     if (bestError > kOcclusionError) {
+        // Unless one frame's flow confirms a candidate below, the nearer
+        // frame alone.
+        wP = uT < 0.5 ? 1.0 : 0.0;
+        wC = 1.0 - wP;
         // No vector matches both frames: the pixel is covered or uncovered.
         // Take the vector one frame's flow confirms and that frame's colour.
         float oneSided = 1e9;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 6; ++i) {
             if (candidates[i].w < 0.5) continue;
             vec2 v = candidates[i].xy;
             vec2 forward = texelFetch(uFlowF, cellOf(x - uT * v), 0).xy * 2.0;

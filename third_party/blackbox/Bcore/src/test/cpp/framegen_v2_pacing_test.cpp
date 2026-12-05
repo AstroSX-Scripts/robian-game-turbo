@@ -37,6 +37,25 @@ int main() {
     assert(plan.phases == 2);
     assert(plan.stepNs == 0);
 
+    // Phase budget: full until a skip, a quarter less per skip (once per
+    // cooldown), one back after a clean run, never above the request.
+    PhaseBudget budget;
+    assert(budget.update(8, 0) == 8);
+    assert(budget.update(8, 1) == 6);
+    assert(budget.update(8, 1) == 6);  // cooldown
+    for (int i = 0; i < PhaseBudget::kCooldown; ++i) budget.update(8, 0);
+    assert(budget.update(8, 2) == 5);
+    int phases = 0;
+    for (int i = 0; i < PhaseBudget::kRecovery; ++i) phases = budget.update(8, 0);
+    assert(phases == 6);
+    for (int i = 0; i < 10 * PhaseBudget::kRecovery; ++i) phases = budget.update(8, 0);
+    assert(phases == 8);
+    assert(budget.update(3, 0) == 3);  // a new request starts in full
+    PhaseBudget low;
+    low.update(2, 0);
+    assert(low.update(2, 1) == 1);
+    for (int i = 0; i < 100; ++i) assert(low.update(2, 1) == 1);  // never below one
+
     // Batch start continues the timeline, otherwise starts now.
     const int64_t step = 8333333;
     assert(batchStart(0, step, 1000) == 1000);
