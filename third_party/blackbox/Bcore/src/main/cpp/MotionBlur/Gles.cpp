@@ -130,9 +130,10 @@ GLuint shader(GLenum kind,const char* source) {
         __android_log_print(ANDROID_LOG_WARN,"VirtualMotionBlur","Shader: %s",error); glDeleteShader(s);return 0; }
     return s;
 }
-GLuint program(const char* fragment) {
-    const char* vertex="#version 300 es\nprecision highp float;out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.0-1.0,0,1);}";
-    GLuint v=shader(GL_VERTEX_SHADER,vertex),f=shader(GL_FRAGMENT_SHADER,fragment);
+// The vertex shader must use the fragment shader's GLSL ES version to link.
+GLuint program(const char* fragment,const char* version="#version 300 es\n") {
+    const std::string vertexSource=std::string(version)+"precision highp float;out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.0-1.0,0,1);}";
+    GLuint v=shader(GL_VERTEX_SHADER,vertexSource.c_str()),f=shader(GL_FRAGMENT_SHADER,fragment);
     if(!v||!f) { if(v)glDeleteShader(v);if(f)glDeleteShader(f);return 0; }
     GLuint p=glCreateProgram();glAttachShader(p,v);glAttachShader(p,f);glLinkProgram(p);glDeleteShader(v);glDeleteShader(f);
     GLint okay=0;glGetProgramiv(p,GL_LINK_STATUS,&okay);
@@ -185,8 +186,23 @@ bool initializeUpscaleState(UpscaleState& s,int inputWidth,int inputHeight,int m
     glGenVertexArrays(1,&s.vao);
     const char* variant=mode==UpscaleNearest?"#define UPSCALE_NEAREST\n":
         mode==UpscaleSgsrQuality?"#define UPSCALE_SGSR\n#define SGSR_EDGE_DIRECTION\n":"#define UPSCALE_SGSR\n";
-    const std::string fragment=std::string(upscaleFragmentHeader)+variant+upscaleFragmentBody;
-    s.program=program(fragment.c_str());
+    // GLES 3.1 and later gather the four luma texels in one fetch, as upstream SGSR does.
+    const char* version=reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    int major=0,minor=0;
+    const bool gather=mode!=UpscaleNearest&&version&&std::sscanf(version,"OpenGL ES %d.%d",&major,&minor)==2&&
+        (major>3||(major==3&&minor>=1));
+    if(gather){
+        const std::string fragment=std::string(upscaleGatherFragmentHeader)+variant+upscaleFragmentBody;
+        s.program=program(fragment.c_str(),"#version 310 es\n");
+        if(!s.program)for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+    }
+    const bool gathered=s.program!=0;
+    if(!s.program){
+        const std::string fragment=std::string(upscaleFragmentHeader)+variant+upscaleFragmentBody;
+        s.program=program(fragment.c_str());
+    }
+    if(s.program)__android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES upscaler shader %s",
+                                     gathered?"ES 3.1 gather":"ES 3.0");
     if(s.program)s.viewport=glGetUniformLocation(s.program,"upscaleViewport");
     return s.source&&s.vao&&s.program&&s.viewport>=0&&glGetError()==GL_NO_ERROR;
 }

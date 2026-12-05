@@ -8,27 +8,40 @@
 //   Copyright (c) 2023-2025, Qualcomm Innovation Center, Inc. All rights reserved.
 //   SPDX-License-Identifier: BSD-3-Clause (see SGSR-LICENSE in this directory).
 //
-// Changes from upstream: textureGather (GLES 3.1) is replaced by four
-// texelFetch reads with edge clamping so the pass also runs on GLES 3.0
-// contexts; only the RGBA operation mode is kept; the sampler, viewport
-// uniform and outputs are renamed for this pipeline.
+// Changes from upstream: on GLES 3.0 contexts textureGather (GLES 3.1) is
+// replaced by four texelFetch reads with edge clamping; only the RGBA
+// operation mode is kept; the sampler, viewport uniform and outputs are
+// renamed for this pipeline; a compute entry point serves Vulkan.
+//
+// The same body is compiled three ways:
+//   GLES 3.0      upscaleFragmentHeader, texelFetch gathers
+//   GLES 3.1/3.2  upscaleGatherFragmentHeader, UPSCALE_GATHER (textureGather)
+//   Vulkan        build_upscale_shaders.py, UPSCALE_VULKAN and UPSCALE_GATHER,
+//                 SPIR-V in upscale_spirv.h (regenerate after editing the body)
 
 namespace virtual_blur {
 
 // Prepended to upscaleFragmentBody. One of UPSCALE_NEAREST / UPSCALE_SGSR is
 // defined, and SGSR_EDGE_DIRECTION selects the higher quality SGSR variant.
 constexpr const char* upscaleFragmentHeader = "#version 300 es\n";
+constexpr const char* upscaleGatherFragmentHeader = "#version 310 es\n#define UPSCALE_GATHER\n";
 
 constexpr const char* upscaleFragmentBody = R"GLSL(
 precision mediump float;
 precision highp int;
 
+// upscaleViewport: xy = 1 / input size, zw = input size in pixels.
+#if defined(UPSCALE_VULKAN)
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform mediump sampler2D currentFrame;
+layout(binding = 1, rgba8) uniform writeonly mediump image2D outputFrame;
+layout(push_constant) uniform Params { highp vec4 upscaleViewport; highp vec2 outputSize; };
+#else
 uniform mediump sampler2D currentFrame;
-// xy = 1 / input size, zw = input size in pixels.
 uniform highp vec4 upscaleViewport;
-
 in highp vec2 uv;
 out vec4 color;
+#endif
 
 #define EdgeThreshold (8.0 / 255.0)
 #define EdgeSharpness 2.0
@@ -39,10 +52,14 @@ float luma(ivec2 p) {
     return texelFetch(currentFrame, clamp(p, ivec2(0), maxTexel), 0).g;
 }
 
-// Same component order as textureGather at the texel corner c:
+// Green of the 2x2 texels around the corner c, in textureGather order:
 // x=(c-1,c) y=(c,c) z=(c,c-1) w=(c-1,c-1).
 vec4 gatherLuma(ivec2 c) {
+#if defined(UPSCALE_GATHER)
+    return textureGather(currentFrame, vec2(c) * upscaleViewport.xy, 1);
+#else
     return vec4(luma(c + ivec2(-1, 0)), luma(c), luma(c + ivec2(0, -1)), luma(c + ivec2(-1, -1)));
+#endif
 }
 
 float fastLanczos2(float x) {
@@ -77,16 +94,16 @@ vec2 weightY(float dx, float dy, float c, float std) {
 }
 #endif
 
-void main() {
+vec4 upscale(highp vec2 coord) {
     highp vec2 size = upscaleViewport.zw;
     maxTexel = ivec2(size) - 1;
 
 #if defined(UPSCALE_NEAREST)
-    color = vec4(texelFetch(currentFrame, clamp(ivec2(uv * size), ivec2(0), maxTexel), 0).rgb, 1.0);
+    return vec4(texelFetch(currentFrame, clamp(ivec2(coord * size), ivec2(0), maxTexel), 0).rgb, 1.0);
 #else
-    vec4 base = vec4(textureLod(currentFrame, uv, 0.0).rgb, 0.0);
+    vec4 base = vec4(textureLod(currentFrame, coord, 0.0).rgb, 0.0);
 
-    highp vec2 imgCoord = uv * size + vec2(-0.5, 0.5);
+    highp vec2 imgCoord = coord * size + vec2(-0.5, 0.5);
     highp vec2 imgCoordPixel = floor(imgCoord);
     ivec2 corner = ivec2(imgCoordPixel);
     vec2 pl = vec2(imgCoord - imgCoordPixel);
@@ -136,9 +153,21 @@ void main() {
         deltaY = clamp(deltaY, -23.0 / 255.0, 23.0 / 255.0);
         base.rgb = clamp(base.rgb + deltaY, 0.0, 1.0);
     }
-    color = vec4(base.rgb, 1.0);
+    return vec4(base.rgb, 1.0);
 #endif
 }
+
+#if defined(UPSCALE_VULKAN)
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(outputSize)))) return;
+    imageStore(outputFrame, p, upscale((vec2(p) + 0.5) / outputSize));
+}
+#else
+void main() {
+    color = upscale(uv);
+}
+#endif
 )GLSL";
 
 }

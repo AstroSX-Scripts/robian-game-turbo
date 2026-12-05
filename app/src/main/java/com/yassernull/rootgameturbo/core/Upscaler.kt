@@ -5,7 +5,8 @@ package com.yassernull.rootgameturbo.core
  *
  * With a reduced SCREEN_RESOLUTION the game renders fewer pixels. Off leaves the
  * enlargement to the system compositor (bilinear). The others keep the window at
- * full size and upscale the reduced image in the guest's OpenGL ES 3 swap.
+ * full size and upscale the reduced image in the guest's OpenGL ES 3 swap or
+ * Vulkan present.
  */
 object Upscaler {
     const val KEY = "VIRTUAL_UPSCALER"

@@ -27,8 +27,9 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.core.Upscaler
 
 /**
- * Upscaler choice for a virtual app. A running game picks up a new value
- * within a frame or two; it has an effect only below 100% resolution.
+ * Upscaler choice for a virtual app. It has an effect only below 100%
+ * resolution. OpenGL ES games pick up a new value within a frame or two;
+ * Vulkan games when they next recreate their swapchain (they are asked to).
  */
 @Composable
 fun upscalerSettings(
@@ -78,7 +79,7 @@ fun upscalerSettings(
             Upscaler.description(selected) + when {
                 selected == Upscaler.OFF -> ""
                 !resolutionReduced -> ". Lower the resolution to use it."
-                else -> ". OpenGL ES 3 games only; Vulkan games keep system scaling."
+                else -> ". Works with OpenGL ES 3 and Vulkan games."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

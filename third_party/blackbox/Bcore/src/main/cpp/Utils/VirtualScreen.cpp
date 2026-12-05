@@ -293,6 +293,25 @@ struct Window {
     // while upscaling, otherwise the reduced size.
     int windowBufferWidth() const { return upscale.load() ? sourceWidth : width; }
     int windowBufferHeight() const { return upscale.load() ? sourceHeight : height; }
+    // Vulkan: while upscaling, the surface reports the full window size; the
+    // game is told the reduced size, in the same orientation.
+    bool reduceVkExtent(VkExtent2D& extent) const {
+        if (!upscale.load() || width <= 0 || height <= 0) return false;
+        if (extent.width == uint32_t(sourceWidth) && extent.height == uint32_t(sourceHeight)) extent = {uint32_t(width), uint32_t(height)};
+        else if (extent.width == uint32_t(sourceHeight) && extent.height == uint32_t(sourceWidth)) extent = {uint32_t(height), uint32_t(width)};
+        else return false;
+        return true;
+    }
+    // Vulkan: the full-size images for a swapchain requested at the reduced
+    // size, or {0, 0} when it is not one.
+    VkExtent2D fullVkExtent(VkExtent2D requested) const {
+        if (!upscale.load() || upscaleBlocked.load() || width <= 0 || height <= 0) return {0, 0};
+        if (requested.width == uint32_t(width) && requested.height == uint32_t(height))
+            return {uint32_t(sourceWidth), uint32_t(sourceHeight)};
+        if (requested.width == uint32_t(height) && requested.height == uint32_t(width))
+            return {uint32_t(sourceHeight), uint32_t(sourceWidth)};
+        return {0, 0};
+    }
     // Follow the live setting after this frame's pass: switching on gives the
     // next buffer the full size, switching off returns to the reduced one.
     void syncUpscale() {
@@ -385,6 +404,13 @@ std::set<EglKey> uncappedEglSurfaces;
 std::map<VkSurfaceKHR, std::shared_ptr<Window>> vkWindows;
 std::map<VkQueue, std::shared_ptr<Pacer>> vkPacers;
 std::map<VkSwapchainKHR, std::weak_ptr<Window>> vkSwapchains;
+// Swapchains of windows rendered at a reduced size, and whether their images
+// have the full size with the upscale pass.
+struct VkUpscaleTarget {
+    std::weak_ptr<Window> window;
+    bool upscaled = false;
+};
+std::map<VkSwapchainKHR, VkUpscaleTarget> vkUpscaleTargets;
 bool rememberedGameSize(ANativeWindow* window, int& width, int& height) {
     std::lock_guard<std::mutex> lock(registry);
     auto found = gameSizes.find(window);
@@ -864,8 +890,8 @@ VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* inf
     if (!info || !info->window || !surface) return createVk(instance, info, allocator, surface);
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
-    // No upscaler for Vulkan yet: its swapchain keeps the reduced size.
-    auto window = std::make_shared<Window>(info->window, false);
+    // HWUI can render with Vulkan too; only game windows are upscaled.
+    auto window = std::make_shared<Window>(info->window, !onHwuiRenderThread());
     // Same rule as EGL: generation has to be on when the surface is created.
     if (fgv2::multiplier() > 1) window->startFrameGen();
     window->apply();
@@ -905,24 +931,36 @@ void destroyedVk(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCa
 VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR* out) {
     auto window = findVk(surface);
     if (window) window->apply();
-    return capsVk(device, surface, out);
+    VkResult result = capsVk(device, surface, out);
+    if (result == VK_SUCCESS && out && window) window->reduceVkExtent(out->currentExtent);
+    return result;
 }
 VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* info, VkSurfaceCapabilities2KHR* out) {
     auto window = info ? findVk(info->surface) : nullptr;
     if (window) window->apply();
-    return caps2Vk(device, info, out);
+    VkResult result = caps2Vk(device, info, out);
+    if (result == VK_SUCCESS && out && window) window->reduceVkExtent(out->surfaceCapabilities.currentExtent);
+    return result;
 }
 VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSwapchainKHR* out) {
     // Never rewrite an app's swapchain extent after it has allocated matching render targets.
     // Geometry is applied before capabilities queries so the renderer chooses the actual size.
-    VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk);
+    // An upscaled window asks for full-size images; the game still renders
+    // the reduced extent it chose, into their top-left corner.
+    auto window = info ? findVk(info->surface) : nullptr;
+    const VkExtent2D upscaleTo = window ? window->fullVkExtent(info->imageExtent) : VkExtent2D{0, 0};
+    bool upscaled = false;
+    VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk, upscaleTo, &upscaled);
     if (result == VK_SUCCESS && info && out) {
-        auto window = findVk(info->surface);
         std::lock_guard<std::mutex> lock(registry);
         if (window && window->frameGen) vkSwapchains[*out] = window;
         else vkSwapchains.erase(*out);
+        if (window && window->upscaleEligible) vkUpscaleTargets[*out] = {window, upscaled};
+        else vkUpscaleTargets.erase(*out);
     }
-    if (info) __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u result=%d", info->imageExtent.width, info->imageExtent.height, result);
+    if (info) __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u images=%ux%u result=%d",
+        info->imageExtent.width, info->imageExtent.height,
+        upscaled ? upscaleTo.width : info->imageExtent.width, upscaled ? upscaleTo.height : info->imageExtent.height, result);
     return result;
 }
 VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
@@ -935,9 +973,32 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
         pacer = entry;
     }
     pacer->wait();
-    VkResult result = virtual_blur::present(queue, info, presentVk);
+    // A swapchain created full size keeps its pass when the upscaler is turned
+    // off: Off then blits bilinearly, as the compositor would.
+    VkResult result = virtual_blur::present(queue, info, presentVk, upscalerMode.load());
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) return result;
     recordFps(false);
+    // Follow the live upscaler setting. A swapchain whose size no longer
+    // matches it is reported suboptimal, so the game recreates it at the
+    // size the surface now asks for.
+    std::vector<std::pair<std::shared_ptr<Window>, bool>> upscaleTargets;
+    {
+        std::lock_guard<std::mutex> lock(registry);
+        for (uint32_t i = 0; info && i < info->swapchainCount; ++i) {
+            auto found = vkUpscaleTargets.find(info->pSwapchains[i]);
+            if (found == vkUpscaleTargets.end()) continue;
+            if (auto window = found->second.window.lock()) upscaleTargets.emplace_back(window, found->second.upscaled);
+        }
+    }
+    for (const auto& target : upscaleTargets) {
+        const bool before = target.first->upscale.load();
+        target.first->syncUpscale();
+        const bool after = target.first->upscale.load();
+        if (before != after && after != target.second && result == VK_SUCCESS) {
+            result = VK_SUBOPTIMAL_KHR;
+            if (info->pResults && info->swapchainCount == 1) info->pResults[0] = result;
+        }
+    }
     // Redirected swapchains present into the reader: wait for the presenter
     // to take the frame, as the display queue would.
     std::vector<std::shared_ptr<fgv2::Session>> sessions;

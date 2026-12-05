@@ -1,5 +1,6 @@
 #include "MotionBlur.h"
 #include "shaders.h"
+#include "upscale_spirv.h"
 #include "../Dobby/dobby.h"
 #include "../Utils/VirtualScreen.h"
 #include <android/log.h>
@@ -13,8 +14,9 @@
 #include <vector>
 #include <time.h>
 
-// Vulkan motion blur. Frame generation is not implemented here: FrameGenV2
-// receives Vulkan frames through its own redirected window (see FrameGenV2/).
+// Vulkan motion blur and upscaler. Frame generation is not implemented here:
+// FrameGenV2 receives Vulkan frames through its own redirected window (see
+// FrameGenV2/).
 namespace virtual_blur {
 namespace {
 #define DEVICE_API(X) X(GetSwapchainImagesKHR) X(DeviceWaitIdle) X(QueueSubmit) \
@@ -24,7 +26,7 @@ namespace {
  X(CreateComputePipelines) X(DestroyPipeline) X(CreateDescriptorPool) X(DestroyDescriptorPool) X(AllocateDescriptorSets) X(UpdateDescriptorSets) \
  X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers) X(ResetCommandBuffer) X(BeginCommandBuffer) X(EndCommandBuffer) \
  X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateSemaphore) X(DestroySemaphore) \
- X(CmdPipelineBarrier) X(CmdBlitImage) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CmdDispatch)
+ X(CmdPipelineBarrier) X(CmdBlitImage) X(CmdCopyImage) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CmdDispatch)
 struct Api {
 #define DECLARE(name) PFN_vk##name name=nullptr;
     DEVICE_API(DECLARE)
@@ -48,6 +50,8 @@ struct Device {
     VkPhysicalDeviceMemoryProperties memory{};
     std::vector<VkQueueFamilyProperties> families;
     unsigned createdFamilies=0;bool protectedQueues=false,ready=false;
+    // The queue family of a device created with exactly one, else UINT32_MAX.
+    uint32_t onlyFamily=UINT32_MAX;
 };
 struct Image {VkImage handle=VK_NULL_HANDLE;VkDeviceMemory memory=VK_NULL_HANDLE;VkImageView view=VK_NULL_HANDLE;};
 struct Slot {
@@ -104,6 +108,9 @@ std::mutex registry;
 std::map<VkDevice,std::shared_ptr<Device>> devices;
 std::map<VkQueue,Queue> queues;
 std::map<VkSwapchainKHR,std::shared_ptr<Chain>> chains;
+struct UpscaleChain;
+std::map<VkSwapchainKHR,std::shared_ptr<UpscaleChain>> upscaleChains;
+VkDevice upscaleDevice(const UpscaleChain& chain);
 std::shared_ptr<Device> findDevice(VkDevice device){std::lock_guard<std::mutex> lock(registry);auto i=devices.find(device);return i==devices.end()?nullptr:i->second;}
 std::shared_ptr<Chain> findChain(VkSwapchainKHR chain) {
     std::lock_guard<std::mutex> lock(registry);
@@ -118,6 +125,7 @@ VkResult createdDevice(VkPhysicalDevice physical,const VkDeviceCreateInfo* info,
 #define LOAD(name) d->api.name=reinterpret_cast<PFN_vk##name>(deviceProc(*out,"vk" #name));okay=okay&&d->api.name;
     DEVICE_API(LOAD)
 #undef LOAD
+    if(info&&info->queueCreateInfoCount==1&&info->pQueueCreateInfos)d->onlyFamily=info->pQueueCreateInfos[0].queueFamilyIndex;
     if(info){d->createdFamilies=info->queueCreateInfoCount;for(uint32_t i=0;i<info->queueCreateInfoCount;++i)
         d->protectedQueues=d->protectedQueues||bool(info->pQueueCreateInfos[i].flags&VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT);}
     if(memoryProperties)memoryProperties(physical,&d->memory);else okay=false;
@@ -135,17 +143,19 @@ void gotQueue2(VkDevice device,const VkDeviceQueueInfo2* info,VkQueue* queue){
     std::lock_guard<std::mutex> lock(registry);queues[*queue]={d,info->queueFamilyIndex};
 }
 void destroyedChain(VkDevice device,VkSwapchainKHR handle,const VkAllocationCallbacks* allocator){
-    std::shared_ptr<Chain> retired;
-    {std::lock_guard<std::mutex> lock(registry);auto i=chains.find(handle);if(i!=chains.end()){retired=std::move(i->second);chains.erase(i);}}
-    retired.reset();originalDestroySwapchain(device,handle,allocator);
+    std::shared_ptr<Chain> retired;std::shared_ptr<UpscaleChain> retiredUpscale;
+    {std::lock_guard<std::mutex> lock(registry);auto i=chains.find(handle);if(i!=chains.end()){retired=std::move(i->second);chains.erase(i);}
+        auto u=upscaleChains.find(handle);if(u!=upscaleChains.end()){retiredUpscale=std::move(u->second);upscaleChains.erase(u);}}
+    retired.reset();retiredUpscale.reset();originalDestroySwapchain(device,handle,allocator);
 }
 void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
-    std::vector<std::shared_ptr<Chain>> retired;
+    std::vector<std::shared_ptr<Chain>> retired;std::vector<std::shared_ptr<UpscaleChain>> retiredUpscale;
     {std::lock_guard<std::mutex> lock(registry);
         for(auto i=chains.begin();i!=chains.end();)if(i->second->device->handle==device){retired.push_back(std::move(i->second));i=chains.erase(i);}else ++i;
+        for(auto i=upscaleChains.begin();i!=upscaleChains.end();)if(upscaleDevice(*i->second)==device){retiredUpscale.push_back(std::move(i->second));i=upscaleChains.erase(i);}else ++i;
         for(auto i=queues.begin();i!=queues.end();)if(i->second.device->handle==device)i=queues.erase(i);else ++i;
         devices.erase(device);}
-    retired.clear();originalDestroyDevice(device,allocator);
+    retired.clear();retiredUpscale.clear();originalDestroyDevice(device,allocator);
 }
 bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageFlags usage,
               VkFormat format=VK_FORMAT_R8G8B8A8_UNORM){
@@ -237,11 +247,14 @@ bool initialize(Chain& s,uint32_t family){
     }
     return true;
 }
-void barrier(Chain& s,VkCommandBuffer cmd,VkImage image,VkImageLayout from,VkImageLayout to,VkAccessFlags destination){
+void barrier(const Api& api,VkCommandBuffer cmd,VkImage image,VkImageLayout from,VkImageLayout to,VkAccessFlags destination){
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};b.oldLayout=from;b.newLayout=to;
     b.srcAccessMask=from==VK_IMAGE_LAYOUT_UNDEFINED?0:VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;b.dstAccessMask=destination;
     b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=image;b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-    s.device->api.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&b);
+    api.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&b);
+}
+void barrier(Chain& s,VkCommandBuffer cmd,VkImage image,VkImageLayout from,VkImageLayout to,VkAccessFlags destination){
+    barrier(s.device->api,cmd,image,from,to,destination);
 }
 bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,float strength){
     auto& a=s.device->api;auto cmd=slot.command;
@@ -284,6 +297,239 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,float strength){
     barrier(s,cmd,image,blurFrame?VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
     return a.EndCommandBuffer(cmd)==VK_SUCCESS;
 }
+// Upscaler. The game renders its own extent into the top-left corner of
+// full-size swapchain images (a framebuffer may be smaller than its
+// attachments). At present the corner is copied out bit for bit and scaled
+// back over the whole image, so the game's channel order and sRGB encoding
+// pass through unchanged and SGSR sees the gamma-encoded values it expects.
+struct UpscaleChain {
+    std::shared_ptr<Device> device;
+    VkSwapchainKHR handle=VK_NULL_HANDLE;
+    VkExtent2D input{},output{};VkFormat format=VK_FORMAT_UNDEFINED;
+    uint32_t family=UINT32_MAX;
+    std::vector<VkImage> images;std::vector<Slot> slots;
+    // source: the corner, in the swapchain format (blits) viewed as RGBA8 (shader).
+    // result: the SGSR output, copied bit for bit into the swapchain image.
+    Image source,result;
+    VkSampler sampler=VK_NULL_HANDLE;
+    VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;
+    VkPipelineLayout layout=VK_NULL_HANDLE;
+    VkPipeline pipelines[2]{};
+    VkDescriptorPool pool=VK_NULL_HANDLE;VkDescriptorSet set=VK_NULL_HANDLE;
+    VkCommandPool commands=VK_NULL_HANDLE;
+    bool initialized=false,failed=false;int announced=-1;
+    std::mutex mutex;
+    ~UpscaleChain(){release();}
+    void release(){
+        if(!device)return;
+        auto& a=device->api;auto d=device->handle;
+        if(commands||!slots.empty())a.DeviceWaitIdle(d);
+        for(auto& s:slots){
+            if(s.fence)a.DestroyFence(d,s.fence,nullptr);
+            if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
+        }
+        slots.clear();
+        if(commands)a.DestroyCommandPool(d,commands,nullptr);
+        for(auto& p:pipelines)if(p){a.DestroyPipeline(d,p,nullptr);p=VK_NULL_HANDLE;}
+        if(pool)a.DestroyDescriptorPool(d,pool,nullptr);
+        if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
+        if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
+        if(sampler)a.DestroySampler(d,sampler,nullptr);
+        for(auto* i:{&source,&result}){
+            if(i->view)a.DestroyImageView(d,i->view,nullptr);
+            if(i->handle)a.DestroyImage(d,i->handle,nullptr);
+            if(i->memory)a.FreeMemory(d,i->memory,nullptr);
+            *i=Image{};
+        }
+        commands=VK_NULL_HANDLE;pool=VK_NULL_HANDLE;layout=VK_NULL_HANDLE;descriptors=VK_NULL_HANDLE;sampler=VK_NULL_HANDLE;
+    }
+};
+VkDevice upscaleDevice(const UpscaleChain& chain){return chain.device?chain.device->handle:VK_NULL_HANDLE;}
+std::shared_ptr<UpscaleChain> findUpscale(VkSwapchainKHR chain){
+    std::lock_guard<std::mutex> lock(registry);
+    auto found=upscaleChains.find(chain);
+    return found==upscaleChains.end()?nullptr:found->second;
+}
+bool upscaleFormat(VkFormat format){
+    return format==VK_FORMAT_R8G8B8A8_UNORM||format==VK_FORMAT_R8G8B8A8_SRGB||
+           format==VK_FORMAT_B8G8R8A8_UNORM||format==VK_FORMAT_B8G8R8A8_SRGB;
+}
+bool allocateUpscaleImage(UpscaleChain& u,Image& image,VkExtent2D extent,VkFormat format,VkImageUsageFlags usage,
+                          VkImageCreateFlags flags,VkFormat viewFormat){
+    auto& a=u.device->api;auto d=u.device->handle;
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};info.flags=flags;info.imageType=VK_IMAGE_TYPE_2D;info.format=format;
+    info.extent={extent.width,extent.height,1};info.mipLevels=info.arrayLayers=1;info.samples=VK_SAMPLE_COUNT_1_BIT;
+    info.tiling=VK_IMAGE_TILING_OPTIMAL;info.usage=usage;info.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
+    if(a.CreateImage(d,&info,nullptr,&image.handle)!=VK_SUCCESS){image.handle=VK_NULL_HANDLE;return false;}
+    VkMemoryRequirements req{};a.GetImageMemoryRequirements(d,image.handle,&req);
+    uint32_t memory=UINT32_MAX;
+    for(uint32_t i=0;i<u.device->memory.memoryTypeCount;++i)if((req.memoryTypeBits&(1u<<i))&&
+        (u.device->memory.memoryTypes[i].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)){memory=i;break;}
+    if(memory==UINT32_MAX)return false;
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};allocation.allocationSize=req.size;allocation.memoryTypeIndex=memory;
+    if(a.AllocateMemory(d,&allocation,nullptr,&image.memory)!=VK_SUCCESS){image.memory=VK_NULL_HANDLE;return false;}
+    if(a.BindImageMemory(d,image.handle,image.memory,0)!=VK_SUCCESS)return false;
+    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};view.image=image.handle;view.viewType=VK_IMAGE_VIEW_TYPE_2D;view.format=viewFormat;
+    view.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+    if(a.CreateImageView(d,&view,nullptr,&image.view)!=VK_SUCCESS){image.view=VK_NULL_HANDLE;return false;}
+    return true;
+}
+bool upscalePipeline(UpscaleChain& u,const uint32_t* code,size_t bytes,VkPipeline& out){
+    auto& a=u.device->api;auto d=u.device->handle;VkShaderModule module=VK_NULL_HANDLE;
+    VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};info.codeSize=bytes;info.pCode=code;
+    if(a.CreateShaderModule(d,&info,nullptr,&module)!=VK_SUCCESS)return false;
+    VkComputePipelineCreateInfo p{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};p.stage={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    p.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;p.stage.module=module;p.stage.pName="main";p.layout=u.layout;
+    VkResult result=a.CreateComputePipelines(d,VK_NULL_HANDLE,1,&p,nullptr,&out);a.DestroyShaderModule(d,module,nullptr);
+    if(result!=VK_SUCCESS){out=VK_NULL_HANDLE;return false;}
+    return true;
+}
+// Whether a swapchain like |info| can be enlarged and upscaled on |d|.
+bool upscaleSupported(const std::shared_ptr<Device>& d,const VkSwapchainCreateInfoKHR& info,VkExtent2D to){
+    if(!d||!d->ready||d->protectedQueues||d->createdFamilies!=1||d->onlyFamily>=d->families.size())return false;
+    if(!(d->families[d->onlyFamily].queueFlags&VK_QUEUE_COMPUTE_BIT))return false;
+    // Shared presentable images are not in the present layout the pass expects.
+    if(info.presentMode==VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR||info.presentMode==VK_PRESENT_MODE_SHARED_CONTINUOUS_REFRESH_KHR)return false;
+    if(!surfaceCaps||!formatProperties||info.imageArrayLayers!=1||(info.flags&VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR)||!upscaleFormat(info.imageFormat))return false;
+    const VkExtent2D from=info.imageExtent;
+    if(!from.width||!from.height||to.width<from.width||to.height<from.height||(to.width==from.width&&to.height==from.height)||
+       uint64_t(to.width)*to.height>16777216)return false;
+    VkSurfaceCapabilitiesKHR caps{};
+    const auto transfers=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if(surfaceCaps(d->physical,info.surface,&caps)!=VK_SUCCESS||(caps.supportedUsageFlags&transfers)!=transfers||
+       caps.maxImageExtent.width<to.width||caps.maxImageExtent.height<to.height)return false;
+    VkFormatProperties swapchain{},work{};
+    formatProperties(d->physical,info.imageFormat,&swapchain);formatProperties(d->physical,VK_FORMAT_R8G8B8A8_UNORM,&work);
+    const auto blits=VK_FORMAT_FEATURE_BLIT_SRC_BIT|VK_FORMAT_FEATURE_BLIT_DST_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    const auto shader=VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT|VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+    return (swapchain.optimalTilingFeatures&blits)==blits&&(work.optimalTilingFeatures&shader)==shader;
+}
+// Everything that does not need the swapchain: done before it is created, so
+// a failure leaves the game's own swapchain untouched.
+bool prepareUpscale(UpscaleChain& u){
+    auto& a=u.device->api;auto d=u.device->handle;
+    if(!allocateUpscaleImage(u,u.source,u.input,u.format,
+           VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,VK_FORMAT_R8G8B8A8_UNORM)||
+       !allocateUpscaleImage(u,u.result,u.output,VK_FORMAT_R8G8B8A8_UNORM,
+           VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,0,VK_FORMAT_R8G8B8A8_UNORM))return false;
+    VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sample.minFilter=sample.magFilter=VK_FILTER_LINEAR;
+    sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    if(a.CreateSampler(d,&sample,nullptr,&u.sampler)!=VK_SUCCESS)return false;
+    VkDescriptorSetLayoutBinding bindings[2]{};
+    for(unsigned i=0;i<2;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;}
+    bindings[0].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;bindings[1].descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};setLayout.bindingCount=2;setLayout.pBindings=bindings;
+    if(a.CreateDescriptorSetLayout(d,&setLayout,nullptr,&u.descriptors)!=VK_SUCCESS)return false;
+    VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT,0,24};
+    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};layout.setLayoutCount=1;layout.pSetLayouts=&u.descriptors;
+    layout.pushConstantRangeCount=1;layout.pPushConstantRanges=&constants;
+    if(a.CreatePipelineLayout(d,&layout,nullptr,&u.layout)!=VK_SUCCESS||
+       !upscalePipeline(u,sgsrUpscaleShader,sizeof(sgsrUpscaleShader),u.pipelines[0])||
+       !upscalePipeline(u,sgsrQualityUpscaleShader,sizeof(sgsrQualityUpscaleShader),u.pipelines[1]))return false;
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,1}};
+    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pool.maxSets=1;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
+    if(a.CreateDescriptorPool(d,&pool,nullptr,&u.pool)!=VK_SUCCESS)return false;
+    VkDescriptorSetAllocateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};set.descriptorPool=u.pool;set.descriptorSetCount=1;set.pSetLayouts=&u.descriptors;
+    if(a.AllocateDescriptorSets(d,&set,&u.set)!=VK_SUCCESS)return false;
+    VkDescriptorImageInfo images[]={{u.sampler,u.source.view,VK_IMAGE_LAYOUT_GENERAL},{VK_NULL_HANDLE,u.result.view,VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet writes[2]{};
+    for(unsigned i=0;i<2;++i){writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};writes[i].dstSet=u.set;writes[i].dstBinding=i;
+        writes[i].descriptorCount=1;writes[i].descriptorType=bindings[i].descriptorType;writes[i].pImageInfo=&images[i];}
+    a.UpdateDescriptorSets(d,2,writes,0,nullptr);
+    VkCommandPoolCreateInfo commandPool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};commandPool.queueFamilyIndex=u.family;
+    commandPool.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    return a.CreateCommandPool(d,&commandPool,nullptr,&u.commands)==VK_SUCCESS;
+}
+// Per-image command buffers, once the swapchain exists.
+bool attachUpscale(UpscaleChain& u){
+    auto& a=u.device->api;auto d=u.device->handle;
+    uint32_t count=0;
+    if(a.GetSwapchainImagesKHR(d,u.handle,&count,nullptr)!=VK_SUCCESS||!count)return false;
+    u.images.resize(count);if(a.GetSwapchainImagesKHR(d,u.handle,&count,u.images.data())!=VK_SUCCESS)return false;
+    u.slots.resize(count);
+    for(auto& slot:u.slots){
+        VkCommandBufferAllocateInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};command.commandPool=u.commands;
+        command.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;command.commandBufferCount=1;
+        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fence.flags=VK_FENCE_CREATE_SIGNALED_BIT;
+        VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        if(a.AllocateCommandBuffers(d,&command,&slot.command)!=VK_SUCCESS||a.CreateFence(d,&fence,nullptr,&slot.fence)!=VK_SUCCESS||
+           a.CreateSemaphore(d,&semaphore,nullptr,&slot.ready)!=VK_SUCCESS)return false;
+    }
+    return true;
+}
+bool recordUpscale(UpscaleChain& u,Slot& slot,VkImage image,int mode){
+    auto& a=u.device->api;auto cmd=slot.command;
+    if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if(a.BeginCommandBuffer(cmd,&begin)!=VK_SUCCESS)return false;
+    const auto readWrite=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
+    if(!u.initialized)for(auto i:{u.source.handle,u.result.handle})barrier(a,cmd,i,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
+    barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkImageCopy corner{};corner.srcSubresource=corner.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+    corner.extent={u.input.width,u.input.height,1};
+    a.CmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,1,&corner);
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+    if(mode==UpscaleSgsr||mode==UpscaleSgsrQuality){
+        barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+        barrier(a,cmd,u.result.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+        const float constants[]={1.f/u.input.width,1.f/u.input.height,float(u.input.width),float(u.input.height),
+                                 float(u.output.width),float(u.output.height)};
+        a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,u.pipelines[mode==UpscaleSgsrQuality?1:0]);
+        a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,u.layout,0,1,&u.set,0,nullptr);
+        a.CmdPushConstants(cmd,u.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
+        a.CmdDispatch(cmd,(u.output.width+7)/8,(u.output.height+7)/8,1);
+        barrier(a,cmd,u.result.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
+        VkImageCopy whole{};whole.srcSubresource=whole.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+        whole.extent={u.output.width,u.output.height,1};
+        a.CmdCopyImage(cmd,u.result.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&whole);
+    }else{
+        // Same formats on both sides, so the blit filters in the game's encoding.
+        barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
+        VkImageBlit blit{};blit.srcSubresource=blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+        blit.srcOffsets[1]={int32_t(u.input.width),int32_t(u.input.height),1};
+        blit.dstOffsets[1]={int32_t(u.output.width),int32_t(u.output.height),1};
+        a.CmdBlitImage(cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,
+                       mode==UpscaleNearest?VK_FILTER_NEAREST:VK_FILTER_LINEAR);
+    }
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
+    return a.EndCommandBuffer(cmd)==VK_SUCCESS;
+}
+// Submits the upscale of the presented image. |ready| is signaled when it is
+// done; it stays null when the frame is presented as it is.
+VkResult upscaleFrame(UpscaleChain& u,VkQueue queue,const VkPresentInfoKHR& info,int mode,VkSemaphore& ready){
+    ready=VK_NULL_HANDLE;
+    std::lock_guard<std::mutex> lock(u.mutex);
+    const uint32_t index=info.pImageIndices[0];
+    if(u.failed||index>=u.slots.size())return VK_SUCCESS;
+    auto& a=u.device->api;const VkDevice device=u.device->handle;
+    auto& slot=u.slots[index];
+    // The image was presented before, so its last pass has long finished.
+    const VkResult waited=a.WaitForFences(device,1,&slot.fence,VK_TRUE,1000000000ULL);
+    if(waited==VK_ERROR_DEVICE_LOST)return waited;
+    if(waited!=VK_SUCCESS)return VK_SUCCESS;
+    if(!recordUpscale(u,slot,u.images[index],mode)||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
+        u.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","Vulkan upscale pass could not be recorded");
+        return VK_SUCCESS;
+    }
+    // The app's wait semaphores are consumed exactly once, by this submission.
+    std::vector<VkPipelineStageFlags> stages(info.waitSemaphoreCount,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.waitSemaphoreCount=info.waitSemaphoreCount;submit.pWaitSemaphores=info.pWaitSemaphores;submit.pWaitDstStageMask=stages.data();
+    submit.commandBufferCount=1;submit.pCommandBuffers=&slot.command;
+    submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&slot.ready;
+    const VkResult status=a.QueueSubmit(queue,1,&submit,slot.fence);
+    if(status!=VK_SUCCESS){u.failed=true;return status;}
+    u.initialized=true;ready=slot.ready;
+    if(u.announced!=mode){
+        u.announced=mode;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","Vulkan upscaler mode=%d %ux%u -> %ux%u",mode,
+                            u.input.width,u.input.height,u.output.width,u.output.height);
+    }
+    return VK_SUCCESS;
+}
 template<class Function>void hook(void* lib,const char* name,void* callback,Function& original){
     void* target=lib?dlsym(lib,name):nullptr;
     const int result=target?DobbyHook(target,callback,reinterpret_cast<void**>(&original)):-1;
@@ -322,7 +568,7 @@ void* routeVulkan(const char* name,void* resolved){
 #undef ROUTE
     return resolved;
 }
-VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,PFN_vkCreateSwapchainKHR original){
+static VkResult createBlurSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,PFN_vkCreateSwapchainKHR original){
     auto d=findDevice(device);bool eligible=d&&d->ready&&info&&out&&surfaceCaps&&formatProperties&&
         info->imageArrayLayers==1&&info->imageColorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR&&!(info->flags&VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR)&&
         info->imageExtent.width&&info->imageExtent.height&&uint64_t(info->imageExtent.width)*info->imageExtent.height<=8388608&&
@@ -348,7 +594,7 @@ VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,co
     return result;
 }
 
-VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original){
+static VkResult presentBlur(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original){
     if(!info||info->swapchainCount!=1||!info->pSwapchains||!info->pImageIndices||!enabled())
         return original(queue,info);
     auto s=findChain(info->pSwapchains[0]);
@@ -429,5 +675,71 @@ VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKH
         __android_log_print(ANDROID_LOG_INFO,"VirtualMotionBlur","Vulkan active %ux%u",s->extent.width,s->extent.height);
     }
     return original(queue,&native);
+}
+VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,
+                         PFN_vkCreateSwapchainKHR original,VkExtent2D upscaleTo,bool* upscaled){
+    if(upscaled)*upscaled=false;
+    if(!upscaleTo.width||!upscaleTo.height||!info||!out)return createBlurSwapchain(device,info,allocator,out,original);
+    auto d=findDevice(device);
+    if(!upscaleSupported(d,*info,upscaleTo)){
+        __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","Vulkan swapchain %ux%u format=%d cannot be upscaled; using system scaling",
+                            info->imageExtent.width,info->imageExtent.height,int(info->imageFormat));
+        return createBlurSwapchain(device,info,allocator,out,original);
+    }
+    auto u=std::make_shared<UpscaleChain>();
+    u->device=d;u->input=info->imageExtent;u->output=upscaleTo;u->format=info->imageFormat;u->family=d->onlyFamily;
+    if(!prepareUpscale(*u)){
+        u->release();
+        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","Vulkan upscaler setup failed; using system scaling");
+        return createBlurSwapchain(device,info,allocator,out,original);
+    }
+    VkSwapchainCreateInfoKHR enlarged=*info;
+    enlarged.imageExtent=upscaleTo;
+    enlarged.imageUsage|=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VkResult result=createBlurSwapchain(device,&enlarged,allocator,out,original);
+    if(result!=VK_SUCCESS){
+        u->release();
+        // oldSwapchain is retired even by a failed creation and cannot be
+        // named again; the surface has no other swapchain to replace.
+        VkSwapchainCreateInfoKHR retry=*info;
+        retry.oldSwapchain=VK_NULL_HANDLE;
+        return createBlurSwapchain(device,&retry,allocator,out,original);
+    }
+    u->handle=*out;
+    // The images already have the full size: without the pass the game's
+    // corner would be shown as it is, so a failure here is reported loudly.
+    if(!attachUpscale(*u)){
+        u->failed=true;
+        __android_log_print(ANDROID_LOG_ERROR,"VirtualUpscale","Vulkan upscaler could not attach to swapchain %ux%u",upscaleTo.width,upscaleTo.height);
+    }
+    {std::lock_guard<std::mutex> lock(registry);upscaleChains[*out]=u;}
+    if(upscaled)*upscaled=true;
+    __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","Vulkan swapchain %ux%u rendered into %ux%u images",
+                        info->imageExtent.width,info->imageExtent.height,upscaleTo.width,upscaleTo.height);
+    return result;
+}
+VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original,int upscaleMode){
+    VkPresentInfoKHR upscaledInfo{};
+    if(info&&info->swapchainCount==1&&info->pSwapchains&&info->pImageIndices){
+        if(auto u=findUpscale(info->pSwapchains[0])){
+            VkSemaphore ready=VK_NULL_HANDLE;
+            const VkResult status=upscaleFrame(*u,queue,*info,upscaleMode,ready);
+            if(status!=VK_SUCCESS){
+                if(info->pResults)info->pResults[0]=status;
+                return status;
+            }
+            if(ready){
+                upscaledInfo=*info;
+                upscaledInfo.waitSemaphoreCount=1;
+                upscaledInfo.pWaitSemaphores=&ready;
+                // Damage regions are in the game's smaller extent, but the
+                // whole image changed. Drop them when they lead the chain.
+                auto head=static_cast<const VkBaseInStructure*>(upscaledInfo.pNext);
+                if(head&&head->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)upscaledInfo.pNext=head->pNext;
+                info=&upscaledInfo;
+            }
+        }
+    }
+    return presentBlur(queue,info,original);
 }
 }

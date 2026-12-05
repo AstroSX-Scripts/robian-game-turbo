@@ -32,8 +32,16 @@ void releaseSurface(EGLDisplay display, EGLSurface surface);
 void releaseContext(EGLContext context);
 void installVulkan();
 void* routeVulkan(const char* name, void* resolved);
+// With a non-zero upscaleTo the swapchain images get that size while the game
+// keeps rendering info->imageExtent into their top-left corner; present then
+// scales the corner over the image. *upscaled says whether that was set up:
+// otherwise the swapchain has the game's own extent.
 VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                         const VkAllocationCallbacks* allocator, VkSwapchainKHR* out,
-                        PFN_vkCreateSwapchainKHR original);
-VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original);
+                        PFN_vkCreateSwapchainKHR original, VkExtent2D upscaleTo = {0, 0},
+                        bool* upscaled = nullptr);
+// upscaleMode applies to upscaled swapchains: Off and Nearest blit the corner
+// (bilinear, as the compositor would, or nearest), the SGSR modes run SGSR.
+VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original,
+                 int upscaleMode = UpscaleOff);
 }
