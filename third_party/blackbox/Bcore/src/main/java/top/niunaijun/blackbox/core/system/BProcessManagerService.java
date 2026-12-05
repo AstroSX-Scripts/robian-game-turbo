@@ -64,8 +64,16 @@ public class BProcessManagerService implements ISystemService {
                     if (app.initLock != null) {
                         app.initLock.block();
                     }
-                    if (app.bActivityThread != null) {
+                    if (app.bActivityThread != null && isAlive(app)) {
                         return app;
+                    }
+                    if (app.bActivityThread != null) {
+                        // Its process died before the death notice arrived:
+                        // routing work to its stub slot would land in whatever
+                        // guest owns that slot next.
+                        Slog.w(TAG, "Dropped dead process record " + processName + " on p" + app.bpid);
+                        bProcess.remove(processName);
+                        mPidsSelfLocked.remove(app);
                     }
                 }
                 bpid = getUsingBPidL();
@@ -107,6 +115,13 @@ public class BProcessManagerService implements ISystemService {
             int i = parseBPid(runningAppProcess.processName);
             usingPs.add(i);
         }
+        // A slot whose record is still alive is taken even while the system
+        // does not list its process yet.
+        synchronized (mPidsSelfLocked) {
+            for (ProcessRecord record : mPidsSelfLocked) {
+                if (isAlive(record)) usingPs.add(record.bpid);
+            }
+        }
         for (int i = 0; i < ProxyManifest.FREE_COUNT; i++) {
             if (usingPs.contains(i)) {
                 continue;
@@ -114,6 +129,15 @@ public class BProcessManagerService implements ISystemService {
             return i;
         }
         return -1;
+    }
+
+    private static boolean isAlive(ProcessRecord record) {
+        if (record.bActivityThread == null) return true; // still starting
+        try {
+            return record.bActivityThread.asBinder().isBinderAlive();
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     public void restartAppProcess(String packageName, String processName, int userId) {

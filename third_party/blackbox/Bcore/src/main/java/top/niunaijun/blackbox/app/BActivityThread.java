@@ -237,7 +237,32 @@ public class BActivityThread extends IBActivityThread.Stub {
         return mBoundApplication != null;
     }
 
+    // A stub slot can be reused: when a guest process dies, the system may
+    // redeliver a binding to its proxy service into the next guest started on
+    // that slot. Binding that component's app here would take this process
+    // over (a game process turned into com.android.vending, then killed), so a
+    // component of another guest process is refused.
+    public static boolean ownsComponent(String packageName, String processName) {
+        AppConfig config = getAppConfig();
+        String ownPackage = config != null ? config.packageName : null;
+        String ownProcess = config != null ? config.processName : null;
+        AppBindData bound = currentActivityThread().mBoundApplication;
+        if (ownPackage == null && bound != null) {
+            ownPackage = bound.appInfo != null ? bound.appInfo.packageName : null;
+            ownProcess = bound.processName;
+        }
+        if (ownPackage == null) return true;
+        boolean owned = ownPackage.equals(packageName)
+                && (processName == null || ownProcess == null || ownProcess.equals(processName));
+        if (!owned) {
+            Slog.w(TAG, "Refused " + packageName + " (" + processName + ") in the process of "
+                    + ownProcess);
+        }
+        return owned;
+    }
+
     public Service createService(ServiceInfo serviceInfo, IBinder token) {
+        if (!ownsComponent(serviceInfo.packageName, serviceInfo.processName)) return null;
         if (!BActivityThread.currentActivityThread().isInit()) {
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
@@ -293,6 +318,7 @@ public class BActivityThread extends IBActivityThread.Stub {
     }
 
     public JobService createJobService(ServiceInfo serviceInfo) {
+        if (!ownsComponent(serviceInfo.packageName, serviceInfo.processName)) return null;
         if (!BActivityThread.currentActivityThread().isInit()) {
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
