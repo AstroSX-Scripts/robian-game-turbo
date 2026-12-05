@@ -140,6 +140,7 @@ private:
     void waitFence(int fence);
     void releaseImage(AImage* image);
     void consumed(uint64_t count);
+    void sizeWindow(int width, int height);
     void processFrame(AImage* image, int fence);
     bool present(int64_t when);
     void hintFrameRate();

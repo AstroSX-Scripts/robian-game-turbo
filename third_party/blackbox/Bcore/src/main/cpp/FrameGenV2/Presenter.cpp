@@ -191,8 +191,7 @@ bool Session::setupEgl() {
         FGV2_LOG(ANDROID_LOG_WARN, "GLES 3 context unavailable (0x%x)", eglGetError());
         return false;
     }
-    // The compositor scales the source-sized buffers, as it did for the game.
-    ANativeWindow_setBuffersGeometry(window_, width_, height_, 0);
+    sizeWindow(width_, height_);
     surface_ = eglCreateWindowSurface(display_, config_, window_, nullptr);
     if (surface_ == EGL_NO_SURFACE) {
         FGV2_LOG(ANDROID_LOG_WARN, "Cannot create the window surface (0x%x)", eglGetError());
@@ -339,6 +338,20 @@ bool Session::present(int64_t when) {
     return false;
 }
 
+// Frames of the window's own size use its default buffers, exactly as the game
+// would: a fixed size stops the driver pre-rotating them for a rotated display,
+// and the display hardware then shows the window black. Only scaled frames
+// (resolution override) need an explicit size, which the compositor scales.
+void Session::sizeWindow(int width, int height) {
+    ANativeWindow_setBuffersGeometry(window_, 0, 0, 0);
+    const int nativeWidth = ANativeWindow_getWidth(window_);
+    const int nativeHeight = ANativeWindow_getHeight(window_);
+    const bool fixed = width != nativeWidth || height != nativeHeight;
+    if (fixed) ANativeWindow_setBuffersGeometry(window_, width, height, 0);
+    FGV2_LOG(ANDROID_LOG_INFO, "Output %dx%d on a %dx%d window (%s buffers)", width, height, nativeWidth,
+             nativeHeight, fixed ? "fixed-size" : "default");
+}
+
 void Session::processFrame(AImage* image, int fence) {
     const Ndk& api = ndk();
     AHardwareBuffer* buffer = nullptr;
@@ -356,7 +369,7 @@ void Session::processFrame(AImage* image, int fence) {
         dropImports();  // buffers of the old size are gone
         frameWidth_ = width;
         frameHeight_ = height;
-        ANativeWindow_setBuffersGeometry(window_, width, height, 0);
+        sizeWindow(width, height);
     }
     const GLuint texture = import(buffer);
     waitFence(fence);
