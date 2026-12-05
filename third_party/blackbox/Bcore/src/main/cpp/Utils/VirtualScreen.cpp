@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <unistd.h>
+#include <sys/prctl.h>
 
 namespace {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
@@ -238,8 +239,14 @@ struct Window {
         fgv2::destroySession(frameGen);
         ANativeWindow_release(native);
     }
-    // Starts the redirect at the size the game will render at.
+    // Starts the redirect at the size the game will render at. Android's own
+    // UI renderer (HWUI, thread "RenderThread") draws the activity window
+    // above the game's SurfaceView: redirecting it would repaint that window
+    // opaque and hide the game, so only the game's surfaces are redirected.
     void startFrameGen() {
+        char thread[16] = {};
+        prctl(PR_GET_NAME, thread, 0, 0, 0);
+        if (std::strcmp(thread, "RenderThread") == 0) return;
         const int bufferWidth = width > 0 ? width : ANativeWindow_getWidth(native);
         const int bufferHeight = height > 0 ? height : ANativeWindow_getHeight(native);
         frameGen = fgv2::createSession(native, bufferWidth, bufferHeight);
