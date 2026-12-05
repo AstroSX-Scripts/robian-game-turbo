@@ -216,6 +216,13 @@ struct Pacer {
 // Guarded by |registry|.
 struct GameSize { int width, height; };
 std::map<ANativeWindow*, GameSize> gameSizes;
+// The last size a game set on any window. Java can hand the game a new
+// ANativeWindow for the same SurfaceView, so the window a size was set on
+// is not always the one the next surface is created on.
+GameSize lastGameSize{0, 0};
+// Size diagnostics are limited: the platform drops a busy game's log lines.
+std::atomic<int> sizeLogBudget{24};
+bool sizeLog() { return sizeLogBudget.fetch_sub(1) > 0; }
 bool rememberedGameSize(ANativeWindow* window, int& width, int& height);
 void rememberGameSize(ANativeWindow* window, int width, int height);
 struct Window {
@@ -324,17 +331,20 @@ std::map<VkSwapchainKHR, std::weak_ptr<Window>> vkSwapchains;
 bool rememberedGameSize(ANativeWindow* window, int& width, int& height) {
     std::lock_guard<std::mutex> lock(registry);
     auto found = gameSizes.find(window);
-    if (found == gameSizes.end()) return false;
-    width = found->second.width;
-    height = found->second.height;
+    const GameSize size = found != gameSizes.end() ? found->second : lastGameSize;
+    if (size.width <= 0 || size.height <= 0) return false;
+    width = size.width;
+    height = size.height;
     return true;
 }
 // Caller holds |registry|. A size of 0 returns the window to its own size.
 void rememberGameSize(ANativeWindow* window, int width, int height) {
     if (width <= 0 || height <= 0) {
         gameSizes.erase(window);
+        lastGameSize = {0, 0};
         return;
     }
+    lastGameSize = {width, height};
     // Windows are not reference-held here; keep the few a game uses.
     if (gameSizes.size() >= 8 && gameSizes.find(window) == gameSizes.end()) gameSizes.clear();
     gameSizes[window] = {width, height};
@@ -554,6 +564,18 @@ EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
 EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
     EGLBoolean result=queryEgl(d,s,attribute,value);
     if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&!fgv2::onPresenterThread()&&virtual_blur::enabled())*value=0;
+    // A redirect resized by the game reports its new size from the next frame
+    // on; the game checks it at once, as it does on its own window.
+    if (result && value && (attribute == EGL_WIDTH || attribute == EGL_HEIGHT) && !fgv2::onPresenterThread()) {
+        if (auto window = findEgl(d, s)) {
+            if (window->frameGen) {
+                const int w = window->gameWidth.load(), h = window->gameHeight.load();
+                if (w > 0 && h > 0) *value = attribute == EGL_WIDTH ? w : h;
+                if (sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
+                    "Game queried surface %s: %d", attribute == EGL_WIDTH ? "width" : "height", *value);
+            }
+        }
+    }
     return result;
 }
 int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, int32_t format) {
@@ -580,11 +602,34 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         return true;
     };
     int32_t result = 0;
-    for (const auto& entry : eglWindows) if (resize(entry.second, result)) return result;
+    for (const auto& entry : eglWindows) if (resize(entry.second, result)) {
+        if (sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
+            "Game set %dx%d on its surface window %p (result %d)", width, height, window, result);
+        return result;
+    }
     for (const auto& entry : vkWindows) if (resize(entry.second, result)) return result;
     result = geometry(window, width, height, format);
-    // Set between two redirected surfaces: the next redirect starts at it.
-    if (result == 0 && fgv2::multiplier() > 1) rememberGameSize(window, width, height);
+    if (fgv2::multiplier() > 1) {
+        // Set between two redirected surfaces: the next redirect starts at it.
+        if (result == 0) rememberGameSize(window, width, height);
+        // Set through another handle of the window the game renders to: with
+        // a single redirect, it is that one.
+        std::shared_ptr<Window> only;
+        int redirects = 0;
+        for (const auto& entry : eglWindows)
+            if (entry.second->frameGen && !entry.second->width) { only = entry.second; ++redirects; }
+        for (const auto& entry : vkWindows)
+            if (entry.second->frameGen && !entry.second->width) { only = entry.second; ++redirects; }
+        if (redirects == 1 && result == 0) {
+            geometry(only->target(), width, height, format);
+            const bool reset = width <= 0 || height <= 0;
+            only->gameWidth = reset ? 0 : width;
+            only->gameHeight = reset ? 0 : height;
+            rememberGameSize(only->native, width, height);
+        }
+        if (sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
+            "Game set %dx%d on window %p (redirects %d, result %d)", width, height, window, redirects, result);
+    }
     return result;
 }
 // Engines check that a buffer size they set took effect by reading the window
@@ -609,7 +654,10 @@ int32_t redirectedSize(ANativeWindow* window, bool wantWidth) {
             if (found != gameSizes.end()) return wantWidth ? found->second.width : found->second.height;
         }
     }
-    return original(window);
+    const int32_t size = original(window);
+    if (fgv2::multiplier() > 1 && sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
+        "Game read %s %d of window %p", wantWidth ? "width" : "height", size, window);
+    return size;
 }
 int32_t redirectedWidth(ANativeWindow* window) { return redirectedSize(window, true); }
 int32_t redirectedHeight(ANativeWindow* window) { return redirectedSize(window, false); }
@@ -638,8 +686,9 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
         tracked->apply();
         std::lock_guard<std::mutex> lock(registry);
         eglWindows[{display, surface}] = tracked;
-        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d frameGen=%d",
-                            tracked->width, tracked->height, tracked->frameGen ? 1 : 0);
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d frameGen=%d window=%p game=%dx%d",
+                            tracked->width, tracked->height, tracked->frameGen ? 1 : 0, window,
+                            tracked->gameWidth.load(), tracked->gameHeight.load());
     } else {
         fgv2::destroySession(tracked->frameGen);
     }
