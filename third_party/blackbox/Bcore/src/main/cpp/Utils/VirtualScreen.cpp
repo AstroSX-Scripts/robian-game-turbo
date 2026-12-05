@@ -221,7 +221,7 @@ std::map<ANativeWindow*, GameSize> gameSizes;
 // is not always the one the next surface is created on.
 GameSize lastGameSize{0, 0};
 // Size diagnostics are limited: the platform drops a busy game's log lines.
-std::atomic<int> sizeLogBudget{24};
+std::atomic<int> sizeLogBudget{48};
 bool sizeLog() { return sizeLogBudget.fetch_sub(1) > 0; }
 bool rememberedGameSize(ANativeWindow* window, int& width, int& height, bool& exact);
 void rememberGameSize(ANativeWindow* window, int width, int height);
@@ -656,14 +656,24 @@ int32_t redirectedSize(ANativeWindow* window, bool wantWidth) {
             if (tracked->native != window || !tracked->frameGen) return 0;
             const int w = tracked->reportedWidth.load(), h = tracked->reportedHeight.load();
             if (w > 0 && h > 0) return wantWidth ? w : h;
-            // A scaled redirect: the presenter set the window to the frame
-            // size, so answer with the size the window had before it.
-            if (tracked->gameWidth.load() > 0 && tracked->sourceWidth > 0 && tracked->sourceHeight > 0)
-                return wantWidth ? tracked->sourceWidth : tracked->sourceHeight;
+            // The presenter sets the window to the size of scaled frames;
+            // the game reads the window's own size, as without the redirect.
+            // Unity resets its size and reads this to map touches.
+            int ownWidth = 0, ownHeight = 0;
+            if (fgv2::sessionWindowSize(tracked->frameGen, &ownWidth, &ownHeight))
+                return wantWidth ? ownWidth : ownHeight;
             return 0;
         };
-        for (const auto& entry : eglWindows) if (int32_t size = pick(entry.second)) return size;
-        for (const auto& entry : vkWindows) if (int32_t size = pick(entry.second)) return size;
+        int32_t picked = 0;
+        for (const auto& entry : eglWindows) if ((picked = pick(entry.second))) break;
+        if (!picked) for (const auto& entry : vkWindows) if ((picked = pick(entry.second))) break;
+        if (picked) {
+            static std::atomic<int32_t> lastAnswer[2] = {{-1}, {-1}};
+            if (lastAnswer[wantWidth].exchange(picked) != picked && sizeLog())
+                __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen", "Game told %s %d for window %p",
+                                    wantWidth ? "width" : "height", picked, window);
+            return picked;
+        }
         // Between surfaces the presenter may have reset the window's size.
         if (fgv2::multiplier() > 1) {
             auto found = gameSizes.find(window);
@@ -671,8 +681,10 @@ int32_t redirectedSize(ANativeWindow* window, bool wantWidth) {
         }
     }
     const int32_t size = original(window);
-    if (fgv2::multiplier() > 1 && sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-        "Game read %s %d of window %p", wantWidth ? "width" : "height", size, window);
+    static std::atomic<int32_t> lastRead[2] = {{-1}, {-1}};
+    if (fgv2::multiplier() > 1 && lastRead[wantWidth].exchange(size) != size && sizeLog())
+        __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen", "Game read %s %d of window %p",
+                            wantWidth ? "width" : "height", size, window);
     return size;
 }
 int32_t redirectedWidth(ANativeWindow* window) { return redirectedSize(window, true); }

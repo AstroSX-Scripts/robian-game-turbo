@@ -97,6 +97,10 @@ ANativeWindow* sessionWindow(const std::shared_ptr<Session>& session) {
     return session ? session->readerWindow() : nullptr;
 }
 
+bool sessionWindowSize(const std::shared_ptr<Session>& session, int* width, int* height) {
+    return session && session->windowSize(width, height);
+}
+
 void sourceQueued(const std::shared_ptr<Session>& session) {
     if (session) session->queued();
 }

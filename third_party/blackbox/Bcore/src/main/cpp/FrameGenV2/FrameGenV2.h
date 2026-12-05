@@ -41,6 +41,10 @@ std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int hei
 // The window the game must render into instead of the real one.
 ANativeWindow* sessionWindow(const std::shared_ptr<Session>& session);
 
+// The size of the session's real window, as it is without the presenter's
+// fixed buffer size for scaled frames. False until the presenter has run.
+bool sessionWindowSize(const std::shared_ptr<Session>& session, int* width, int* height);
+
 // Called on the game thread right after a frame was queued to sessionWindow().
 // Waits, bounded, until the presenter has taken the previous frame.
 void sourceQueued(const std::shared_ptr<Session>& session);
