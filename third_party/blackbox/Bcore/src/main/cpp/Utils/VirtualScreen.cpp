@@ -1187,6 +1187,8 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualDisplayMaxRefreshRate(JNIE
     physicalMaxRefreshRate = std::isfinite(fps) && fps > 0.f && fps <= 1000.f ? fps : 0.f;
 }
 
+void installVirtualRasterHooks();
+
 extern "C" JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, jint width, jint height, jfloat fps) {
     requestedWidth = width > 0 && width <= 16384 && height > 0 && height <= 16384 ? width : 0;
@@ -1197,6 +1199,9 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
     if(requestedWidth||interval)installVirtualPresentationHooks();
+    // The presentation hooks may already be in place from the live config,
+    // installed before this resolution was known.
+    if(requestedWidth&&installed)installVirtualRasterHooks();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1226,6 +1231,40 @@ void initializeVirtualShortHooks() {
                             "ARM64 short-branch trampoline enabled before native hooks");
     });
 #endif
+}
+
+// GL hooks that keep the game's coordinates while it rasterizes into a reduced
+// window. Installed once a resolution is configured, which can be after the
+// presentation hooks: the live config path installs those first.
+void installVirtualRasterHooks() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
+        void* gl = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
+        raster.currentContext = reinterpret_cast<decltype(raster.currentContext)>(dlsym(egl, "eglGetCurrentContext"));
+        currentDisplay = reinterpret_cast<decltype(currentDisplay)>(dlsym(egl, "eglGetCurrentDisplay"));
+        currentSurface = reinterpret_cast<decltype(currentSurface)>(dlsym(egl, "eglGetCurrentSurface"));
+        raster.getInteger = reinterpret_cast<decltype(raster.getInteger)>(dlsym(gl, "glGetIntegerv"));
+        raster.size = rasterSize;
+        raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) viewportGl(x, y, w, h); };
+        raster.scissorOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) scissorGl(x, y, w, h); };
+        raster.bindOriginal = [](GLenum target, GLuint name) { if (bindGl) bindGl(target, name); };
+        hook(gl, "glViewport", reinterpret_cast<void*>(viewport), viewportGl);
+        hook(gl, "glScissor", reinterpret_cast<void*>(scissor), scissorGl);
+        hook(gl, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl);
+        // libandroid_runtime binds common GL symbols from GLES1 as well as GLES2/3.
+        void* gl1 = dlopen("libGLESv1_CM.so", RTLD_NOW | RTLD_LOCAL);
+        void* gl3 = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
+        hook(gl1, "glViewport", reinterpret_cast<void*>(viewport), viewportGl1);
+        hook(gl1, "glScissor", reinterpret_cast<void*>(scissor), scissorGl1);
+        hook(gl3, "glViewport", reinterpret_cast<void*>(viewport), viewportGl3);
+        hook(gl3, "glScissor", reinterpret_cast<void*>(scissor), scissorGl3);
+        hook(gl3, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl3);
+        hook(gl, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl>), blitGl);
+        hook(gl3, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl3>), blitGl3);
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Raster hooks enabled resolution=%dx%d",
+                            requestedWidth.load(), requestedHeight.load());
+    });
 }
 
 void installVirtualPresentationHooks() {
@@ -1267,30 +1306,7 @@ void installVirtualPresentationHooks() {
     hook(egl, "eglSwapBuffersWithDamageKHR", reinterpret_cast<void*>(damagedKhr), swapDamageKhr);
     if (dlsym(egl, "eglSwapBuffersWithDamageEXT") == dlsym(egl, "eglSwapBuffersWithDamageKHR")) swapDamageExt = swapDamageKhr;
     else hook(egl, "eglSwapBuffersWithDamageEXT", reinterpret_cast<void*>(damagedExt), swapDamageExt);
-    if (requestedWidth.load() > 0) {
-        void* gl = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
-        raster.currentContext = reinterpret_cast<decltype(raster.currentContext)>(dlsym(egl, "eglGetCurrentContext"));
-        currentDisplay = reinterpret_cast<decltype(currentDisplay)>(dlsym(egl, "eglGetCurrentDisplay"));
-        currentSurface = reinterpret_cast<decltype(currentSurface)>(dlsym(egl, "eglGetCurrentSurface"));
-        raster.getInteger = reinterpret_cast<decltype(raster.getInteger)>(dlsym(gl, "glGetIntegerv"));
-        raster.size = rasterSize;
-        raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) viewportGl(x, y, w, h); };
-        raster.scissorOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) scissorGl(x, y, w, h); };
-        raster.bindOriginal = [](GLenum target, GLuint name) { if (bindGl) bindGl(target, name); };
-        hook(gl, "glViewport", reinterpret_cast<void*>(viewport), viewportGl);
-        hook(gl, "glScissor", reinterpret_cast<void*>(scissor), scissorGl);
-        hook(gl, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl);
-        // libandroid_runtime binds common GL symbols from GLES1 as well as GLES2/3.
-        void* gl1 = dlopen("libGLESv1_CM.so", RTLD_NOW | RTLD_LOCAL);
-        void* gl3 = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
-        hook(gl1, "glViewport", reinterpret_cast<void*>(viewport), viewportGl1);
-        hook(gl1, "glScissor", reinterpret_cast<void*>(scissor), scissorGl1);
-        hook(gl3, "glViewport", reinterpret_cast<void*>(viewport), viewportGl3);
-        hook(gl3, "glScissor", reinterpret_cast<void*>(scissor), scissorGl3);
-        hook(gl3, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl3);
-        hook(gl, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl>), blitGl);
-        hook(gl3, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl3>), blitGl3);
-    }
+    if (requestedWidth.load() > 0) installVirtualRasterHooks();
     void* vk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     hook(vk, "vkCreateAndroidSurfaceKHR", reinterpret_cast<void*>(createdVk), createVk);
     hook(vk, "vkDestroySurfaceKHR", reinterpret_cast<void*>(destroyedVk), destroyVk);
