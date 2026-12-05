@@ -150,6 +150,8 @@ bool installed = false;
 thread_local bool internalRendering = false;
 using Geometry = decltype(&ANativeWindow_setBuffersGeometry);
 Geometry geometry = nullptr;
+using WindowSize = int32_t (*)(ANativeWindow*);
+WindowSize windowWidth = nullptr, windowHeight = nullptr;
 using SetWindowFrameRate = int32_t (*)(ANativeWindow*, float, int8_t);
 SetWindowFrameRate setWindowFrameRate = nullptr;
 decltype(&eglCreateWindowSurface) createEgl = nullptr;
@@ -215,6 +217,9 @@ struct Window {
     // Frame Generation v2 redirect: the game renders into the session's
     // window and the session presents to |native|.
     std::shared_ptr<fgv2::Session> frameGen;
+    // Buffer size the game set on a redirected window (0 = the window's own).
+    // It reads it back from the window, as it would without the redirect.
+    std::atomic<int> gameWidth{0}, gameHeight{0};
     Pacer pacer;
     std::deque<EGLuint64KHR> pendingDisplayFrames;
     bool displayTimestampSupportChecked = false;
@@ -520,6 +525,11 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         if (tracked->frameGen) {
             result = geometry(tracked->target(), tracked->width > 0 ? tracked->width : width,
                               tracked->width > 0 ? tracked->height : height, format);
+            if (tracked->width <= 0 && result == 0) {
+                const bool reset = width <= 0 || height <= 0;
+                tracked->gameWidth = reset ? 0 : width;
+                tracked->gameHeight = reset ? 0 : height;
+            }
             return true;
         }
         if (tracked->width <= 0) return false;
@@ -531,6 +541,27 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
     for (const auto& entry : vkWindows) if (resize(entry.second, result)) return result;
     return geometry(window, width, height, format);
 }
+// Engines check that a buffer size they set took effect by reading the window
+// size back (Unity otherwise falls back to drawing its scaled frame into a
+// corner of the buffer). On a redirected window the size went to the
+// redirect, so the game is told the size it set.
+int32_t redirectedSize(ANativeWindow* window, bool wantWidth) {
+    WindowSize original = wantWidth ? windowWidth : windowHeight;
+    if (!window || fgv2::onPresenterThread()) return original(window);
+    {
+        std::lock_guard<std::mutex> lock(registry);
+        auto pick = [&](const std::shared_ptr<Window>& tracked) -> int32_t {
+            if (tracked->native != window || !tracked->frameGen) return 0;
+            const int w = tracked->gameWidth.load(), h = tracked->gameHeight.load();
+            return w > 0 && h > 0 ? (wantWidth ? w : h) : 0;
+        };
+        for (const auto& entry : eglWindows) if (int32_t size = pick(entry.second)) return size;
+        for (const auto& entry : vkWindows) if (int32_t size = pick(entry.second)) return size;
+    }
+    return original(window);
+}
+int32_t redirectedWidth(ANativeWindow* window) { return redirectedSize(window, true); }
+int32_t redirectedHeight(ANativeWindow* window) { return redirectedSize(window, false); }
 template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, ANativeWindow* window, Call call) {
     if (!window || fgv2::onPresenterThread()) return call(window);
     nextLiveConfigCheckNs = 0;
@@ -859,6 +890,8 @@ void installVirtualPresentationHooks() {
     fgv2::setGeneratedFrameCallback(recordGeneratedFrame);
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
+    hook(android, "ANativeWindow_getWidth", reinterpret_cast<void*>(redirectedWidth), windowWidth);
+    hook(android, "ANativeWindow_getHeight", reinterpret_cast<void*>(redirectedHeight), windowHeight);
     setWindowFrameRate = android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
     void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
     queryStringEgl = reinterpret_cast<decltype(queryStringEgl)>(dlsym(egl, "eglQueryString"));
