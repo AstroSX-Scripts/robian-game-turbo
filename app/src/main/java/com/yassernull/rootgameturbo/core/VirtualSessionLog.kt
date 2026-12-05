@@ -5,10 +5,10 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
-import android.util.AtomicFile
 import android.util.Log
-import java.io.File
+import android.util.AtomicFile
 import java.util.Properties
+import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -150,10 +150,8 @@ object VirtualSessionLog {
         fun exitKey(exit: ApplicationExitInfo) = "${exit.pid}:${exit.timestamp}:${exit.reason}"
         val guestExits = exits.filter {
             val identity = identities[it.pid]
-            it.timestamp >= startedAt &&
-                exitKey(it) !in processed &&
-                identity != null &&
-                identity.boundAt <= it.timestamp
+            it.timestamp >= startedAt && exitKey(it) !in processed &&
+                identity != null && identity.boundAt <= it.timestamp
         }.sortedBy { it.timestamp }
         for (exit in guestExits) {
             val identity = identities.getValue(exit.pid)
@@ -211,12 +209,7 @@ object VirtualSessionLog {
                     append('\n')
                 }
                 val nativeEvidence = if (exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
-                    exit.reason == ApplicationExitInfo.REASON_SIGNALED
-                ) {
-                    nativeEventSummary(context, startedAt, exit.pid)
-                } else {
-                    null
-                }
+                    exit.reason == ApplicationExitInfo.REASON_SIGNALED) nativeEventSummary(context, startedAt, exit.pid) else null
                 if (nativeEvidence != null) {
                     append("\n--- Native process evidence ---\n")
                     append(nativeEvidence)
@@ -356,20 +349,22 @@ object VirtualSessionLog {
 
     private data class GuestIdentity(val guest: String, val process: String, val boundAt: Long)
 
-    private fun sessionDirectory(context: Context, startedAt: Long): File = File(context.filesDir, "virtual-diagnostics/$startedAt")
+    private fun sessionDirectory(context: Context, startedAt: Long): File =
+        File(context.filesDir, "virtual-diagnostics/$startedAt")
 
-    private fun sessionIdentities(context: Context, startedAt: Long): Map<Int, GuestIdentity> = sessionDirectory(context, startedAt).listFiles { f -> f.name.endsWith(".identity") }
-        .orEmpty().mapNotNull { file ->
-            runCatching {
-                val pid = file.name.substringBefore('.').toInt()
-                val props = Properties().apply { file.inputStream().use { load(it) } }
-                val guest = requireNotNull(props.getProperty("package"))
-                val process = requireNotNull(props.getProperty("process"))
-                val bound = requireNotNull(props.getProperty("bound_at")).toLong()
-                require(bound >= startedAt)
-                pid to GuestIdentity(guest, process, bound)
-            }.getOrNull()
-        }.toMap()
+    private fun sessionIdentities(context: Context, startedAt: Long): Map<Int, GuestIdentity> =
+        sessionDirectory(context, startedAt).listFiles { f -> f.name.endsWith(".identity") }
+            .orEmpty().mapNotNull { file ->
+                runCatching {
+                    val pid = file.name.substringBefore('.').toInt()
+                    val props = Properties().apply { file.inputStream().use { load(it) } }
+                    val guest = requireNotNull(props.getProperty("package"))
+                    val process = requireNotNull(props.getProperty("process"))
+                    val bound = requireNotNull(props.getProperty("bound_at")).toLong()
+                    require(bound >= startedAt)
+                    pid to GuestIdentity(guest, process, bound)
+                }.getOrNull()
+            }.toMap()
 
     private fun nativeEventSummary(context: Context, startedAt: Long, pid: Int): String? {
         val file = File(sessionDirectory(context, startedAt), "$pid.native")

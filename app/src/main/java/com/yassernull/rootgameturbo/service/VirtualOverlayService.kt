@@ -370,19 +370,14 @@ class VirtualOverlayService : Service() {
         val panelContext = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 createDisplayContext(window.defaultDisplay).createWindowContext(panelParams.type, null)
-            } else {
-                this
-            }
+            } else this
         }.getOrElse {
             lifecycleOwner.destroy()
             android.util.Log.e(TAG, "Could not create the in-game floating window context", it)
             return
         }
         val dialog = Dialog(panelContext, R.style.Theme_RGT_FloatingPanel)
-        val panelWindow = dialog.window ?: run {
-            lifecycleOwner.destroy()
-            return
-        }
+        val panelWindow = dialog.window ?: run { lifecycleOwner.destroy(); return }
         panelLifecycleOwner = lifecycleOwner
         val compose = androidx.compose.ui.platform.ComposeView(panelContext).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
@@ -443,13 +438,11 @@ class VirtualOverlayService : Service() {
         panelWindow.addFlags(panelParams.flags)
         panelWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         panelWindow.setGravity(panelParams.gravity)
-        panelWindow.setBackgroundDrawable(
-            GradientDrawable().apply {
-                // Window backdrop blur follows this drawable's rounded bounds.
-                setColor(Color.argb(1, 0, 0, 0))
-                cornerRadius = dp(24).toFloat()
-            },
-        )
+        panelWindow.setBackgroundDrawable(GradientDrawable().apply {
+            // Window backdrop blur follows this drawable's rounded bounds.
+            setColor(Color.argb(1, 0, 0, 0))
+            cornerRadius = dp(24).toFloat()
+        })
         applyPanelPosition(panelWindow)
         panel = dialog
         runCatching { dialog.show() }
