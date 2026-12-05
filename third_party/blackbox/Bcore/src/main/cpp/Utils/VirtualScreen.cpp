@@ -9,6 +9,7 @@
 #include <android/native_window.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <GLES3/gl3.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
 #include <dlfcn.h>
@@ -179,6 +180,7 @@ decltype(&glBindFramebuffer) bindGl = nullptr;
 decltype(&glViewport) viewportGl1 = nullptr, viewportGl3 = nullptr;
 decltype(&glScissor) scissorGl1 = nullptr, scissorGl3 = nullptr;
 decltype(&glBindFramebuffer) bindGl3 = nullptr;
+decltype(&glBlitFramebuffer) blitGl = nullptr, blitGl3 = nullptr;
 rgt::GlesRaster raster;
 decltype(&eglGetCurrentDisplay) currentDisplay = nullptr;
 decltype(&eglGetCurrentSurface) currentSurface = nullptr;
@@ -645,9 +647,111 @@ bool passThrough() { return internalRendering || fgv2::onPresenterThread(); }
 void viewport(GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) { if(passThrough())viewportGl(x,y,w,h);else raster.viewport(x, y, w, h); } }
 void scissor(GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) { if(passThrough())scissorGl(x,y,w,h);else raster.scissor(x, y, w, h); } }
 void bindFramebuffer(GLenum target, GLuint name) { if (bindGl) { if(passThrough())bindGl(target,name);else raster.bind(target, name); } }
+// Single-sample copy of a multisampled framebuffer, for blits that must be
+// scaled into the window: a multisample resolve cannot change the size.
+struct ResolveTarget { GLuint framebuffer = 0, renderbuffer = 0; GLint width = 0, height = 0; GLenum format = 0; };
+std::mutex resolveMutex;
+std::map<EGLContext, ResolveTarget> resolveTargets;
+GLenum readColorFormat(GLint read) {
+    GLint buffer = GL_COLOR_ATTACHMENT0, type = GL_NONE, name = 0, format = 0;
+    glGetIntegerv(GL_READ_BUFFER, &buffer);
+    if (read == 0 || buffer == GL_NONE) return GL_RGBA8;
+    glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER, GLenum(buffer), GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER, GLenum(buffer), GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &name);
+    if (type != GL_RENDERBUFFER || name <= 0) return GL_RGBA8;
+    GLint previous = 0;
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &previous);
+    glBindRenderbuffer(GL_RENDERBUFFER, GLuint(name));
+    glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_INTERNAL_FORMAT, &format);
+    glBindRenderbuffer(GL_RENDERBUFFER, GLuint(previous));
+    return format ? GLenum(format) : GL_RGBA8;
+}
+// The game blits a frame drawn at the display size into a window rendered at
+// a reduced size: like its viewport, the window side of the blit is scaled.
+// Without this only the bottom-left part of the frame would be shown.
+template<decltype(&glBlitFramebuffer)* Original>
+void blitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1,
+                     GLbitfield mask, GLenum filter) {
+    const auto original = *Original;
+    if (!original) return;
+    rgt::RasterSize size{};
+    if (passThrough() || !rasterSize(size) || size.width <= 0 || size.height <= 0 ||
+        size.sourceWidth <= 0 || size.sourceHeight <= 0) {
+        original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+        return;
+    }
+    GLint draw = 0, read = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+    // A rectangle within the reduced window already uses its real size.
+    auto beyond = [&](GLint x0, GLint y0, GLint x1, GLint y1) {
+        return std::max(x0, x1) > size.width || std::max(y0, y1) > size.height;
+    };
+    const bool scaleDraw = draw == 0 && beyond(dx0, dy0, dx1, dy1);
+    const bool scaleRead = read == 0 && beyond(sx0, sy0, sx1, sy1);
+    if (!scaleDraw && !scaleRead) {
+        original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+        return;
+    }
+    const double fx = double(size.width) / size.sourceWidth, fy = double(size.height) / size.sourceHeight;
+    auto x = [fx](GLint v) { return GLint(std::lround(v * fx)); };
+    auto y = [fy](GLint v) { return GLint(std::lround(v * fy)); };
+    if (scaleRead) { sx0 = x(sx0); sx1 = x(sx1); sy0 = y(sy0); sy1 = y(sy1); }
+    if (scaleDraw) { dx0 = x(dx0); dx1 = x(dx1); dy0 = y(dy0); dy1 = y(dy1); }
+    // Depth and stencil can only be blitted with nearest filtering.
+    if (mask & (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)) filter = GL_NEAREST;
+    const bool sameSize = std::abs(sx1 - sx0) == std::abs(dx1 - dx0) && std::abs(sy1 - sy0) == std::abs(dy1 - dy0);
+    internalRendering = true;
+    GLint samples = 0;
+    if (!sameSize && read != 0) {
+        // SAMPLE_BUFFERS describes the draw framebuffer.
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(read));
+        glGetIntegerv(GL_SAMPLE_BUFFERS, &samples);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
+    }
+    if (samples <= 0 || mask != GL_COLOR_BUFFER_BIT || !raster.currentContext) {
+        original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+        internalRendering = false;
+        return;
+    }
+    // Resolve at the game's coordinates first, then scale the resolved copy.
+    const GLint width = std::max(sx0, sx1), height = std::max(sy0, sy1);
+    const GLenum format = readColorFormat(read);
+    std::lock_guard<std::mutex> lock(resolveMutex);
+    auto& target = resolveTargets[raster.currentContext()];
+    if (!target.framebuffer || target.width < width || target.height < height || target.format != format) {
+        GLint previous = 0;
+        glGetIntegerv(GL_RENDERBUFFER_BINDING, &previous);
+        if (!target.framebuffer) glGenFramebuffers(1, &target.framebuffer);
+        if (!target.renderbuffer) glGenRenderbuffers(1, &target.renderbuffer);
+        target.width = std::max(width, target.width);
+        target.height = std::max(height, target.height);
+        target.format = format;
+        glBindRenderbuffer(GL_RENDERBUFFER, target.renderbuffer);
+        glRenderbufferStorage(GL_RENDERBUFFER, format, target.width, target.height);
+        glBindRenderbuffer(GL_RENDERBUFFER, GLuint(previous));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
+        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, target.renderbuffer);
+    }
+    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor) glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
+    original(sx0, sy0, sx1, sy1, sx0, sy0, sx1, sy1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
+    original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(read));
+    internalRendering = false;
+}
 EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
     if (fgv2::onPresenterThread()) return destroyContext(display, context);
     virtual_blur::releaseContext(context);
+    {
+        // Its GL objects go with the context.
+        std::lock_guard<std::mutex> lock(resolveMutex);
+        resolveTargets.erase(context);
+    }
     EGLBoolean result = destroyContext(display, context);
     if (result) raster.forget(context);
     return result;
@@ -1048,6 +1152,7 @@ void* virtualScreenProc(const char* name, void* resolved) {
         RESOLVE("glViewport", viewportGl, viewport);
         RESOLVE("glScissor", scissorGl, scissor);
         RESOLVE("glBindFramebuffer", bindGl, bindFramebuffer);
+        RESOLVE("glBlitFramebuffer", blitGl, blitFramebuffer<&blitGl>);
     }
     RESOLVE("vkCreateAndroidSurfaceKHR", createVk, createdVk);
     RESOLVE("vkDestroySurfaceKHR", destroyVk, destroyedVk);
@@ -1160,6 +1265,8 @@ void installVirtualPresentationHooks() {
         hook(gl3, "glViewport", reinterpret_cast<void*>(viewport), viewportGl3);
         hook(gl3, "glScissor", reinterpret_cast<void*>(scissor), scissorGl3);
         hook(gl3, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl3);
+        hook(gl, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl>), blitGl);
+        hook(gl3, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl3>), blitGl3);
     }
     void* vk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     hook(vk, "vkCreateAndroidSurfaceKHR", reinterpret_cast<void*>(createdVk), createVk);
