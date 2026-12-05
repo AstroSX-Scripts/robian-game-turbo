@@ -37,24 +37,29 @@ int main() {
     assert(plan.phases == 2);
     assert(plan.stepNs == 0);
 
-    // Phase budget: full until a skip, a quarter less per skip (once per
-    // cooldown), one back after a clean run, never above the request.
+    // Phase budget: a lone skip (uneven game frame timing) changes nothing.
     PhaseBudget budget;
     assert(budget.update(8, 0) == 8);
-    assert(budget.update(8, 1) == 6);
-    assert(budget.update(8, 1) == 6);  // cooldown
-    for (int i = 0; i < PhaseBudget::kCooldown; ++i) budget.update(8, 0);
-    assert(budget.update(8, 2) == 5);
+    for (int i = 0; i < 100; ++i) assert(budget.update(8, i % 15 == 0 ? 1 : 0) == 8);
+    // Repeated skips drop it by one at a time.
+    PhaseBudget busy;
+    busy.update(8, 0);
+    assert(busy.update(8, 1) == 8);
+    assert(busy.update(8, 1) == 8);
+    assert(busy.update(8, 1) == 7);
+    // Never below x2 while frame generation is on.
+    for (int i = 0; i < 300; ++i) assert(busy.update(8, 1) >= 2);
+    assert(busy.update(8, 1) == 2);
+    // It recovers one step per kRecovery clean frames, up to the request.
     int phases = 0;
-    for (int i = 0; i < PhaseBudget::kRecovery; ++i) phases = budget.update(8, 0);
-    assert(phases == 6);
-    for (int i = 0; i < 10 * PhaseBudget::kRecovery; ++i) phases = budget.update(8, 0);
+    for (int i = 0; i < PhaseBudget::kRecovery; ++i) phases = busy.update(8, 0);
+    assert(phases == 3);
+    for (int i = 0; i < 10 * PhaseBudget::kRecovery; ++i) phases = busy.update(8, 0);
     assert(phases == 8);
-    assert(budget.update(3, 0) == 3);  // a new request starts in full
-    PhaseBudget low;
-    low.update(2, 0);
-    assert(low.update(2, 1) == 1);
-    for (int i = 0; i < 100; ++i) assert(low.update(2, 1) == 1);  // never below one
+    // A new request starts in full; x2 stays x2.
+    assert(busy.update(3, 0) == 3);
+    PhaseBudget two;
+    for (int i = 0; i < 100; ++i) assert(two.update(2, 1) == 2);
 
     // Batch start continues the timeline, otherwise starts now.
     const int64_t step = 8333333;

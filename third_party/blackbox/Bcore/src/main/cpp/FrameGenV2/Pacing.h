@@ -22,34 +22,40 @@ inline PhasePlan planPhases(int multiplier, double periodNs, int64_t sourceCapNs
     return {requested, source > 0.0 ? int64_t(source / requested) : 0};
 }
 
-// Generated frames per real frame that the presenter can keep up with. A
-// real frame it had to skip means the next pair spans several game frames,
-// whose motion is too large to interpolate cleanly, so the budget drops by a
-// quarter (at most once per cooldown). It climbs back by one after a run of
-// frames without a skip, never above the requested phases.
+// Generated frames per real frame that the presenter can keep up with.
+// Skipped real frames mean the next pair spans several game frames, whose
+// motion is too large to interpolate cleanly. A single skip is often only
+// uneven game frame timing, so the budget drops by one only when kDropSkips
+// of the last kWindow real frames were skipped. It never drops below x2
+// (with frame generation on, x1 would generate nothing) and climbs back by
+// one after kRecovery frames without a skip, up to the requested phases.
 struct PhaseBudget {
-    static constexpr int kCooldown = 10;   // real frames between two drops
-    static constexpr int kRecovery = 60;   // clean real frames before a raise
-    int budget = 0, requested = 0, sinceDrop = kCooldown, clean = 0;
+    static constexpr int kWindow = 30;
+    static constexpr int kDropSkips = 3;
+    static constexpr int kRecovery = 20;
+    int budget = 0, requested = 0, clean = 0;
+    uint32_t history = 0;  // one bit per real frame: 1 = frames were skipped before it
 
     int update(int phases, int skipped) {
         if (phases != requested) {
             requested = phases;
             budget = phases;
             clean = 0;
+            history = 0;
         }
-        ++sinceDrop;
-        if (skipped > 0) {
+        const int floor = std::min(2, requested);
+        history = ((history << 1) | (skipped > 0 ? 1u : 0u)) & ((1u << kWindow) - 1u);
+        if (__builtin_popcount(history) >= kDropSkips) {
+            budget = std::max(floor, budget - 1);
+            history = 0;
             clean = 0;
-            if (sinceDrop >= kCooldown && budget > 1) {
-                budget = std::max(1, budget - std::max(1, budget / 4));
-                sinceDrop = 0;
-            }
+        } else if (skipped > 0) {
+            clean = 0;
         } else if (budget < requested && ++clean >= kRecovery) {
             ++budget;
             clean = 0;
         }
-        return std::min(budget, requested);
+        return std::clamp(budget, floor, requested);
     }
 };
 

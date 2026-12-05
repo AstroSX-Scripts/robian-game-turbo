@@ -59,10 +59,12 @@ These open-source frame generators were compared for use on Android:
    - Presents do not wait for vsync; the compositor drops frames the display
      cannot show.
    - When the presenter falls behind, it takes the newest real frame and
-     skips the older ones. A skip lowers the number of in-between frames by
-     a quarter (`PhaseBudget`): a pair that spans several game frames has
-     too much motion to interpolate cleanly. After 60 real frames without a
-     skip it rises by one, up to the multiplier.
+     skips the older ones. Three skips within 30 real frames lower the
+     number of in-between frames by one (`PhaseBudget`): a pair that spans
+     several game frames has too much motion to interpolate cleanly. A lone
+     skip is uneven game timing and changes nothing. The budget never goes
+     below x2 and rises by one after 20 real frames without a skip, up to
+     the multiplier (x1 to x8).
    - Frames are never queued as a catch-up burst.
 
 ## Changes from the reference

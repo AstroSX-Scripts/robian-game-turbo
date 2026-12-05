@@ -23,8 +23,9 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.R
 import kotlin.math.roundToInt
 
-// Frame Generation v2 takes any multiplier from 1 (off) to 20.
-private const val VIRTUAL_MAX_LEVEL = 20
+// Frame Generation v2 takes any multiplier from 1 (off) to 8; beyond that the
+// in-between frames cost more than they show.
+private const val VIRTUAL_MAX_LEVEL = 8
 
 @Composable
 fun frameGenerationSettings(
@@ -37,7 +38,13 @@ fun frameGenerationSettings(
     val levelKey = if (virtualMode) "VIRTUAL_FRAMEGEN_LEVEL" else "FRAMEGEN_LEVEL"
     val backend = values["FRAMEGEN_BACKEND"].orEmpty()
     val maxLevel = if (virtualMode) VIRTUAL_MAX_LEVEL else 16
-    val configuredLevel = values[levelKey].orEmpty().removePrefix("x").toIntOrNull()?.takeIf { it in 1..maxLevel } ?: 2
+    val savedLevel = values[levelKey].orEmpty().removePrefix("x").toIntOrNull()
+    val configuredLevel = when {
+        savedLevel == null || savedLevel < 1 -> 2
+        virtualMode -> savedLevel.coerceAtMost(maxLevel)
+        savedLevel <= maxLevel -> savedLevel
+        else -> 2
+    }
     var generationEnabled by remember(virtualMode, values[enabledKey], backend, values[levelKey]) {
         mutableStateOf(values[enabledKey].toBoolean() || (!virtualMode && configuredLevel > 1 && !backend.equals("Off", true)))
     }

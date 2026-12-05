@@ -109,7 +109,7 @@ void refreshLiveConfig() {
         else if (key == "VIRTUAL_FRAMEGEN_X2") frameGen = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_LEVEL") {
             int level = std::atoi(value.c_str());
-            frameGenLevel = level >= 1 && level <= fgv2::kMaxMultiplier ? level : 2;
+            frameGenLevel = level >= 1 ? std::min(level, fgv2::kMaxMultiplier) : 2;
         }
         else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
         else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";

@@ -1,5 +1,6 @@
 // Frame Generation v2: settings, run-time NDK binding and session lifetime.
 #include "Internal.h"
+#include <algorithm>
 #include <dlfcn.h>
 #include <time.h>
 
@@ -66,7 +67,9 @@ int64_t nowNs() {
 }
 
 void configure(int multiplier) {
-    const int value = multiplier >= 1 && multiplier <= kMaxMultiplier ? multiplier : 1;
+    // Above x8 in-between frames cost more than they show: a saved higher
+    // level runs at x8.
+    const int value = multiplier >= 1 ? std::min(multiplier, kMaxMultiplier) : 1;
     if (gMultiplier.exchange(value) != value)
         FGV2_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);
 }

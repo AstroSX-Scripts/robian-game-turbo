@@ -66,7 +66,7 @@ public final class VirtualScreen {
                                  boolean frameGenEnabled, int frameGenLevel) {
         width = height = density = 0;
         refreshRate = rate(fps);
-        frameGenMultiplier = frameGenEnabled && frameGenLevel >= 1 && frameGenLevel <= 20 ? frameGenLevel : 1;
+        frameGenMultiplier = frameGenEnabled && frameGenLevel >= 1 ? Math.min(frameGenLevel, 8) : 1;
         configuredModes.clear();
         Matcher size = RESOLUTION.matcher(resolution.trim());
         if (size.matches()) {
