@@ -38,4 +38,12 @@ class ResolutionSliderTest {
     fun differentAspectRatioIsCustom() {
         assertTrue(parseRenderScale("720x1280", 1080, 2400)!!.custom)
     }
+
+    @Test
+    fun reducedResolution() {
+        assertFalse(resolutionReduced("Default", 1080, 2400))
+        assertFalse(resolutionReduced("1080x2400", 1080, 2400))
+        assertTrue(resolutionReduced("810x1800", 1080, 2400))
+        assertTrue(resolutionReduced("720x1280", 1080, 2400))
+    }
 }

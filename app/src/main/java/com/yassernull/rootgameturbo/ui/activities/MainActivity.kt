@@ -102,10 +102,11 @@ import com.yassernull.rootgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.rootgameturbo.ui.components.gameFpsSlider
 import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
-import com.yassernull.rootgameturbo.ui.components.parseRenderScale
+import com.yassernull.rootgameturbo.ui.components.resolutionReduced
 import com.yassernull.rootgameturbo.ui.components.resolutionSlider
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
+import com.yassernull.rootgameturbo.ui.components.upscalerSettings
 import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
@@ -568,34 +569,14 @@ private fun mainScreen(
                             screenCustomDraft = (settingValues["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_RESOLUTION_CUSTOM"].orEmpty())
                         },
                     ) { saveSetting("SCREEN_RESOLUTION", it) }
-                    val upscalerValue = settingValues[Upscaler.KEY].orEmpty().takeIf { it in Upscaler.options } ?: Upscaler.OFF
-                    configDropdownRow(
-                        "Upscaler",
-                        upscalerValue,
-                        Upscaler.options,
-                        dividerAfterFirst = true,
-                        onSelect = { saveSetting(Upscaler.KEY, it) },
-                    )
-                    val fullResolution = parseRenderScale(settingValues["SCREEN_RESOLUTION"].orEmpty(), screenOptions.nativeWidth, screenOptions.nativeHeight)
-                        .let { it == null || it.percent >= 100 }
-                    Text(
-                        Upscaler.description(upscalerValue) + when {
-                            upscalerValue == Upscaler.OFF -> ""
-                            fullResolution -> ". Lower the resolution to use it."
-                            else -> ". OpenGL ES 3 games only; Vulkan games keep system scaling. Applies on the next start."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
+                    upscalerSettings(
+                        storedValue = settingValues[Upscaler.KEY].orEmpty(),
+                        resolutionReduced = resolutionReduced(settingValues["SCREEN_RESOLUTION"].orEmpty(), screenOptions.nativeWidth, screenOptions.nativeHeight),
+                        enabled = activeApp != null,
+                    ) { saveSetting(Upscaler.KEY, it) }
                     screenFpsSlider(
                         storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                     ) { saveSetting("SCREEN_FPS", it) }
-                    touchSensitivitySettings(
-                        values = settingValues,
-                        enabled = activeApp != null,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
                     fpsCounterSettings(settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(), enabled = activeApp != null) {
                         saveSetting("VIRTUAL_FPS_OVERLAY", it)
                     }
@@ -631,6 +612,14 @@ private fun mainScreen(
                             Icon(Icons.Default.Edit, contentDescription = "Edit Screen Modes")
                         }
                     }
+
+                    Spacer(Modifier.size(20.dp))
+                    Text("Touch", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+                    touchSensitivitySettings(
+                        values = settingValues,
+                        enabled = activeApp != null,
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
 
                     frameGenerationSettings(
                         values = settingValues,

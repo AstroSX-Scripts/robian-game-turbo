@@ -85,6 +85,13 @@ void setDisplayedSourceActive(bool active) {
 float displayCeilingHz() {
     return virtual_blur::displayCeiling(configuredDisplayRate.load(), physicalMaxRefreshRate.load());
 }
+// Values of VIRTUAL_UPSCALER, as written by the app (core/Upscaler.kt).
+int parseUpscalerMode(const std::string& value) {
+    if (value == "SGSR") return virtual_blur::UpscaleSgsr;
+    if (value == "SGSR Quality") return virtual_blur::UpscaleSgsrQuality;
+    if (value == "Nearest") return virtual_blur::UpscaleNearest;
+    return virtual_blur::UpscaleOff;
+}
 void refreshLiveConfig() {
     if (liveConfigPath.empty()) return;
     const int64_t now = nowNs();
@@ -92,7 +99,7 @@ void refreshLiveConfig() {
     if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
     std::ifstream input(liveConfigPath);
     if (!input) return;
-    std::string line; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
+    std::string line; int upscaler = virtual_blur::UpscaleOff; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
     auto options = virtual_blur::settings();
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
@@ -113,6 +120,7 @@ void refreshLiveConfig() {
             frameGenLevel = level >= 1 ? std::min(level, fgv2::kMaxMultiplier) : 2;
         }
         else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
+        else if (key == "VIRTUAL_UPSCALER") upscaler = parseUpscalerMode(value);
         else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_DEBUG") options.debug = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_LOG") options.log = value == "true";
@@ -129,6 +137,8 @@ void refreshLiveConfig() {
     interval = int64_t(virtual_blur::frameRatePeriod(fps));
     configuredDisplayRate = screenHz;
     bypassVsync = maxFps || unlockFps;
+    // Windows pick up a new upscaler mode at their next swap.
+    upscalerMode = upscaler;
     if (!showFps && fpsOverlayEnabled.exchange(false)) {
         nativePresents = 0; generatedPresents = 0; displayedPresents = 0;
         lastFpsPublishNs = 0;
@@ -259,6 +269,14 @@ struct Window {
     // rasterizes into a reduced region of it and the swap hook upscales that
     // region. Otherwise the buffer itself is reduced and the compositor scales.
     std::atomic<bool> upscale{false};
+    // A game window rendered at a reduced size: the upscaler can be switched
+    // on and off for it while the game runs.
+    bool upscaleEligible = false;
+    // Set when the context or the pass cannot upscale; stays off for this window.
+    std::atomic<bool> upscaleBlocked{false};
+    // Mode of the pass. Kept while switching off so the last full-size frame
+    // is still upscaled.
+    std::atomic<int> upscaleMode{virtual_blur::UpscaleOff};
     Window(ANativeWindow* value, bool upscaleCandidate) : native(value) {
         ANativeWindow_acquire(native);
         sourceWidth = ANativeWindow_getWidth(native);
@@ -266,16 +284,29 @@ struct Window {
         width = requestedWidth.load(); height = requestedHeight.load();
         if ((ANativeWindow_getWidth(native) > ANativeWindow_getHeight(native)) != (width > height))
             std::swap(width, height);
-        upscale = upscaleCandidate && upscalerMode.load() != virtual_blur::UpscaleOff &&
-            width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
+        upscaleEligible = upscaleCandidate && width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
             width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
+        upscaleMode = upscalerMode.load();
+        upscale = upscaleEligible && upscaleMode.load() != virtual_blur::UpscaleOff;
     }
     // Buffer size requested for a reduced resolution: the full window size
     // while upscaling, otherwise the reduced size.
     int windowBufferWidth() const { return upscale.load() ? sourceWidth : width; }
     int windowBufferHeight() const { return upscale.load() ? sourceHeight : height; }
+    // Follow the live setting after this frame's pass: switching on gives the
+    // next buffer the full size, switching off returns to the reduced one.
+    void syncUpscale() {
+        const int mode = upscalerMode.load();
+        const bool wanted = upscaleEligible && !upscaleBlocked.load() && mode != virtual_blur::UpscaleOff;
+        if (wanted) upscaleMode = mode;
+        if (upscale.exchange(wanted) == wanted) return;
+        __android_log_print(ANDROID_LOG_INFO, "VirtualUpscale", "Upscaler %s for %dx%d window (mode %d)",
+                            wanted ? "on" : "off", width, height, mode);
+        apply();
+    }
     // Fall back to the reduced buffer from the next dequeued buffer on.
     void stopUpscale(const char* reason) {
+        upscaleBlocked = true;
         if (!upscale.exchange(false)) return;
         __android_log_print(ANDROID_LOG_WARN, "VirtualUpscale", "Upscaler off for %dx%d window (%s); using system scaling",
                             width, height, reason);
@@ -559,10 +590,12 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
 }
 EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
     EGLBoolean result = makeCurrentEgl(display, draw, read, context);
+    // Only windows with a reduced resolution can upscale.
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && draw != EGL_NO_SURFACE &&
-        upscalerMode.load() != virtual_blur::UpscaleOff && !fgv2::onPresenterThread()) {
+        requestedWidth.load() > 0 && !fgv2::onPresenterThread()) {
         auto window = findEgl(display, draw);
-        if (window && window->upscale.load() && !virtual_blur::currentContextSupportsGles3(display))
+        if (window && window->upscaleEligible && !window->upscaleBlocked.load() &&
+            !virtual_blur::currentContextSupportsGles3(display))
             window->stopUpscale("context is not GLES 3");
     }
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && bypassVsync.load() && !fgv2::onPresenterThread()) {
@@ -599,7 +632,7 @@ EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
         // Post-processed frames replace the whole buffer, so no earlier
         // contents may be reused. The upscaler also overwrites the render region.
         if(virtual_blur::enabled())*value=0;
-        else if(upscalerMode.load()!=virtual_blur::UpscaleOff){
+        else if(requestedWidth.load()>0){
             auto window=findEgl(d,s);
             if(window&&window->upscale.load())*value=0;
         }
@@ -751,10 +784,11 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (window && window->upscale.load() && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentContext() != EGL_NO_CONTEXT) {
         internalRendering = true;
-        const bool upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, upscalerMode.load());
+        const bool upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load());
         internalRendering = false;
         if (!upscaled) window->stopUpscale("upscale pass unavailable");
     }
+    if (window) window->syncUpscale();
 
     std::shared_ptr<Pacer> fallbackPacer;
     Pacer* pacer = window ? &window->pacer : nullptr;

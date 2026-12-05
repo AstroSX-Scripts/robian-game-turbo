@@ -47,6 +47,12 @@ internal fun parseRenderScale(value: String, nativeWidth: Int, nativeHeight: Int
     return RenderScale(width, height, percent, custom = abs(longRatio - shortRatio) > 0.01)
 }
 
+/** True when a stored SCREEN_RESOLUTION renders below the display size. */
+fun resolutionReduced(value: String, nativeWidth: Int, nativeHeight: Int): Boolean {
+    val scale = parseRenderScale(value, nativeWidth, nativeHeight) ?: return false
+    return scale.custom || scale.percent < MAX_PERCENT
+}
+
 /**
  * Render resolution as a percentage of the display. 100% stores Default; any
  * other position stores the matching "WxH" SCREEN_RESOLUTION value.

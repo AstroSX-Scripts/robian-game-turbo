@@ -35,11 +35,14 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.rootgameturbo.R
+import com.yassernull.rootgameturbo.core.Upscaler
 import com.yassernull.rootgameturbo.ui.components.ColorCorrectionValues
 import com.yassernull.rootgameturbo.ui.components.floatingFpsText
 import com.yassernull.rootgameturbo.ui.components.floatingPanel
 import com.yassernull.rootgameturbo.ui.components.gameColorCorrectionSettings
+import com.yassernull.rootgameturbo.ui.components.resolutionReduced
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
+import com.yassernull.rootgameturbo.ui.components.upscalerSettings
 import java.io.File
 import java.util.Properties
 import java.util.function.Consumer
@@ -334,6 +337,14 @@ class VirtualOverlayService : Service() {
         applyPanelPosition(panelWindow)
     }
 
+    /** Largest display mode; the resolution slider measures against it too. */
+    private fun nativeDisplaySize(): Pair<Int, Int> = runCatching {
+        val display = (getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        val largest = display?.supportedModes?.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
+        largest?.let { it.physicalWidth to it.physicalHeight }
+    }.getOrNull() ?: (0 to 0)
+
     private fun applyPanelPosition(panelWindow: Window) {
         panelWindow.attributes = panelWindow.attributes.apply {
             width = panelParams.width
@@ -391,6 +402,7 @@ class VirtualOverlayService : Service() {
                 com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme {
                     val config = readConfig()
                     val settingValues = config.stringPropertyNames().associateWith { config.getProperty(it) }
+                    val (nativeWidth, nativeHeight) = nativeDisplaySize()
                     floatingPanel(blurred = blurred.value, onHide = ::dismissPanel) {
                         androidx.compose.material3.Text("Graphics", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         com.yassernull.rootgameturbo.ui.components.gameFpsSlider(
@@ -404,11 +416,18 @@ class VirtualOverlayService : Service() {
                             storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                             onValueChange = { updateConfig("SCREEN_FPS", it) },
                         )
-                        touchSensitivitySettings(settingValues) { key, value -> updateConfig(key, value) }
+                        upscalerSettings(
+                            storedValue = settingValues[Upscaler.KEY].orEmpty(),
+                            resolutionReduced = resolutionReduced(settingValues["SCREEN_RESOLUTION"].orEmpty(), nativeWidth, nativeHeight),
+                            onValueChange = { updateConfig(Upscaler.KEY, it) },
+                        )
                         com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(
                             storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
                             onValueChange = { updateConfig("VIRTUAL_FPS_OVERLAY", it) },
                         )
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        androidx.compose.material3.Text("Touch", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        touchSensitivitySettings(settingValues) { key, value -> updateConfig(key, value) }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         com.yassernull.rootgameturbo.ui.components.frameGenerationSettings(
                             values = settingValues,

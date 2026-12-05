@@ -25,6 +25,8 @@ The source project’s package filters are represented by the controller’s exi
 
 With `SCREEN_RESOLUTION` below the window size and `VIRTUAL_UPSCALER` set, OpenGL ES 3 windows keep their full-size buffer. `GlesRaster` maps the game's window viewport into the reduced bottom-left region, and the swap hook upscales that region over the whole buffer before color correction, motion blur and frame generation. GLES 1/2 contexts, HWUI windows, Vulkan swapchains and failed passes keep the reduced buffer and system scaling.
 
+`VIRTUAL_UPSCALER` is also read from the live config, so the floating panel can change it while the game runs: the window buffer is resized on the next swap. A window stopped by a GLES 2 context or a failed pass stays on system scaling until the game restarts.
+
 | Value | Mode |
 | --- | --- |
 | Off | System scaling (bilinear) |
