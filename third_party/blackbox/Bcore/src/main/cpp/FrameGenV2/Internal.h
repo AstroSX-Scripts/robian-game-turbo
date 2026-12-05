@@ -124,14 +124,6 @@ public:
     void stop();
     ANativeWindow* readerWindow() const { return readerWindow_; }
     void queued();
-    // The window's own size, without the presenter's fixed buffer size.
-    bool windowSize(int* width, int* height) const {
-        const int w = windowWidth_.load(), h = windowHeight_.load();
-        if (w <= 0 || h <= 0) return false;
-        *width = w;
-        *height = h;
-        return true;
-    }
 
 private:
     enum class State { Starting, Running, Failed };
@@ -170,7 +162,6 @@ private:
     State state_ = State::Starting;
     uint64_t consumed_ = 0;
     std::atomic<uint64_t> queued_{0};
-    std::atomic<int> windowWidth_{0}, windowHeight_{0};
 
     // Presenter thread only.
     EGLDisplay display_ = EGL_NO_DISPLAY;

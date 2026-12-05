@@ -349,8 +349,6 @@ void Session::sizeWindow(int width, int height) {
     ANativeWindow_setBuffersGeometry(window_, 0, 0, 0);
     const int nativeWidth = ANativeWindow_getWidth(window_);
     const int nativeHeight = ANativeWindow_getHeight(window_);
-    windowWidth_ = nativeWidth;
-    windowHeight_ = nativeHeight;
     const bool fixed = width != nativeWidth || height != nativeHeight;
     if (fixed) ANativeWindow_setBuffersGeometry(window_, width, height, 0);
     FGV2_LOG(ANDROID_LOG_INFO, "Output %dx%d on a %dx%d window (%s buffers)", width, height, nativeWidth,
