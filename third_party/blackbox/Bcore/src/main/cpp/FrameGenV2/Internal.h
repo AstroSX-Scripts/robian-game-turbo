@@ -1,0 +1,188 @@
+#pragma once
+#include "FrameGenV2.h"
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl31.h>
+#include <GLES2/gl2ext.h>
+#include <android/log.h>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#define FGV2_LOG(level, ...) __android_log_print(level, "FrameGenV2", __VA_ARGS__)
+
+struct AImageReader;
+struct AImage;
+struct AHardwareBuffer;
+
+namespace fgv2 {
+
+// Same layout as AImageReader_ImageListener and AHardwareBuffer_Desc. The
+// API 26 entry points are resolved at run time because the module targets
+// API 24.
+struct ImageListener {
+    void* context;
+    void (*onImageAvailable)(void* context, AImageReader* reader);
+};
+struct BufferDesc {
+    uint32_t width, height, layers, format;
+    uint64_t usage;
+    uint32_t stride, rfu0;
+    uint64_t rfu1;
+};
+
+struct Ndk {
+    int32_t (*readerNew)(int32_t, int32_t, int32_t, uint64_t, int32_t, AImageReader**) = nullptr;
+    void (*readerDelete)(AImageReader*) = nullptr;
+    int32_t (*readerWindow)(AImageReader*, ANativeWindow**) = nullptr;
+    int32_t (*readerListener)(AImageReader*, ImageListener*) = nullptr;
+    int32_t (*acquireLatest)(AImageReader*, AImage**, int*) = nullptr;
+    void (*imageDelete)(AImage*, int) = nullptr;
+    int32_t (*imageBuffer)(const AImage*, AHardwareBuffer**) = nullptr;
+    int32_t (*imageTimestamp)(const AImage*, int64_t*) = nullptr;
+    void (*bufferDescribe)(const AHardwareBuffer*, BufferDesc*) = nullptr;
+    void (*bufferAcquire)(AHardwareBuffer*) = nullptr;
+    void (*bufferRelease)(AHardwareBuffer*) = nullptr;
+    int32_t (*setFrameRate)(ANativeWindow*, float, int8_t) = nullptr;  // API 30, optional
+    bool ok = false;
+};
+const Ndk& ndk();
+
+struct Pacing {
+    int multiplier;
+    float displayHz;
+    int64_t sourceCapNs;
+};
+Pacing pacing();
+void notifyGenerated();
+void markPresenterThread();
+int64_t nowNs();
+
+// All GPU work of the presenter. Requires the presenter's context current.
+class Gpu {
+public:
+    // Builds the copy and present programs; with |compute| also the optical
+    // flow and interpolation programs. Returns false only if presenting is
+    // impossible. interpolationAvailable() tells whether frames can be made.
+    bool init(bool compute);
+    void release();
+    bool interpolationAvailable() const { return interpolation_; }
+
+    // Copies a frame into the ring. False when textures cannot be allocated.
+    bool ingest(GLuint externalTexture, int width, int height);
+    bool hasPair() const { return previous_ >= 0 && current_ >= 0 && interpolation_ && sizeInterpolates_; }
+    // Estimates motion between the previous and current frame once.
+    void analyze();
+    // Draws to the bound window: an in-between frame at phase t, or the real frame.
+    void drawPhase(float t, int outputWidth, int outputHeight);
+    void drawCurrent(int outputWidth, int outputHeight);
+
+private:
+    static constexpr int kMaxLevels = 5;
+    struct Frame {
+        GLuint color = 0, colorFbo = 0;
+        GLuint luma[kMaxLevels] = {};
+        GLuint lumaFbo[kMaxLevels] = {};
+        bool pyramid = false;
+    };
+    bool allocate(int width, int height);
+    bool allocateAnalysis();
+    void freeAnalysis();
+    void freeSized();
+    void buildPyramid(Frame& frame);
+    void estimate(int level, bool forward);
+    void barrier();
+    void drawTriangle();
+
+    bool interpolation_ = false, sizeInterpolates_ = false, legacyIngest_ = false;
+    GLuint vao_ = 0, vbo_ = 0;
+    GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0, interpolate_ = 0;
+    GLuint flowTop_ = 0, flowRefine_ = 0, median_ = 0, stats_ = 0, occlusion_ = 0, clear_ = 0, splat_ = 0, resolve_ = 0;
+
+    int width_ = 0, height_ = 0, levels_ = 0;
+    int levelWidth_[kMaxLevels] = {}, levelHeight_[kMaxLevels] = {};
+    int gridWidth_[kMaxLevels] = {}, gridHeight_[kMaxLevels] = {};
+    Frame frames_[2];
+    int previous_ = -1, current_ = -1;
+    GLuint flowF_[kMaxLevels] = {}, flowB_[kMaxLevels] = {};
+    // flowF_[0] / flowB_[0] end up holding the final L0 flow (median, then occlusion fix).
+    GLuint smoothF_ = 0, smoothB_ = 0, fieldF_ = 0, fieldB_ = 0, statsTexture_ = 0;
+    GLuint keys_[2] = {};
+};
+
+class Session {
+public:
+    Session(ANativeWindow* window, int width, int height);
+    ~Session();
+    bool start();
+    void stop();
+    ANativeWindow* readerWindow() const { return readerWindow_; }
+    void queued();
+
+private:
+    enum class State { Starting, Running, Failed };
+    struct Import {
+        AHardwareBuffer* buffer;
+        EGLImageKHR image;
+        GLuint texture;
+        uint64_t used;
+    };
+
+    static void onImage(void* context, AImageReader* reader);
+    void run();
+    bool setupEgl();
+    void teardownEgl();
+    GLuint import(AHardwareBuffer* buffer);
+    void dropImports();
+    void waitFence(int fence);
+    void releaseImage(AImage* image);
+    void consumed(uint64_t count);
+    void processFrame(AImage* image, int fence);
+    bool present(int64_t when);
+    void hintFrameRate();
+
+    ANativeWindow* window_;
+    int width_, height_;
+    AImageReader* reader_ = nullptr;
+    ANativeWindow* readerWindow_ = nullptr;
+    ImageListener listener_{};
+    std::thread thread_;
+
+    std::mutex mutex_;
+    std::condition_variable wake_, consumedChanged_, started_;
+    bool pending_ = false, stopping_ = false;
+    State state_ = State::Starting;
+    uint64_t consumed_ = 0;
+    std::atomic<uint64_t> queued_{0};
+
+    // Presenter thread only.
+    EGLDisplay display_ = EGL_NO_DISPLAY;
+    EGLConfig config_ = nullptr;
+    EGLContext context_ = EGL_NO_CONTEXT;
+    EGLSurface surface_ = EGL_NO_SURFACE;
+    bool compute_ = false, nativeFence_ = false, surfaceLost_ = false;
+    PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC nativeClientBuffer_ = nullptr;
+    PFNEGLCREATEIMAGEKHRPROC createImage_ = nullptr;
+    PFNEGLDESTROYIMAGEKHRPROC destroyImage_ = nullptr;
+    PFNGLEGLIMAGETARGETTEXTURE2DOESPROC imageTarget_ = nullptr;
+    PFNEGLCREATESYNCKHRPROC createSync_ = nullptr;
+    PFNEGLDESTROYSYNCKHRPROC destroySync_ = nullptr;
+    PFNEGLWAITSYNCKHRPROC waitSync_ = nullptr;
+    PFNEGLCLIENTWAITSYNCKHRPROC clientWaitSync_ = nullptr;
+    PFNEGLDUPNATIVEFENCEFDANDROIDPROC dupFence_ = nullptr;
+    PFNEGLPRESENTATIONTIMEANDROIDPROC presentationTime_ = nullptr;
+    std::vector<Import> imports_;
+    uint64_t importClock_ = 0;
+    Gpu gpu_;
+    int frameWidth_ = 0, frameHeight_ = 0;
+    int64_t lastStamp_ = 0, lastPresent_ = 0;
+    double period_ = 0.0;
+    float hintedHz_ = -1.f;
+    uint64_t framesIn_ = 0, framesGenerated_ = 0;
+    int64_t reportAt_ = 0;
+};
+
+}  // namespace fgv2

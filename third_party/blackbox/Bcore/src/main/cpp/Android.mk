@@ -43,6 +43,9 @@ Utils/VirtualCrashCapture.cpp \
 FsProxy/FsProxyClient.cpp \
 MotionBlur/Gles.cpp \
 MotionBlur/Vulkan.cpp \
+FrameGenV2/FrameGenV2.cpp \
+FrameGenV2/Presenter.cpp \
+FrameGenV2/Interpolator.cpp \
 Utils/HexDump.cpp \
 Utils/AntiDetection.cpp \
 Hook/VMClassLoaderHook.cpp \
@@ -53,9 +56,6 @@ JniHook/JniHook.cpp
 
 LOCAL_C_INCLUDES += $(LOCAL_PATH)
 LOCAL_C_INCLUDES += $(LOCAL_PATH)/../../../../../../shared/native
-# Gradle passes the generated directory; direct ndk-build can use build_shaders.py.
-RGT_FRAMEGEN_SHADER_DIR ?= $(LOCAL_PATH)/MotionBlur/shaders
-LOCAL_C_INCLUDES += $(RGT_FRAMEGEN_SHADER_DIR)
 LOCAL_CFLAGS += -Wno-error=format-security -fvisibility=hidden -ffunction-sections -fdata-sections -w -std=c++17
 LOCAL_CPPFLAGS += -Wno-error=format-security -fvisibility=hidden -ffunction-sections -fdata-sections -w -Werror -fms-extensions
 LOCAL_LDFLAGS += -Wl,--gc-sections,--strip-all,-z,max-page-size=16384
