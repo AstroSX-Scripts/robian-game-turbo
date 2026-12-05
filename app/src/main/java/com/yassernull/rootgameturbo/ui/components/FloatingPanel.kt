@@ -58,9 +58,8 @@ internal fun floatingPanel(
     }
 }
 
-internal fun floatingFpsText(context: Context, native: Int, generated: Int, displayed: Int): String =
-    listOf(
-        context.getString(R.string.floating_fps, native),
-        context.getString(R.string.floating_generated_fps, generated),
-        context.getString(R.string.floating_displayed_fps, if (displayed >= 0) displayed.toString() else "—"),
-    ).joinToString("\n")
+internal fun floatingFpsText(context: Context, native: Int, generated: Int, displayed: Int): String = listOf(
+    context.getString(R.string.floating_fps, native),
+    context.getString(R.string.floating_generated_fps, generated),
+    context.getString(R.string.floating_displayed_fps, if (displayed >= 0) displayed.toString() else "—"),
+).joinToString("\n")
