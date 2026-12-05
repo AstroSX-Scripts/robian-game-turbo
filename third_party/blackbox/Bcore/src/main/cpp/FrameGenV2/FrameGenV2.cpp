@@ -66,7 +66,7 @@ int64_t nowNs() {
 }
 
 void configure(int multiplier) {
-    const int value = multiplier == 2 || multiplier == 4 || multiplier == 8 || multiplier == 16 ? multiplier : 1;
+    const int value = multiplier >= 1 && multiplier <= kMaxMultiplier ? multiplier : 1;
     if (gMultiplier.exchange(value) != value)
         FGV2_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);
 }
