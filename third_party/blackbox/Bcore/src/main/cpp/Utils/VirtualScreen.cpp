@@ -209,6 +209,15 @@ struct Pacer {
         next = nowNs() + step;
     }
 };
+// Buffer size a game set on a window while frame generation is on, kept per
+// window across the game's surfaces. Unity sets its scaled size and then
+// recreates its EGL surface: the size went to the old redirect (or to the
+// window, which the presenter resizes), so each new redirect starts from it.
+// Guarded by |registry|.
+struct GameSize { int width, height; };
+std::map<ANativeWindow*, GameSize> gameSizes;
+bool rememberedGameSize(ANativeWindow* window, int& width, int& height);
+void rememberGameSize(ANativeWindow* window, int width, int height);
 struct Window {
     ANativeWindow* native;
     int width, height, sourceWidth, sourceHeight;
@@ -252,8 +261,19 @@ struct Window {
         char thread[16] = {};
         prctl(PR_GET_NAME, thread, 0, 0, 0);
         if (std::strcmp(thread, "RenderThread") == 0) return;
-        const int bufferWidth = width > 0 ? width : ANativeWindow_getWidth(native);
-        const int bufferHeight = height > 0 ? height : ANativeWindow_getHeight(native);
+        int bufferWidth = width, bufferHeight = height;
+        if (bufferWidth <= 0 || bufferHeight <= 0) {
+            int setWidth = 0, setHeight = 0;
+            if (rememberedGameSize(native, setWidth, setHeight)) {
+                bufferWidth = setWidth;
+                bufferHeight = setHeight;
+                gameWidth = setWidth;
+                gameHeight = setHeight;
+            } else {
+                bufferWidth = ANativeWindow_getWidth(native);
+                bufferHeight = ANativeWindow_getHeight(native);
+            }
+        }
         frameGen = fgv2::createSession(native, bufferWidth, bufferHeight);
         if (frameGen) {
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
@@ -266,6 +286,10 @@ struct Window {
     }
     void apply() {
         if (width > 0 && height > 0 && geometry) geometry(target(), width, height, 0);
+        // A redirect that could not start leaves the game on its window, at
+        // the size it set for the redirect.
+        else if (!frameGen && gameWidth.load() > 0 && gameHeight.load() > 0 && geometry)
+            geometry(native, gameWidth.load(), gameHeight.load(), 0);
         applyFrameRate();
     }
     // The presenter hints redirected windows itself.
@@ -297,6 +321,24 @@ std::set<EglKey> uncappedEglSurfaces;
 std::map<VkSurfaceKHR, std::shared_ptr<Window>> vkWindows;
 std::map<VkQueue, std::shared_ptr<Pacer>> vkPacers;
 std::map<VkSwapchainKHR, std::weak_ptr<Window>> vkSwapchains;
+bool rememberedGameSize(ANativeWindow* window, int& width, int& height) {
+    std::lock_guard<std::mutex> lock(registry);
+    auto found = gameSizes.find(window);
+    if (found == gameSizes.end()) return false;
+    width = found->second.width;
+    height = found->second.height;
+    return true;
+}
+// Caller holds |registry|. A size of 0 returns the window to its own size.
+void rememberGameSize(ANativeWindow* window, int width, int height) {
+    if (width <= 0 || height <= 0) {
+        gameSizes.erase(window);
+        return;
+    }
+    // Windows are not reference-held here; keep the few a game uses.
+    if (gameSizes.size() >= 8 && gameSizes.find(window) == gameSizes.end()) gameSizes.clear();
+    gameSizes[window] = {width, height};
+}
 std::shared_ptr<Window> findEgl(EGLDisplay display, EGLSurface surface) {
     std::lock_guard<std::mutex> lock(registry);
     auto found = eglWindows.find({display, surface});
@@ -529,6 +571,7 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
                 const bool reset = width <= 0 || height <= 0;
                 tracked->gameWidth = reset ? 0 : width;
                 tracked->gameHeight = reset ? 0 : height;
+                rememberGameSize(window, width, height);
             }
             return true;
         }
@@ -539,7 +582,10 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
     int32_t result = 0;
     for (const auto& entry : eglWindows) if (resize(entry.second, result)) return result;
     for (const auto& entry : vkWindows) if (resize(entry.second, result)) return result;
-    return geometry(window, width, height, format);
+    result = geometry(window, width, height, format);
+    // Set between two redirected surfaces: the next redirect starts at it.
+    if (result == 0 && fgv2::multiplier() > 1) rememberGameSize(window, width, height);
+    return result;
 }
 // Engines check that a buffer size they set took effect by reading the window
 // size back (Unity otherwise falls back to drawing its scaled frame into a
@@ -557,6 +603,11 @@ int32_t redirectedSize(ANativeWindow* window, bool wantWidth) {
         };
         for (const auto& entry : eglWindows) if (int32_t size = pick(entry.second)) return size;
         for (const auto& entry : vkWindows) if (int32_t size = pick(entry.second)) return size;
+        // Between surfaces the presenter may have reset the window's size.
+        if (fgv2::multiplier() > 1) {
+            auto found = gameSizes.find(window);
+            if (found != gameSizes.end()) return wantWidth ? found->second.width : found->second.height;
+        }
     }
     return original(window);
 }

@@ -1110,9 +1110,13 @@ public class BActivityThread extends IBActivityThread.Stub {
                         Slog.w(TAG, "Skipping anti-detect ContentProvider: " + providerInfo.name);
                         continue;
                     }
+                    // As on Android, a process runs only the providers declared
+                    // for it. Installing the main process's providers in every
+                    // process starts them where the app does not expect them:
+                    // the Play Store's :background and :quick_launch crash with a
+                    // ClassCastException that way.
                     String providerProcess = providerInfo.processName != null ? providerInfo.processName : providerInfo.packageName;
-                    if (java.util.Objects.equals(processName, providerProcess) ||
-                            java.util.Objects.equals(providerProcess, context.getPackageName()) || providerInfo.multiprocess) {
+                    if (java.util.Objects.equals(processName, providerProcess) || providerInfo.multiprocess) {
                         String key = providerInfo.packageName + "/" + providerInfo.name;
                         if (installedProviders.add(key)) {
                             installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
