@@ -206,14 +206,14 @@ vec4 measureIsolated(sampler2D a,sampler2D b,vec2 extent){
 bool recoverTranslation(sampler2D a,sampler2D b,vec2 d,vec3 bg){
     int evidence=0, mismatch=0;
     // Runtime bound avoids pathological loop expansion in mobile GLSL linkers.
-    int grid=clamp(textureSize(a,0).x,16,64);
+    int grid=clamp(textureSize(a,0).x,16,32);
     for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
         vec2 p=(vec2(x,y)+0.5)/float(grid);
         vec3 ca=textureLod(a,p,0.0).rgb,cb=textureLod(b,p,0.0).rgb;
         if(difference(ca,bg)>0.075){
             if(!inside(p+d))continue;
             // One mismatch already makes mismatch==0 impossible. Reject now;
-            // continuing the full 64x64 scan cannot recover this vector.
+            // continuing the full scan cannot recover this vector.
             if(difference(ca,textureLod(b,p+d,0.0).rgb)>0.06){diagnostics.y=0.0;return false;}
             else ++evidence;
         }

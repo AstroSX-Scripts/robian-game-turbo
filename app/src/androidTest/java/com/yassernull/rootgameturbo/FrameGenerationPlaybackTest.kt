@@ -1,7 +1,6 @@
 package com.yassernull.rootgameturbo
 
 import android.app.Activity
-import android.view.WindowManager
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES10
@@ -10,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.WindowManager
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -107,7 +107,9 @@ class FrameGenerationPlaybackTest {
                                     }.apply { start() }
                                 }
                                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-                                override fun surfaceDestroyed(holder: SurfaceHolder) { stop.set(true) }
+                                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                    stop.set(true)
+                                }
                             })
                         }
                     },
@@ -134,8 +136,10 @@ class FrameGenerationPlaybackTest {
                 val id = legacy?.substringAfter("pipeline=")
                 assertTrue("GLES 1 isolated capture never started: $log", !id.isNullOrBlank())
                 val display = log.lineSequence().filter { it.contains("VirtualFrameGenCadence") && it.contains("pipeline=$id ") }
-                assertTrue("GLES 1 never displayed synthetic frames: $log",
-                    display.any { field(it, "nativeDisplayedFPS") > 20 && field(it, "syntheticDisplayedFPS") > 5 })
+                assertTrue(
+                    "GLES 1 never displayed synthetic frames: $log",
+                    display.any { field(it, "nativeDisplayedFPS") > 20 && field(it, "syntheticDisplayedFPS") > 5 },
+                )
                 return
             }
             val allDirect = log.lineSequence().filter { it.contains("size=${dimensions.get()}") }.toList()

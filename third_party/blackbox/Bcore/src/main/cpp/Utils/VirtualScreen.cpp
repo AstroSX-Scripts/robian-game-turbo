@@ -164,6 +164,7 @@ PFNEGLGETNEXTFRAMEIDANDROIDPROC getNextFrameIdAndroid = nullptr;
 PFNEGLGETFRAMETIMESTAMPSANDROIDPROC getFrameTimestampsAndroid = nullptr;
 PFNEGLGETFRAMETIMESTAMPSUPPORTEDANDROIDPROC getFrameTimestampSupportedAndroid = nullptr;
 PFNEGLPRESENTATIONTIMEANDROIDPROC presentationTimeAndroid = nullptr;
+std::atomic<const void*> directOwner{nullptr};
 PFN_vkCreateAndroidSurfaceKHR createVk = nullptr;
 PFN_vkDestroySurfaceKHR destroyVk = nullptr;
 PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR capsVk = nullptr;
@@ -286,6 +287,7 @@ struct Window {
     EGLContext frameGenContext = EGL_NO_CONTEXT;
     EGLint frameGenWidth = 0, frameGenHeight = 0, frameGenClientVersion = 0;
     bool directUnavailable = false;
+    bool directSecondary = false;
     Pacer pacer;
     struct PendingDisplayFrame { EGLuint64KHR id; bool synthetic; };
     std::deque<PendingDisplayFrame> pendingDisplayFrames;
@@ -309,11 +311,17 @@ struct Window {
     }
     ~Window() {
         if (displayMetricSourceActive) setVirtualFrameGenDisplayedSourceActive(false);
-        virtual_blur::releaseDirectFrameGen(directFrameGen);
+        releaseDirect();
         ANativeWindow_release(native);
     }
-    void resetDirectFrameGen() {
+    void releaseDirect() {
         virtual_blur::releaseDirectFrameGen(directFrameGen);
+        const void* self = this;
+        directOwner.compare_exchange_strong(self, nullptr);
+    }
+    void resetDirectFrameGen() {
+        releaseDirect();
+        directSecondary = false;
         frameGenContext = EGL_NO_CONTEXT;
         frameGenWidth = frameGenHeight = frameGenClientVersion = 0;
         directUnavailable = false;
@@ -340,12 +348,18 @@ struct Window {
         // the in-game shader fallback if the driver cannot support it.
         if (directUnavailable || frameGenClientVersion < 1) return false;
         if (!directFrameGen) {
+            const void* none = nullptr;
+            if (!directOwner.compare_exchange_strong(none, this)) {
+                directSecondary = true;
+                return false;
+            }
+            directSecondary = false;
             directFrameGen = virtual_blur::createDirectFrameGen(
                 display, eglConfig, context, native, width, height, frameGenClientVersion,
                 physicalMaxRefreshRate.load());
         }
         if (!directFrameGen || virtual_blur::directFrameGenFailed(directFrameGen)) {
-            virtual_blur::releaseDirectFrameGen(directFrameGen);
+            releaseDirect();
             directUnavailable = true;
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
                 "Direct Display unavailable on GLES %d %dx%d; %s", frameGenClientVersion, width, height,
@@ -734,7 +748,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     int outputFrames = 1;
     bool generated = false;
     int64_t preparedNs = 0;
-    if (pacer && multiplier > 1 && context != EGL_NO_CONTEXT) {
+    if (pacer && multiplier > 1 && context != EGL_NO_CONTEXT && !(window && window->directSecondary)) {
         outputFrames = pacer->inGameOutputFrames(multiplier, started);
         const int64_t began = nowNs();
         internalRendering = true;

@@ -6,6 +6,7 @@
 #include "../Dobby/dobby.h"
 #include "../Utils/VirtualScreen.h"
 #include <android/log.h>
+#include <sys/system_properties.h>
 #include <dlfcn.h>
 #include <algorithm>
 #include <iterator>
@@ -50,7 +51,8 @@ constexpr uint32_t frameGenCompatShader[] =
  X(CreateComputePipelines) X(DestroyPipeline) X(CreateDescriptorPool) X(DestroyDescriptorPool) X(AllocateDescriptorSets) X(UpdateDescriptorSets) \
  X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers) X(ResetCommandBuffer) X(BeginCommandBuffer) X(EndCommandBuffer) \
  X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateSemaphore) X(DestroySemaphore) \
- X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements) X(BindBufferMemory) X(MapMemory) X(UnmapMemory) X(CmdCopyImageToBuffer) X(CmdPipelineBarrier) X(CmdBlitImage) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CmdDispatch)
+ X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements) X(BindBufferMemory) X(MapMemory) X(UnmapMemory) X(CmdCopyImageToBuffer) X(CmdPipelineBarrier) X(CmdBlitImage) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CmdDispatch) \
+ X(FreeCommandBuffers) X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp) X(GetQueryPoolResults)
 struct Api {
 #define DECLARE(name) PFN_vk##name name=nullptr;
     DEVICE_API(DECLARE)
@@ -68,6 +70,7 @@ PFN_vkGetDeviceProcAddr deviceProc=nullptr;
 PFN_vkGetPhysicalDeviceMemoryProperties memoryProperties=nullptr;
 PFN_vkGetPhysicalDeviceQueueFamilyProperties familyProperties=nullptr;
 PFN_vkGetPhysicalDeviceFormatProperties formatProperties=nullptr;
+PFN_vkGetPhysicalDeviceProperties physicalProperties=nullptr;
 PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR surfaceCaps=nullptr;
 std::once_flag installOnce;
 std::atomic_bool installed{false};
@@ -81,6 +84,28 @@ struct Device {
     PFN_vkGetRefreshCycleDurationGOOGLE refreshCycle = nullptr;
     PFN_vkGetPastPresentationTimingGOOGLE pastTiming = nullptr;
 };
+enum GpuStage {StageHistory, StageCoarse, StageFine, StagePropagate, StageGlobal, StageResolve, gpuStageCount};
+constexpr const char* gpuStageNames[gpuStageCount]={"history","coarse","fine","propagate","global","resolve"};
+bool gpuTimingRequested(){
+    static std::atomic<int64_t> checked{-1};static std::atomic_bool enabled{false};
+    const int64_t second=int64_t(time(nullptr));
+    if(checked.exchange(second)!=second){char value[PROP_VALUE_MAX]{};__system_property_get("debug.rgt.fg.gpu_timing",value);enabled=value[0]=='1';}
+    return enabled;
+}
+constexpr uint32_t frameGenBaselineFrames = 20, frameGenSlowFrames = 6;
+constexpr uint64_t frameGenLitePeriod = 20000000;
+bool frameGenGuardEnabled(){
+    static std::atomic<int64_t> checked{-1};static std::atomic_bool enabled{true};
+    const int64_t second=int64_t(time(nullptr));
+    if(checked.exchange(second)!=second){char value[PROP_VALUE_MAX]{};__system_property_get("debug.rgt.fg.guard",value);enabled=strcmp(value,"off")!=0;}
+    return enabled;
+}
+int frameGenSkipMask(){
+    static std::atomic<int64_t> checked{-1};static std::atomic_int mask{0};
+    const int64_t second=int64_t(time(nullptr));
+    if(checked.exchange(second)!=second){char value[PROP_VALUE_MAX]{};__system_property_get("debug.rgt.fg.skip",value);mask=atoi(value);}
+    return mask;
+}
 struct Image {VkImage handle=VK_NULL_HANDLE;VkDeviceMemory memory=VK_NULL_HANDLE;VkImageView view=VK_NULL_HANDLE;};
 struct Slot {
     VkBuffer diagnosticBuffer=VK_NULL_HANDLE;
@@ -98,6 +123,17 @@ struct Chain {
     VkSwapchainKHR handle;VkExtent2D extent,historyExtent;VkFormat format;
     VkPresentModeKHR presentMode;
     VkSurfaceKHR surface;
+    VkFence lastFence = VK_NULL_HANDLE;
+    VkQueryPool timing = VK_NULL_HANDLE;
+    float timestampPeriod = 0.f;
+    bool timingPending = false;
+    std::array<double, gpuStageCount> stageMs{};
+    uint32_t stageSamples = 0;
+    uint32_t gpuBusySkips = 0;
+    uint32_t baselineFrames = 0, slowFrames = 0;
+    bool generatedPending = false;
+    uint64_t baselinePeriod = 0;
+    bool overBudget = false;
     Settings options;
     std::vector<uint32_t> sharing;
     std::vector<VkImage> images;std::vector<Slot> slots;
@@ -116,7 +152,8 @@ struct Chain {
     VkPipeline interpolate = VK_NULL_HANDLE, estimateFlow = VK_NULL_HANDLE, globalFlow = VK_NULL_HANDLE;
     VkPipeline isolatedFlow = VK_NULL_HANDLE, recoveryFlow = VK_NULL_HANDLE;
     Image fgForward, fgBackward, fgForwardRaw, fgBackwardRaw, fgCoarseForward, fgCoarseBackward, fgGlobalForward, fgGlobalBackward, fgGlobalScratch, fgFrames[2];
-    VkExtent2D fgExtent{};
+    VkExtent2D fgExtent{}, fgFrameExtent{};
+    bool lite = false;
     VkDescriptorPool fgPool = VK_NULL_HANDLE;
     // 0-1 coarse, 2-3 fine, 4-5 resolve, 6-7 global, 8-9 propagate raw->final, 10-11 final->raw.
     VkDescriptorSet fgSets[12]{};
@@ -155,6 +192,7 @@ struct Chain {
             for(auto semaphore:s.acquireSemaphores)if(semaphore)a.DestroySemaphore(d,semaphore,nullptr);
         }
         if(commands)a.DestroyCommandPool(d,commands,nullptr);
+        if(timing)a.DestroyQueryPool(d,timing,nullptr);
         for(auto p:pipelines)if(p)a.DestroyPipeline(d,p,nullptr);
         if(interpolate)a.DestroyPipeline(d,interpolate,nullptr);
         if(estimateFlow)a.DestroyPipeline(d,estimateFlow,nullptr);
@@ -392,6 +430,10 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
     if(a.BeginCommandBuffer(cmd,&begin)!=VK_SUCCESS)return false;
     if(!s.initialized)for(auto i:{s.frames[0],s.frames[1],s.raw,s.flow,s.output,s.guide})
         if(i.handle)barrier(s,cmd,i.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
+    const bool timed=s.timing&&estimateMotion;
+    auto mark=[&](uint32_t query){if(timed)a.CmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,s.timing,query);};
+    if(s.timing){a.CmdResetQueryPool(cmd,s.timing,0,gpuStageCount+1);s.timingPending=timed;}
+    mark(0);
     auto image=s.images[index];auto current=s.frames[s.write].handle;
     barrier(s,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
     barrier(s,cmd,current,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -431,10 +473,11 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
         }
         auto history=s.fgFrames[s.write].handle;
         barrier(s,cmd,history,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-        blit.dstOffsets[1]=blit.srcOffsets[1];
-        a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,history,VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_NEAREST);
+        blit.dstOffsets[1]={int32_t(s.fgFrameExtent.width),int32_t(s.fgFrameExtent.height),1};
+        a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,history,VK_IMAGE_LAYOUT_GENERAL,1,&blit,s.lite?VK_FILTER_LINEAR:VK_FILTER_NEAREST);
         barrier(s,cmd,history,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
     }
+    mark(1+StageHistory);
     if (estimateMotion) {
         for (unsigned stage=0;stage<3u;++stage) {
             const bool fine=stage==1,global=stage==2;
@@ -443,13 +486,14 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
             const Image backward=global?s.fgGlobalScratch:(fine?s.fgBackwardRaw:s.fgCoarseBackward);
             for (auto field:{forward,backward})
                 barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
-            const float params[]={float(s.fgExtent.width),float(s.fgExtent.height),float(stage),0.f,s.temporalValid?1.f:0.f,1.f};
+            const float params[]={float(s.fgExtent.width),float(s.fgExtent.height),float(stage),s.lite?1.f:0.f,s.temporalValid?1.f:0.f,1.f};
             a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.fgSets[s.write+(global?6:2*stage)],0,nullptr);
             a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
             const unsigned block=fine?4:32;
             const uint32_t w=(s.fgExtent.width+block-1)/block,h=(s.fgExtent.height+block-1)/block;
-            a.CmdDispatch(cmd,global?1:(w+7)/8,global?1:(h+7)/8,1);
-            if(global && s.isolatedFlow){
+            const int skip=frameGenSkipMask();
+            if(!(skip&(global?8:fine?2:1)))a.CmdDispatch(cmd,global?1:(w+7)/8,global?1:(h+7)/8,1);
+            if(global && s.isolatedFlow && !s.lite && !(skip&8)){
                 // The first dispatch clears isolated metadata; order the
                 // second write and keep its failure isolated at pipeline creation.
                 barrier(s,cmd,forward.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
@@ -463,22 +507,24 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
             }
             for(auto field:{forward,backward})
                 barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+            mark(1+(stage==0?StageCoarse:fine?StageFine:StageGlobal));
             if(fine){
                 // Spatial propagation (phase 3). Independent block matches
                 // cannot resolve textureless or edge-aligned blocks, nor
                 // represent rotation/scale. Odd pass count ends in fgForward.
                 a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.estimateFlow);
-                for(unsigned pass=0;pass<frameGenPropagationPasses;++pass){
+                for(unsigned pass=0;pass<(s.lite?0u:frameGenPropagationPasses);++pass){
                     const bool toFinal=pass%2==0;
                     for(auto field:{toFinal?s.fgForward:s.fgForwardRaw,toFinal?s.fgBackward:s.fgBackwardRaw})
                         barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
                     const float propagate[]={float(s.fgExtent.width),float(s.fgExtent.height),3.f,0.f,0.f,1.f};
                     a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.fgSets[s.write+(toFinal?8:10)],0,nullptr);
                     a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(propagate),propagate);
-                    a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
+                    if(!(skip&4))a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
                     for(auto field:{toFinal?s.fgForward:s.fgForwardRaw,toFinal?s.fgBackward:s.fgBackwardRaw})
                         barrier(s,cmd,field.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
                 }
+                mark(1+StagePropagate);
             }
         }
     }
@@ -494,7 +540,7 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,bool estimateMotio
             barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
             a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.interpolate);
             a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.fgSets[s.write+4],0,nullptr);
-            const float params[]={float(s.extent.width),float(s.extent.height),-0.5f,0.f,float(s.extent.width)/s.fgExtent.width,float(s.extent.height)/s.fgExtent.height};
+            const float params[]={float(s.fgFrameExtent.width),float(s.fgFrameExtent.height),-0.5f,0.f,float(s.fgFrameExtent.width)/s.fgExtent.width,float(s.fgFrameExtent.height)/s.fgExtent.height};
             a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
             a.CmdDispatch(cmd,4,3,1);
             barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
@@ -569,9 +615,25 @@ bool beginReusable(Chain& s, VkCommandBuffer& command) {
 bool prepareFrameGeneration(Chain& s) {
     auto& api = s.device->api;
     if (!originalAcquire || s.images.size() < 2) return false;
+    char quality[PROP_VALUE_MAX]{};
+    __system_property_get("debug.rgt.fg.quality", quality);
+    if (!strcmp(quality, "lite")) s.lite = true;
+    if (gpuTimingRequested() && physicalProperties && api.CreateQueryPool && api.CmdWriteTimestamp) {
+        VkPhysicalDeviceProperties properties{};
+        physicalProperties(s.device->physical, &properties);
+        VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        info.queryCount = gpuStageCount + 1;
+        if (properties.limits.timestampPeriod > 0.f &&
+            api.CreateQueryPool(s.device->handle, &info, nullptr, &s.timing) == VK_SUCCESS)
+            s.timestampPeriod = properties.limits.timestampPeriod;
+        else s.timing = VK_NULL_HANDLE;
+        __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGenGpu", "api=Vulkan timing=%d periodNs=%.3f",
+                            s.timing != VK_NULL_HANDLE, double(properties.limits.timestampPeriod));
+    }
     if (!pipeline(s, frameGenFlowShader, sizeof(frameGenFlowShader), s.estimateFlow, "fg-flow")) return false;
     if (!pipeline(s, frameGenGlobalShader, sizeof(frameGenGlobalShader), s.globalFlow, "fg-global")) return false;
-    const bool advancedResolve=pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate, "fg-resolve");
+    const bool advancedResolve=!s.lite&&pipeline(s, frameGenShader, sizeof(frameGenShader), s.interpolate, "fg-resolve");
     if (!advancedResolve &&
         !pipeline(s, frameGenCompatShader, sizeof(frameGenCompatShader), s.interpolate, "fg-resolve-compat")) return false;
     if (advancedResolve &&
@@ -584,9 +646,10 @@ bool prepareFrameGeneration(Chain& s) {
     }
     // Full-resolution FG endpoints preserve object edges independently of blur.
     // Motion vectors still use the half-resolution coordinate system.
-    s.fgExtent={(s.extent.width+1)/2,(s.extent.height+1)/2};
+    s.fgFrameExtent=s.lite?VkExtent2D{(s.extent.width+1)/2,(s.extent.height+1)/2}:s.extent;
+    s.fgExtent={(s.fgFrameExtent.width+1)/2,(s.fgFrameExtent.height+1)/2};
     for(auto& frame:s.fgFrames)
-        if(!allocate(s,frame,s.extent.width,s.extent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false;
+        if(!allocate(s,frame,s.fgFrameExtent.width,s.fgFrameExtent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false;
     const auto usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT;
     const uint32_t w=(s.fgExtent.width+3)/4,h=(s.fgExtent.height+3)/4;
     const uint32_t cw=(s.fgExtent.width+31)/32,ch=(s.fgExtent.height+31)/32;
@@ -614,8 +677,9 @@ bool prepareFrameGeneration(Chain& s) {
         const Image previousGlobal=current?s.fgGlobalForward:s.fgGlobalBackward;
         // The fine search writes raw fields; propagation ping-pongs them
         // and its last pass publishes fgForward/fgBackward.
-        const Image writeF=global?currentGlobal:coarse?s.fgCoarseForward:(fine||toRaw)?s.fgForwardRaw:s.fgForward;
-        const Image writeB=global?s.fgGlobalScratch:coarse?s.fgCoarseBackward:(fine||toRaw)?s.fgBackwardRaw:s.fgBackward;
+        const bool rawOutput=(fine&&!s.lite)||toRaw;
+        const Image writeF=global?currentGlobal:coarse?s.fgCoarseForward:rawOutput?s.fgForwardRaw:s.fgForward;
+        const Image writeB=global?s.fgGlobalScratch:coarse?s.fgCoarseBackward:rawOutput?s.fgBackwardRaw:s.fgBackward;
         const Image readF=(coarse||resolve||toRaw)?s.fgForward:toFinal?s.fgForwardRaw:s.fgCoarseForward;
         const Image readB=(coarse||resolve||toRaw)?s.fgBackward:toFinal?s.fgBackwardRaw:s.fgCoarseBackward;
         const Image currentImage=s.fgFrames[current];
@@ -647,9 +711,11 @@ bool prepareFrameGeneration(Chain& s) {
                 VK_ACCESS_TRANSFER_WRITE_BIT);
         VkImageBlit blit{};
         blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        blit.srcOffsets[1] = blit.dstOffsets[1] = {int32_t(s.extent.width), int32_t(s.extent.height), 1};
+        const VkFilter filter = s.lite ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+        blit.srcOffsets[1] = {int32_t(s.fgFrameExtent.width), int32_t(s.fgFrameExtent.height), 1};
+        blit.dstOffsets[1] = {int32_t(s.extent.width), int32_t(s.extent.height), 1};
         api.CmdBlitImage(cmd, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, s.images[i],
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, filter);
         barrier(s, cmd, s.images[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0);
         if (api.EndCommandBuffer(cmd) != VK_SUCCESS) return false;
         // If the driver rejects the batch, return already acquired images to
@@ -659,13 +725,52 @@ bool prepareFrameGeneration(Chain& s) {
         barrier(s, copy, s.images[i], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_ACCESS_TRANSFER_READ_BIT);
         barrier(s, copy, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT);
+        std::swap(blit.srcOffsets[1], blit.dstOffsets[1]);
         api.CmdBlitImage(copy, s.images[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s.output.handle,
-                         VK_IMAGE_LAYOUT_GENERAL, 1, &blit, VK_FILTER_NEAREST);
+                         VK_IMAGE_LAYOUT_GENERAL, 1, &blit, filter);
         barrier(s, copy, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_READ_BIT);
         barrier(s, copy, s.images[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0);
         if (api.EndCommandBuffer(copy) != VK_SUCCESS) return false;
     }
     return true;
+}
+
+void releaseFrameGeneration(Chain& s) {
+    auto& api = s.device->api;
+    const VkDevice d = s.device->handle;
+    api.DeviceWaitIdle(d);
+    auto freeCommand = [&](VkCommandBuffer& command) {
+        if (command) api.FreeCommandBuffers(d, s.commands, 1, &command);
+        command = VK_NULL_HANDLE;
+    };
+    for (auto& set : s.phases) for (auto& command : set) freeCommand(command);
+    s.preparedCounts[0] = s.preparedCounts[1] = 0;
+    for (auto& command : s.copyToPresent) freeCommand(command);
+    s.copyToPresent.clear();
+    for (auto& slot : s.slots) {
+        freeCommand(slot.copyReal);
+        for (auto semaphore : slot.acquireSemaphores) if (semaphore) api.DestroySemaphore(d, semaphore, nullptr);
+        slot.acquireSemaphores.clear();
+    }
+    for (auto pipeline : {&s.interpolate, &s.estimateFlow, &s.globalFlow, &s.isolatedFlow, &s.recoveryFlow}) {
+        if (*pipeline) api.DestroyPipeline(d, *pipeline, nullptr);
+        *pipeline = VK_NULL_HANDLE;
+    }
+    if (s.fgPool) api.DestroyDescriptorPool(d, s.fgPool, nullptr);
+    s.fgPool = VK_NULL_HANDLE;
+    std::fill(std::begin(s.fgSets), std::end(s.fgSets), VK_NULL_HANDLE);
+    for (auto image : {&s.fgForward, &s.fgBackward, &s.fgForwardRaw, &s.fgBackwardRaw, &s.fgCoarseForward, &s.fgCoarseBackward,
+                       &s.fgGlobalForward, &s.fgGlobalBackward, &s.fgGlobalScratch, &s.fgFrames[0], &s.fgFrames[1]}) {
+        if (image->view) api.DestroyImageView(d, image->view, nullptr);
+        if (image->handle) api.DestroyImage(d, image->handle, nullptr);
+        if (image->memory) api.FreeMemory(d, image->memory, nullptr);
+        *image = Image{};
+    }
+    if (s.timing) api.DestroyQueryPool(d, s.timing, nullptr);
+    s.timing = VK_NULL_HANDLE;
+    s.timingPending = false;
+    s.lastFence = VK_NULL_HANDLE;
+    s.frameGenPrepared = s.fgFlowInitialized = s.temporalValid = s.compatibilityResolve = false;
 }
 
 // Build the commands for every possible acquisition count before acquiring any
@@ -683,13 +788,14 @@ bool preparePhases(Chain& s, uint32_t requested) {
             api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.interpolate);
             api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1,
                                       &s.fgSets[s.write + 4], 0, nullptr);
-            const float constants[] = {float(s.extent.width), float(s.extent.height), frameGenPhase(index, count),
-                0.f, float(s.extent.width) / s.fgExtent.width,
-                float(s.extent.height) / s.fgExtent.height};
+            const auto& out = s.fgFrameExtent;
+            const float constants[] = {float(out.width), float(out.height), frameGenPhase(index, count),
+                0.f, float(out.width) / s.fgExtent.width, float(out.height) / s.fgExtent.height};
             api.CmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
-            api.CmdDispatch(cmd, (s.extent.width + 7) / 8, (s.extent.height + 7) / 8, 1);
+            api.CmdDispatch(cmd, (out.width + 7) / 8, (out.height + 7) / 8, 1);
             barrier(s, cmd, s.output.handle, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                     VK_ACCESS_TRANSFER_READ_BIT);
+            if (s.timing && index == 1) api.CmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, s.timing, 1 + StageResolve);
             if (api.EndCommandBuffer(cmd) != VK_SUCCESS) return false;
         }
         prepared = count;
@@ -713,6 +819,7 @@ void installVulkan(){
         memoryProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(dlsym(lib,"vkGetPhysicalDeviceMemoryProperties"));
         familyProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(dlsym(lib,"vkGetPhysicalDeviceQueueFamilyProperties"));
         formatProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(dlsym(lib,"vkGetPhysicalDeviceFormatProperties"));
+        physicalProperties=reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(dlsym(lib,"vkGetPhysicalDeviceProperties"));
         surfaceCaps=reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(dlsym(lib,"vkGetPhysicalDeviceSurfaceCapabilitiesKHR"));
         enumerateExtensions = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
             dlsym(lib, "vkEnumerateDeviceExtensionProperties"));
@@ -885,7 +992,8 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         }
         s->queue = queue;
     }
-    if (allowExtra && !s->frameGenPrepared) {
+    if (allowExtra && !s->frameGenPrepared && s->sourcePeriod) {
+        if (s->sourcePeriod < frameGenLitePeriod) s->lite = true;
         s->frameGenPrepared = prepareFrameGeneration(*s);
         if (!s->frameGenPrepared) {
             s->frameGenFailed = true;
@@ -918,6 +1026,23 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         slot.diagnosticPending=false;
     }
     if(detailedMotionDiagnostics())diagnosticBuffer(*s,slot);
+    if(s->timing&&s->timingPending){
+        uint64_t stamps[gpuStageCount+1]{};
+        if(api.GetQueryPoolResults(device,s->timing,0,gpuStageCount+1,sizeof(stamps),stamps,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT)==VK_SUCCESS){
+            for(int i=0;i<gpuStageCount;++i)
+                s->stageMs[i]+=stamps[i+1]>stamps[i]?double(stamps[i+1]-stamps[i])*s->timestampPeriod/1e6:0.0;
+            if(++s->stageSamples>=30){
+                char line[256];int used=0;double total=0;
+                for(int i=0;i<gpuStageCount;++i){
+                    const double ms=s->stageMs[i]/s->stageSamples;total+=ms;
+                    used+=snprintf(line+used,sizeof(line)-used,"%s=%.2f ",gpuStageNames[i],ms);
+                }
+                __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenGpu","api=Vulkan samples=%u %stotalMs=%.2f",s->stageSamples,line,total);
+                s->stageMs.fill(0);s->stageSamples=0;
+            }
+        }
+        s->timingPending=false;
+    }
     const uint64_t delta = now - s->last;
     const bool recent = s->history && delta > 0 && delta <= 500000000ULL;
     const bool blurFrame = blur && recent && s->generation == configGeneration() &&
@@ -928,6 +1053,37 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         requested = std::min(requested, uint32_t(displayFrames - 1));
     }
     requested = std::min(requested, uint32_t(slot.acquireSemaphores.size()));
+    if (allowExtra && s->sourcePeriod && !s->overBudget && frameGenGuardEnabled()) {
+        if (s->baselineFrames < frameGenBaselineFrames) {
+            ++s->baselineFrames;
+            s->baselinePeriod = s->sourcePeriod;
+            requested = 0;
+        } else if (requested && s->generatedPending &&
+                   (s->slowFrames = spacing > s->baselinePeriod * 13 / 10 ? s->slowFrames + 1 : 0) >= frameGenSlowFrames) {
+            __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
+                "api=Vulkan game frame time rose from %.2f ms to %.2f ms with %s generation; %s",
+                s->baselinePeriod / 1e6, spacing / 1e6, s->lite ? "lite" : "full",
+                s->lite ? "generation stopped" : "switching to lite generation");
+            s->slowFrames = 0;
+            requested = 0;
+            if (s->lite) {
+                s->overBudget = true;
+            } else {
+                releaseFrameGeneration(*s);
+                s->lite = true;
+                s->history = false;
+                s->generatedPending = false;
+                return cappedPresent(info);
+            }
+        }
+    }
+    s->generatedPending = requested != 0;
+    if (s->overBudget) requested = 0;
+    if (requested && s->lastFence && s->lastFence != slot.fence &&
+        api.WaitForFences(device, 1, &s->lastFence, VK_TRUE, 0) != VK_SUCCESS) {
+        requested = 0;
+        ++s->gpuBusySkips;
+    }
     if(!recent){
         __android_log_print(ANDROID_LOG_DEBUG,"VirtualFrameGenHistory","api=Vulkan invalidated=1 reason=stalePair deltaMs=%.3f",delta/1e6);
         s->temporalValid=false;
@@ -978,7 +1134,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
     std::array<VkSemaphore, maxPhases> signals{slot.ready};
     std::array<VkCommandBuffer, 2 * maxPhases - 1> commands{slot.command};
     for (uint32_t i = 0; i < count; ++i) {
-        commands[2 * i + 1] = s->phases[s->write][frameGenPhaseIndex(i + 1, count)];
+        commands[2 * i + 1] = (frameGenSkipMask() & 16) ? slot.copyReal : s->phases[s->write][frameGenPhaseIndex(i + 1, count)];
         commands[2 * i + 2] = s->copyToPresent[extras[i]];
         signals[i + 1] = s->slots[extras[i]].ready;
     }
@@ -1015,6 +1171,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         s->last = now;
         s->generation = configGeneration();
         s->write = 1 - s->write;
+        s->lastFence = slot.fence;
     }
 
     // Separate the actual presents on drivers without presentation timestamps.
@@ -1108,7 +1265,7 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
         if (now - s->lastReport >= 1000000000ULL) {
             const double seconds = double(now - s->lastReport) / 1e9;
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                "api=Vulkan x%d algorithm=Balanced sourceFPS=%.1f generatedSubmitFPS=%.1f timedGeneratedFPS=%.1f timingAvailable=%d refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu acquireMs=%.2f cpuPaceMs=%.2f presentCallMs=%.2f mode=%d pacing=%s timedNativeFPS=%.1f timingSamples=%u timingPending=%zu timingUnreported=%u maxActualGapMs=%.2f maxPresentLateMs=%.2f",
+                "api=Vulkan x%d algorithm=Balanced sourceFPS=%.1f generatedSubmitFPS=%.1f timedGeneratedFPS=%.1f timingAvailable=%d refreshHz=%.1f panelMaxHz=%.1f requestedExtra=%u acquiredExtra=%u images=%zu acquireMs=%.2f cpuPaceMs=%.2f presentCallMs=%.2f mode=%d pacing=%s timedNativeFPS=%.1f timingSamples=%u timingPending=%zu timingUnreported=%u maxActualGapMs=%.2f maxPresentLateMs=%.2f gpuBusySkips=%u overBudget=%d baselineFPS=%.1f quality=%s",
                 multiplier, s->nativeCount / seconds, s->generatedCount / seconds,
                 driverTiming && s->device->pastTiming ? s->timedGeneratedCount / seconds : -1.0,
                 driverTiming && s->device->pastTiming ? 1 : 0,
@@ -1119,11 +1276,12 @@ VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresent
                 boundedPacing?"bounded-fifo":(paceOnCpu?"cpu":"driver"),
                 driverTiming&&s->device->pastTiming?s->timedNativeCount/seconds:-1.0,
                 s->timingSamples,s->pendingTiming.size(),s->timingUnreported,
-                s->maxActualGap/1e6,s->maxPresentLate/1e6);
+                s->maxActualGap/1e6,s->maxPresentLate/1e6,s->gpuBusySkips,s->overBudget?1:0,s->baselinePeriod?1e9/s->baselinePeriod:0.0,s->lite?"lite":"full");
             s->lastReport = now;
             s->nativeCount=s->generatedCount=s->timedGeneratedCount=s->timedNativeCount=0;
             s->timingSamples=s->timingUnreported=0;
             s->maxActualGap=s->maxPresentLate=0;
+            s->gpuBusySkips=0;
             s->acquireNs = s->paceNs = s->presentNs = 0;
         }
     }

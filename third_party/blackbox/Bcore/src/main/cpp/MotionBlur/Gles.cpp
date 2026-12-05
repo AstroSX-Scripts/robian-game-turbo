@@ -498,11 +498,11 @@ void drawFrameGen(FrameGenState& s,float phase,GLuint target=0,bool flipOutput=f
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,s.frames[1-s.write]);glBindSampler(0,0);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,s.frames[s.write]);glBindSampler(1,0);
     if(!s.flowReady){
-        if(timers)timers->begin(FrameGenerationGpuTimers::Flow);
         glUseProgram(s.programs[0]);
         glUniform1i(glGetUniformLocation(s.programs[0],"fgTemporalValid"),s.temporalValid?1:0);
         glUniform2f(glGetUniformLocation(s.programs[0],"fgExtent"),(s.width+1)/2,(s.height+1)/2);
         for(int stage=0;stage<3;++stage){
+            if(timers)timers->begin(stage==0?FrameGenerationGpuTimers::Coarse:stage==1?FrameGenerationGpuTimers::Fine:FrameGenerationGpuTimers::GlobalMotion);
             glUniform1i(glGetUniformLocation(s.programs[0],"fgFine"),stage);
             glViewport(0,0,stage==2?4:(stage?s.flowWidth:(s.width+63)/64),stage==2?1:(stage?s.flowHeight:(s.height+63)/64));
             for(int i=0;i<(stage==2?1:2);++i){
@@ -516,6 +516,7 @@ void drawFrameGen(FrameGenState& s,float phase,GLuint target=0,bool flipOutput=f
                 // Spatial propagation: independent block matches cannot
                 // resolve textureless or edge-aligned blocks, nor represent
                 // rotation/scale. Three ping-pong passes end in s.flow.
+                if(timers){timers->end();timers->begin(FrameGenerationGpuTimers::Propagate);}
                 glUniform1i(glGetUniformLocation(s.programs[0],"fgFine"),3);
                 for(int pass=0;pass<frameGenPropagationPasses;++pass){
                     for(int i=0;i<2;++i){
@@ -526,8 +527,8 @@ void drawFrameGen(FrameGenState& s,float phase,GLuint target=0,bool flipOutput=f
                     }
                 }
             }
+            if(timers)timers->end();
         }
-        if(timers)timers->end();
         // Optional foreground analysis is separate from the mandatory local
         // flow program. The global pass cleared its metadata first.
         if(s.programs[2]){

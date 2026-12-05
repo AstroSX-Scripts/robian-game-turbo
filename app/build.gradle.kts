@@ -5,6 +5,7 @@ plugins {
 
 android {
     namespace = "com.yassernull.rootgameturbo"
+    ndkVersion = "29.0.14206865"
     compileSdk {
         version = release(36) {
             minorApiLevel = 1

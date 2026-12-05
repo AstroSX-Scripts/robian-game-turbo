@@ -69,7 +69,7 @@ void consider(sampler2D target,vec2 p,vec2 candidate,vec2 invExtent,float radius
     float rank=error+penalty;
     if(rank<score) { best=candidate;cost=error;score=rank; }
 }
-vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,bool temporal,float transportSign) {
+vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 extent,bool fine,bool temporal,float transportSign,bool sparse) {
     vec2 invExtent=1.0/extent;
     float radius=fine?3.0:8.0;
     vec3 refs[9];
@@ -111,10 +111,15 @@ vec4 estimate(sampler2D source,sampler2D target,sampler2D seed,vec2 p,vec2 exten
     if(!fine){
         vec2 prior=best;float priorScore=score;
         score-=0.01;
-        for(int y=-15;y<=15;++y)for(int x=-15;x<=15;++x)
-            consider(target,p,vec2(x,y)*4.0,invExtent,radius,refs,best,cost,score);
+        int span=sparse?7:15;float spacing=sparse?8.0:4.0;
+        for(int y=-span;y<=span;++y)for(int x=-span;x<=span;++x)
+            consider(target,p,vec2(x,y)*spacing,invExtent,radius,refs,best,cost,score);
         if(best==prior)score=priorScore;
         vec2 center=best;
+        if(sparse){
+            for(int i=1;i<9;++i)consider(target,p,center+taps[i]*4.0,invExtent,radius,refs,best,cost,score);
+            center=best;
+        }
         for(int i=1;i<9;++i)consider(target,p,center+taps[i]*2.0,invExtent,radius,refs,best,cost,score);
         center=best;
         for(int i=1;i<9;++i)consider(target,p,center+taps[i],invExtent,radius,refs,best,cost,score);
@@ -159,25 +164,25 @@ vec4 propagate(sampler2D field,sampler2D source,sampler2D target,ivec2 cell,vec2
     for(int i=1;i<9;++i) variation=max(variation,difference(refs[0],refs[i]));
     float structure=smoothstep(0.01,0.06,variation);
     vec4 own=texelFetch(field,cell,0);
-    vec2 vs[25];float ws[25];
+    vec2 vs[9];float ws[9];
     float total=0.0;
-    vec3 ax=vec3(decode(own).x,0,0),ay=vec3(decode(own).y,0,0);
-    for(int y=-2;y<=2;++y)for(int x=-2;x<=2;++x){
-        int k=(y+2)*5+x+2;
-        ivec2 at=clamp(cell+ivec2(x,y),ivec2(0),size-1);
+    for(int k=0;k<9;++k){
+        ivec2 o=ivec2(k%3-1,k/3-1);
+        ivec2 at=clamp(cell+o,ivec2(0),size-1);
         vec4 s=texelFetch(field,at,0);
         float shade=difference(refs[0],textureLod(source,(vec2(at)+0.5)/vec2(size),0.0).rgb)/0.08;
         vs[k]=decode(s);
-        ws[k]=exp(-0.2*float(x*x+y*y))*s.z*(1.0-smoothstep(0.045,0.17,s.w))/(1.0+shade*shade);
+        ws[k]=exp(-0.35*float(o.x*o.x+o.y*o.y))*s.z*(1.0-smoothstep(0.045,0.17,s.w))/(1.0+shade*shade);
         total+=ws[k];
     }
     // Robust local affine fit v(x)=v0+A*x over the same-surface neighbours.
+    vec3 ax=vec3(decode(own).x,0,0),ay=vec3(decode(own).y,0,0);
     vec2 fitted=decode(own);
     if(total>1e-3){
-        for(int pass=0;pass<3;++pass){
+        for(int pass=0;pass<2;++pass){
             mat3 m=mat3(0);vec3 rx=vec3(0),ry=vec3(0);float support=0.0;
-            for(int k=0;k<25;++k){
-                vec3 basis=vec3(1.0,float(k%5-2),float(k/5-2));
+            for(int k=0;k<9;++k){
+                vec3 basis=vec3(1.0,float(k%3-1),float(k/3-1));
                 float w=ws[k];
                 if(pass>0){
                     vec2 predicted=vec2(dot(ax,basis),dot(ay,basis));
@@ -193,32 +198,22 @@ vec4 propagate(sampler2D field,sampler2D source,sampler2D target,ivec2 cell,vec2
         fitted=vec2(ax.x,ay.x);
     }
     vec2 best=decode(own);float bestCost=1e3,bestScore=1e3;
-    for(int k=-2;k<25;++k){
-        if(k>=0&&(abs(k%5-2)>1||abs(k/5-2)>1)&&k!=2&&k!=10&&k!=14&&k!=22)continue;
+    for(int k=-2;k<9;++k){
         vec2 c=k==-2?decode(own):(k==-1?fitted:vs[k]);
         c=clamp(c,vec2(-128),vec2(128));
         if(!inside(p+c*invExtent))continue;
         float bias=0.0;
-        for(int j=0;j<25;++j)bias+=ws[j]*min(length(c-vs[j]),4.0);
-        bias/=max(total,1e-3);
-        float cost=patchCost(target,p,c,invExtent,radius,refs);
-        float score=cost+0.004*bias;
-        if(score<bestScore){bestScore=score;bestCost=cost;best=c;}
-    }
-    // Subpixel polish of the winner on the block's own patch.
-    vec2 center=best;
-    for(int i=1;i<9;++i){
-        vec2 c=center+taps[i]*0.5;
-        float bias=0.0;
-        for(int j=0;j<25;++j)bias+=ws[j]*min(length(c-vs[j]),4.0);
-        bias/=max(total,1e-3);
-        float cost=patchCost(target,p,c,invExtent,radius,refs);
-        if(cost+0.004*bias<bestScore){bestScore=cost+0.004*bias;bestCost=cost;best=c;}
+        for(int j=0;j<9;++j)bias+=ws[j]*min(length(c-vs[j]),4.0);
+        bias=0.004*bias/max(total,1e-3);
+        float limit=(bestScore-bias)*9.0,sum=0.0;
+        for(int i=0;i<9&&sum<limit;++i)
+            sum+=difference(refs[i],textureLod(target,clamp(p+(taps[i]*radius+c)*invExtent,0.5*invExtent,1.0-0.5*invExtent),0.0).rgb);
+        if(sum<limit){bestScore=sum/9.0+bias;bestCost=sum/9.0;best=c;}
     }
     // Parabolic sub-pixel fit of the patch cost. Half-pixel quantisation
     // misaligns both endpoint samples and doubles every sharp edge.
     {
-        float c0=patchCost(target,p,best,invExtent,radius,refs);
+        float c0=bestCost;
         float xm=patchCost(target,p,best-vec2(0.5,0),invExtent,radius,refs);
         float xp=patchCost(target,p,best+vec2(0.5,0),invExtent,radius,refs);
         float ym=patchCost(target,p,best-vec2(0,0.5),invExtent,radius,refs);
@@ -228,10 +223,10 @@ vec4 propagate(sampler2D field,sampler2D source,sampler2D target,ivec2 cell,vec2
         best+=clamp(offset,vec2(-0.25),vec2(0.25));
     }
     float consensus=0.0,coverage=0.0;
-    for(int j=0;j<25;++j){
+    for(int j=0;j<9;++j){
         float d=length(best-vs[j]);
         consensus+=ws[j]*exp(-0.5*d*d);
-        coverage+=exp(-0.2*float((j%5-2)*(j%5-2)+(j/5-2)*(j/5-2)));
+        coverage+=exp(-0.35*float((j%3-1)*(j%3-1)+(j/3-1)*(j/3-1)));
     }
     consensus=clamp(consensus/coverage*2.0,0.0,1.0);
     float matched=1.0-smoothstep(0.035,0.15,bestCost);
@@ -249,8 +244,8 @@ void main() {
         else color=vec4(0);
         return;
     }
-    if(fgReverse==0)color=estimate(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgTemporalValid!=0,-1.0);
-    else color=estimate(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgTemporalValid!=0,1.0);
+    if(fgReverse==0)color=estimate(previousFrame,currentFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgTemporalValid!=0,-1.0,false);
+    else color=estimate(currentFrame,previousFrame,coarseSeed,uv,fgExtent,fgFine!=0,fgTemporalValid!=0,1.0,false);
 }
 )FG";
 inline constexpr char frameGenResolveFragment[]=R"FG(#version 300 es
@@ -753,14 +748,14 @@ vec4 measureIsolated(sampler2D a,sampler2D b,vec2 extent){
 bool recoverTranslation(sampler2D a,sampler2D b,vec2 d,vec3 bg){
     int evidence=0, mismatch=0;
     // Runtime bound avoids pathological loop expansion in mobile GLSL linkers.
-    int grid=clamp(textureSize(a,0).x,16,64);
+    int grid=clamp(textureSize(a,0).x,16,32);
     for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
         vec2 p=(vec2(x,y)+0.5)/float(grid);
         vec3 ca=textureLod(a,p,0.0).rgb,cb=textureLod(b,p,0.0).rgb;
         if(difference(ca,bg)>0.075){
             if(!inside(p+d))continue;
             // One mismatch already makes mismatch==0 impossible. Reject now;
-            // continuing the full 64x64 scan cannot recover this vector.
+            // continuing the full scan cannot recover this vector.
             if(difference(ca,textureLod(b,p+d,0.0).rgb)>0.06){diagnostics.y=0.0;return false;}
             else ++evidence;
         }

@@ -14,7 +14,7 @@ namespace virtual_blur {
 // disjoint samples are discarded. Missing extensions and saturation skip probes.
 class FrameGenerationGpuTimers {
 public:
-    enum Stage { HistoryCopy, Flow, Isolated, Recovery, Resolve, OutputCopy, NativeCopy, Count };
+    enum Stage { HistoryCopy, Flow, Isolated, Recovery, Resolve, OutputCopy, NativeCopy, Coarse, Fine, Propagate, GlobalMotion, Count };
     explicit FrameGenerationGpuTimers(bool force=false):force_(force){}
     void begin(Stage stage){
         if(!enabled())return;init();poll();if(!supported_||active_>=0)return;
@@ -37,7 +37,7 @@ public:
         }
         timespec now{};clock_gettime(CLOCK_MONOTONIC,&now);
         if(now.tv_sec==reported_)return;reported_=now.tv_sec;
-        const char* names[]={"historyCopy","flow","isolated","recovery","resolve","outputCopy","nativeCopy"};
+        const char* names[]={"historyCopy","flow","isolated","recovery","resolve","outputCopy","nativeCopy","coarse","fine","propagate","globalMotion"};
         for(unsigned i=0;i<Count;++i)if(count_[i]){
             __android_log_print(ANDROID_LOG_INFO,"VirtualFrameGenGpu","context=%p stage=%s samples=%u avgMs=%.3f maxMs=%.3f probeSkipped=%u",eglGetCurrentContext(),names[i],count_[i],sum_[i]/(1e6*count_[i]),max_[i]/1e6,skipped_);
             sum_[i]=max_[i]=0;count_[i]=0;
