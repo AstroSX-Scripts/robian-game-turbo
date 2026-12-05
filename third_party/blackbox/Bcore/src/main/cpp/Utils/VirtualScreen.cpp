@@ -32,6 +32,7 @@
 
 namespace {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
+std::atomic<int> upscalerMode{virtual_blur::UpscaleOff};
 std::atomic<int64_t> interval{0};
 std::atomic<float> physicalMaxRefreshRate{0.f};
 std::atomic<float> configuredDisplayRate{0.f};
@@ -299,13 +300,20 @@ struct Window {
     std::mutex frameRateMutex;
     float hintedFrameRate = 0.f;
     int64_t lastFrameRateHintNs = 0;
-    explicit Window(ANativeWindow* value) : native(value) {
+    // With an upscaler the window keeps its full-size buffer: the game
+    // rasterizes into a reduced region of it and the swap hook upscales that
+    // region. Otherwise the buffer itself is reduced and the compositor scales.
+    std::atomic<bool> upscale{false};
+    Window(ANativeWindow* value, bool upscaleCandidate) : native(value) {
         ANativeWindow_acquire(native);
         sourceWidth = ANativeWindow_getWidth(native);
         sourceHeight = ANativeWindow_getHeight(native);
         width = requestedWidth.load(); height = requestedHeight.load();
         if ((ANativeWindow_getWidth(native) > ANativeWindow_getHeight(native)) != (width > height))
             std::swap(width, height);
+        upscale = upscaleCandidate && upscalerMode.load() != virtual_blur::UpscaleOff &&
+            width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
+            width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
     }
     ~Window() {
         if (displayMetricSourceActive) setVirtualFrameGenDisplayedSourceActive(false);
@@ -353,9 +361,18 @@ struct Window {
         }
         return bool(directFrameGen);
     }
+    int bufferWidth() const { return upscale.load() ? sourceWidth : width; }
+    int bufferHeight() const { return upscale.load() ? sourceHeight : height; }
     void apply() {
-        if (width > 0 && height > 0 && geometry) geometry(native, width, height, 0);
+        if (width > 0 && height > 0 && geometry) geometry(native, bufferWidth(), bufferHeight(), 0);
         applyFrameRate(0.f);
+    }
+    // Fall back to the reduced window buffer from the next dequeued buffer on.
+    void stopUpscale(const char* reason) {
+        if (!upscale.exchange(false)) return;
+        __android_log_print(ANDROID_LOG_WARN, "VirtualUpscale", "Upscaler off for %dx%d window (%s); using system scaling",
+                            width, height, reason);
+        apply();
     }
     void applyFrameRate(float) {
         if (!setWindowFrameRate) return;
@@ -571,6 +588,12 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
 }
 EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
     EGLBoolean result = makeCurrentEgl(display, draw, read, context);
+    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && draw != EGL_NO_SURFACE &&
+        upscalerMode.load() != virtual_blur::UpscaleOff) {
+        auto window = findEgl(display, draw);
+        if (window && window->upscale.load() && !virtual_blur::currentContextSupportsGles3(display))
+            window->stopUpscale("context is not GLES 3");
+    }
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && bypassVsync.load()) {
         applyEglSwapInterval(display, draw, true);
     }
@@ -599,8 +622,15 @@ EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
 }
 EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
     EGLBoolean result=queryEgl(d,s,attribute,value);
-    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&
-        (virtual_blur::enabled()||virtual_blur::frameGenEnabled()))*value=0;
+    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT){
+        // Post-processed frames replace the whole buffer, so no earlier
+        // contents may be reused. The upscaler also overwrites the render region.
+        if(virtual_blur::enabled()||virtual_blur::frameGenEnabled())*value=0;
+        else if(upscalerMode.load()!=virtual_blur::UpscaleOff){
+            auto window=findEgl(d,s);
+            if(window&&window->upscale.load())*value=0;
+        }
+    }
     return result;
 }
 int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, int32_t format) {
@@ -608,7 +638,7 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
     for (const auto& entry : eglWindows) {
         const auto& tracked = entry.second;
         if (tracked->native == window && tracked->width > 0)
-            return geometry(window, tracked->width, tracked->height, format);
+            return geometry(window, tracked->bufferWidth(), tracked->bufferHeight(), format);
     }
     for (const auto& entry : vkWindows) {
         const auto& tracked = entry.second;
@@ -617,9 +647,15 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
     }
     return geometry(window, width, height, format);
 }
-template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, ANativeWindow* window, Call call) {
+// HWUI draws its scaled root node from the top-left corner, so its windows keep
+// the reduced buffer. Only game renderers rasterize through GlesRaster.
+bool calledFromHwui(void* caller) {
+    Dl_info info{};
+    return caller && dladdr(caller, &info) && info.dli_fname && std::strstr(info.dli_fname, "libhwui.so");
+}
+template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, ANativeWindow* window, void* caller, Call call) {
     if (!window) return call();
-    auto tracked = std::make_shared<Window>(window);
+    auto tracked = std::make_shared<Window>(window, !calledFromHwui(caller));
     tracked->eglConfig = config;
     tracked->apply();
     EGLSurface surface = call();
@@ -627,18 +663,20 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
         tracked->apply();
         std::lock_guard<std::mutex> lock(registry);
         eglWindows[{display, surface}] = tracked;
-        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d", tracked->width, tracked->height);
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d render=%dx%d upscaler=%d",
+                            tracked->bufferWidth(), tracked->bufferHeight(), tracked->width, tracked->height,
+                            tracked->upscale.load() ? upscalerMode.load() : 0);
     }
     return surface;
 }
 EGLSurface createdEgl(EGLDisplay d, EGLConfig c, EGLNativeWindowType w, const EGLint* a) {
-    return created(d, c, w, [&] { return createEgl(d, c, w, a); });
+    return created(d, c, w, __builtin_return_address(0), [&] { return createEgl(d, c, w, a); });
 }
 EGLSurface createdPlatform(EGLDisplay d, EGLConfig c, void* w, const EGLAttrib* a) {
-    return created(d, c, static_cast<ANativeWindow*>(w), [&] { return createPlatform(d, c, w, a); });
+    return created(d, c, static_cast<ANativeWindow*>(w), __builtin_return_address(0), [&] { return createPlatform(d, c, w, a); });
 }
 EGLSurface createdPlatformExt(EGLDisplay d, EGLConfig c, void* w, const EGLint* a) {
-    return created(d, c, static_cast<ANativeWindow*>(w), [&] { return createPlatformExt(d, c, w, a); });
+    return created(d, c, static_cast<ANativeWindow*>(w), __builtin_return_address(0), [&] { return createPlatformExt(d, c, w, a); });
 }
 EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
     auto window = findEgl(d, s);
@@ -669,6 +707,14 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     auto window = findEgl(d, s);
     std::unique_lock<std::mutex> renderLock;
     if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
+
+    if (window && window->upscale.load() && eglGetCurrentDisplay() == d &&
+        eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentContext() != EGL_NO_CONTEXT) {
+        internalRendering = true;
+        const bool upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, upscalerMode.load());
+        internalRendering = false;
+        if (!upscaled) window->stopUpscale("upscale pass unavailable");
+    }
 
     std::shared_ptr<Pacer> fallbackPacer;
     Pacer* pacer = window ? &window->pacer : nullptr;
@@ -829,7 +875,7 @@ EGLBoolean damagedExt(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint co
     return swappedWithDamage(d, s, rects, count, swapDamageExt);
 }
 VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSurfaceKHR* surface) {
-    auto window = info && info->window ? std::make_shared<Window>(info->window) : nullptr;
+    auto window = info && info->window ? std::make_shared<Window>(info->window, false) : nullptr;
     if (window) window->apply();
     VkResult result = createVk(instance, info, allocator, surface);
     if (result == VK_SUCCESS && window && surface) {
@@ -968,6 +1014,11 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
     if(requestedWidth||interval)installVirtualPresentationHooks();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualUpscaler(JNIEnv*, jclass, jint mode) {
+    upscalerMode = mode > virtual_blur::UpscaleOff && mode <= virtual_blur::UpscaleNearest ? int(mode) : int(virtual_blur::UpscaleOff);
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -18,3 +18,16 @@ Virtual profiles accept the following settings, applied by restarting with Start
 | VIRTUAL_MOTION_BLUR_LOG | false | true / false; processing diagnostics |
 
 The source project’s package filters are represented by the controller’s existing per-app profiles. No system-wide application filter or compositor scheduling code is loaded.
+
+## Spatial upscaler
+
+`UpscaleShaders.h` adapts Snapdragon Game Super Resolution v1 (`sgsr/v1/include/glsl/sgsr1_shader_mobile*.frag`) from https://github.com/SnapdragonStudios/snapdragon-gsr, revision d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e, under the BSD 3-Clause license in `SGSR-LICENSE`. `textureGather` is replaced by `texelFetch` so the pass runs on GLES 3.0.
+
+With `SCREEN_RESOLUTION` below the window size and `VIRTUAL_UPSCALER` set, OpenGL ES 3 windows keep their full-size buffer. `GlesRaster` maps the game's window viewport into the reduced bottom-left region, and the swap hook upscales that region over the whole buffer before color correction, motion blur and frame generation. GLES 1/2 contexts, HWUI windows, Vulkan swapchains and failed passes keep the reduced buffer and system scaling.
+
+| Value | Mode |
+| --- | --- |
+| Off | System scaling (bilinear) |
+| SGSR | SGSR v1, RGBA mode |
+| SGSR Quality | SGSR v1 with edge direction |
+| Nearest | Nearest-neighbour, for pixel art |

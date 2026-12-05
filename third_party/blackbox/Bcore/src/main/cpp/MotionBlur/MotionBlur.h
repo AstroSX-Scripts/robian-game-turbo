@@ -21,6 +21,14 @@ void configure(bool value);
 void configureSettings(const Settings& value);
 void drawGles(EGLDisplay display, EGLSurface surface);
 void drawColorCorrectionGles(EGLDisplay display, EGLSurface surface);
+// Spatial upscaler modes, stored as VIRTUAL_UPSCALER in the app config.
+enum UpscaleMode { UpscaleOff = 0, UpscaleSgsr = 1, UpscaleSgsrQuality = 2, UpscaleNearest = 3 };
+// Upscale the bottom-left inputWidth x inputHeight region of the current
+// window back buffer to the whole buffer. Returns false when the surface
+// cannot use the upscaler and should fall back to a reduced window buffer.
+bool drawUpscaleGles(EGLDisplay display, EGLSurface surface, int inputWidth, int inputHeight, int mode);
+// True when the current context accepts GLES 3 calls and ESSL 3.00 shaders.
+bool currentContextSupportsGles3(EGLDisplay display);
 void configureFrameGen(int multiplier);
 bool frameGenEnabled();
 int frameGenMultiplier();

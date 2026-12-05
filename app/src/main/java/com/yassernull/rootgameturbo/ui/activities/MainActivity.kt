@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.Preferences
+import com.yassernull.rootgameturbo.core.Upscaler
 import com.yassernull.rootgameturbo.core.VirtualAppLauncher
 import com.yassernull.rootgameturbo.core.VirtualPermissionGate
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
@@ -101,6 +102,8 @@ import com.yassernull.rootgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.rootgameturbo.ui.components.gameFpsSlider
 import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
+import com.yassernull.rootgameturbo.ui.components.parseRenderScale
+import com.yassernull.rootgameturbo.ui.components.resolutionSlider
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
@@ -556,16 +559,34 @@ private fun mainScreen(
 
                     Spacer(Modifier.size(20.dp))
                     Text("Screen", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    configDropdownRow(
-                        "Resolution",
-                        settingValues["SCREEN_RESOLUTION"].orEmpty(),
-                        listOf("Default", "Custom") + screenOptions.resolutions,
-                        dividerAfterFirst = true,
-                        onCustomOptionClick = {
+                    resolutionSlider(
+                        storedValue = settingValues["SCREEN_RESOLUTION"].orEmpty(),
+                        nativeWidth = screenOptions.nativeWidth,
+                        nativeHeight = screenOptions.nativeHeight,
+                        onCustomClick = {
                             screenCustomField = "SCREEN_RESOLUTION"
                             screenCustomDraft = (settingValues["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_RESOLUTION_CUSTOM"].orEmpty())
                         },
-                        onSelect = { saveSetting("SCREEN_RESOLUTION", it) },
+                    ) { saveSetting("SCREEN_RESOLUTION", it) }
+                    val upscalerValue = settingValues[Upscaler.KEY].orEmpty().takeIf { it in Upscaler.options } ?: Upscaler.OFF
+                    configDropdownRow(
+                        "Upscaler",
+                        upscalerValue,
+                        Upscaler.options,
+                        dividerAfterFirst = true,
+                        onSelect = { saveSetting(Upscaler.KEY, it) },
+                    )
+                    val fullResolution = parseRenderScale(settingValues["SCREEN_RESOLUTION"].orEmpty(), screenOptions.nativeWidth, screenOptions.nativeHeight)
+                        .let { it == null || it.percent >= 100 }
+                    Text(
+                        Upscaler.description(upscalerValue) + when {
+                            upscalerValue == Upscaler.OFF -> ""
+                            fullResolution -> ". Lower the resolution to use it."
+                            else -> ". OpenGL ES 3 games only; Vulkan games keep system scaling. Applies on the next start."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 6.dp),
                     )
                     screenFpsSlider(
                         storedValue = settingValues["SCREEN_FPS"].orEmpty(),
@@ -836,17 +857,15 @@ private fun mainScreen(
 
                     Spacer(Modifier.size(20.dp))
                     Text("Screen", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    configDropdownRow(
-                        "Resolution",
-                        settingValues["SCREEN_RESOLUTION"].orEmpty(),
-                        listOf("Default", "Custom") + screenOptions.resolutions,
-                        dividerAfterFirst = true,
-                        onCustomOptionClick = {
+                    resolutionSlider(
+                        storedValue = settingValues["SCREEN_RESOLUTION"].orEmpty(),
+                        nativeWidth = screenOptions.nativeWidth,
+                        nativeHeight = screenOptions.nativeHeight,
+                        onCustomClick = {
                             screenCustomField = "SCREEN_RESOLUTION"
                             screenCustomDraft = (settingValues["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_RESOLUTION_CUSTOM"].orEmpty())
                         },
-                        onSelect = { saveSetting("SCREEN_RESOLUTION", it) },
-                    )
+                    ) { saveSetting("SCREEN_RESOLUTION", it) }
                     screenFpsSlider(settingValues["SCREEN_FPS"].orEmpty()) { saveSetting("SCREEN_FPS", it) }
                     configDropdownRow(
                         "Dots Per Inch (DPI)",
@@ -1479,7 +1498,12 @@ private fun formatCpuFrequency(kilohertz: Long): String {
     return "$ghz GHz"
 }
 
-private data class ScreenOptions(val resolutions: List<String>, val modes: List<String>)
+private data class ScreenOptions(
+    val modes: List<String>,
+    /** Largest display mode in the current orientation; 0 when unknown. */
+    val nativeWidth: Int = 0,
+    val nativeHeight: Int = 0,
+)
 
 @Suppress("DEPRECATION")
 private fun loadScreenOptions(context: Context): ScreenOptions = runCatching {
@@ -1487,7 +1511,7 @@ private fun loadScreenOptions(context: Context): ScreenOptions = runCatching {
         context.display
     } else {
         (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
-    } ?: return@runCatching ScreenOptions(emptyList(), emptyList())
+    } ?: return@runCatching ScreenOptions(emptyList())
     val realSize = Point()
     display.getRealSize(realSize)
     val portrait = realSize.y >= realSize.x
@@ -1501,15 +1525,10 @@ private fun loadScreenOptions(context: Context): ScreenOptions = runCatching {
         "${width}x$height ${String.format(Locale.US, "%.1f", mode.refreshRate)}"
     }.distinct()
     val largest = display.supportedModes.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
-        ?: return@runCatching ScreenOptions(emptyList(), modes)
+        ?: return@runCatching ScreenOptions(modes)
     val (originalWidth, originalHeight) = dimensions(largest)
-    val resolutions = listOf(1.0, 0.9, 0.8, 0.75, 0.67, 0.5).map { scale ->
-        val width = (originalWidth * scale).toInt().coerceAtLeast(1)
-        val height = (originalHeight * scale).toInt().coerceAtLeast(1)
-        "${width}x$height"
-    }.distinct()
-    ScreenOptions(resolutions, modes)
-}.getOrDefault(ScreenOptions(emptyList(), emptyList()))
+    ScreenOptions(modes, originalWidth, originalHeight)
+}.getOrDefault(ScreenOptions(emptyList()))
 
 private data class GpuConfigOptions(
     val gpuNames: List<String> = emptyList(),

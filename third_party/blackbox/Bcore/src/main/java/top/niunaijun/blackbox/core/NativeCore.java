@@ -83,6 +83,8 @@ public class NativeCore {
     public static native void installVirtualCrashCapture(String path);
 
     public static native void setVirtualScreen(int width, int height, float fps);
+    /** 0 = off (system scaling), 1 = SGSR, 2 = SGSR quality, 3 = nearest. */
+    public static native void setVirtualUpscaler(int mode);
     public static native void setVirtualDisplayMaxRefreshRate(float fps);
     public static native void setVirtualLiveConfig(String path);
     public static native void setVirtualMotionBlur(boolean enabled);

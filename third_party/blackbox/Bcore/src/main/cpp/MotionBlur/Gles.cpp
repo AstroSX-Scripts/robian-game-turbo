@@ -8,6 +8,7 @@
 #include "FrameGenerationDiagnostics.h"
 #include "FrameGenerationGpuTimers.h"
 #include "shaders.h"
+#include "UpscaleShaders.h"
 #include "../Utils/VirtualScreen.h"
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
@@ -22,6 +23,7 @@
 #include <array>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <dlfcn.h>
@@ -103,6 +105,19 @@ struct ColorState {
         if(program)glDeleteProgram(program);
     }
 };
+struct UpscaleState {
+    int inputWidth=0,inputHeight=0,mode=UpscaleOff;
+    GLuint source=0,vao=0,program=0;
+    GLint viewport=-1;
+    bool failed=false;
+    bool announced=false;
+    void release(){
+        if(source)glDeleteTextures(1,&source);
+        if(vao)glDeleteVertexArrays(1,&vao);
+        if(program)glDeleteProgram(program);
+        source=vao=program=0;
+    }
+};
 using Key=std::pair<EGLContext,EGLSurface>;
 std::mutex registry;
 GLenum copyFrameGenBackBuffer(GLuint target,int width,int height,bool gles3);
@@ -126,6 +141,8 @@ std::map<Key,std::unique_ptr<State>> states;
 std::multimap<EGLContext,std::unique_ptr<State>> retired;
 std::map<Key,std::unique_ptr<ColorState>> colorStates;
 std::multimap<EGLContext,std::unique_ptr<ColorState>> retiredColorStates;
+std::map<Key,std::unique_ptr<UpscaleState>> upscaleStates;
+std::multimap<EGLContext,std::unique_ptr<UpscaleState>> retiredUpscaleStates;
 GLuint shader(GLenum kind,const char* source) {
     GLuint s=glCreateShader(kind); glShaderSource(s,1,&source,nullptr); glCompileShader(s);
     GLint okay=0; glGetShaderiv(s,GL_COMPILE_STATUS,&okay);
@@ -175,6 +192,23 @@ bool initializeColorState(ColorState& s,int width,int height) {
     s.program=program(fragment);
     if(!s.source||!s.vao||!s.program||glGetError()!=GL_NO_ERROR)return false;
     return true;
+}
+bool initializeUpscaleState(UpscaleState& s,int inputWidth,int inputHeight,int mode) {
+    s.inputWidth=inputWidth;s.inputHeight=inputHeight;s.mode=mode;
+    glGenTextures(1,&s.source);
+    glBindTexture(GL_TEXTURE_2D,s.source);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,inputWidth,inputHeight,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glGenVertexArrays(1,&s.vao);
+    const char* variant=mode==UpscaleNearest?"#define UPSCALE_NEAREST\n":
+        mode==UpscaleSgsrQuality?"#define UPSCALE_SGSR\n#define SGSR_EDGE_DIRECTION\n":"#define UPSCALE_SGSR\n";
+    const std::string fragment=std::string(upscaleFragmentHeader)+variant+upscaleFragmentBody;
+    s.program=program(fragment.c_str());
+    if(s.program)s.viewport=glGetUniformLocation(s.program,"upscaleViewport");
+    return s.source&&s.vao&&s.program&&s.viewport>=0&&glGetError()==GL_NO_ERROR;
 }
 bool initialize(State& s) {
     uint64_t pixels=uint64_t(s.historyWidth)*s.historyHeight;
@@ -255,6 +289,80 @@ void drawColorCorrectionGles(EGLDisplay display,EGLSurface surface) {
         state.announced=true;
         __android_log_print(ANDROID_LOG_INFO,"VirtualColor","GLES color correction active %dx%d",width,height);
     }
+}
+bool currentContextSupportsGles3(EGLDisplay display) {
+    EGLContext context=eglGetCurrentContext();EGLint major=0;
+    if(context==EGL_NO_CONTEXT||!eglQueryContext(display,context,EGL_CONTEXT_CLIENT_VERSION,&major))return false;
+    if(major>=3)return true;
+    if(major!=2)return false;
+    // Android drivers commonly return an ES 3.x context for an ES 2 request.
+    const char* version=reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    int reported=0;
+    return version&&std::sscanf(version,"OpenGL ES %d",&reported)==1&&reported>=3;
+}
+bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int inputHeight,int mode) {
+    if(mode<=UpscaleOff||mode>UpscaleNearest||inputWidth<=0||inputHeight<=0)return false;
+    EGLContext context=eglGetCurrentContext();EGLint width=0,height=0;
+    if(context==EGL_NO_CONTEXT||eglGetCurrentSurface(EGL_DRAW)!=surface||!currentContextSupportsGles3(display))return false;
+    if(!eglQuerySurface(display,surface,EGL_WIDTH,&width)||!eglQuerySurface(display,surface,EGL_HEIGHT,&height)||
+       width<=0||height<=0||uint64_t(width)*height>16777216)return false;
+    // The window still has the reduced size (for example before the full-size
+    // geometry reached the queue): the image already fills it.
+    if(width<=inputWidth&&height<=inputHeight)return true;
+    inputWidth=std::min(inputWidth,int(width));inputHeight=std::min(inputHeight,int(height));
+    // A query or transform feedback still active at swap is game state that a
+    // draw would corrupt. Skip this frame rather than give up on the surface.
+    GLint query=0;glGetQueryiv(GL_ANY_SAMPLES_PASSED,GL_CURRENT_QUERY,&query);if(query)return true;
+    glGetQueryiv(GL_ANY_SAMPLES_PASSED_CONSERVATIVE,GL_CURRENT_QUERY,&query);if(query)return true;
+    GLboolean feedback=GL_FALSE;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);if(feedback)return true;
+    // Errors the game left behind must not count as a failure of this pass.
+    for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+    std::lock_guard<std::mutex> lock(registry);
+    auto pending=retiredUpscaleStates.equal_range(context);
+    for(auto it=pending.first;it!=pending.second;++it)it->second->release();
+    retiredUpscaleStates.erase(pending.first,pending.second);
+    Saved saved;
+    auto& pointer=upscaleStates[{context,surface}];
+    if(pointer&&(pointer->inputWidth!=inputWidth||pointer->inputHeight!=inputHeight||pointer->mode!=mode)){pointer->release();pointer.reset();}
+    if(!pointer){
+        pointer=std::make_unique<UpscaleState>();
+        pointer->failed=!initializeUpscaleState(*pointer,inputWidth,inputHeight,mode);
+        if(pointer->failed)__android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES upscaler setup failed mode=%d input=%dx%d",mode,inputWidth,inputHeight);
+    }
+    UpscaleState& state=*pointer;
+    if(state.failed)return false;
+
+    // The game rasterized into the bottom-left inputWidth x inputHeight region
+    // of the full-size back buffer. Copy it out (resolving window MSAA), then
+    // cover the whole buffer with the upscaled image.
+    if(copyFrameGenBackBuffer(state.source,inputWidth,inputHeight,true)!=GL_NO_ERROR){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES back buffer copy failed %dx%d",inputWidth,inputHeight);
+        return false;
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+    GLint defaultDrawBuffer=GL_BACK;
+    glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
+    const GLenum back=GL_BACK;
+    glDrawBuffers(1,&back);
+    glViewport(0,0,width,height);
+    glBindVertexArray(state.vao);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);glBindSampler(1,0);
+    glUseProgram(state.program);
+    glUniform4f(state.viewport,1.f/float(inputWidth),1.f/float(inputHeight),float(inputWidth),float(inputHeight));
+    glDrawArrays(GL_TRIANGLES,0,3);
+    const GLenum restore=GLenum(defaultDrawBuffer);
+    glDrawBuffers(1,&restore);
+    if(glGetError()!=GL_NO_ERROR){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES upscale pass failed; using system scaling for this surface");
+        return false;
+    }
+    if(!state.announced){
+        state.announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES upscaler active mode=%d %dx%d -> %dx%d",mode,inputWidth,inputHeight,width,height);
+    }
+    return true;
 }
 void drawGles(EGLDisplay display,EGLSurface surface) {
     if(!enabled())return;
@@ -1878,6 +1986,12 @@ void finishFrameGenGles(EGLDisplay display,EGLSurface surface){
 }
 void releaseSurface(EGLDisplay,EGLSurface surface){
     std::lock_guard<std::mutex> lock(registry);
+    for(auto it=upscaleStates.begin();it!=upscaleStates.end();){
+        if(it->first.second!=surface){++it;continue;}
+        if(it->first.first==eglGetCurrentContext())it->second->release();
+        else retiredUpscaleStates.emplace(it->first.first,std::move(it->second));
+        it=upscaleStates.erase(it);
+    }
     for(auto it=colorStates.begin();it!=colorStates.end();){
         if(it->first.second!=surface){++it;continue;}
         if(it->first.first==eglGetCurrentContext())it->second->release();
@@ -1905,6 +2019,8 @@ void releaseContext(EGLContext context){
         pendingCaptureImports.fetch_sub(unsigned(owner.retired.size()));owner.retired.clear();captureImports.erase(imports);
     }
     for(auto it=colorStates.begin();it!=colorStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=colorStates.erase(it);}else ++it;
+    for(auto it=upscaleStates.begin();it!=upscaleStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=upscaleStates.erase(it);}else ++it;
+    auto pendingUpscale=retiredUpscaleStates.equal_range(context);for(auto it=pendingUpscale.first;it!=pendingUpscale.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredUpscaleStates.erase(pendingUpscale.first,pendingUpscale.second);
     auto pendingColor=retiredColorStates.equal_range(context);for(auto it=pendingColor.first;it!=pendingColor.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredColorStates.erase(pendingColor.first,pendingColor.second);
     for(auto it=frameGenStates.begin();it!=frameGenStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=frameGenStates.erase(it);}else ++it;
     auto pendingFrameGen=retiredFrameGen.equal_range(context);for(auto it=pendingFrameGen.first;it!=pendingFrameGen.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredFrameGen.erase(pendingFrameGen.first,pendingFrameGen.second);
