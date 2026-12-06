@@ -138,7 +138,18 @@ public final class VirtualScreen {
                     + (reduce ? "" : ": its engine sizes its rendering by the view, which is reduced at the buffer"));
         }
         reducesDisplay = reduce;
+        boolean nativeActivity = reduce && width > 0 && kind.startsWith("NativeActivity");
+        if (nativeActivity != nativeActivityReduced) {
+            try {
+                NativeCore.setVirtualNativeActivity(nativeActivity);
+                nativeActivityReduced = nativeActivity;
+            } catch (Throwable notLoaded) {
+                // The next activity start passes it on.
+            }
+        }
     }
+
+    private static boolean nativeActivityReduced;
 
     private static boolean loggedDisplayChoice;
 
@@ -390,6 +401,21 @@ public final class VirtualScreen {
         return out.toString();
     }
 
+    /**
+     * A configuration change the activity handles itself (a rotation in a
+     * NativeActivity) gives its resources the real display again: put the
+     * reduced one back, or the game sizes part of its rendering by each.
+     */
+    private static void keepReducedDisplay(Activity activity) {
+        if (!reducesDisplay()) return;
+        DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+        int[] size = logicalSize(metrics.widthPixels, metrics.heightPixels);
+        if (size[0] == metrics.widthPixels && size[1] == metrics.heightPixels) return;
+        Log.i(DIAG, "Display " + metrics.widthPixels + "x" + metrics.heightPixels + " after a configuration change; reduced to "
+                + size[0] + "x" + size[1] + " again for " + activity.getClass().getName());
+        applyResources(activity);
+    }
+
     private static void diagnoseWindow(Activity activity, View decor) {
         if (decor.getWidth() <= 0) return;
         StringBuilder surfaces = new StringBuilder();
@@ -538,6 +564,7 @@ public final class VirtualScreen {
                 View root = weakDecor.get();
                 if (owner == null || root == null) return;
                 hideGameTitle(owner, root);
+                keepReducedDisplay(owner);
                 fixSurfaceSizes(owner, root);
                 diagnoseWindow(owner, root);
             });

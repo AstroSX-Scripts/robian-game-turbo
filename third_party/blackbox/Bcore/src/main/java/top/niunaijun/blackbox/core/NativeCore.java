@@ -95,6 +95,8 @@ public class NativeCore {
 
     /** The real display size, for windows laid out in the reduced size (see VirtualScreen). */
     public static native void setVirtualWindowSize(int width, int height);
+    /** Whether the game's NativeActivity is given the reduced display: its window then reports the reduced size. */
+    public static native void setVirtualNativeActivity(boolean reduced);
     /** 0 = off (system scaling), 1 = SGSR, 2 = SGSR quality, 3 = nearest. */
     public static native void setVirtualUpscaler(int mode);
     public static native void setVirtualDisplayMaxRefreshRate(float fps);

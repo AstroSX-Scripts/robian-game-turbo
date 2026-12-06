@@ -387,6 +387,40 @@ bool coversScreen(int width, int height) {
     if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
     return width * 100 >= realWidth * 85 && height * 100 >= realHeight * 85;
 }
+// Set from Java while the game's activity is a NativeActivity that is given
+// the reduced display.
+std::atomic<bool> nativeActivityReduced{false};
+std::atomic<bool> reportedWindowSizeLogged{false};
+// A NativeActivity engine sizes its rendering by ANativeWindow_getWidth/
+// getHeight: told the window's own size, it made a full-size Vulkan swapchain
+// while the surface's extent and its display gave the reduced one (a GTA port
+// laid out its settings for one size and drew them at the other, zoomed in,
+// and played at the full size). Its window covering the screen reports the
+// reduced size, as its display does; its touches then follow its swapchain
+// (see observeGameSpace). The system's own calls (HWUI, the frame generation
+// presenter, this file through ownWidth/ownHeight) get the real size.
+bool reportedWindowSize(ANativeWindow* window, int& width, int& height) {
+    if (!nativeActivityReduced.load() || !windowWidthOriginal || !windowHeightOriginal || !window) return false;
+    const int ownW = windowWidthOriginal(window), ownH = windowHeightOriginal(window);
+    width = requestedWidth.load(); height = requestedHeight.load();
+    if (width <= 0 || height <= 0 || ownW <= 0 || ownH <= 0 || !coversScreen(ownW, ownH)) return false;
+    if ((ownW > ownH) != (width > height)) std::swap(width, height);
+    if (width > ownW || height > ownH || (width == ownW && height == ownH)) return false;
+    char thread[16] = {};
+    prctl(PR_GET_NAME, thread, 0, 0, 0);
+    if (std::strcmp(thread, "RenderThread") == 0 || fgv2::onPresenterThread()) return false;
+    if (!reportedWindowSizeLogged.exchange(true))
+        DIAG("NativeActivity window %dx%d reported to the game as %dx%d", ownW, ownH, width, height);
+    return true;
+}
+int32_t gotWindowWidth(ANativeWindow* window) {
+    int width = 0, height = 0;
+    return reportedWindowSize(window, width, height) ? width : windowWidthOriginal(window);
+}
+int32_t gotWindowHeight(ANativeWindow* window) {
+    int width = 0, height = 0;
+    return reportedWindowSize(window, width, height) ? height : windowHeightOriginal(window);
+}
 // One touch space for every engine and API. Touches arrive in window pixels;
 // a game that was told the reduced size (by the native window, EGL, Vulkan's
 // surface extent or a SurfaceView fixed to it) draws in that size and takes
@@ -1563,10 +1597,16 @@ void destroyedVk(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCa
     }
     if (window) fgv2::destroySession(window->frameGen);
 }
+std::atomic<int> loggedVkExtents{0};
 VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR* out) {
     auto window = findVk(surface);
     if (window) window->apply();
-    return capsVk(device, surface, out);
+    VkResult result = capsVk(device, surface, out);
+    if (result == VK_SUCCESS && out && window && window->gameWindow && loggedVkExtents.fetch_add(1) < 2)
+        DIAG("Vulkan surface extent reported to the game %ux%u (window %dx%d, resolution %dx%d)",
+             out->currentExtent.width, out->currentExtent.height, window->sourceWidth, window->sourceHeight,
+             window->width, window->height);
+    return result;
 }
 VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* info, VkSurfaceCapabilities2KHR* out) {
     auto window = info ? findVk(info->surface) : nullptr;
@@ -1729,6 +1769,11 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualNativeActivity(JNIEnv*, jclass, jboolean reduced) {
+    nativeActivityReduced = reduced == JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass, jint width, jint height) {
     if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return;
     realDisplayWidth = width;
@@ -1852,6 +1897,9 @@ void installVirtualPresentationHooks() {
     hook(android, "AMotionEvent_getHistoricalRawX", reinterpret_cast<void*>(gotHistoricalRawX), motionHistoricalRawX);
     hook(android, "AMotionEvent_getHistoricalRawY", reinterpret_cast<void*>(gotHistoricalRawY), motionHistoricalRawY);
     setWindowFrameRate = android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
+    void* nativeWindow = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
+    hook(nativeWindow ? nativeWindow : android, "ANativeWindow_getWidth", reinterpret_cast<void*>(gotWindowWidth), windowWidthOriginal);
+    hook(nativeWindow ? nativeWindow : android, "ANativeWindow_getHeight", reinterpret_cast<void*>(gotWindowHeight), windowHeightOriginal);
     void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
     queryStringEgl = reinterpret_cast<decltype(queryStringEgl)>(dlsym(egl, "eglQueryString"));
     surfaceAttribEgl = reinterpret_cast<decltype(surfaceAttribEgl)>(dlsym(egl, "eglSurfaceAttrib"));
