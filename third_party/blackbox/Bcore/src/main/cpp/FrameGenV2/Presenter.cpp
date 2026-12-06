@@ -119,6 +119,77 @@ void Session::queued() {
     queued_.fetch_add(1);
 }
 
+void Session::gameWaits(int64_t acquireNs, int64_t presentNs) {
+    const int64_t now = nowNs();
+    const int64_t last = gameLastNs_.exchange(now);
+    if (last > 0 && now - last < 1000000000LL) gameIntervalNs_.fetch_add(now - last);
+    gameAcquireNs_.fetch_add(acquireNs);
+    gamePresentNs_.fetch_add(presentNs);
+    gameFrames_.fetch_add(1);
+}
+
+void GpuTimer::init() {
+    const char* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    if (!extensions || !std::strstr(extensions, "GL_EXT_disjoint_timer_query")) {
+        FGV2_LOG(ANDROID_LOG_INFO, "GPU timing unavailable");
+        return;
+    }
+    result64_ = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+    if (!result64_) return;
+    glGenQueries(kStages * kRing, &queries_[0][0]);
+    ok_ = true;
+}
+
+void GpuTimer::release() {
+    if (ok_) glDeleteQueries(kStages * kRing, &queries_[0][0]);
+    ok_ = false;
+}
+
+void GpuTimer::begin(Stage stage) {
+    if (!ok_ || active_) return;
+    collect();
+    const int slot = next_[stage];
+    if (pending_[stage][slot]) return;  // still in flight: no sample this time
+    glBeginQuery(GL_TIME_ELAPSED_EXT, queries_[stage][slot]);
+    pending_[stage][slot] = true;
+    next_[stage] = (slot + 1) % kRing;
+    active_ = true;
+}
+
+void GpuTimer::end() {
+    if (!active_) return;
+    glEndQuery(GL_TIME_ELAPSED_EXT);
+    active_ = false;
+}
+
+void GpuTimer::collect() {
+    GLint disjoint = 0;
+    glGetIntegerv(GL_GPU_DISJOINT_EXT, &disjoint);
+    for (int stage = 0; stage < kStages; ++stage) {
+        for (int slot = 0; slot < kRing; ++slot) {
+            if (!pending_[stage][slot]) continue;
+            GLuint available = 0;
+            glGetQueryObjectuiv(queries_[stage][slot], GL_QUERY_RESULT_AVAILABLE, &available);
+            if (!available) continue;
+            GLuint64 elapsed = 0;
+            result64_(queries_[stage][slot], GL_QUERY_RESULT, &elapsed);
+            pending_[stage][slot] = false;
+            if (disjoint) continue;
+            sum_[stage] += double(elapsed) / 1e6;
+            ++count_[stage];
+        }
+    }
+}
+
+void GpuTimer::take(double out[kStages]) {
+    if (ok_ && !active_) collect();
+    for (int stage = 0; stage < kStages; ++stage) {
+        out[stage] = count_[stage] ? sum_[stage] / count_[stage] : -1.0;
+        sum_[stage] = 0.0;
+        count_[stage] = 0;
+    }
+}
+
 void Session::consumed(uint64_t count) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -242,6 +313,7 @@ bool Session::setupEgl() {
 void Session::teardownEgl() {
     if (display_ == EGL_NO_DISPLAY) return;
     if (context_ != EGL_NO_CONTEXT && eglGetCurrentContext() == context_) {
+        timer_.release();
         gpu_.release();
         dropImports();
     }
@@ -371,7 +443,10 @@ bool Session::present(int64_t when) {
             while (pendingFrames_.size() > 16) pendingFrames_.pop_front();
         }
     }
-    if (eglSwapBuffers(display_, surface_) == EGL_TRUE) return true;
+    const int64_t swapStart = nowNs();
+    const EGLBoolean swapped = eglSwapBuffers(display_, surface_);
+    swapNs_ += nowNs() - swapStart;
+    if (swapped == EGL_TRUE) return true;
     const EGLint error = eglGetError();
     if (error == EGL_BAD_SURFACE || error == EGL_BAD_NATIVE_WINDOW || error == EGL_CONTEXT_LOST) {
         surfaceLost_ = true;
@@ -468,7 +543,9 @@ void Session::processFrame(AImage* image, int fence) {
         api.imageDelete(image, -1);
         return;
     }
+    timer_.begin(GpuTimer::Ingest);
     const bool ingested = gpu_.ingest(texture, width, height);
+    timer_.end();
     releaseImage(image);
     if (!ingested || surfaceLost_) return;
     ++framesIn_;
@@ -509,7 +586,9 @@ void Session::processFrame(AImage* image, int fence) {
     }
 
     if (phases <= 1) {
+        timer_.begin(GpuTimer::Current);
         gpu_.drawCurrent(outputWidth, outputHeight);
+        timer_.end();
         present(0);
         lastPresent_ = 0;
         return;
@@ -524,14 +603,20 @@ void Session::processFrame(AImage* image, int fence) {
     const bool aligned = settings.displayHz > 0.f && period_ > 0.0 &&
                          double(phases) * 1e9 / period_ <= double(settings.displayHz) * kCapSlack;
     if (!aligned) lastTarget_ = 0;
+    timer_.begin(GpuTimer::Analyze);
     gpu_.analyze();
+    timer_.end();
     for (int phase = 1; phase < phases; ++phase) {
+        timer_.begin(GpuTimer::Phase);
         gpu_.drawPhase(float(phase) / float(phases), outputWidth, outputHeight);
+        timer_.end();
         if (!presentAt(base + step * (phase - 1), aligned)) return;
         ++framesGenerated_;
         notifyGenerated();
     }
+    timer_.begin(GpuTimer::Current);
     gpu_.drawCurrent(outputWidth, outputHeight);
+    timer_.end();
     lastPresent_ = base + step * (phases - 1);
     presentAt(lastPresent_, aligned);
 }
@@ -541,6 +626,7 @@ void Session::run() {
     pthread_setname_np(pthread_self(), "FrameGenV2");
     setpriority(PRIO_PROCESS, 0, -4);
     const bool ready = setupEgl() && gpu_.init(compute_);
+    if (ready) timer_.init();
     {
         std::lock_guard<std::mutex> lock(mutex_);
         state_ = ready ? State::Running : State::Failed;
@@ -571,8 +657,10 @@ void Session::run() {
         skipped_ = skipped;
         framesSkipped_ += uint64_t(skipped);
         consumed(count);
+        const int64_t busyStart = nowNs();
         processFrame(image, fence);
         const int64_t now = nowNs();
+        busyNs_ += now - busyStart;
         if (now >= reportAt_) {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
@@ -585,6 +673,20 @@ void Session::run() {
                      framesCapped_ / seconds,
                      framesIn_ + framesGenerated_ > 0 ? 100.0 * double(framesAligned_) / double(framesIn_ + framesGenerated_) : 0.0,
                      current.displayHz);
+            double gpu[GpuTimer::kStages];
+            timer_.take(gpu);
+            const int64_t gameFrames = gameFrames_.exchange(0);
+            const double perGame = gameFrames > 0 ? 1e6 * double(gameFrames) : 0.0;
+            const double perReal = framesIn_ > 0 ? 1e6 * double(framesIn_) : 0.0;
+            FGV2_LOG(ANDROID_LOG_INFO,
+                     "timing ms: game frame %.1f, game waits acquire %.1f present %.1f; presenter busy %.1f "
+                     "(swaps %.1f) per real frame; GPU ingest %.2f analyze %.2f per generated %.2f real blit %.2f",
+                     perGame > 0 ? double(gameIntervalNs_.exchange(0)) / perGame : 0.0,
+                     perGame > 0 ? double(gameAcquireNs_.exchange(0)) / perGame : 0.0,
+                     perGame > 0 ? double(gamePresentNs_.exchange(0)) / perGame : 0.0,
+                     perReal > 0 ? double(busyNs_) / perReal : 0.0, perReal > 0 ? double(swapNs_) / perReal : 0.0,
+                     gpu[GpuTimer::Ingest], gpu[GpuTimer::Analyze], gpu[GpuTimer::Phase], gpu[GpuTimer::Current]);
+            busyNs_ = swapNs_ = 0;
             framesIn_ = framesGenerated_ = framesSkipped_ = framesAligned_ = framesCapped_ = 0;
             reportAt_ = now + 5000000000LL;
         }

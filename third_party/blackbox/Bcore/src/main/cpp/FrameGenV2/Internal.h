@@ -132,6 +132,32 @@ private:
     void freeCompose();
 };
 
+// GPU time of the presenter's passes (GL_EXT_disjoint_timer_query). Results
+// are read a few frames later and never waited on; a busy query slot drops
+// its sample.
+class GpuTimer {
+public:
+    enum Stage { Ingest, Analyze, Phase, Current, kStages };
+    void init();
+    void release();
+    void begin(Stage stage);
+    void end();
+    // Milliseconds per sample since the last call (-1 = none); resets.
+    void take(double out[kStages]);
+
+private:
+    static constexpr int kRing = 8;
+    void collect();
+    bool ok_ = false;
+    PFNGLGETQUERYOBJECTUI64VEXTPROC result64_ = nullptr;
+    GLuint queries_[kStages][kRing] = {};
+    bool pending_[kStages][kRing] = {};
+    int next_[kStages] = {};
+    bool active_ = false;
+    double sum_[kStages] = {};
+    uint32_t count_[kStages] = {};
+};
+
 class Session {
 public:
     Session(ANativeWindow* window, int width, int height);
@@ -140,6 +166,8 @@ public:
     void stop();
     ANativeWindow* readerWindow() const { return readerWindow_; }
     void queued();
+    // Game thread: wall time its last present call and the acquire before it took.
+    void gameWaits(int64_t acquireNs, int64_t presentNs);
 
 private:
     enum class State { Starting, Running, Failed };
@@ -221,6 +249,11 @@ private:
     LoadGuard loadGuard_;
     int skipped_ = 0;  // real frames skipped before the one being processed
     int64_t reportAt_ = 0;
+    GpuTimer timer_;
+    // Presenter wall time per real frame: busy in total, blocked in swaps.
+    int64_t busyNs_ = 0, swapNs_ = 0;
+    // Game side, written by the game's thread.
+    std::atomic<int64_t> gameAcquireNs_{0}, gamePresentNs_{0}, gameFrames_{0}, gameLastNs_{0}, gameIntervalNs_{0};
 };
 
 }  // namespace fgv2

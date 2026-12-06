@@ -50,6 +50,8 @@ ANativeWindow* sessionWindow(const std::shared_ptr<Session>& session);
 // Called on the game thread right after a frame was queued to sessionWindow().
 // Counts it; never blocks.
 void sourceQueued(const std::shared_ptr<Session>& session);
+// Wall time the game's last acquire and present calls took (diagnostics).
+void sourceWaits(const std::shared_ptr<Session>& session, int64_t acquireNs, int64_t presentNs);
 
 // Stops the presenter and frees the reader. Call after the game's EGL
 // surface or Vulkan surface on sessionWindow() was destroyed.

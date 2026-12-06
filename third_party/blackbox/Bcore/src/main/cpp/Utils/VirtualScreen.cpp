@@ -231,6 +231,10 @@ PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR capsVk = nullptr;
 PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR caps2Vk = nullptr;
 PFN_vkCreateSwapchainKHR swapchainVk = nullptr;
 PFN_vkQueuePresentKHR presentVk = nullptr;
+PFN_vkAcquireNextImageKHR acquireVk = nullptr;
+// Wall time of the game thread's last vkAcquireNextImageKHR: with frame
+// generation it tells whether the game waits for the presenter.
+thread_local int64_t lastAcquireNs = 0;
 
 int64_t nowNs() {
     timespec time{};
@@ -1683,7 +1687,16 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
         upscaled ? upscaleTo.width : info->imageExtent.width, upscaled ? upscaleTo.height : info->imageExtent.height, result);
     return result;
 }
+VkResult acquiredVk(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout, VkSemaphore semaphore, VkFence fence,
+                    uint32_t* index) {
+    const int64_t start = nowNs();
+    const VkResult result = acquireVk(device, swapchain, timeout, semaphore, fence, index);
+    lastAcquireNs = nowNs() - start;
+    return result;
+}
+
 VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
+    const int64_t presentStart = nowNs();
     refreshLiveConfig();
     std::shared_ptr<Pacer> pacer;
     {
@@ -1731,7 +1744,12 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
             if (window && window->frameGen) sessions.push_back(window->frameGen);
         }
     }
-    for (const auto& session : sessions) fgv2::sourceQueued(session);
+    const int64_t presentNs = nowNs() - presentStart;
+    for (const auto& session : sessions) {
+        fgv2::sourceQueued(session);
+        fgv2::sourceWaits(session, lastAcquireNs, presentNs);
+    }
+    lastAcquireNs = 0;
     return result;
 }
 template<class Function> void hook(void* lib, const char* name, void* replacement, Function& original) {
@@ -1783,6 +1801,7 @@ void* virtualScreenProc(const char* name, void* resolved) {
     RESOLVE("vkGetPhysicalDeviceSurfaceCapabilities2KHR", caps2Vk, queried2Vk);
     RESOLVE("vkCreateSwapchainKHR", swapchainVk, swapchainCreated);
     RESOLVE("vkQueuePresentKHR", presentVk, presentedVk);
+    RESOLVE("vkAcquireNextImageKHR", acquireVk, acquiredVk);
 #undef RESOLVE
     return virtual_blur::routeVulkan(name,resolved);
 }
@@ -1970,6 +1989,7 @@ void installVirtualPresentationHooks() {
     hook(vk, "vkGetPhysicalDeviceSurfaceCapabilities2KHR", reinterpret_cast<void*>(queried2Vk), caps2Vk);
     hook(vk, "vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainCreated), swapchainVk);
     hook(vk, "vkQueuePresentKHR", reinterpret_cast<void*>(presentedVk), presentVk);
+    hook(vk, "vkAcquireNextImageKHR", reinterpret_cast<void*>(acquiredVk), acquireVk);
     // Device, queue and swapchain tracking must precede the NativeActivity,
     // including sessions that enable frame generation after the game starts.
     virtual_blur::installVulkan();
