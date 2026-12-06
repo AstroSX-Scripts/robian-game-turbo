@@ -179,11 +179,14 @@ bool Session::setupEgl() {
             break;
         }
     }
-    // A high-priority context lets the presenter's short passes run ahead of
-    // a game's long frame when the GPU is saturated, so in-between frames stay
-    // on time. It is a hint: the driver may grant less, or refuse it, and then
-    // the context is created without it.
-    const bool priority = hasExtension(extensions, "EGL_IMG_context_priority");
+    // No high-priority context. It let the presenter's passes run ahead of
+    // the game's frame, but on a tiler each one preempts the game mid-frame,
+    // its tiles saved and restored: a GPU-bound game at 32 real frames a
+    // second fell to 20 with x2 (Minecraft through Starling), slower in
+    // input than without frame generation. Medium, the default, shares the
+    // GPU in submission order. The extension is still read to log the level.
+    const bool priority = false;
+    (void)hasExtension(extensions, "EGL_IMG_context_priority");
     const EGLint context31[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1,
                                 EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
     const EGLint context30[] = {EGL_CONTEXT_CLIENT_VERSION, 3,
