@@ -199,6 +199,15 @@ decltype(&glBindFramebuffer) bindGl3 = nullptr;
 decltype(&glBlitFramebuffer) blitGl = nullptr, blitGl3 = nullptr;
 decltype(&glGetIntegerv) getIntegerGl = nullptr, getIntegerGl1 = nullptr, getIntegerGl3 = nullptr;
 decltype(&glGetFloatv) getFloatGl = nullptr, getFloatGl1 = nullptr, getFloatGl3 = nullptr;
+decltype(&glDrawBuffers) drawBuffersGl = nullptr, drawBuffersGl3 = nullptr;
+decltype(&glReadBuffer) readBufferGl = nullptr, readBufferGl3 = nullptr;
+// glInvalidateFramebuffer and glDiscardFramebufferEXT.
+using InvalidateFramebuffer = void (GL_APIENTRYP)(GLenum, GLsizei, const GLenum*);
+InvalidateFramebuffer invalidateGl = nullptr, invalidateGl3 = nullptr, discardGl = nullptr;
+decltype(&glGetFramebufferAttachmentParameteriv) attachmentGl = nullptr, attachmentGl3 = nullptr;
+// The upscale redirect standing in for framebuffer 0 (the window) of this
+// thread's current context; 0 when the window itself is framebuffer 0.
+thread_local GLuint redirectFramebuffer = 0;
 rgt::GlesRaster raster;
 decltype(&eglGetCurrentDisplay) currentDisplay = nullptr;
 decltype(&eglGetCurrentSurface) currentSurface = nullptr;
@@ -515,6 +524,8 @@ struct Window {
     const bool gameWindow;
     // The window's own size when it was last measured.
     int measuredWidth = 0, measuredHeight = 0;
+    // No redirect could be made for this window: its back buffer is copied.
+    bool redirectFailed = false;
     Window(ANativeWindow* value, bool upscaleCandidate, bool vulkanWindow = false)
         : native(value), vulkan(vulkanWindow), gameWindow(upscaleCandidate) {
         ANativeWindow_acquire(native);
@@ -893,6 +904,53 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
     }
     return result;
 }
+// The real value, not the one reported to the game.
+void rawInteger(GLenum name, GLint* data) {
+    if (getIntegerGl) getIntegerGl(name, data);
+    else if (getIntegerGl3) getIntegerGl3(name, data);
+    else if (getIntegerGl1) getIntegerGl1(name, data);
+    else glGetIntegerv(name, data);
+}
+// After eglMakeCurrent and each swap: while the current draw surface is an
+// upscaled GLES window, the game's framebuffer 0 is the surface's redirect:
+// it renders the reduced frame there, and the swap upscales it onto the
+// window. The window's back buffer is never read, so a driver may store it
+// pre-rotated (a landscape game on a portrait phone). Otherwise framebuffer
+// 0 is the window again. Framebuffers of the game's own stay bound.
+void syncRedirect(EGLDisplay display, EGLSurface draw, const std::shared_ptr<Window>& window) {
+    if (!bindGl) return;
+    const bool wanted = window && !window->vulkan && !window->frameGen && !window->redirectFailed &&
+        window->upscale.load() && !window->upscaleBlocked.load() && window->width > 0 && window->height > 0;
+    if (!wanted && !redirectFramebuffer && !virtual_blur::hasUpscaleRedirectsGles()) return;
+    const bool previous = internalRendering;
+    internalRendering = true;
+    GLuint next = 0;
+    if (wanted) {
+        next = virtual_blur::upscaleRedirectGles(display, draw, window->width, window->height, window->upscaleMode.load());
+        if (!next) window->redirectFailed = true;
+    } else if (window) {
+        virtual_blur::releaseUpscaleRedirectGles(draw);
+    }
+    GLint drawBinding = 0, readBinding = 0;
+    rawInteger(GL_DRAW_FRAMEBUFFER_BINDING, &drawBinding);
+    rawInteger(GL_READ_FRAMEBUFFER_BINDING, &readBinding);
+    // Bound to the window, or to a redirect that no longer stands for it.
+    auto stale = [next](GLint binding) {
+        return GLuint(binding) != next && (binding == 0 || virtual_blur::isUpscaleRedirectGles(GLuint(binding)));
+    };
+    if (stale(drawBinding)) bindGl(GL_DRAW_FRAMEBUFFER, next);
+    if (stale(readBinding)) bindGl(GL_READ_FRAMEBUFFER, next);
+    redirectFramebuffer = next;
+    internalRendering = previous;
+}
+// A redirect deleted with its surface or context no longer stands for framebuffer 0.
+void forgetDeletedRedirect() {
+    if (!redirectFramebuffer) return;
+    const bool previous = internalRendering;
+    internalRendering = true;
+    if (!virtual_blur::isUpscaleRedirectGles(redirectFramebuffer)) redirectFramebuffer = 0;
+    internalRendering = previous;
+}
 EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
     EGLBoolean result = makeCurrentEgl(display, draw, read, context);
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && !fgv2::onPresenterThread() && !internalRendering) {
@@ -919,6 +977,11 @@ EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, 
         if (window && window->upscaleEligible && !window->upscaleBlocked.load() &&
             !virtual_blur::currentContextSupportsGles3(display))
             window->stopUpscale("context is not GLES 3");
+    }
+    if (result == EGL_TRUE && !fgv2::onPresenterThread() && !internalRendering) {
+        if (context == EGL_NO_CONTEXT) redirectFramebuffer = 0;
+        else if (requestedWidth.load() > 0)
+            syncRedirect(display, draw, draw == EGL_NO_SURFACE ? nullptr : findEgl(display, draw));
     }
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && bypassVsync.load() && !fgv2::onPresenterThread()) {
         applyEglSwapInterval(display, draw, true);
@@ -981,7 +1044,82 @@ void viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
          applied[2] != w || applied[3] != h ? "scaled to buffer" : "unchanged");
 }
 void scissor(GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) { if(passThrough())scissorGl(x,y,w,h);else raster.scissor(x, y, w, h); } }
-void bindFramebuffer(GLenum target, GLuint name) { if (bindGl) { if(passThrough())bindGl(target,name);else raster.bind(target, name); } }
+void bindFramebuffer(GLenum target, GLuint name) {
+    if (!bindGl) return;
+    if (passThrough()) { bindGl(target, name); return; }
+    if (name == 0) name = redirectFramebuffer;
+    raster.bind(target, name);
+}
+// Whether the redirect is bound to |target| (standing in for the window there).
+bool redirectBound(GLenum target) {
+    if (!redirectFramebuffer || passThrough()) return false;
+    GLint binding = 0;
+    rawInteger(target == GL_READ_FRAMEBUFFER ? GL_READ_FRAMEBUFFER_BINDING : GL_DRAW_FRAMEBUFFER_BINDING, &binding);
+    return GLuint(binding) == redirectFramebuffer;
+}
+// The redirect's attachment for a window buffer (GL_BACK, GL_COLOR, GL_DEPTH, GL_STENCIL).
+GLenum redirectAttachment(GLenum buffer) {
+    switch (buffer) {
+        case GL_BACK: case GL_COLOR: return GL_COLOR_ATTACHMENT0;
+        case GL_DEPTH: return GL_DEPTH_ATTACHMENT;
+        case GL_STENCIL: return GL_STENCIL_ATTACHMENT;
+        default: return buffer;
+    }
+}
+// The game sees the window wherever the redirect stands for it.
+void reportWindow(GLenum name, GLint* data) {
+    if (!data || !redirectFramebuffer || passThrough()) return;
+    switch (name) {
+        case GL_DRAW_FRAMEBUFFER_BINDING: case GL_READ_FRAMEBUFFER_BINDING:
+            if (GLuint(*data) == redirectFramebuffer) *data = 0;
+            break;
+        case GL_DRAW_BUFFER0:
+            if (*data == GL_COLOR_ATTACHMENT0 && redirectBound(GL_DRAW_FRAMEBUFFER)) *data = GL_BACK;
+            break;
+        case GL_READ_BUFFER:
+            if (*data == GL_COLOR_ATTACHMENT0 && redirectBound(GL_READ_FRAMEBUFFER)) *data = GL_BACK;
+            break;
+        default: break;
+    }
+}
+template<decltype(&glDrawBuffers)* Original>
+void drawBuffers(GLsizei count, const GLenum* buffers) {
+    const auto original = *Original;
+    if (!original) return;
+    if (count == 1 && buffers && buffers[0] == GL_BACK && redirectBound(GL_DRAW_FRAMEBUFFER)) {
+        const GLenum attachment = GL_COLOR_ATTACHMENT0;
+        original(1, &attachment);
+        return;
+    }
+    original(count, buffers);
+}
+template<decltype(&glReadBuffer)* Original>
+void readBuffer(GLenum buffer) {
+    const auto original = *Original;
+    if (!original) return;
+    original(buffer == GL_BACK && redirectBound(GL_READ_FRAMEBUFFER) ? GL_COLOR_ATTACHMENT0 : buffer);
+}
+// Window attachments are named GL_COLOR, GL_DEPTH and GL_STENCIL.
+template<InvalidateFramebuffer* Original>
+void invalidateFramebuffer(GLenum target, GLsizei count, const GLenum* attachments) {
+    const auto original = *Original;
+    if (!original) return;
+    GLenum mapped[8];
+    if (count <= 0 || count > 8 || !attachments || !redirectBound(target)) { original(target, count, attachments); return; }
+    for (GLsizei i = 0; i < count; ++i) mapped[i] = redirectAttachment(attachments[i]);
+    original(target, count, mapped);
+}
+template<decltype(&glGetFramebufferAttachmentParameteriv)* Original>
+void attachmentParameter(GLenum target, GLenum attachment, GLenum name, GLint* data) {
+    const auto original = *Original;
+    if (!original) return;
+    if ((attachment != GL_BACK && attachment != GL_DEPTH && attachment != GL_STENCIL) || !redirectBound(target)) {
+        original(target, attachment, name, data);
+        return;
+    }
+    original(target, redirectAttachment(attachment), name, data);
+    if (data && name == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE && *data != GL_NONE) *data = GL_FRAMEBUFFER_DEFAULT;
+}
 // One replacement per library: each must forward to its own original.
 template<decltype(&glGetIntegerv)* Original>
 void getInteger(GLenum name, GLint* data) {
@@ -994,6 +1132,7 @@ void getInteger(GLenum name, GLint* data) {
         return;
     }
     if (*Original) (*Original)(name, data);
+    reportWindow(name, data);
 }
 template<decltype(&glGetFloatv)* Original>
 void getFloat(GLenum name, GLfloat* data) {
@@ -1058,13 +1197,16 @@ void blitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLin
     // Depth and stencil can only be blitted with nearest filtering.
     if (mask & (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)) filter = GL_NEAREST;
     const bool sameSize = std::abs(sx1 - sx0) == std::abs(dx1 - dx0) && std::abs(sy1 - sy0) == std::abs(dy1 - dy0);
+    // The bindings themselves, where the game was told 0 for the redirect.
+    const GLuint drawName = draw == 0 ? redirectFramebuffer : GLuint(draw);
+    const GLuint readName = read == 0 ? redirectFramebuffer : GLuint(read);
     internalRendering = true;
     GLint samples = 0;
     if (!sameSize && read != 0) {
         // SAMPLE_BUFFERS describes the draw framebuffer.
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(read));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, readName);
         glGetIntegerv(GL_SAMPLE_BUFFERS, &samples);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawName);
     }
     if (samples <= 0 || mask != GL_COLOR_BUFFER_BIT || !raster.currentContext) {
         original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
@@ -1096,9 +1238,9 @@ void blitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLin
     original(sx0, sy0, sx1, sy1, sx0, sy0, sx1, sy1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     if (scissor) glEnable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawName);
     original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(read));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, readName);
     internalRendering = false;
 }
 EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
@@ -1109,6 +1251,7 @@ EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
         std::lock_guard<std::mutex> lock(resolveMutex);
         resolveTargets.erase(context);
     }
+    forgetDeletedRedirect();
     EGLBoolean result = destroyContext(display, context);
     if (result) raster.forget(context);
     return result;
@@ -1259,6 +1402,7 @@ EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
         fgv2::destroySession(window->frameGen);
     }
     virtual_blur::releaseSurface(d, s);
+    forgetDeletedRedirect();
     std::lock_guard<std::mutex> lock(registry);
     eglWindows.erase({d, s});
     eglPacers.erase({d, s});
@@ -1353,6 +1497,10 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         result = swapWithDisplayMetric(window, d, s, [&] { return call(blur || scaledWindow); });
     }
     if (result) recordFps(false);
+    // The upscaler switched on or off, or the render size changed, with this frame.
+    if (window && requestedWidth.load() > 0 && eglGetCurrentDisplay() == d && eglGetCurrentSurface(EGL_DRAW) == s &&
+        eglGetCurrentContext() != EGL_NO_CONTEXT)
+        syncRedirect(d, s, window);
     swapping = false;
     return result;
 }
@@ -1550,6 +1698,11 @@ void* virtualScreenProc(const char* name, void* resolved) {
         RESOLVE("glBlitFramebuffer", blitGl, blitFramebuffer<&blitGl>);
         RESOLVE("glGetIntegerv", getIntegerGl, getInteger<&getIntegerGl>);
         RESOLVE("glGetFloatv", getFloatGl, getFloat<&getFloatGl>);
+        RESOLVE("glDrawBuffers", drawBuffersGl, drawBuffers<&drawBuffersGl>);
+        RESOLVE("glReadBuffer", readBufferGl, readBuffer<&readBufferGl>);
+        RESOLVE("glInvalidateFramebuffer", invalidateGl, invalidateFramebuffer<&invalidateGl>);
+        RESOLVE("glDiscardFramebufferEXT", discardGl, invalidateFramebuffer<&discardGl>);
+        RESOLVE("glGetFramebufferAttachmentParameteriv", attachmentGl, attachmentParameter<&attachmentGl>);
     }
     RESOLVE("vkCreateAndroidSurfaceKHR", createVk, createdVk);
     RESOLVE("vkDestroySurfaceKHR", destroyVk, destroyedVk);
@@ -1646,10 +1799,10 @@ void installVirtualRasterHooks() {
         currentDisplay = reinterpret_cast<decltype(currentDisplay)>(dlsym(egl, "eglGetCurrentDisplay"));
         currentSurface = reinterpret_cast<decltype(currentSurface)>(dlsym(egl, "eglGetCurrentSurface"));
         // Read the real binding: the hooked glGetIntegerv may replace a viewport query.
+        // The redirect counts as the window.
         raster.getInteger = [](GLenum name, GLint* data) {
-            if (getIntegerGl) getIntegerGl(name, data);
-            else if (getIntegerGl3) getIntegerGl3(name, data);
-            else if (getIntegerGl1) getIntegerGl1(name, data);
+            rawInteger(name, data);
+            if (name == GL_FRAMEBUFFER_BINDING && redirectFramebuffer && GLuint(*data) == redirectFramebuffer) *data = 0;
         };
         raster.size = rasterSize;
         raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) viewportGl(x, y, w, h); };
@@ -1674,6 +1827,16 @@ void installVirtualRasterHooks() {
         hook(gl, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl>), getFloatGl);
         hook(gl1, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl1>), getFloatGl1);
         hook(gl3, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl3>), getFloatGl3);
+        // The window's names for its buffers, while the upscale redirect stands in for it.
+        hook(gl, "glDrawBuffers", reinterpret_cast<void*>(drawBuffers<&drawBuffersGl>), drawBuffersGl);
+        hook(gl3, "glDrawBuffers", reinterpret_cast<void*>(drawBuffers<&drawBuffersGl3>), drawBuffersGl3);
+        hook(gl, "glReadBuffer", reinterpret_cast<void*>(readBuffer<&readBufferGl>), readBufferGl);
+        hook(gl3, "glReadBuffer", reinterpret_cast<void*>(readBuffer<&readBufferGl3>), readBufferGl3);
+        hook(gl, "glInvalidateFramebuffer", reinterpret_cast<void*>(invalidateFramebuffer<&invalidateGl>), invalidateGl);
+        hook(gl3, "glInvalidateFramebuffer", reinterpret_cast<void*>(invalidateFramebuffer<&invalidateGl3>), invalidateGl3);
+        hook(gl, "glDiscardFramebufferEXT", reinterpret_cast<void*>(invalidateFramebuffer<&discardGl>), discardGl);
+        hook(gl, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl>), attachmentGl);
+        hook(gl3, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl3>), attachmentGl3);
         __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Raster hooks enabled resolution=%dx%d",
                             requestedWidth.load(), requestedHeight.load());
     });

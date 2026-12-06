@@ -23,10 +23,25 @@ void drawColorCorrectionGles(EGLDisplay display, EGLSurface surface);
 // Spatial upscaler modes, stored as VIRTUAL_UPSCALER in the app config.
 enum UpscaleMode { UpscaleOff = 0, UpscaleSgsr = 1, UpscaleSgsrQuality = 2, UpscaleNearest = 3 };
 // Upscale the bottom-left inputWidth x inputHeight region of the current
-// window back buffer to the whole buffer. Returns false when the surface
+// window back buffer, or the surface's redirect, to the whole buffer. Returns false when the surface
 // cannot use the upscaler and should fall back to a reduced window buffer.
 // |rotated|: the window may be stored pre-rotated, so a blit from it reads a rotated region.
 bool drawUpscaleGles(EGLDisplay display, EGLSurface surface, int inputWidth, int inputHeight, int mode, bool rotated);
+// Upscale redirect: the game renders an upscaled window into an offscreen
+// framebuffer of the reduced size, used in place of the window's own
+// (framebuffer 0), and drawUpscaleGles draws it over the window. Nothing is
+// read back from the window, whose buffers a driver may store pre-rotated.
+// Returns the framebuffer of (current context, surface), made at that size
+// with the window's color format, depth, stencil and multisampling; 0 when
+// it cannot be made (the upscale then copies the window).
+unsigned upscaleRedirectGles(EGLDisplay display, EGLSurface surface, int inputWidth, int inputHeight, int mode);
+// Deletes the redirect of (current context, surface), if any, and those of
+// the current context whose surface is gone. A bound one leaves the window bound.
+void releaseUpscaleRedirectGles(EGLSurface surface);
+// Whether |framebuffer| is a redirect of the current context.
+bool isUpscaleRedirectGles(unsigned framebuffer);
+// Whether a redirect was ever made in this process.
+bool hasUpscaleRedirectsGles();
 // True when the current context accepts GLES 3 calls and ESSL 3.00 shaders.
 bool currentContextSupportsGles3(EGLDisplay display);
 void releaseSurface(EGLDisplay display, EGLSurface surface);

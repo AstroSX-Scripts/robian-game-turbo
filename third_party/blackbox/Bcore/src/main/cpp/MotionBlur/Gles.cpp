@@ -83,18 +83,24 @@ struct UpscaleState {
     int inputWidth=0,inputHeight=0,mode=UpscaleOff;
     // source has the window's color format; fbo holds it for blit copies.
     GLuint source=0,fbo=0,vao=0,program=0;
+    // Depth and stencil of a redirect.
+    GLuint depth=0;
     GLint viewport=-1;
     // Copy with glBlitFramebuffer: the window is multisampled, or
     // glCopyTexSubImage2D refused its format.
     bool blit=false;
+    // The game renders into fbo in place of the window (see upscaleRedirectGles):
+    // nothing is copied from the window.
+    bool redirect=false;
     bool failed=false;
     bool announced=false;
     void release(){
         if(source)glDeleteTextures(1,&source);
         if(fbo)glDeleteFramebuffers(1,&fbo);
+        if(depth)glDeleteRenderbuffers(1,&depth);
         if(vao)glDeleteVertexArrays(1,&vao);
         if(program)glDeleteProgram(program);
-        source=fbo=vao=program=0;
+        source=fbo=depth=vao=program=0;
     }
 };
 using Key=std::pair<EGLContext,EGLSurface>;
@@ -180,17 +186,22 @@ bool initializeColorState(ColorState& s,int width,int height) {
     return true;
 }
 // Called with the window framebuffer bound for drawing and reading.
-bool initializeUpscaleState(UpscaleState& s,int inputWidth,int inputHeight,int mode) {
-    s.inputWidth=inputWidth;s.inputHeight=inputHeight;s.mode=mode;
-    // glCopyTexSubImage2D needs every texture component in the window, and a
-    // multisample resolve needs identical formats: follow the window's.
-    GLint red=0,green=0,blue=0,alpha=0,samples=0;
-    glGetIntegerv(GL_RED_BITS,&red);glGetIntegerv(GL_GREEN_BITS,&green);glGetIntegerv(GL_BLUE_BITS,&blue);
-    glGetIntegerv(GL_ALPHA_BITS,&alpha);glGetIntegerv(GL_SAMPLE_BUFFERS,&samples);
+// The window's color format, read with the window bound: a copy into the
+// source texture, a multisample resolve and a redirect must all match it.
+struct WindowFormat {
     GLenum internal=GL_RGBA8,format=GL_RGBA,type=GL_UNSIGNED_BYTE;
-    if(red==5&&green==6&&blue==5){internal=GL_RGB565;format=GL_RGB;type=GL_UNSIGNED_SHORT_5_6_5;}
-    else if(red==10&&green==10&&blue==10&&alpha==2){internal=GL_RGB10_A2;type=GL_UNSIGNED_INT_2_10_10_10_REV;}
-    else if(red==8&&green==8&&blue==8&&alpha==0){internal=GL_RGB8;format=GL_RGB;}
+    GLint samples=0;
+    bool srgb=false;
+};
+WindowFormat windowFormat() {
+    WindowFormat f;
+    GLint red=0,green=0,blue=0,alpha=0,sampleBuffers=0;
+    glGetIntegerv(GL_RED_BITS,&red);glGetIntegerv(GL_GREEN_BITS,&green);glGetIntegerv(GL_BLUE_BITS,&blue);
+    glGetIntegerv(GL_ALPHA_BITS,&alpha);glGetIntegerv(GL_SAMPLE_BUFFERS,&sampleBuffers);
+    if(sampleBuffers>0){glGetIntegerv(GL_SAMPLES,&f.samples);f.samples=std::max<GLint>(f.samples,1);}
+    if(red==5&&green==6&&blue==5){f.internal=GL_RGB565;f.format=GL_RGB;f.type=GL_UNSIGNED_SHORT_5_6_5;}
+    else if(red==10&&green==10&&blue==10&&alpha==2){f.internal=GL_RGB10_A2;f.type=GL_UNSIGNED_INT_2_10_10_10_REV;}
+    else if(red==8&&green==8&&blue==8&&alpha==0){f.internal=GL_RGB8;f.format=GL_RGB;}
     // An sRGB window (Unity in linear color space) copies only into an sRGB
     // texture: a texture copy or a multisample resolve into a linear one is
     // refused (GL_INVALID_OPERATION). Sampling decodes it, the window encodes
@@ -198,25 +209,28 @@ bool initializeUpscaleState(UpscaleState& s,int inputWidth,int inputHeight,int m
     GLint encoding=GL_LINEAR;
     glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,GL_BACK,GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING,&encoding);
     for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
-    const bool srgb=encoding==GL_SRGB&&red==8&&green==8&&blue==8;
-    if(srgb){internal=GL_SRGB8_ALPHA8;format=GL_RGBA;type=GL_UNSIGNED_BYTE;}
-    s.blit=samples>0;
-    __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES window R%dG%dB%dA%d%s samples=%d copy=%s",
-                        red,green,blue,alpha,srgb?" sRGB":"",samples,s.blit?"blit":"texture");
-    glGenTextures(1,&s.source);
-    glBindTexture(GL_TEXTURE_2D,s.source);
-    glTexImage2D(GL_TEXTURE_2D,0,GLint(internal),inputWidth,inputHeight,0,format,type,nullptr);
+    f.srgb=encoding==GL_SRGB&&red==8&&green==8&&blue==8;
+    if(f.srgb){f.internal=GL_SRGB8_ALPHA8;f.format=GL_RGBA;f.type=GL_UNSIGNED_BYTE;}
+    __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES window R%dG%dB%dA%d%s samples=%d",
+                        red,green,blue,alpha,f.srgb?" sRGB":"",f.samples);
+    return f;
+}
+GLuint sourceTexture(const WindowFormat& f,int width,int height) {
+    GLuint texture=0;
+    glGenTextures(1,&texture);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GLint(f.internal),width,height,0,f.format,f.type,nullptr);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-    glGenFramebuffers(1,&s.fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
-    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0);
-    const bool renderable=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
-    if(!renderable){glDeleteFramebuffers(1,&s.fbo);s.fbo=0;if(s.blit)return false;}
-    glGenVertexArrays(1,&s.vao);
+    return texture;
+}
+// The upscale shader for |mode|; kept when only the render size changes.
+bool initializeUpscaleProgram(UpscaleState& s,int mode) {
+    if(s.program){glDeleteProgram(s.program);s.program=0;s.viewport=-1;}
+    s.mode=mode;
+    if(!s.vao)glGenVertexArrays(1,&s.vao);
     const char* variant=mode==UpscaleNearest?"#define UPSCALE_NEAREST\n":
         mode==UpscaleSgsrQuality?"#define UPSCALE_SGSR\n#define SGSR_EDGE_DIRECTION\n":"#define UPSCALE_SGSR\n";
     // GLES 3.1 and later gather the four luma texels in one fetch, as upstream SGSR does.
@@ -237,7 +251,81 @@ bool initializeUpscaleState(UpscaleState& s,int inputWidth,int inputHeight,int m
     if(s.program)__android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES upscaler shader %s",
                                      gathered?"ES 3.1 gather":"ES 3.0");
     if(s.program)s.viewport=glGetUniformLocation(s.program,"upscaleViewport");
-    return s.source&&s.vao&&s.program&&s.viewport>=0&&glGetError()==GL_NO_ERROR;
+    return s.vao&&s.program&&s.viewport>=0;
+}
+bool initializeUpscaleState(UpscaleState& s,int inputWidth,int inputHeight,int mode) {
+    s.inputWidth=inputWidth;s.inputHeight=inputHeight;
+    const WindowFormat f=windowFormat();
+    s.blit=f.samples>0;
+    __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES upscale copies the window with a %s",s.blit?"blit":"texture copy");
+    s.source=sourceTexture(f,inputWidth,inputHeight);
+    glGenFramebuffers(1,&s.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0);
+    const bool renderable=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+    if(!renderable){glDeleteFramebuffers(1,&s.fbo);s.fbo=0;if(s.blit)return false;}
+    return initializeUpscaleProgram(s,mode)&&s.source&&glGetError()==GL_NO_ERROR;
+}
+// The game renders into s.fbo in place of the window: a color texture of the
+// window's format and the depth, stencil and multisampling of the window.
+// The window must be bound. EXT_multisampled_render_to_texture keeps the
+// window's multisampling (resolved when the texture is sampled); without it
+// the redirect is single-sampled.
+bool initializeUpscaleRedirect(UpscaleState& s,int inputWidth,int inputHeight,int mode) {
+    s.inputWidth=inputWidth;s.inputHeight=inputHeight;s.redirect=true;
+    const WindowFormat f=windowFormat();
+    GLint depthBits=0,stencilBits=0;
+    glGetIntegerv(GL_DEPTH_BITS,&depthBits);glGetIntegerv(GL_STENCIL_BITS,&stencilBits);
+    if(!initializeUpscaleProgram(s,mode))return false;
+    using TextureMultisample=void(GL_APIENTRYP)(GLenum,GLenum,GLenum,GLuint,GLint,GLsizei);
+    using StorageMultisample=void(GL_APIENTRYP)(GLenum,GLsizei,GLenum,GLsizei,GLsizei);
+    TextureMultisample textureMultisample=nullptr;StorageMultisample storageMultisample=nullptr;
+    GLint samples=0;
+    if(f.samples>0){
+        const char* extensions=reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+        if(extensions&&std::strstr(extensions,"GL_EXT_multisampled_render_to_texture")){
+            textureMultisample=reinterpret_cast<TextureMultisample>(eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
+            storageMultisample=reinterpret_cast<StorageMultisample>(eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
+        }
+        if(textureMultisample&&storageMultisample){
+            GLint most=0;glGetIntegerv(0x9135/*GL_MAX_SAMPLES_EXT*/,&most);
+            samples=std::min(f.samples,std::max<GLint>(most,1));
+        }
+    }
+    s.source=sourceTexture(f,inputWidth,inputHeight);
+    glGenFramebuffers(1,&s.fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER,s.fbo);
+    if(samples>0)textureMultisample(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0,samples);
+    else glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0);
+    if(depthBits>0||stencilBits>0){
+        GLint previous=0;glGetIntegerv(GL_RENDERBUFFER_BINDING,&previous);
+        const GLenum format=stencilBits>0?(depthBits>0?GL_DEPTH24_STENCIL8:GL_STENCIL_INDEX8):
+            depthBits>16?GL_DEPTH_COMPONENT24:GL_DEPTH_COMPONENT16;
+        const GLenum attachment=stencilBits>0?(depthBits>0?GL_DEPTH_STENCIL_ATTACHMENT:GL_STENCIL_ATTACHMENT):GL_DEPTH_ATTACHMENT;
+        glGenRenderbuffers(1,&s.depth);
+        glBindRenderbuffer(GL_RENDERBUFFER,s.depth);
+        if(samples>0)storageMultisample(GL_RENDERBUFFER,samples,format,inputWidth,inputHeight);
+        else glRenderbufferStorage(GL_RENDERBUFFER,format,inputWidth,inputHeight);
+        glBindRenderbuffer(GL_RENDERBUFFER,GLuint(previous));
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,attachment,GL_RENDERBUFFER,s.depth);
+    }
+    if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)return false;
+    // Start from a cleared frame, as a new window buffer does. Saved has
+    // turned off the scissor test and opened the color mask.
+    GLboolean depthMask=GL_TRUE;GLint stencilMask=0xff;
+    glGetBooleanv(GL_DEPTH_WRITEMASK,&depthMask);glGetIntegerv(GL_STENCIL_WRITEMASK,&stencilMask);
+    glDepthMask(GL_TRUE);glStencilMask(0xff);
+    const GLfloat black[4]={0.f,0.f,0.f,1.f};
+    glClearBufferfv(GL_COLOR,0,black);
+    if(depthBits>0&&stencilBits>0)glClearBufferfi(GL_DEPTH_STENCIL,0,1.f,0);
+    else if(depthBits>0){const GLfloat far=1.f;glClearBufferfv(GL_DEPTH,0,&far);}
+    else if(stencilBits>0){const GLint zero=0;glClearBufferiv(GL_STENCIL,0,&zero);}
+    glDepthMask(depthMask);glStencilMask(GLuint(stencilMask));
+    __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES upscale redirect %dx%d depth=%d stencil=%d samples=%d%s",
+                        inputWidth,inputHeight,depthBits,stencilBits,samples,
+                        f.samples>0&&samples==0?" (window multisampling unavailable)":"");
+    return s.source&&glGetError()==GL_NO_ERROR;
 }
 bool initialize(State& s) {
     uint64_t pixels=uint64_t(s.historyWidth)*s.historyHeight;
@@ -344,12 +432,133 @@ GLenum copyUpscaleSource(UpscaleState& s,int width,int height) {
     if(readBuffer!=GL_BACK)glReadBuffer(GLenum(readBuffer));
     return glGetError();
 }
+namespace {
+// Caller holds |registry|: states whose surface is gone, deleted now that
+// their context is current.
+void releaseRetiredUpscale(EGLContext context) {
+    auto pending=retiredUpscaleStates.equal_range(context);
+    for(auto it=pending.first;it!=pending.second;++it)it->second->release();
+    retiredUpscaleStates.erase(pending.first,pending.second);
+}
+std::atomic<bool> anyRedirect{false};
+// Covers the whole window with the upscaled state.source.
+bool presentUpscaled(UpscaleState& state,int width,int height) {
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+    GLint defaultDrawBuffer=GL_BACK;
+    glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
+    const GLenum back=GL_BACK;
+    glDrawBuffers(1,&back);
+    glViewport(0,0,width,height);
+    glBindVertexArray(state.vao);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);glBindSampler(1,0);
+    glUseProgram(state.program);
+    glUniform4f(state.viewport,1.f/float(state.inputWidth),1.f/float(state.inputHeight),
+                float(state.inputWidth),float(state.inputHeight));
+    glDrawArrays(GL_TRIANGLES,0,3);
+    const GLenum restore=GLenum(defaultDrawBuffer);
+    glDrawBuffers(1,&restore);
+    if(glGetError()!=GL_NO_ERROR){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES upscale pass failed; using system scaling for this surface");
+        return false;
+    }
+    if(!state.announced){
+        state.announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES upscaler active mode=%d %dx%d -> %dx%d%s",state.mode,
+                            state.inputWidth,state.inputHeight,width,height,state.redirect?" (redirect)":"");
+    }
+    return true;
+}
+}
+unsigned upscaleRedirectGles(EGLDisplay display,EGLSurface surface,int inputWidth,int inputHeight,int mode) {
+    if(mode<=UpscaleOff||mode>UpscaleNearest||inputWidth<=0||inputHeight<=0)return 0;
+    EGLContext context=eglGetCurrentContext();
+    if(context==EGL_NO_CONTEXT||eglGetCurrentSurface(EGL_DRAW)!=surface||!currentContextSupportsGles3(display))return 0;
+    std::lock_guard<std::mutex> lock(registry);
+    releaseRetiredUpscale(context);
+    auto found=upscaleStates.find({context,surface});
+    if(found!=upscaleStates.end()){
+        const UpscaleState& state=*found->second;
+        if(state.redirect&&!state.failed&&state.inputWidth==inputWidth&&state.inputHeight==inputHeight)return state.fbo;
+        // Deleting a bound redirect returns that binding to the window.
+        found->second->release();
+        upscaleStates.erase(found);
+    }
+    for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+    auto state=std::make_unique<UpscaleState>();
+    bool ready;
+    {
+        Saved saved;
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        ready=initializeUpscaleRedirect(*state,inputWidth,inputHeight,mode);
+    }
+    if(!ready){
+        const GLenum error=glGetError();
+        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES upscale redirect unavailable %dx%d (0x%x); copying the window instead",
+                            inputWidth,inputHeight,error);
+        state->release();
+        for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        return 0;
+    }
+    anyRedirect=true;
+    const GLuint framebuffer=state->fbo;
+    upscaleStates[{context,surface}]=std::move(state);
+    return framebuffer;
+}
+void releaseUpscaleRedirectGles(EGLSurface surface) {
+    if(!anyRedirect.load())return;
+    EGLContext context=eglGetCurrentContext();
+    if(context==EGL_NO_CONTEXT)return;
+    std::lock_guard<std::mutex> lock(registry);
+    releaseRetiredUpscale(context);
+    auto found=upscaleStates.find({context,surface});
+    if(found==upscaleStates.end()||!found->second->redirect)return;
+    found->second->release();
+    upscaleStates.erase(found);
+}
+bool isUpscaleRedirectGles(unsigned framebuffer) {
+    if(!framebuffer||!anyRedirect.load())return false;
+    EGLContext context=eglGetCurrentContext();
+    std::lock_guard<std::mutex> lock(registry);
+    for(const auto& entry:upscaleStates)
+        if(entry.first.first==context&&entry.second->redirect&&entry.second->fbo==framebuffer)return true;
+    auto pending=retiredUpscaleStates.equal_range(context);
+    for(auto it=pending.first;it!=pending.second;++it)if(it->second->redirect&&it->second->fbo==framebuffer)return true;
+    return false;
+}
+bool hasUpscaleRedirectsGles(){return anyRedirect.load();}
 bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int inputHeight,int mode,bool rotated) {
     if(mode<=UpscaleOff||mode>UpscaleNearest||inputWidth<=0||inputHeight<=0)return false;
     EGLContext context=eglGetCurrentContext();EGLint width=0,height=0;
     if(context==EGL_NO_CONTEXT||eglGetCurrentSurface(EGL_DRAW)!=surface||!currentContextSupportsGles3(display))return false;
     if(!eglQuerySurface(display,surface,EGL_WIDTH,&width)||!eglQuerySurface(display,surface,EGL_HEIGHT,&height)||
        width<=0||height<=0||uint64_t(width)*height>16777216)return false;
+    std::lock_guard<std::mutex> lock(registry);
+    releaseRetiredUpscale(context);
+    auto found=upscaleStates.find({context,surface});
+    if(found!=upscaleStates.end()&&found->second->redirect){
+        // The game rendered this frame into the redirect: it must reach the
+        // window whatever its size, or nothing is shown.
+        UpscaleState& state=*found->second;
+        if(state.failed)return false;
+        for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        GLboolean feedback=GL_FALSE,paused=GL_FALSE;
+        glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);glGetBooleanv(GL_TRANSFORM_FEEDBACK_PAUSED,&paused);
+        const bool pause=feedback&&!paused;
+        if(pause)glPauseTransformFeedback();
+        bool drawn;
+        {
+            Saved saved;
+            if(state.mode!=mode&&!initializeUpscaleProgram(state,mode)){
+                state.failed=true;
+                __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES upscaler setup failed mode=%d",mode);
+                return false;
+            }
+            drawn=presentUpscaled(state,width,height);
+        }
+        if(pause)glResumeTransformFeedback();
+        return drawn;
+    }
     // The window still has the reduced size (for example before the full-size
     // geometry reached the queue): the image already fills it.
     if(width<=inputWidth&&height<=inputHeight){
@@ -366,10 +575,6 @@ bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int in
     GLboolean feedback=GL_FALSE;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);if(feedback)return true;
     // Errors the game left behind must not count as a failure of this pass.
     for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
-    std::lock_guard<std::mutex> lock(registry);
-    auto pending=retiredUpscaleStates.equal_range(context);
-    for(auto it=pending.first;it!=pending.second;++it)it->second->release();
-    retiredUpscaleStates.erase(pending.first,pending.second);
     Saved saved;
     auto& pointer=upscaleStates[{context,surface}];
     if(pointer&&(pointer->inputWidth!=inputWidth||pointer->inputHeight!=inputHeight||pointer->mode!=mode)){pointer->release();pointer.reset();}
@@ -402,29 +607,7 @@ bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int in
         __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES back buffer copy failed %dx%d (0x%x)",inputWidth,inputHeight,copied);
         return false;
     }
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
-    GLint defaultDrawBuffer=GL_BACK;
-    glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
-    const GLenum back=GL_BACK;
-    glDrawBuffers(1,&back);
-    glViewport(0,0,width,height);
-    glBindVertexArray(state.vao);
-    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);glBindSampler(1,0);
-    glUseProgram(state.program);
-    glUniform4f(state.viewport,1.f/float(inputWidth),1.f/float(inputHeight),float(inputWidth),float(inputHeight));
-    glDrawArrays(GL_TRIANGLES,0,3);
-    const GLenum restore=GLenum(defaultDrawBuffer);
-    glDrawBuffers(1,&restore);
-    if(glGetError()!=GL_NO_ERROR){
-        state.failed=true;
-        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES upscale pass failed; using system scaling for this surface");
-        return false;
-    }
-    if(!state.announced){
-        state.announced=true;
-        __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES upscaler active mode=%d %dx%d -> %dx%d",mode,inputWidth,inputHeight,width,height);
-    }
-    return true;
+    return presentUpscaled(state,width,height);
 }
 void drawGles(EGLDisplay display,EGLSurface surface) {
     if(!enabled())return;
