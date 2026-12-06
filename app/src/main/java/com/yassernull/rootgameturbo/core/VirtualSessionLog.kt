@@ -18,9 +18,16 @@ object VirtualSessionLog {
     private const val TAG = "VirtualSessionLog"
     private const val MAX_LOG_BYTES = 2L * 1024 * 1024
 
+    // Every process's log is larger: keep more of it.
+    private const val MAX_FULL_LOG_BYTES = 8L * 1024 * 1024
+
+    @Volatile private var logLimit = MAX_LOG_BYTES
+
     @Volatile private var generation = 0L
 
     @Volatile private var process: Process? = null
+
+    @Volatile private var shizukuCapture: java.io.Closeable? = null
 
     @Synchronized fun start(context: Context, packageName: String) {
         stop()
@@ -61,17 +68,45 @@ object VirtualSessionLog {
         val token = ++generation
         Thread({
             try {
-                val child = ProcessBuilder("logcat", "-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime", "-T", "1")
-                    .redirectErrorStream(true).start()
-                synchronized(this) {
-                    if (generation == token) process = child else child.destroy()
-                }
-                child.inputStream.bufferedReader().useLines { lines ->
-                    for (line in lines) {
-                        if (generation != token) break
-                        // Capture all lines visible to this UID. A tag filter can hide the only crash clue.
-                        appendTail(sessionFile, line + "\n")
+                val buffers = listOf("-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime")
+                // With Shizuku, logcat runs as the shell user and sees every process:
+                // the system server, SurfaceFlinger and crash dumps, not only this app.
+                // It starts from the session start, so lines logged while it connects are kept.
+                val since = String.format(java.util.Locale.ROOT, "%d.%03d", startedAt / 1000, startedAt % 1000)
+                val capture = ShizukuLogcat.open(app, buffers + listOf("-T", since))
+                val input = if (capture != null) {
+                    synchronized(this) {
+                        if (generation == token) shizukuCapture = capture else capture.close()
                     }
+                    logLimit = MAX_FULL_LOG_BYTES
+                    appendTail(sessionFile, "Log source: Shizuku (all processes)\n")
+                    capture.input
+                } else {
+                    val child = ProcessBuilder(listOf("logcat") + buffers + listOf("-T", "1"))
+                        .redirectErrorStream(true).start()
+                    synchronized(this) {
+                        if (generation == token) process = child else child.destroy()
+                    }
+                    logLimit = MAX_LOG_BYTES
+                    appendTail(
+                        sessionFile,
+                        "Log source: app only (grant Shizuku for every process's log)\n",
+                    )
+                    child.inputStream
+                }
+                input.bufferedReader().use { reader ->
+                    // Lines are written in batches: a whole-device log can be hundreds of lines a second.
+                    val pending = StringBuilder()
+                    while (generation == token) {
+                        // Capture every line visible. A tag filter can hide the only crash clue.
+                        val line = reader.readLine() ?: break
+                        pending.append(line).append('\n')
+                        if (pending.length >= 64 * 1024 || !reader.ready()) {
+                            appendTail(sessionFile, pending.toString())
+                            pending.setLength(0)
+                        }
+                    }
+                    if (pending.isNotEmpty()) appendTail(sessionFile, pending.toString())
                 }
             } catch (error: Exception) {
                 if (generation == token) appendTail(sessionFile, "Log capture failed: ${error.message}\n")
@@ -119,6 +154,8 @@ object VirtualSessionLog {
         generation++
         process?.destroy()
         process = null
+        shizukuCapture?.let { capture -> runCatching { capture.close() } }
+        shizukuCapture = null
     }
 
     /** Called from the guest's uncaught-exception hook before Android terminates it. */
@@ -463,7 +500,7 @@ object VirtualSessionLog {
     }
 
     @Synchronized private fun appendTail(file: File, line: String) {
-        if (file.length() > MAX_LOG_BYTES) {
+        if (file.length() > logLimit) {
             val bytes = file.readBytes()
             file.writeBytes(bytes.copyOfRange(bytes.size / 2, bytes.size))
         }
