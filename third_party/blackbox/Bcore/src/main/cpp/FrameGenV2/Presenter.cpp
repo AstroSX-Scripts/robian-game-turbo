@@ -254,14 +254,12 @@ bool Session::setupEgl() {
             break;
         }
     }
-    // No high-priority context. It let the presenter's passes run ahead of
-    // the game's frame, but on a tiler each one preempts the game mid-frame,
-    // its tiles saved and restored: a GPU-bound game at 32 real frames a
-    // second fell to 20 with x2 (Minecraft through Starling), slower in
-    // input than without frame generation. Medium, the default, shares the
-    // GPU in submission order. The extension is still read to log the level.
-    const bool priority = false;
-    (void)hasExtension(extensions, "EGL_IMG_context_priority");
+    // A high-priority context: the presenter's passes (under 1 ms) run
+    // between the game's draws instead of after its whole frame. At medium
+    // priority each swap waited for the game's frame in flight, about 22 ms
+    // for Minecraft through Starling, so at most one present per game frame
+    // went out and x2 halved the real frames.
+    const bool priority = hasExtension(extensions, "EGL_IMG_context_priority");
     const EGLint context31[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1,
                                 EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
     const EGLint context30[] = {EGL_CONTEXT_CLIENT_VERSION, 3,
@@ -389,6 +387,18 @@ void Session::dropImports() {
 // The game's rendering of the buffer may still be in flight.
 void Session::waitFence(int fence) {
     if (fence < 0) return;
+    // The frame is needed whole before anything can be made from it. Waiting
+    // here, not on the GPU, keeps the presenter's queue free of the game's
+    // frame: a GPU-side wait held every later pass and swap behind it.
+    const int64_t start = nowNs();
+    pollfd ready{fence, POLLIN, 0};
+    int polled;
+    while ((polled = poll(&ready, 1, 1000)) < 0 && errno == EINTR) {}
+    fenceNs_ += nowNs() - start;
+    if (polled > 0) {
+        close(fence);
+        return;
+    }
     if (nativeFence_) {
         const EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence, EGL_NONE};
         EGLSyncKHR sync = createSync_(display_, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
@@ -688,13 +698,15 @@ void Session::run() {
             const double perReal = framesIn_ > 0 ? 1e6 * double(framesIn_) : 0.0;
             FGV2_LOG(ANDROID_LOG_INFO,
                      "timing ms: game frame %.1f, game waits acquire %.1f present %.1f; presenter busy %.1f "
-                     "(swaps %.1f) per real frame; GPU ingest %.2f analyze %.2f per generated %.2f real blit %.2f",
+                     "(swaps %.1f, game frame done %.1f) per real frame; GPU ingest %.2f analyze %.2f per generated %.2f "
+                     "real blit %.2f",
                      perGame > 0 ? double(gameIntervalNs_.exchange(0)) / perGame : 0.0,
                      perGame > 0 ? double(gameAcquireNs_.exchange(0)) / perGame : 0.0,
                      perGame > 0 ? double(gamePresentNs_.exchange(0)) / perGame : 0.0,
                      perReal > 0 ? double(busyNs_) / perReal : 0.0, perReal > 0 ? double(swapNs_) / perReal : 0.0,
+                     perReal > 0 ? double(fenceNs_) / perReal : 0.0,
                      gpu[GpuTimer::Ingest], gpu[GpuTimer::Analyze], gpu[GpuTimer::Phase], gpu[GpuTimer::Current]);
-            busyNs_ = swapNs_ = 0;
+            busyNs_ = swapNs_ = fenceNs_ = 0;
             framesIn_ = framesGenerated_ = framesSkipped_ = framesAligned_ = framesCapped_ = 0;
             reportAt_ = now + 5000000000LL;
         }

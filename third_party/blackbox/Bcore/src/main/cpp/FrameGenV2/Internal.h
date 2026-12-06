@@ -258,7 +258,7 @@ private:
     int64_t reportAt_ = 0;
     GpuTimer timer_;
     // Presenter wall time per real frame: busy in total, blocked in swaps.
-    int64_t busyNs_ = 0, swapNs_ = 0;
+    int64_t busyNs_ = 0, swapNs_ = 0, fenceNs_ = 0;
     // Game side, written by the game's thread.
     std::atomic<int64_t> gameAcquireNs_{0}, gamePresentNs_{0}, gameFrames_{0}, gameLastNs_{0}, gameIntervalNs_{0};
 };
