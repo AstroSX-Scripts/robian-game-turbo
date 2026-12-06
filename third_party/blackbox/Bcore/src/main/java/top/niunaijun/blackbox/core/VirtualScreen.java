@@ -151,6 +151,23 @@ public final class VirtualScreen {
 
     private static boolean nativeActivityReduced;
 
+    /**
+     * After a NativeActivity's onCreate (the game's ANativeActivity_onCreate set
+     * its callbacks): the content rectangle it passes to the game, which engines
+     * size their rendering by, is scaled into the reduced size natively.
+     */
+    public static void wrapNativeActivity(Activity activity) {
+        if (width <= 0 || !(activity instanceof android.app.NativeActivity)) return;
+        try {
+            java.lang.reflect.Field field = android.app.NativeActivity.class.getDeclaredField("mNativeHandle");
+            field.setAccessible(true);
+            long handle = field.getLong(activity);
+            if (handle != 0) NativeCore.wrapVirtualNativeActivity(handle);
+        } catch (Throwable error) {
+            Log.w(DIAG, "NativeActivity content rect not wrapped: " + error);
+        }
+    }
+
     private static boolean loggedDisplayChoice;
 
     private static int[] logicalSize(int currentWidth, int currentHeight) {

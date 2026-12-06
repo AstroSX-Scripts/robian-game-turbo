@@ -36,6 +36,7 @@
 #include <thread>
 #include <cctype>
 #include <android/input.h>
+#include <android/native_activity.h>
 
 namespace {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
@@ -412,6 +413,49 @@ bool reportedWindowSize(ANativeWindow* window, int& width, int& height) {
     if (!reportedWindowSizeLogged.exchange(true))
         DIAG("NativeActivity window %dx%d reported to the game as %dx%d", ownW, ownH, width, height);
     return true;
+}
+// The same for the content rectangle NativeActivity passes to the game
+// (android_native_app_glue's contentRect), which engines size their
+// rendering by as well: scaled from the window into the reduced size.
+using ContentRectChanged = void (*)(ANativeActivity*, const ARect*);
+std::mutex contentRectMutex;
+std::map<ANativeActivity*, ContentRectChanged> contentRectOriginals;
+std::atomic<bool> contentRectLogged{false};
+void contentRectChanged(ANativeActivity* activity, const ARect* rect) {
+    ContentRectChanged original = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(contentRectMutex);
+        auto found = contentRectOriginals.find(activity);
+        if (found != contentRectOriginals.end()) original = found->second;
+    }
+    if (!original) return;
+    if (!rect || !nativeActivityReduced.load()) { original(activity, rect); return; }
+    const int ownW = rect->right - rect->left, ownH = rect->bottom - rect->top;
+    int realW = realDisplayWidth.load(), realH = realDisplayHeight.load();
+    int width = requestedWidth.load(), height = requestedHeight.load();
+    if (ownW <= 0 || ownH <= 0 || width <= 0 || height <= 0 || !coversScreen(ownW, ownH)) { original(activity, rect); return; }
+    if ((ownW > ownH) != (width > height)) std::swap(width, height);
+    if (realW <= 0 || realH <= 0) { realW = ownW; realH = ownH; }
+    if ((realW > realH) != (ownW > ownH)) std::swap(realW, realH);
+    const double fx = double(width) / realW, fy = double(height) / realH;
+    if (fx >= 1.0 && fy >= 1.0) { original(activity, rect); return; }
+    ARect reported{};
+    reported.left = int32_t(std::lround(rect->left * fx));
+    reported.top = int32_t(std::lround(rect->top * fy));
+    reported.right = int32_t(std::lround(rect->right * fx));
+    reported.bottom = int32_t(std::lround(rect->bottom * fy));
+    if (!contentRectLogged.exchange(true))
+        DIAG("NativeActivity content rect %d,%d-%d,%d reported to the game as %d,%d-%d,%d", rect->left, rect->top,
+             rect->right, rect->bottom, reported.left, reported.top, reported.right, reported.bottom);
+    original(activity, &reported);
+}
+// Diagnostics: what a game sets in its environment (a Java side passing its
+// screen size to native code that way).
+decltype(&setenv) setenvOriginal = nullptr;
+std::atomic<int> setenvLogBudget{24};
+int setEnvironment(const char* name, const char* value, int overwrite) {
+    if (name && value && setenvLogBudget.fetch_sub(1) > 0) DIAG("setenv %s=%.64s", name, value);
+    return setenvOriginal(name, value, overwrite);
 }
 int32_t gotWindowWidth(ANativeWindow* window) {
     int width = 0, height = 0;
@@ -1770,7 +1814,24 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
 
 extern "C" JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualNativeActivity(JNIEnv*, jclass, jboolean reduced) {
-    nativeActivityReduced = reduced == JNI_TRUE;
+    if (nativeActivityReduced.exchange(reduced == JNI_TRUE) != (reduced == JNI_TRUE))
+        DIAG("NativeActivity reduced window size %s", reduced ? "on" : "off");
+}
+
+// |handle|: NativeActivity.mNativeHandle, the platform's ANativeActivity,
+// once the game's ANativeActivity_onCreate has set its callbacks.
+extern "C" JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_wrapVirtualNativeActivity(JNIEnv*, jclass, jlong handle) {
+    auto* activity = reinterpret_cast<ANativeActivity*>(static_cast<intptr_t>(handle));
+    if (!activity || !activity->callbacks) return;
+    ANativeActivityCallbacks* callbacks = activity->callbacks;
+    if (!callbacks->onContentRectChanged || callbacks->onContentRectChanged == contentRectChanged) return;
+    {
+        std::lock_guard<std::mutex> lock(contentRectMutex);
+        contentRectOriginals[activity] = callbacks->onContentRectChanged;
+    }
+    callbacks->onContentRectChanged = contentRectChanged;
+    DIAG("NativeActivity content rect callback wrapped");
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1874,6 +1935,8 @@ void installVirtualRasterHooks() {
         hook(gl, "glDiscardFramebufferEXT", reinterpret_cast<void*>(invalidateFramebuffer<&discardGl>), discardGl);
         hook(gl, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl>), attachmentGl);
         hook(gl3, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl3>), attachmentGl3);
+        void* libc = dlopen("libc.so", RTLD_NOW | RTLD_NOLOAD);
+        hook(libc, "setenv", reinterpret_cast<void*>(setEnvironment), setenvOriginal);
         __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Raster hooks enabled resolution=%dx%d",
                             requestedWidth.load(), requestedHeight.load());
     });
@@ -1887,6 +1950,7 @@ void installVirtualPresentationHooks() {
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
     hook(android, "AInputQueue_getEvent", reinterpret_cast<void*>(gotInputEvent), inputQueueGetEvent);
+
     hook(android, "AInputQueue_finishEvent", reinterpret_cast<void*>(finishedInputEvent), inputQueueFinishEvent);
     hook(android, "AMotionEvent_getX", reinterpret_cast<void*>(gotMotionX), motionX);
     hook(android, "AMotionEvent_getY", reinterpret_cast<void*>(gotMotionY), motionY);
