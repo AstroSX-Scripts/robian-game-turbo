@@ -1,6 +1,7 @@
 #include "MotionBlur.h"
 #include "shaders.h"
 #include "UpscaleShaders.h"
+#include "FxaaShaders.h"
 #include "../Utils/VirtualScreen.h"
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
@@ -79,8 +80,29 @@ struct ColorState {
         if(program)glDeleteProgram(program);
     }
 };
+// An FXAA program and, for passes into a texture, its target.
+struct FxaaPass {
+    GLuint program=0,texture=0,fbo=0;
+    GLint params=-1,size=-1,decode=-1;
+    int width=0,height=0;
+    bool failed=false,announced=false;
+    void release(){
+        if(program)glDeleteProgram(program);
+        if(texture)glDeleteTextures(1,&texture);
+        if(fbo)glDeleteFramebuffers(1,&fbo);
+        program=texture=fbo=0;width=height=0;
+    }
+};
+// The window's color format, kept to make textures it can be copied into.
+struct ColorFormat {
+    GLenum internal=GL_RGBA8,format=GL_RGBA,type=GL_UNSIGNED_BYTE;
+    bool srgb=false;
+};
 struct UpscaleState {
     int inputWidth=0,inputHeight=0,mode=UpscaleOff;
+    ColorFormat color;
+    // FXAA of the input before it is upscaled.
+    FxaaPass fxaa;
     // source has the window's color format; fbo holds it for blit copies.
     GLuint source=0,fbo=0,vao=0,program=0;
     // Depth and stencil of a redirect.
@@ -101,6 +123,22 @@ struct UpscaleState {
         if(vao)glDeleteVertexArrays(1,&vao);
         if(program)glDeleteProgram(program);
         source=fbo=depth=vao=program=0;
+        fxaa.release();
+    }
+};
+// FXAA over a window that is not upscaled: the back buffer is copied to source.
+struct FxaaState {
+    int width=0,height=0;
+    ColorFormat color;
+    GLuint source=0,copyFbo=0,vao=0;
+    bool blit=false,failed=false,announced=false;
+    FxaaPass pass;
+    void release(){
+        if(source)glDeleteTextures(1,&source);
+        if(copyFbo)glDeleteFramebuffers(1,&copyFbo);
+        if(vao)glDeleteVertexArrays(1,&vao);
+        source=copyFbo=vao=0;
+        pass.release();
     }
 };
 using Key=std::pair<EGLContext,EGLSurface>;
@@ -134,6 +172,8 @@ std::map<Key,std::unique_ptr<ColorState>> colorStates;
 std::multimap<EGLContext,std::unique_ptr<ColorState>> retiredColorStates;
 std::map<Key,std::unique_ptr<UpscaleState>> upscaleStates;
 std::multimap<EGLContext,std::unique_ptr<UpscaleState>> retiredUpscaleStates;
+std::map<Key,std::unique_ptr<FxaaState>> fxaaStates;
+std::multimap<EGLContext,std::unique_ptr<FxaaState>> retiredFxaaStates;
 GLuint shader(GLenum kind,const char* source) {
     GLuint s=glCreateShader(kind); glShaderSource(s,1,&source,nullptr); glCompileShader(s);
     GLint okay=0; glGetShaderiv(s,GL_COMPILE_STATUS,&okay);
@@ -215,7 +255,8 @@ WindowFormat windowFormat() {
                         red,green,blue,alpha,f.srgb?" sRGB":"",f.samples);
     return f;
 }
-GLuint sourceTexture(const WindowFormat& f,int width,int height) {
+ColorFormat colorFormat(const WindowFormat& f){ColorFormat c;c.internal=f.internal;c.format=f.format;c.type=f.type;c.srgb=f.srgb;return c;}
+GLuint sourceTexture(const ColorFormat& f,int width,int height) {
     GLuint texture=0;
     glGenTextures(1,&texture);
     glBindTexture(GL_TEXTURE_2D,texture);
@@ -257,8 +298,9 @@ bool initializeUpscaleState(UpscaleState& s,int inputWidth,int inputHeight,int m
     s.inputWidth=inputWidth;s.inputHeight=inputHeight;
     const WindowFormat f=windowFormat();
     s.blit=f.samples>0;
+    s.color=colorFormat(f);
     __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES upscale copies the window with a %s",s.blit?"blit":"texture copy");
-    s.source=sourceTexture(f,inputWidth,inputHeight);
+    s.source=sourceTexture(s.color,inputWidth,inputHeight);
     glGenFramebuffers(1,&s.fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.fbo);
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0);
@@ -293,7 +335,8 @@ bool initializeUpscaleRedirect(UpscaleState& s,int inputWidth,int inputHeight,in
             samples=std::min(f.samples,std::max<GLint>(most,1));
         }
     }
-    s.source=sourceTexture(f,inputWidth,inputHeight);
+    s.color=colorFormat(f);
+    s.source=sourceTexture(s.color,inputWidth,inputHeight);
     glGenFramebuffers(1,&s.fbo);
     glBindFramebuffer(GL_FRAMEBUFFER,s.fbo);
     if(samples>0)textureMultisample(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0,samples);
@@ -327,6 +370,63 @@ bool initializeUpscaleRedirect(UpscaleState& s,int inputWidth,int inputHeight,in
                         f.samples>0&&samples==0?" (window multisampling unavailable)":"");
     return s.source&&glGetError()==GL_NO_ERROR;
 }
+bool initializeFxaaProgram(FxaaPass& f) {
+    const std::string fragment=std::string(fxaaFragmentHeader)+fxaaFragmentBody;
+    f.program=program(fragment.c_str());
+    if(!f.program)return false;
+    f.params=glGetUniformLocation(f.program,"fxaaParams");
+    f.size=glGetUniformLocation(f.program,"fxaaSize");
+    f.decode=glGetUniformLocation(f.program,"fxaaDecode");
+    return f.params>=0&&f.size>=0;
+}
+// Draws FXAA of |source| (width x height) over the bound draw framebuffer.
+// Saved owns the state this changes.
+bool drawFxaa(FxaaPass& f,GLuint vao,GLuint source,int width,int height,bool srgb,int viewportWidth,int viewportHeight) {
+    if(!f.program&&!initializeFxaaProgram(f))return false;
+    float parameters[4];
+    fxaaParameters(settings(),parameters);
+    glViewport(0,0,viewportWidth,viewportHeight);
+    glBindVertexArray(vao);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,source);glBindSampler(1,0);
+    glUseProgram(f.program);
+    glUniform4f(f.params,parameters[0],parameters[1],parameters[2],parameters[3]);
+    glUniform2f(f.size,float(width),float(height));
+    if(f.decode>=0)glUniform1f(f.decode,srgb?1.f:0.f);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    return true;
+}
+// FXAA of the upscaler's input into a texture of the same size and format,
+// or 0 when it cannot be done (the input is then upscaled as it is).
+GLuint fxaaUpscaleInput(UpscaleState& s) {
+    FxaaPass& f=s.fxaa;
+    if(f.failed)return 0;
+    if(!f.texture||f.width!=s.inputWidth||f.height!=s.inputHeight){
+        if(f.texture){glDeleteTextures(1,&f.texture);f.texture=0;}
+        if(!f.fbo)glGenFramebuffers(1,&f.fbo);
+        f.texture=sourceTexture(s.color,s.inputWidth,s.inputHeight);
+        f.width=s.inputWidth;f.height=s.inputHeight;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,f.fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,f.texture,0);
+        if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
+            f.failed=true;
+            __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA target unavailable; upscaling without FXAA");
+            return 0;
+        }
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,f.fbo);
+    const GLenum attachment=GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1,&attachment);
+    if(!drawFxaa(f,s.vao,s.source,s.inputWidth,s.inputHeight,s.color.srgb,s.inputWidth,s.inputHeight)||glGetError()!=GL_NO_ERROR){
+        f.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA pass failed; upscaling without FXAA");
+        return 0;
+    }
+    if(!f.announced){
+        f.announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFxaa","GLES FXAA active on the upscaler input %dx%d",s.inputWidth,s.inputHeight);
+    }
+    return f.texture;
+}
 bool initialize(State& s) {
     uint64_t pixels=uint64_t(s.historyWidth)*s.historyHeight;
     uint64_t memory=pixels*8+uint64_t((s.historyWidth+15)/16)*((s.historyHeight+15)/16)*4+4;
@@ -351,6 +451,16 @@ void use(State& s,int stage,int w,int h,float strength) {
 Settings settings(){std::lock_guard<std::mutex> lock(configMutex);return config;}
 bool enabled(){return active.load()&&settings().strength>0;}
 bool colorCorrectionEnabled(){const auto options=settings();return options.colorRed!=1.f||options.colorGreen!=1.f||options.colorBlue!=1.f||options.colorSaturation!=1.f;}
+bool fxaaEnabled(){return settings().fxaa;}
+void fxaaParameters(const Settings& options,float out[4]){
+    const float precision=std::clamp(options.fxaaPrecision,0.f,1.f);
+    out[0]=std::clamp(options.fxaaStrength,0.f,1.f);
+    // FXAA 3.11's range: 0.333 (fastest) to 0.063 (overkill); 0.166 is its default.
+    out[1]=0.25f+(0.063f-0.25f)*precision;
+    out[2]=0.0833f+(0.0312f-0.0833f)*precision;
+    // Edge-end search steps: 4 to 12.
+    out[3]=std::round(4.f+8.f*precision);
+}
 unsigned configGeneration(){return generation.load();}
 void configure(bool value){active=value;++generation;}
 void configureSettings(const Settings& value){{std::lock_guard<std::mutex> lock(configMutex);config=value;}++generation;}
@@ -407,6 +517,84 @@ void drawColorCorrectionGles(EGLDisplay display,EGLSurface surface) {
         __android_log_print(ANDROID_LOG_INFO,"VirtualColor","GLES color correction active %dx%d",width,height);
     }
 }
+void drawFxaaGles(EGLDisplay display,EGLSurface surface,bool rotated) {
+    if(!fxaaEnabled())return;
+    EGLContext context=eglGetCurrentContext();EGLint width=0,height=0;
+    if(context==EGL_NO_CONTEXT||eglGetCurrentSurface(EGL_DRAW)!=surface||eglGetCurrentSurface(EGL_READ)!=surface||
+       !currentContextSupportsGles3(display)||
+       !eglQuerySurface(display,surface,EGL_WIDTH,&width)||!eglQuerySurface(display,surface,EGL_HEIGHT,&height)||
+       width<=0||height<=0||uint64_t(width)*height>16777216)return;
+    // A query or transform feedback still active at swap is game state that a
+    // draw would corrupt: skip this frame.
+    GLint query=0;glGetQueryiv(GL_ANY_SAMPLES_PASSED,GL_CURRENT_QUERY,&query);if(query)return;
+    glGetQueryiv(GL_ANY_SAMPLES_PASSED_CONSERVATIVE,GL_CURRENT_QUERY,&query);if(query)return;
+    GLboolean feedback=GL_FALSE;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);if(feedback)return;
+    for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+    std::lock_guard<std::mutex> lock(registry);
+    auto pending=retiredFxaaStates.equal_range(context);
+    for(auto it=pending.first;it!=pending.second;++it)it->second->release();
+    retiredFxaaStates.erase(pending.first,pending.second);
+    Saved saved;
+    auto& pointer=fxaaStates[{context,surface}];
+    if(pointer&&(pointer->width!=width||pointer->height!=height)){pointer->release();pointer.reset();}
+    if(!pointer){
+        pointer=std::make_unique<FxaaState>();
+        FxaaState& s=*pointer;
+        s.width=width;s.height=height;
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        const WindowFormat f=windowFormat();
+        s.color=colorFormat(f);s.blit=f.samples>0;
+        s.source=sourceTexture(s.color,width,height);
+        glGenVertexArrays(1,&s.vao);
+        if(s.blit){
+            glGenFramebuffers(1,&s.copyFbo);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.copyFbo);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0);
+            s.failed=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE;
+        }
+        s.failed=s.failed||!s.source||!s.vao||!initializeFxaaProgram(s.pass)||glGetError()!=GL_NO_ERROR;
+        // A multisampled window copies only with a blit (a resolve), which
+        // reads a pre-rotated window in its stored orientation.
+        if(s.blit&&rotated)s.failed=true;
+        if(s.failed)__android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA unavailable for this window %dx%d%s",
+                                        width,height,s.blit&&rotated?" (multisampled, may be stored pre-rotated)":"");
+    }
+    FxaaState& state=*pointer;
+    if(state.failed)return;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+    GLint readBuffer=GL_BACK;glGetIntegerv(GL_READ_BUFFER,&readBuffer);
+    if(readBuffer!=GL_BACK)glReadBuffer(GL_BACK);
+    if(state.blit){
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,state.copyFbo);
+        glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    }else{
+        glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);
+        glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,width,height);
+    }
+    if(readBuffer!=GL_BACK)glReadBuffer(GLenum(readBuffer));
+    if(const GLenum copied=glGetError();copied!=GL_NO_ERROR){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA back buffer copy failed %dx%d (0x%x)",width,height,copied);
+        return;
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+    GLint defaultDrawBuffer=GL_BACK;
+    glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
+    const GLenum back=GL_BACK;
+    glDrawBuffers(1,&back);
+    const bool drawn=drawFxaa(state.pass,state.vao,state.source,width,height,state.color.srgb,width,height);
+    const GLenum restore=GLenum(defaultDrawBuffer);
+    glDrawBuffers(1,&restore);
+    if(!drawn||glGetError()!=GL_NO_ERROR){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA pass failed; disabling for this window");
+        return;
+    }
+    if(!state.announced){
+        state.announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFxaa","GLES FXAA active %dx%d%s",width,height,state.blit?" (multisampled window)":"");
+    }
+}
 bool currentContextSupportsGles3(EGLDisplay display) {
     EGLContext context=eglGetCurrentContext();EGLint major=0;
     if(context==EGL_NO_CONTEXT||!eglQueryContext(display,context,EGL_CONTEXT_CLIENT_VERSION,&major))return false;
@@ -443,6 +631,8 @@ void releaseRetiredUpscale(EGLContext context) {
 std::atomic<bool> anyRedirect{false};
 // Covers the whole window with the upscaled state.source.
 bool presentUpscaled(UpscaleState& state,int width,int height) {
+    GLuint input=state.source;
+    if(fxaaEnabled())if(GLuint filtered=fxaaUpscaleInput(state))input=filtered;
     glBindFramebuffer(GL_FRAMEBUFFER,0);
     GLint defaultDrawBuffer=GL_BACK;
     glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
@@ -450,7 +640,7 @@ bool presentUpscaled(UpscaleState& state,int width,int height) {
     glDrawBuffers(1,&back);
     glViewport(0,0,width,height);
     glBindVertexArray(state.vao);
-    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);glBindSampler(1,0);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,input);glBindSampler(1,0);
     glUseProgram(state.program);
     glUniform4f(state.viewport,1.f/float(state.inputWidth),1.f/float(state.inputHeight),
                 float(state.inputWidth),float(state.inputHeight));
@@ -665,6 +855,12 @@ void releaseSurface(EGLDisplay,EGLSurface surface){
         else retiredColorStates.emplace(it->first.first,std::move(it->second));
         it=colorStates.erase(it);
     }
+    for(auto it=fxaaStates.begin();it!=fxaaStates.end();){
+        if(it->first.second!=surface){++it;continue;}
+        if(it->first.first==eglGetCurrentContext())it->second->release();
+        else retiredFxaaStates.emplace(it->first.first,std::move(it->second));
+        it=fxaaStates.erase(it);
+    }
     for(auto it=states.begin();it!=states.end();){
         if(it->first.second!=surface){++it;continue;}
         if(it->first.first==eglGetCurrentContext())it->second->release();
@@ -677,6 +873,8 @@ void releaseContext(EGLContext context){
     for(auto it=colorStates.begin();it!=colorStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=colorStates.erase(it);}else ++it;
     for(auto it=upscaleStates.begin();it!=upscaleStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=upscaleStates.erase(it);}else ++it;
     auto pendingUpscale=retiredUpscaleStates.equal_range(context);for(auto it=pendingUpscale.first;it!=pendingUpscale.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredUpscaleStates.erase(pendingUpscale.first,pendingUpscale.second);
+    for(auto it=fxaaStates.begin();it!=fxaaStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=fxaaStates.erase(it);}else ++it;
+    auto pendingFxaa=retiredFxaaStates.equal_range(context);for(auto it=pendingFxaa.first;it!=pendingFxaa.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredFxaaStates.erase(pendingFxaa.first,pendingFxaa.second);
     auto pendingColor=retiredColorStates.equal_range(context);for(auto it=pendingColor.first;it!=pendingColor.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredColorStates.erase(pendingColor.first,pendingColor.second);
     for(auto it=states.begin();it!=states.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=states.erase(it);}else ++it;
     auto pending=retired.equal_range(context);for(auto it=pending.first;it!=pending.second;++it)if(eglGetCurrentContext()==context)it->second->release();retired.erase(pending.first,pending.second);

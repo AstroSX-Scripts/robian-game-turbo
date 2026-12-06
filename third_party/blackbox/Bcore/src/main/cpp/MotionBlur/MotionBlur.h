@@ -11,10 +11,22 @@ struct Settings {
     float colorRed=1.f,colorGreen=1.f,colorBlue=1.f,colorSaturation=1.f;
     int scale=1,timeoutMs=150,memoryMb=128;
     bool debug=false,log=false;
+    // FXAA (VIRTUAL_FXAA*): strength is the sub-pixel amount, precision sets
+    // the edge thresholds and the edge-end search; both 0..1.
+    bool fxaa=false;
+    float fxaaStrength=0.75f,fxaaPrecision=0.5f;
 };
 Settings settings();
 bool enabled();
 bool colorCorrectionEnabled();
+bool fxaaEnabled();
+// FXAA shader parameters for |options|: sub-pixel amount, edge threshold,
+// edge threshold minimum, edge-end search steps.
+void fxaaParameters(const Settings& options, float out[4]);
+// FXAA over the whole window back buffer (when the window is not upscaled:
+// the upscaler runs FXAA on its smaller input itself).
+// |rotated|: the window may be stored pre-rotated.
+void drawFxaaGles(EGLDisplay display, EGLSurface surface, bool rotated);
 unsigned configGeneration();
 void configure(bool value);
 void configureSettings(const Settings& value);

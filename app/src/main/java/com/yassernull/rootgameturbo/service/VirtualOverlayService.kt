@@ -390,6 +390,10 @@ class VirtualOverlayService : Service() {
                             onUnlockValueChange = { updateConfig("VIRTUAL_UNLOCK_FPS", it) },
                             onValueChange = { updateConfig("GAME_FPS", it) },
                         )
+                        com.yassernull.rootgameturbo.ui.components.fxaaSettings(
+                            values = settingValues,
+                            onSettingChange = { key, value -> updateConfig(key, value) },
+                        )
                         androidx.compose.material3.Text("Screen", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         com.yassernull.rootgameturbo.ui.components.screenFpsSlider(
                             storedValue = settingValues["SCREEN_FPS"].orEmpty(),

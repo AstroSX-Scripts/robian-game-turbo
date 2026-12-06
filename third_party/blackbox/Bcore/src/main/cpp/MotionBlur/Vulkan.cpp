@@ -1,6 +1,7 @@
 #include "MotionBlur.h"
 #include "shaders.h"
 #include "upscale_spirv.h"
+#include "fxaa_spirv.h"
 #include "../Dobby/dobby.h"
 #include "../Utils/VirtualScreen.h"
 #include "../Utils/VirtualTexture.h"
@@ -112,6 +113,9 @@ std::map<VkQueue,Queue> queues;
 std::map<VkSwapchainKHR,std::shared_ptr<Chain>> chains;
 struct UpscaleChain;
 std::map<VkSwapchainKHR,std::shared_ptr<UpscaleChain>> upscaleChains;
+struct FxaaChain;
+std::map<VkSwapchainKHR,std::shared_ptr<FxaaChain>> fxaaChains;
+VkDevice fxaaDevice(const FxaaChain& chain);
 VkDevice upscaleDevice(const UpscaleChain& chain);
 std::shared_ptr<Device> findDevice(VkDevice device){std::lock_guard<std::mutex> lock(registry);auto i=devices.find(device);return i==devices.end()?nullptr:i->second;}
 std::shared_ptr<Chain> findChain(VkSwapchainKHR chain) {
@@ -146,19 +150,22 @@ void gotQueue2(VkDevice device,const VkDeviceQueueInfo2* info,VkQueue* queue){
     std::lock_guard<std::mutex> lock(registry);queues[*queue]={d,info->queueFamilyIndex};
 }
 void destroyedChain(VkDevice device,VkSwapchainKHR handle,const VkAllocationCallbacks* allocator){
-    std::shared_ptr<Chain> retired;std::shared_ptr<UpscaleChain> retiredUpscale;
+    std::shared_ptr<Chain> retired;std::shared_ptr<UpscaleChain> retiredUpscale;std::shared_ptr<FxaaChain> retiredFxaa;
     {std::lock_guard<std::mutex> lock(registry);auto i=chains.find(handle);if(i!=chains.end()){retired=std::move(i->second);chains.erase(i);}
-        auto u=upscaleChains.find(handle);if(u!=upscaleChains.end()){retiredUpscale=std::move(u->second);upscaleChains.erase(u);}}
-    retired.reset();retiredUpscale.reset();originalDestroySwapchain(device,handle,allocator);
+        auto u=upscaleChains.find(handle);if(u!=upscaleChains.end()){retiredUpscale=std::move(u->second);upscaleChains.erase(u);}
+        auto f=fxaaChains.find(handle);if(f!=fxaaChains.end()){retiredFxaa=std::move(f->second);fxaaChains.erase(f);}}
+    retired.reset();retiredUpscale.reset();retiredFxaa.reset();originalDestroySwapchain(device,handle,allocator);
 }
 void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
     std::vector<std::shared_ptr<Chain>> retired;std::vector<std::shared_ptr<UpscaleChain>> retiredUpscale;
+    std::vector<std::shared_ptr<FxaaChain>> retiredFxaa;
     {std::lock_guard<std::mutex> lock(registry);
+        for(auto i=fxaaChains.begin();i!=fxaaChains.end();)if(fxaaDevice(*i->second)==device){retiredFxaa.push_back(std::move(i->second));i=fxaaChains.erase(i);}else ++i;
         for(auto i=chains.begin();i!=chains.end();)if(i->second->device->handle==device){retired.push_back(std::move(i->second));i=chains.erase(i);}else ++i;
         for(auto i=upscaleChains.begin();i!=upscaleChains.end();)if(upscaleDevice(*i->second)==device){retiredUpscale.push_back(std::move(i->second));i=upscaleChains.erase(i);}else ++i;
         for(auto i=queues.begin();i!=queues.end();)if(i->second.device->handle==device)i=queues.erase(i);else ++i;
         devices.erase(device);}
-    retired.clear();retiredUpscale.clear();virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
+    retired.clear();retiredUpscale.clear();retiredFxaa.clear();virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
 }
 bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageFlags usage,
               VkFormat format=VK_FORMAT_R8G8B8A8_UNORM){
@@ -314,6 +321,11 @@ struct UpscaleChain {
     // source: the corner, in the swapchain format (blits) viewed as RGBA8 (shader).
     // result: the SGSR output, copied bit for bit into the swapchain image.
     Image source,result;
+    // FXAA of the corner before it is upscaled: source -> fxaa, copied back
+    // into source. Made the first time FXAA is on.
+    Image fxaa;
+    VkPipeline fxaaPipeline=VK_NULL_HANDLE;VkDescriptorSet fxaaSet=VK_NULL_HANDLE;
+    bool fxaaReady=false,fxaaFailed=false,fxaaInitialized=false,fxaaAnnounced=false;
     VkSampler sampler=VK_NULL_HANDLE;
     VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;
     VkPipelineLayout layout=VK_NULL_HANDLE;
@@ -334,11 +346,13 @@ struct UpscaleChain {
         slots.clear();
         if(commands)a.DestroyCommandPool(d,commands,nullptr);
         for(auto& p:pipelines)if(p){a.DestroyPipeline(d,p,nullptr);p=VK_NULL_HANDLE;}
+        if(fxaaPipeline){a.DestroyPipeline(d,fxaaPipeline,nullptr);fxaaPipeline=VK_NULL_HANDLE;}
+        fxaaSet=VK_NULL_HANDLE;fxaaReady=false;
         if(pool)a.DestroyDescriptorPool(d,pool,nullptr);
         if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
         if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
         if(sampler)a.DestroySampler(d,sampler,nullptr);
-        for(auto* i:{&source,&result}){
+        for(auto* i:{&source,&result,&fxaa}){
             if(i->view)a.DestroyImageView(d,i->view,nullptr);
             if(i->handle)a.DestroyImage(d,i->handle,nullptr);
             if(i->memory)a.FreeMemory(d,i->memory,nullptr);
@@ -357,17 +371,17 @@ bool upscaleFormat(VkFormat format){
     return format==VK_FORMAT_R8G8B8A8_UNORM||format==VK_FORMAT_R8G8B8A8_SRGB||
            format==VK_FORMAT_B8G8R8A8_UNORM||format==VK_FORMAT_B8G8R8A8_SRGB;
 }
-bool allocateUpscaleImage(UpscaleChain& u,Image& image,VkExtent2D extent,VkFormat format,VkImageUsageFlags usage,
-                          VkImageCreateFlags flags,VkFormat viewFormat){
-    auto& a=u.device->api;auto d=u.device->handle;
+bool allocateDeviceImage(const Device& device,Image& image,VkExtent2D extent,VkFormat format,VkImageUsageFlags usage,
+                         VkImageCreateFlags flags,VkFormat viewFormat){
+    auto& a=device.api;auto d=device.handle;
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};info.flags=flags;info.imageType=VK_IMAGE_TYPE_2D;info.format=format;
     info.extent={extent.width,extent.height,1};info.mipLevels=info.arrayLayers=1;info.samples=VK_SAMPLE_COUNT_1_BIT;
     info.tiling=VK_IMAGE_TILING_OPTIMAL;info.usage=usage;info.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
     if(a.CreateImage(d,&info,nullptr,&image.handle)!=VK_SUCCESS){image.handle=VK_NULL_HANDLE;return false;}
     VkMemoryRequirements req{};a.GetImageMemoryRequirements(d,image.handle,&req);
     uint32_t memory=UINT32_MAX;
-    for(uint32_t i=0;i<u.device->memory.memoryTypeCount;++i)if((req.memoryTypeBits&(1u<<i))&&
-        (u.device->memory.memoryTypes[i].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)){memory=i;break;}
+    for(uint32_t i=0;i<device.memory.memoryTypeCount;++i)if((req.memoryTypeBits&(1u<<i))&&
+        (device.memory.memoryTypes[i].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)){memory=i;break;}
     if(memory==UINT32_MAX)return false;
     VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};allocation.allocationSize=req.size;allocation.memoryTypeIndex=memory;
     if(a.AllocateMemory(d,&allocation,nullptr,&image.memory)!=VK_SUCCESS){image.memory=VK_NULL_HANDLE;return false;}
@@ -377,15 +391,31 @@ bool allocateUpscaleImage(UpscaleChain& u,Image& image,VkExtent2D extent,VkForma
     if(a.CreateImageView(d,&view,nullptr,&image.view)!=VK_SUCCESS){image.view=VK_NULL_HANDLE;return false;}
     return true;
 }
-bool upscalePipeline(UpscaleChain& u,const uint32_t* code,size_t bytes,VkPipeline& out){
-    auto& a=u.device->api;auto d=u.device->handle;VkShaderModule module=VK_NULL_HANDLE;
+bool allocateUpscaleImage(UpscaleChain& u,Image& image,VkExtent2D extent,VkFormat format,VkImageUsageFlags usage,
+                          VkImageCreateFlags flags,VkFormat viewFormat){
+    return allocateDeviceImage(*u.device,image,extent,format,usage,flags,viewFormat);
+}
+bool computePipeline(const Device& device,VkPipelineLayout layout,const uint32_t* code,size_t bytes,VkPipeline& out){
+    auto& a=device.api;auto d=device.handle;VkShaderModule module=VK_NULL_HANDLE;
     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};info.codeSize=bytes;info.pCode=code;
     if(a.CreateShaderModule(d,&info,nullptr,&module)!=VK_SUCCESS)return false;
     VkComputePipelineCreateInfo p{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};p.stage={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-    p.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;p.stage.module=module;p.stage.pName="main";p.layout=u.layout;
+    p.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;p.stage.module=module;p.stage.pName="main";p.layout=layout;
     VkResult result=a.CreateComputePipelines(d,VK_NULL_HANDLE,1,&p,nullptr,&out);a.DestroyShaderModule(d,module,nullptr);
     if(result!=VK_SUCCESS){out=VK_NULL_HANDLE;return false;}
     return true;
+}
+bool upscalePipeline(UpscaleChain& u,const uint32_t* code,size_t bytes,VkPipeline& out){
+    return computePipeline(*u.device,u.layout,code,bytes,out);
+}
+// The FXAA dispatch over a width x height image whose descriptor set is bound:
+// binding 0 samples the input, binding 1 is the output.
+void dispatchFxaa(const Api& a,VkCommandBuffer cmd,VkPipelineLayout layout,uint32_t width,uint32_t height){
+    float constants[6];
+    fxaaParameters(settings(),constants);
+    constants[4]=float(width);constants[5]=float(height);
+    a.CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
+    a.CmdDispatch(cmd,(width+7)/8,(height+7)/8,1);
 }
 // Whether a swapchain like |info| can be enlarged and upscaled on |d|.
 bool upscaleSupported(const std::shared_ptr<Device>& d,const VkSwapchainCreateInfoKHR& info,VkExtent2D to){
@@ -430,8 +460,9 @@ bool prepareUpscale(UpscaleChain& u){
     if(a.CreatePipelineLayout(d,&layout,nullptr,&u.layout)!=VK_SUCCESS||
        !upscalePipeline(u,sgsrUpscaleShader,sizeof(sgsrUpscaleShader),u.pipelines[0])||
        !upscalePipeline(u,sgsrQualityUpscaleShader,sizeof(sgsrQualityUpscaleShader),u.pipelines[1]))return false;
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,1}};
-    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pool.maxSets=1;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
+    // A second set for FXAA.
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,2},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,2}};
+    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pool.maxSets=2;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
     if(a.CreateDescriptorPool(d,&pool,nullptr,&u.pool)!=VK_SUCCESS)return false;
     VkDescriptorSetAllocateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};set.descriptorPool=u.pool;set.descriptorSetCount=1;set.pSetLayouts=&u.descriptors;
     if(a.AllocateDescriptorSets(d,&set,&u.set)!=VK_SUCCESS)return false;
@@ -461,7 +492,22 @@ bool attachUpscale(UpscaleChain& u){
     }
     return true;
 }
-bool recordUpscale(UpscaleChain& u,Slot& slot,VkImage image,int mode){
+// FXAA resources of an upscaler, made the first time FXAA is on.
+bool prepareUpscaleFxaa(UpscaleChain& u){
+    auto& a=u.device->api;auto d=u.device->handle;
+    if(!allocateUpscaleImage(u,u.fxaa,u.input,VK_FORMAT_R8G8B8A8_UNORM,
+           VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,0,VK_FORMAT_R8G8B8A8_UNORM)||
+       !upscalePipeline(u,fxaaShader,sizeof(fxaaShader),u.fxaaPipeline))return false;
+    VkDescriptorSetAllocateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};set.descriptorPool=u.pool;set.descriptorSetCount=1;set.pSetLayouts=&u.descriptors;
+    if(a.AllocateDescriptorSets(d,&set,&u.fxaaSet)!=VK_SUCCESS){u.fxaaSet=VK_NULL_HANDLE;return false;}
+    VkDescriptorImageInfo images[]={{u.sampler,u.source.view,VK_IMAGE_LAYOUT_GENERAL},{VK_NULL_HANDLE,u.fxaa.view,VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet writes[2]{};
+    for(unsigned i=0;i<2;++i){writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};writes[i].dstSet=u.fxaaSet;writes[i].dstBinding=i;writes[i].descriptorCount=1;
+        writes[i].descriptorType=i?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;writes[i].pImageInfo=&images[i];}
+    a.UpdateDescriptorSets(d,2,writes,0,nullptr);
+    return true;
+}
+bool recordUpscale(UpscaleChain& u,Slot& slot,VkImage image,int mode,bool fxaa){
     auto& a=u.device->api;auto cmd=slot.command;
     if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -474,6 +520,19 @@ bool recordUpscale(UpscaleChain& u,Slot& slot,VkImage image,int mode){
     corner.extent={u.input.width,u.input.height,1};
     a.CmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,1,&corner);
     barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+    if(fxaa){
+        // FXAA on the small image, written back over it bit for bit (the
+        // RGBA8 view keeps the swapchain's channel order and encoding).
+        if(!u.fxaaInitialized)barrier(a,cmd,u.fxaa.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);
+        barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+        barrier(a,cmd,u.fxaa.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+        a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,u.fxaaPipeline);
+        a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,u.layout,0,1,&u.fxaaSet,0,nullptr);
+        dispatchFxaa(a,cmd,u.layout,u.input.width,u.input.height);
+        barrier(a,cmd,u.fxaa.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
+        barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+        a.CmdCopyImage(cmd,u.fxaa.handle,VK_IMAGE_LAYOUT_GENERAL,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,1,&corner);
+    }
     if(mode==UpscaleSgsr||mode==UpscaleSgsrQuality){
         barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
         barrier(a,cmd,u.result.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
@@ -512,7 +571,15 @@ VkResult upscaleFrame(UpscaleChain& u,VkQueue queue,const VkPresentInfoKHR& info
     const VkResult waited=a.WaitForFences(device,1,&slot.fence,VK_TRUE,1000000000ULL);
     if(waited==VK_ERROR_DEVICE_LOST)return waited;
     if(waited!=VK_SUCCESS)return VK_SUCCESS;
-    if(!recordUpscale(u,slot,u.images[index],mode)||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
+    bool fxaa=fxaaEnabled()&&!u.fxaaFailed;
+    if(fxaa&&!u.fxaaReady){
+        u.fxaaReady=prepareUpscaleFxaa(u);
+        if(!u.fxaaReady){
+            u.fxaaFailed=true;fxaa=false;
+            __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","Vulkan FXAA setup failed; upscaling without FXAA");
+        }
+    }
+    if(!recordUpscale(u,slot,u.images[index],mode,fxaa)||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
         u.failed=true;
         __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","Vulkan upscale pass could not be recorded");
         return VK_SUCCESS;
@@ -526,10 +593,204 @@ VkResult upscaleFrame(UpscaleChain& u,VkQueue queue,const VkPresentInfoKHR& info
     const VkResult status=a.QueueSubmit(queue,1,&submit,slot.fence);
     if(status!=VK_SUCCESS){u.failed=true;return status;}
     u.initialized=true;ready=slot.ready;
+    if(fxaa){
+        u.fxaaInitialized=true;
+        if(!u.fxaaAnnounced){
+            u.fxaaAnnounced=true;
+            __android_log_print(ANDROID_LOG_INFO,"VirtualFxaa","Vulkan FXAA active on the upscaler input %ux%u",u.input.width,u.input.height);
+        }
+    }
     if(u.announced!=mode){
         u.announced=mode;
         __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","Vulkan upscaler mode=%d %ux%u -> %ux%u",mode,
                             u.input.width,u.input.height,u.output.width,u.output.height);
+    }
+    return VK_SUCCESS;
+}
+// FXAA of a swapchain that is not upscaled: the presented image is copied
+// out, filtered and copied back over it. Made the first time FXAA is on, for
+// swapchains the blur pass could use (transfer usage, 8-bit RGBA/BGRA).
+struct FxaaChain {
+    std::shared_ptr<Device> device;
+    VkSwapchainKHR handle=VK_NULL_HANDLE;
+    VkExtent2D extent{};VkFormat format=VK_FORMAT_UNDEFINED;
+    uint32_t family=UINT32_MAX;
+    std::vector<VkImage> images;std::vector<Slot> slots;
+    // source: the image, in the swapchain format viewed as RGBA8 (shader).
+    // output: the FXAA result, copied bit for bit into the swapchain image.
+    Image source,output;
+    VkSampler sampler=VK_NULL_HANDLE;
+    VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;
+    VkPipelineLayout layout=VK_NULL_HANDLE;
+    VkPipeline pipeline=VK_NULL_HANDLE;
+    VkDescriptorPool pool=VK_NULL_HANDLE;VkDescriptorSet set=VK_NULL_HANDLE;
+    VkCommandPool commands=VK_NULL_HANDLE;
+    bool prepared=false,initialized=false,failed=false,announced=false;
+    std::mutex mutex;
+    ~FxaaChain(){release();}
+    void release(){
+        if(!device)return;
+        auto& a=device->api;auto d=device->handle;
+        if(commands||!slots.empty())a.DeviceWaitIdle(d);
+        for(auto& s:slots){
+            if(s.fence)a.DestroyFence(d,s.fence,nullptr);
+            if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
+        }
+        slots.clear();
+        if(commands)a.DestroyCommandPool(d,commands,nullptr);
+        if(pipeline)a.DestroyPipeline(d,pipeline,nullptr);
+        if(pool)a.DestroyDescriptorPool(d,pool,nullptr);
+        if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
+        if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
+        if(sampler)a.DestroySampler(d,sampler,nullptr);
+        for(auto* i:{&source,&output}){
+            if(i->view)a.DestroyImageView(d,i->view,nullptr);
+            if(i->handle)a.DestroyImage(d,i->handle,nullptr);
+            if(i->memory)a.FreeMemory(d,i->memory,nullptr);
+            *i=Image{};
+        }
+        commands=VK_NULL_HANDLE;pipeline=VK_NULL_HANDLE;pool=VK_NULL_HANDLE;layout=VK_NULL_HANDLE;
+        descriptors=VK_NULL_HANDLE;sampler=VK_NULL_HANDLE;set=VK_NULL_HANDLE;
+    }
+};
+VkDevice fxaaDevice(const FxaaChain& chain){return chain.device?chain.device->handle:VK_NULL_HANDLE;}
+bool prepareFxaa(FxaaChain& f){
+    auto& a=f.device->api;auto d=f.device->handle;
+    if(f.device->protectedQueues||f.family>=f.device->families.size()||
+       !(f.device->families[f.family].queueFlags&VK_QUEUE_COMPUTE_BIT))return false;
+    uint32_t count=0;
+    if(a.GetSwapchainImagesKHR(d,f.handle,&count,nullptr)!=VK_SUCCESS||!count)return false;
+    f.images.resize(count);if(a.GetSwapchainImagesKHR(d,f.handle,&count,f.images.data())!=VK_SUCCESS)return false;
+    if(!allocateDeviceImage(*f.device,f.source,f.extent,f.format,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,VK_FORMAT_R8G8B8A8_UNORM)||
+       !allocateDeviceImage(*f.device,f.output,f.extent,VK_FORMAT_R8G8B8A8_UNORM,
+           VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,0,VK_FORMAT_R8G8B8A8_UNORM))return false;
+    VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sample.minFilter=sample.magFilter=VK_FILTER_LINEAR;
+    sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    if(a.CreateSampler(d,&sample,nullptr,&f.sampler)!=VK_SUCCESS)return false;
+    VkDescriptorSetLayoutBinding bindings[2]{};
+    for(unsigned i=0;i<2;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;}
+    bindings[0].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;bindings[1].descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};setLayout.bindingCount=2;setLayout.pBindings=bindings;
+    if(a.CreateDescriptorSetLayout(d,&setLayout,nullptr,&f.descriptors)!=VK_SUCCESS)return false;
+    VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT,0,24};
+    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};layout.setLayoutCount=1;layout.pSetLayouts=&f.descriptors;
+    layout.pushConstantRangeCount=1;layout.pPushConstantRanges=&constants;
+    if(a.CreatePipelineLayout(d,&layout,nullptr,&f.layout)!=VK_SUCCESS||
+       !computePipeline(*f.device,f.layout,fxaaShader,sizeof(fxaaShader),f.pipeline))return false;
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,1}};
+    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pool.maxSets=1;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
+    if(a.CreateDescriptorPool(d,&pool,nullptr,&f.pool)!=VK_SUCCESS)return false;
+    VkDescriptorSetAllocateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};set.descriptorPool=f.pool;set.descriptorSetCount=1;set.pSetLayouts=&f.descriptors;
+    if(a.AllocateDescriptorSets(d,&set,&f.set)!=VK_SUCCESS)return false;
+    VkDescriptorImageInfo images[]={{f.sampler,f.source.view,VK_IMAGE_LAYOUT_GENERAL},{VK_NULL_HANDLE,f.output.view,VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet writes[2]{};
+    for(unsigned i=0;i<2;++i){writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};writes[i].dstSet=f.set;writes[i].dstBinding=i;
+        writes[i].descriptorCount=1;writes[i].descriptorType=bindings[i].descriptorType;writes[i].pImageInfo=&images[i];}
+    a.UpdateDescriptorSets(d,2,writes,0,nullptr);
+    VkCommandPoolCreateInfo commandPool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};commandPool.queueFamilyIndex=f.family;
+    commandPool.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    if(a.CreateCommandPool(d,&commandPool,nullptr,&f.commands)!=VK_SUCCESS)return false;
+    f.slots.resize(count);
+    for(auto& slot:f.slots){
+        VkCommandBufferAllocateInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};command.commandPool=f.commands;
+        command.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;command.commandBufferCount=1;
+        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fence.flags=VK_FENCE_CREATE_SIGNALED_BIT;
+        VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        if(a.AllocateCommandBuffers(d,&command,&slot.command)!=VK_SUCCESS||a.CreateFence(d,&fence,nullptr,&slot.fence)!=VK_SUCCESS||
+           a.CreateSemaphore(d,&semaphore,nullptr,&slot.ready)!=VK_SUCCESS)return false;
+    }
+    return true;
+}
+bool recordFxaa(FxaaChain& f,Slot& slot,VkImage image){
+    auto& a=f.device->api;auto cmd=slot.command;
+    if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if(a.BeginCommandBuffer(cmd,&begin)!=VK_SUCCESS)return false;
+    const auto readWrite=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
+    if(!f.initialized)for(auto i:{f.source.handle,f.output.handle})barrier(a,cmd,i,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
+    barrier(a,cmd,f.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkImageCopy whole{};whole.srcSubresource=whole.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+    whole.extent={f.extent.width,f.extent.height,1};
+    a.CmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,f.source.handle,VK_IMAGE_LAYOUT_GENERAL,1,&whole);
+    barrier(a,cmd,f.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+    barrier(a,cmd,f.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+    a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,f.pipeline);
+    a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,f.layout,0,1,&f.set,0,nullptr);
+    dispatchFxaa(a,cmd,f.layout,f.extent.width,f.extent.height);
+    barrier(a,cmd,f.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+    a.CmdCopyImage(cmd,f.output.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&whole);
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
+    return a.EndCommandBuffer(cmd)==VK_SUCCESS;
+}
+// The FXAA chain of |handle| presented on |queue|, made on first use; null
+// when the swapchain cannot take the pass.
+std::shared_ptr<FxaaChain> findFxaa(VkQueue queue,VkSwapchainKHR handle){
+    std::lock_guard<std::mutex> lock(registry);
+    auto found=fxaaChains.find(handle);
+    if(found!=fxaaChains.end())return found->second;
+    auto chain=chains.find(handle);
+    auto presenting=queues.find(queue);
+    if(chain==chains.end()||presenting==queues.end()||presenting->second.device!=chain->second->device)return nullptr;
+    const Chain& c=*chain->second;
+    auto f=std::make_shared<FxaaChain>();
+    f->device=c.device;f->handle=handle;f->extent=c.extent;f->format=c.format;f->family=presenting->second.family;
+    // An exclusive image used by more than one queue family would need
+    // ownership transfers; a concurrent one must include this family.
+    if((c.sharing.empty()&&c.device->createdFamilies!=1)||
+       (!c.sharing.empty()&&std::find(c.sharing.begin(),c.sharing.end(),f->family)==c.sharing.end()))f->failed=true;
+    fxaaChains[handle]=f;
+    return f;
+}
+// Submits FXAA of the presented image. |ready| is signaled when it is done;
+// it stays null when the frame is presented as it is.
+VkResult fxaaFrame(VkQueue queue,const VkPresentInfoKHR& info,VkSemaphore& ready){
+    ready=VK_NULL_HANDLE;
+    auto f=findFxaa(queue,info.pSwapchains[0]);
+    if(!f)return VK_SUCCESS;
+    std::lock_guard<std::mutex> lock(f->mutex);
+    if(f->failed)return VK_SUCCESS;
+    {
+        std::lock_guard<std::mutex> registryLock(registry);
+        auto presenting=queues.find(queue);
+        if(presenting==queues.end()||presenting->second.family!=f->family)return VK_SUCCESS;
+    }
+    if(!f->prepared){
+        f->prepared=prepareFxaa(*f);
+        if(!f->prepared){
+            f->failed=true;
+            f->release();
+            __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","Vulkan FXAA unavailable for swapchain %ux%u",f->extent.width,f->extent.height);
+            return VK_SUCCESS;
+        }
+    }
+    const uint32_t index=info.pImageIndices[0];
+    if(index>=f->slots.size())return VK_SUCCESS;
+    auto& a=f->device->api;const VkDevice device=f->device->handle;
+    auto& slot=f->slots[index];
+    // The image was presented before, so its last pass has long finished.
+    const VkResult waited=a.WaitForFences(device,1,&slot.fence,VK_TRUE,1000000000ULL);
+    if(waited==VK_ERROR_DEVICE_LOST)return waited;
+    if(waited!=VK_SUCCESS)return VK_SUCCESS;
+    if(!recordFxaa(*f,slot,f->images[index])||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
+        f->failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","Vulkan FXAA pass could not be recorded");
+        return VK_SUCCESS;
+    }
+    // The app's wait semaphores are consumed exactly once, by this submission.
+    std::vector<VkPipelineStageFlags> stages(info.waitSemaphoreCount,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.waitSemaphoreCount=info.waitSemaphoreCount;submit.pWaitSemaphores=info.pWaitSemaphores;submit.pWaitDstStageMask=stages.data();
+    submit.commandBufferCount=1;submit.pCommandBuffers=&slot.command;
+    submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&slot.ready;
+    const VkResult status=a.QueueSubmit(queue,1,&submit,slot.fence);
+    if(status!=VK_SUCCESS){f->failed=true;return status;}
+    f->initialized=true;ready=slot.ready;
+    if(!f->announced){
+        f->announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFxaa","Vulkan FXAA active %ux%u",f->extent.width,f->extent.height);
     }
     return VK_SUCCESS;
 }
@@ -737,6 +998,22 @@ VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKH
                 upscaledInfo.pWaitSemaphores=&ready;
                 // Damage regions are in the game's smaller extent, but the
                 // whole image changed. Drop them when they lead the chain.
+                auto head=static_cast<const VkBaseInStructure*>(upscaledInfo.pNext);
+                if(head&&head->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)upscaledInfo.pNext=head->pNext;
+                info=&upscaledInfo;
+            }
+        }else if(fxaaEnabled()){
+            VkSemaphore ready=VK_NULL_HANDLE;
+            const VkResult status=fxaaFrame(queue,*info,ready);
+            if(status!=VK_SUCCESS){
+                if(info->pResults)info->pResults[0]=status;
+                return status;
+            }
+            if(ready){
+                upscaledInfo=*info;
+                upscaledInfo.waitSemaphoreCount=1;
+                upscaledInfo.pWaitSemaphores=&ready;
+                // FXAA reaches past the damaged regions: drop them when they lead the chain.
                 auto head=static_cast<const VkBaseInStructure*>(upscaledInfo.pNext);
                 if(head&&head->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)upscaledInfo.pNext=head->pNext;
                 info=&upscaledInfo;

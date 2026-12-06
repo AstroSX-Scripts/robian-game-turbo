@@ -119,6 +119,7 @@ void refreshLiveConfig() {
     // "max" = no cap.
     float frameGenCap = 120.f;
     auto options = virtual_blur::settings();
+    bool fxaa = false; float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
         auto key = line.substr(0, split), value = line.substr(split + 1);
@@ -158,7 +159,12 @@ void refreshLiveConfig() {
         else if (key == "VIRTUAL_COLOR_GREEN") options.colorGreen = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
         else if (key == "VIRTUAL_COLOR_BLUE") options.colorBlue = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
         else if (key == "VIRTUAL_COLOR_SATURATION") options.colorSaturation = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 2.f);
+        else if (key == "VIRTUAL_FXAA") fxaa = value == "true";
+        else if (key == "VIRTUAL_FXAA_STRENGTH") fxaaStrength = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
+        else if (key == "VIRTUAL_FXAA_PRECISION") fxaaPrecision = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
     }
+    // Absent keys mean the defaults, not the last values seen.
+    options.fxaa = fxaa; options.fxaaStrength = fxaaStrength; options.fxaaPrecision = fxaaPrecision;
     interval = int64_t(virtual_blur::frameRatePeriod(fps));
     configuredDisplayRate = screenHz;
     bypassVsync = maxFps || unlockFps;
@@ -181,7 +187,9 @@ void refreshLiveConfig() {
         previous.memoryMb != options.memoryMb || previous.debug != options.debug ||
         previous.log != options.log || previous.colorRed != options.colorRed ||
         previous.colorGreen != options.colorGreen || previous.colorBlue != options.colorBlue ||
-        previous.colorSaturation != options.colorSaturation) virtual_blur::configureSettings(options);
+        previous.colorSaturation != options.colorSaturation || previous.fxaa != options.fxaa ||
+        previous.fxaaStrength != options.fxaaStrength || previous.fxaaPrecision != options.fxaaPrecision)
+        virtual_blur::configureSettings(options);
 }
 bool installed = false;
 thread_local bool internalRendering = false;
@@ -1508,12 +1516,13 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     std::unique_lock<std::mutex> renderLock;
     if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
 
-    // Upscale first: color correction, motion blur and frame generation then
-    // work on the full-size image.
+    // Upscale first (FXAA runs on its smaller input): color correction, motion
+    // blur and frame generation then work on the full-size image.
+    bool upscaled = false;
     if (window && window->upscale.load() && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentContext() != EGL_NO_CONTEXT) {
         internalRendering = true;
-        const bool upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load(),
+        upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load(),
                                                             rotatedWindow(window->native));
         internalRendering = false;
         if (!upscaled) window->stopUpscale("upscale pass unavailable");
@@ -1537,7 +1546,8 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
 
     const bool blur = virtual_blur::enabled();
     const bool colorCorrection = virtual_blur::colorCorrectionEnabled();
-    const bool sameReadAndDraw = (blur || colorCorrection) && eglGetCurrentDisplay() == d &&
+    const bool fxaa = !upscaled && virtual_blur::fxaaEnabled();
+    const bool sameReadAndDraw = (blur || colorCorrection || fxaa) && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentSurface(EGL_READ) == s;
     const EGLContext context = sameReadAndDraw ? eglGetCurrentContext() : EGL_NO_CONTEXT;
     const bool scaledWindow = window && window->width > 0 && window->height > 0;
@@ -1545,6 +1555,12 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     // The real-frame cap. Frame generation paces its own output.
     if (pacer) pacer->wait();
     applyEglSwapInterval(d, s);
+    if (fxaa && context != EGL_NO_CONTEXT) {
+        internalRendering = true;
+        // Without a known window, assume it may be stored rotated.
+        virtual_blur::drawFxaaGles(d, s, window ? rotatedWindow(window->native) : true);
+        internalRendering = false;
+    }
     if (colorCorrection && context != EGL_NO_CONTEXT) {
         internalRendering = true;
         virtual_blur::drawColorCorrectionGles(d, s);
