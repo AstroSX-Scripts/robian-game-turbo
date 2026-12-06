@@ -83,6 +83,9 @@ public class NativeCore {
     public static native void installVirtualCrashCapture(String path);
 
     public static native void setVirtualScreen(int width, int height, float fps);
+
+    /** The real display size, for windows laid out in the reduced size (see VirtualScreen). */
+    public static native void setVirtualWindowSize(int width, int height);
     /** 0 = off (system scaling), 1 = SGSR, 2 = SGSR quality, 3 = nearest. */
     public static native void setVirtualUpscaler(int mode);
     public static native void setVirtualDisplayMaxRefreshRate(float fps);

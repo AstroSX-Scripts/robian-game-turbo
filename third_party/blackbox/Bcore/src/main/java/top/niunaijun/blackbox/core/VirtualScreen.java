@@ -26,6 +26,8 @@ public final class VirtualScreen {
     private static final Pattern RESOLUTION = Pattern.compile("(\\d+)\\s*[xX]\\s*(\\d+)");
     private static final Pattern MODE = Pattern.compile("(\\d+)\\s*[xX]\\s*(\\d+)\\s+([\\d.]+)\\s*(?:Hz)?", Pattern.CASE_INSENSITIVE);
     private static int width, height, density;
+    // The real display, from the first DisplayInfo seen, before any override.
+    private static int realWidth, realHeight;
     private static float refreshRate;
     private static int frameGenMultiplier = 1;
     private static final List<Mode> configuredModes = new ArrayList<>();
@@ -33,6 +35,7 @@ public final class VirtualScreen {
     private static boolean loggedQueries;
     private static final WeakHashMap<View, Boolean> rasterViews = new WeakHashMap<>();
     private static boolean loggedRaster, warnedRaster;
+    private static final WeakHashMap<View, String> fixedSurfaces = new WeakHashMap<>();
     private static final WeakHashMap<Activity, String> diagnosedViews = new WeakHashMap<>();
     private static final String DIAG = "VirtualDiag";
 
@@ -42,6 +45,7 @@ public final class VirtualScreen {
 
     public static void configureRenderer() {
         NativeCore.setVirtualScreen(width, height, refreshRate);
+        if (realWidth > 0) NativeCore.setVirtualWindowSize(realWidth, realHeight);
     }
 
     private static class Mode {
@@ -135,6 +139,17 @@ public final class VirtualScreen {
         throw new IllegalStateException("Display mode constructor unavailable");
     }
 
+    /** Learns the real display size, through the DisplayInfo hook, if not yet known. */
+    private static void ensureRealDisplay(Context context) {
+        if (realWidth != 0 || width == 0) return;
+        try {
+            WindowManager manager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+            if (manager != null) manager.getDefaultDisplay().getRealSize(new Point());
+        } catch (RuntimeException ignored) {
+            // Native code then treats reduced-size surfaces as shown at that size.
+        }
+    }
+
     public static Object displayInfo(Object original) {
         if (original == null || !isEnabled()) return original;
         try {
@@ -142,6 +157,14 @@ public final class VirtualScreen {
             Object info = type.getDeclaredConstructor().newInstance();
             type.getMethod("copyFrom", type).invoke(info, original);
             int oldWidth = (int) get(info, "logicalWidth"), oldHeight = (int) get(info, "logicalHeight");
+            if (realWidth == 0 && oldWidth > 0 && oldHeight > 0) {
+                realWidth = oldWidth; realHeight = oldHeight;
+                try {
+                    NativeCore.setVirtualWindowSize(realWidth, realHeight);
+                } catch (Throwable notLoaded) {
+                    // configureRenderer() passes it on once the library is loaded.
+                }
+            }
             int[] size = logicalSize(oldWidth, oldHeight);
             set(info, "logicalWidth", size[0]); set(info, "logicalHeight", size[1]);
             if (width > 0) {
@@ -300,7 +323,52 @@ public final class VirtualScreen {
         Log.i(DIAG, line);
     }
 
+    /** Engines that size their rendering by the surface and map touches from the view to it. */
+    private static boolean followsSurfaceSize(String kind) {
+        return kind.startsWith("Unity") || kind.startsWith("Unreal");
+    }
+
+    /**
+     * One size for the game's surface on every path. The native window and the
+     * EGL/Vulkan buffers already have the reduced size; a SurfaceView left at
+     * its view size tells Java (surfaceChanged, and engines that read it, as
+     * Unity's Screen size does) the screen size instead, and a game that sizes
+     * some targets from each side fails (Hollow Knight: color 2376x1080 against
+     * depth 1267x576). SurfaceHolder.setFixedSize gives Java the same reduced
+     * size; the compositor stretches it over the view, as for the engines' own
+     * resolution scaling, which also scales their touch input. Only for engines
+     * known to do that: others take touches in view pixels as their surface
+     * size, and keep the screen-sized SurfaceView.
+     */
+    private static void fixSurfaceSizes(Activity activity, View decor) {
+        if (width == 0 || decor.getWidth() <= 0 || decor.getHeight() <= 0) return;
+        String kind = activityKind(activity);
+        if (!followsSurfaceSize(kind)) return;
+        fixSurfaces(decor, decor, kind);
+    }
+
+    private static void fixSurfaces(View view, View decor, String kind) {
+        if (view instanceof android.view.SurfaceView && view.getWidth() * 20 >= decor.getWidth() * 17
+                && view.getHeight() * 20 >= decor.getHeight() * 17) {
+            int[] reduced = logicalSize(decor.getWidth(), decor.getHeight());
+            int fixedWidth = Math.max(1, Math.round((float) view.getWidth() * reduced[0] / decor.getWidth()));
+            int fixedHeight = Math.max(1, Math.round((float) view.getHeight() * reduced[1] / decor.getHeight()));
+            String size = fixedWidth + "x" + fixedHeight;
+            if (!size.equals(fixedSurfaces.get(view))) {
+                fixedSurfaces.put(view, size);
+                ((android.view.SurfaceView) view).getHolder().setFixedSize(fixedWidth, fixedHeight);
+                Log.i(DIAG, "Surface size fixed to " + size + " for " + kind + " (view "
+                        + view.getWidth() + "x" + view.getHeight() + "): Java and native report one size");
+            }
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); ++i) fixSurfaces(group.getChildAt(i), decor, kind);
+        }
+    }
+
     public static void applyWindow(Activity activity) {
+        ensureRealDisplay(activity);
         if (!diagnosedViews.containsKey(activity)) {
             diagnosedViews.put(activity, "");
             Log.i(DIAG, "Activity " + activity.getClass().getName() + " kind=" + activityKind(activity)
@@ -308,11 +376,13 @@ public final class VirtualScreen {
             View decor = activity.getWindow().getDecorView();
             WeakReference<Activity> weakActivity = new WeakReference<>(activity);
             WeakReference<View> weakDecor = new WeakReference<>(decor);
-            // Logs again only when the window or its surfaces change size.
+            // Runs at each layout; logs again only when the window or its surfaces change size.
             decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
                 Activity owner = weakActivity.get();
                 View root = weakDecor.get();
-                if (owner != null && root != null) diagnoseWindow(owner, root);
+                if (owner == null || root == null) return;
+                fixSurfaceSizes(owner, root);
+                diagnoseWindow(owner, root);
             });
         }
         if (width > 0) {

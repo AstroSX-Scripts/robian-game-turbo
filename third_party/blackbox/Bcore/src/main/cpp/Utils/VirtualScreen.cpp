@@ -37,6 +37,11 @@
 
 namespace {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
+// The real display size, 0 until known. A game surface whose own size is the
+// reduced one (a SurfaceView given that fixed size by Java VirtualScreen, or
+// by the game) is stretched over the screen by the compositor: its source,
+// for the upscaler and for viewports in screen pixels, is the screen size.
+std::atomic<int> realDisplayWidth{0}, realDisplayHeight{0};
 std::atomic<int> upscalerMode{virtual_blur::UpscaleOff};
 std::atomic<int64_t> interval{0};
 std::atomic<float> physicalMaxRefreshRate{0.f};
@@ -349,6 +354,18 @@ struct Window {
         width = requestedWidth.load(); height = requestedHeight.load();
         if ((ANativeWindow_getWidth(native) > ANativeWindow_getHeight(native)) != (width > height))
             std::swap(width, height);
+        // A surface sized to the reduced resolution is shown at screen size.
+        int realWidth = realDisplayWidth.load(), realHeight = realDisplayHeight.load();
+        if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
+        if (width > 0 && height > 0 && realWidth > width && sourceWidth > 0 && sourceHeight > 0 &&
+            sourceWidth <= width + 2 && sourceHeight <= height + 2 &&
+            sourceWidth * 20 >= width * 17 && sourceHeight * 20 >= height * 17) {
+            sourceWidth = int(std::lround(double(sourceWidth) * realWidth / width));
+            sourceHeight = int(std::lround(double(sourceHeight) * realHeight / height));
+            if (std::abs(sourceWidth - realWidth) <= 3 && std::abs(sourceHeight - realHeight) <= 3) {
+                sourceWidth = realWidth; sourceHeight = realHeight;
+            }
+        }
         upscaleEligible = upscaleCandidate && (vulkan || setBuffersDimensions) &&
             width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
             width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
@@ -1329,6 +1346,14 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
     // The presentation hooks may already be in place from the live config,
     // installed before this resolution was known.
     if(requestedWidth&&installed)installVirtualRasterHooks();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass, jint width, jint height) {
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return;
+    realDisplayWidth = width;
+    realDisplayHeight = height;
+    DIAG("Real display %dx%d; reduced windows are shown at this size", width, height);
 }
 
 extern "C" JNIEXPORT void JNICALL
