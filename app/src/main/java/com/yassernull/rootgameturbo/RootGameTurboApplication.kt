@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Display
+import com.yassernull.rootgameturbo.core.Msaa
 import com.yassernull.rootgameturbo.core.ShizukuFileProxy
 import com.yassernull.rootgameturbo.core.TextureQuality
 import com.yassernull.rootgameturbo.core.Upscaler
@@ -54,6 +55,7 @@ class RootGameTurboApplication : Application() {
                         TextureQuality.filtering(config.getProperty(TextureQuality.FILTERING_KEY)),
                         TextureQuality.anisotropy(config.getProperty(TextureQuality.ANISOTROPY_KEY)),
                     )
+                    NativeCore.setVirtualMsaa(Msaa.samples(config.getProperty(Msaa.KEY)))
                     VirtualScreen.configureRenderer()
                     NativeCore.setVirtualMotionBlurSettings(
                         config.getProperty("VIRTUAL_MOTION_BLUR_STRENGTH", "4").toFloatOrNull() ?: 4f,

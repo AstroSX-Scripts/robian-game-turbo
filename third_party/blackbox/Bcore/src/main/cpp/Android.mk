@@ -38,6 +38,7 @@ Hook/FileSystemHook.cpp \
 Utils/VirtualSpoof.cpp \
 Utils/VirtualGpu.cpp \
 Utils/VirtualTexture.cpp \
+Utils/VirtualMsaa.cpp \
 Utils/VirtualScreen.cpp \
 Utils/SandboxPaths.cpp \
 Utils/VirtualCrashCapture.cpp \

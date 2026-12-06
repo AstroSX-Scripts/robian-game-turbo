@@ -20,12 +20,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.yassernull.rootgameturbo.core.Msaa
 import com.yassernull.rootgameturbo.core.TextureQuality
 import kotlin.math.roundToInt
 
 /**
- * Mipmap LOD bias, texture filtering and anisotropic filtering for a virtual
- * app. The game reads them when it sets up its textures, so they apply from
+ * Mipmap LOD bias, texture filtering, MSAA and anisotropic filtering for a
+ * virtual app. The game reads them when it sets up its textures, so they apply from
  * its next start.
  */
 @Composable
@@ -74,6 +75,32 @@ fun textureQualitySettings(
         )
     }
 
+    var msaa by remember(values[Msaa.KEY]) { mutableStateOf(Msaa.option(values[Msaa.KEY])) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text("MSAA", style = MaterialTheme.typography.titleMedium)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Msaa.options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == msaa,
+                    onClick = {
+                        if (option != msaa) {
+                            msaa = option
+                            onSettingChange(Msaa.KEY, option)
+                        }
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index, Msaa.options.size),
+                    enabled = enabled,
+                    label = { Text(option, maxLines = 1) },
+                )
+            }
+        }
+        Text(
+            Msaa.description(msaa) + if (Msaa.samples(msaa) > 0) ". Lowers the game's MSAA in OpenGL ES games, never raises it." else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
     stepSlider(
         title = "Anisotropic Filtering",
         description = "Maximum anisotropic filtering level. Lower is faster; higher keeps distant ground sharp.",
@@ -83,7 +110,7 @@ fun textureQualitySettings(
     ) { onSettingChange(TextureQuality.ANISOTROPY_KEY, it) }
 
     Text(
-        "Texture settings apply when the game starts.",
+        "These settings apply when the game starts.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

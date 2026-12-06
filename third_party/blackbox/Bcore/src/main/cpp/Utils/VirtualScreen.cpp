@@ -1,5 +1,6 @@
 #include "VirtualScreen.h"
 #include "VirtualTexture.h"
+#include "VirtualMsaa.h"
 #include "GlesRaster.h"
 #include "../MotionBlur/MotionBlur.h"
 #include "../MotionBlur/FrameRateLimits.h"
@@ -1447,13 +1448,16 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
     return surface;
 }
 EGLSurface createdEgl(EGLDisplay d, EGLConfig c, EGLNativeWindowType w, const EGLint* a) {
+    c = virtual_msaa::config(d, c);
     return created(d, c, w, [&](ANativeWindow* target) { return createEgl(d, c, target, a); });
 }
 EGLSurface createdPlatform(EGLDisplay d, EGLConfig c, void* w, const EGLAttrib* a) {
+    c = virtual_msaa::config(d, c);
     return created(d, c, static_cast<ANativeWindow*>(w),
                    [&](ANativeWindow* target) { return createPlatform(d, c, target ? target : w, a); });
 }
 EGLSurface createdPlatformExt(EGLDisplay d, EGLConfig c, void* w, const EGLint* a) {
+    c = virtual_msaa::config(d, c);
     return created(d, c, static_cast<ANativeWindow*>(w),
                    [&](ANativeWindow* target) { return createPlatformExt(d, c, target ? target : w, a); });
 }
@@ -1786,6 +1790,7 @@ void* virtualScreenProc(const char* name, void* resolved) {
     RESOLVE("vkQueuePresentKHR", presentVk, presentedVk);
 #undef RESOLVE
     if (void* texture = virtual_texture::route(name, resolved)) return texture;
+    if (void* msaa = virtual_msaa::route(name, resolved)) return msaa;
     return virtual_blur::routeVulkan(name,resolved);
 }
 
