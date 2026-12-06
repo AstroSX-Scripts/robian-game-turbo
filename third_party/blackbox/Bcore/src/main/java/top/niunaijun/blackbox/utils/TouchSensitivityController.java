@@ -77,9 +77,32 @@ public final class TouchSensitivityController {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 gestureAdjustment = logAdjustment(parseAdjustment(readSettings().getProperty(SETTING_KEY)));
                 logSpaces(event);
+                Window window = activity.getWindow();
+                gestureSpace = top.niunaijun.blackbox.core.VirtualScreen.javaTouchSpace(
+                        window == null ? null : window.peekDecorView());
+                if (gestureSpace != null && !loggedSpace) {
+                    loggedSpace = true;
+                    android.util.Log.i("VirtualDiag", "Touch space: Java view input scaled " + gestureSpace[2] + " x "
+                            + gestureSpace[3] + " into the game's surface (from " + event.getX() + "," + event.getY() + ")");
+                }
             }
-            return handle(method, args, event);
+            if (gestureSpace == null) return handle(method, args, event);
+            // One mapping for the whole gesture, so a pointer never jumps.
+            MotionEvent scaled = MotionEvent.obtain(event);
+            try {
+                android.graphics.Matrix matrix = new android.graphics.Matrix();
+                matrix.setScale(gestureSpace[2], gestureSpace[3], gestureSpace[0], gestureSpace[1]);
+                scaled.transform(matrix);
+                Object[] scaledArgs = args.clone();
+                scaledArgs[0] = scaled;
+                return handle(method, scaledArgs, scaled);
+            } finally {
+                scaled.recycle();
+            }
         }
+
+        private float[] gestureSpace;
+        private boolean loggedSpace;
 
         /** Once per Activity: the sizes a touch can be measured against, to diagnose games. */
         private void logSpaces(MotionEvent event) {

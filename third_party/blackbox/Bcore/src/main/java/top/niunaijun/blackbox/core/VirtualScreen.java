@@ -320,6 +320,47 @@ public final class VirtualScreen {
         return "Java Activity";
     }
 
+    /**
+     * How a touch in window pixels maps into a Java-surface game's screen, or null to leave it.
+     * A game that learns its screen from its SurfaceView (surfaceChanged) and was given a surface
+     * smaller than the view (a fixed size: ours or the engine's after the native window was
+     * reduced) takes touches as if they were in that size. Only when the native side saw the game
+     * draw at the reduced size: a game shown a screen-sized SurfaceView maps its touches itself.
+     * Returns {pivotX, pivotY, scaleX, scaleY} in window pixels.
+     */
+    public static float[] javaTouchSpace(View decor) {
+        if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) return null;
+        float[] drawn;
+        try {
+            drawn = NativeCore.getVirtualTouchScale();
+        } catch (Throwable unavailable) {
+            return null;
+        }
+        if (drawn == null || drawn.length < 2 || (drawn[0] == 1f && drawn[1] == 1f)) return null;
+        android.view.SurfaceView surface = gameSurface(decor, decor);
+        if (surface == null) return null;
+        Rect frame = surface.getHolder().getSurfaceFrame();
+        int viewWidth = surface.getWidth(), viewHeight = surface.getHeight();
+        if (frame.width() <= 0 || frame.height() <= 0 || frame.width() + 2 >= viewWidth && frame.height() + 2 >= viewHeight) return null;
+        int[] location = new int[2];
+        surface.getLocationInWindow(location);
+        return new float[]{location[0], location[1], (float) frame.width() / viewWidth, (float) frame.height() / viewHeight};
+    }
+
+    private static android.view.SurfaceView gameSurface(View view, View decor) {
+        if (view instanceof android.view.SurfaceView && view.getVisibility() == View.VISIBLE
+                && view.getWidth() * 20 >= decor.getWidth() * 17 && view.getHeight() * 20 >= decor.getHeight() * 17)
+            return (android.view.SurfaceView) view;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); ++i) {
+                android.view.SurfaceView found = gameSurface(group.getChildAt(i), decor);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     /** The game's SurfaceViews and TextureViews with their view and surface sizes, for diagnostics. */
     public static String surfacesOf(View root) {
         if (root == null) return "";

@@ -85,6 +85,9 @@ public class NativeCore {
     /** Copies this process's log lines into the file, ahead of any system log quota. */
     public static native void installVirtualLogTee(String path);
 
+    /** {scaleX, scaleY} from window pixels into the size the game draws at; {1, 1} when they match. */
+    public static native float[] getVirtualTouchScale();
+
     public static native void setVirtualScreen(int width, int height, float fps);
 
     /** The real display size, for windows laid out in the reduced size (see VirtualScreen). */

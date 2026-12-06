@@ -342,25 +342,6 @@ const char* engineName() {
     return engine ? engine : "unrecognized (Java/custom)";
 }
 const char* surfaceOwner() { return onHwuiRenderThread() ? "HWUI (Android UI)" : "game"; }
-// Engines that scale touches from view pixels into their screen by the window size.
-bool touchesFollowWindowSize() {
-    const char* engine = engineName();
-    return std::strncmp(engine, "Unity", 5) == 0 || std::strncmp(engine, "Unreal", 6) == 0;
-}
-// Native touch input: NativeActivity games read touches from an AInputQueue.
-decltype(&AInputQueue_getEvent) inputQueueGetEvent = nullptr;
-std::atomic<bool> loggedNativeInput{false};
-int32_t gotInputEvent(AInputQueue* queue, AInputEvent** event) {
-    int32_t result = inputQueueGetEvent(queue, event);
-    if (result >= 0 && event && *event && AInputEvent_getType(*event) == AINPUT_EVENT_TYPE_MOTION &&
-        (AMotionEvent_getAction(*event) & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_DOWN &&
-        !loggedNativeInput.exchange(true)) {
-        DIAG("Input path: native AInputQueue (NativeActivity) first touch=%.0f,%.0f raw=%.0f,%.0f engine=%s",
-             AMotionEvent_getX(*event, 0), AMotionEvent_getY(*event, 0),
-             AMotionEvent_getRawX(*event, 0), AMotionEvent_getRawY(*event, 0), engineName());
-    }
-    return result;
-}
 std::mutex diagMutex;
 std::set<EGLContext> diagContexts;
 std::map<EGLContext, int> diagViewports;
@@ -389,31 +370,89 @@ bool shownAtScreenSize(int& width, int& height) {
     width = scaledWidth; height = scaledHeight;
     return true;
 }
-// Unity and Unreal map a touch from view pixels into their screen by the
-// window's size: for a surface fixed to the reduced size they must get the
-// size it is shown at, or every touch lands too far right and down. Their
-// rendering size comes from the surface (EGL, Vulkan, Java), which keeps the
-// reduced size.
-std::atomic<bool> loggedWindowSize{false};
-bool reportedWindowSize(ANativeWindow* window, int& width, int& height) {
-    width = ownWidth(window); height = ownHeight(window);
-    if (!touchesFollowWindowSize()) return false;
-    int ownW = width, ownH = height;
-    if (!shownAtScreenSize(width, height)) return false;
-    if (!loggedWindowSize.exchange(true))
-        DIAG("Window size reported %dx%d for the %dx%d surface (%s maps touches with it)",
-             width, height, ownW, ownH, engineName());
-    return true;
+// One touch space for every engine and API. Touches arrive in window pixels;
+// a game that was told the reduced size (by the native window, EGL, Vulkan's
+// surface extent or a SurfaceView fixed to it) draws in that size and takes
+// touches as if they were in it, so each one landed too far right and down.
+// What the game draws at is observed (its full-window GL viewport, its Vulkan
+// swapchain extent): at the reduced size, touches are scaled to it; at the
+// window's own size (the rendering is mapped for it), they are left alone.
+// Java views apply the scale at dispatch (NativeCore.getVirtualTouchScale),
+// NativeActivity games through their AInputQueue events below.
+std::atomic<float> touchScaleX{1.f}, touchScaleY{1.f};
+std::atomic<bool> touchSpaceKnown{false};
+bool nearSize(int value, int expected) { return std::abs(value - expected) <= std::max(2, expected / 100); }
+void observeGameSpace(int gameW, int gameH, int reducedW, int reducedH, int sourceW, int sourceH, const char* api) {
+    if (gameW <= 0 || gameH <= 0 || sourceW <= 0 || sourceH <= 0 || reducedW <= 0 || reducedH <= 0) return;
+    float scaleX = 1.f, scaleY = 1.f;
+    if ((reducedW < sourceW || reducedH < sourceH) && nearSize(gameW, reducedW) && nearSize(gameH, reducedH)) {
+        scaleX = float(gameW) / float(sourceW);
+        scaleY = float(gameH) / float(sourceH);
+    } else if (!nearSize(gameW, sourceW) || !nearSize(gameH, sourceH)) {
+        return;  // A letterboxed or partial viewport says nothing about the touch space.
+    }
+    float oldX = touchScaleX.exchange(scaleX), oldY = touchScaleY.exchange(scaleY);
+    if (!touchSpaceKnown.exchange(true) || std::fabs(oldX - scaleX) > 1e-4f || std::fabs(oldY - scaleY) > 1e-4f)
+        DIAG("Touch space: %s %dx%d in a %dx%d window (reduced %dx%d): touches scaled %.4f x %.4f",
+             api, gameW, gameH, sourceW, sourceH, reducedW, reducedH, scaleX, scaleY);
 }
-int32_t reportedWindowWidth(ANativeWindow* window) {
-    int width, height;
-    reportedWindowSize(window, width, height);
-    return width;
+// NativeActivity input: coordinates of the events the game takes from its
+// AInputQueue are scaled when read. Other events (AMotionEvent_fromJava of a
+// Java view's touch, already scaled at dispatch) are not.
+std::mutex queueEventsMutex;
+std::vector<const AInputEvent*> queueEvents;
+bool fromQueue(const AInputEvent* event) {
+    std::lock_guard<std::mutex> lock(queueEventsMutex);
+    return std::find(queueEvents.begin(), queueEvents.end(), event) != queueEvents.end();
 }
-int32_t reportedWindowHeight(ANativeWindow* window) {
-    int width, height;
-    reportedWindowSize(window, width, height);
-    return height;
+bool scalesQueueEvent(const AInputEvent* event) {
+    return (touchScaleX.load() != 1.f || touchScaleY.load() != 1.f) && event && fromQueue(event);
+}
+decltype(&AMotionEvent_getX) motionX = nullptr;
+decltype(&AMotionEvent_getY) motionY = nullptr;
+decltype(&AMotionEvent_getRawX) motionRawX = nullptr;
+decltype(&AMotionEvent_getRawY) motionRawY = nullptr;
+decltype(&AMotionEvent_getHistoricalX) motionHistoricalX = nullptr;
+decltype(&AMotionEvent_getHistoricalY) motionHistoricalY = nullptr;
+decltype(&AMotionEvent_getHistoricalRawX) motionHistoricalRawX = nullptr;
+decltype(&AMotionEvent_getHistoricalRawY) motionHistoricalRawY = nullptr;
+float scaledX(const AInputEvent* event, float value) { return scalesQueueEvent(event) ? value * touchScaleX.load() : value; }
+float scaledY(const AInputEvent* event, float value) { return scalesQueueEvent(event) ? value * touchScaleY.load() : value; }
+float gotMotionX(const AInputEvent* e, size_t i) { return scaledX(e, motionX(e, i)); }
+float gotMotionY(const AInputEvent* e, size_t i) { return scaledY(e, motionY(e, i)); }
+float gotMotionRawX(const AInputEvent* e, size_t i) { return scaledX(e, motionRawX(e, i)); }
+float gotMotionRawY(const AInputEvent* e, size_t i) { return scaledY(e, motionRawY(e, i)); }
+float gotHistoricalX(const AInputEvent* e, size_t i, size_t h) { return scaledX(e, motionHistoricalX(e, i, h)); }
+float gotHistoricalY(const AInputEvent* e, size_t i, size_t h) { return scaledY(e, motionHistoricalY(e, i, h)); }
+float gotHistoricalRawX(const AInputEvent* e, size_t i, size_t h) { return scaledX(e, motionHistoricalRawX(e, i, h)); }
+float gotHistoricalRawY(const AInputEvent* e, size_t i, size_t h) { return scaledY(e, motionHistoricalRawY(e, i, h)); }
+decltype(&AInputQueue_finishEvent) inputQueueFinishEvent = nullptr;
+void finishedInputEvent(AInputQueue* queue, AInputEvent* event, int handled) {
+    {
+        std::lock_guard<std::mutex> lock(queueEventsMutex);
+        queueEvents.erase(std::remove(queueEvents.begin(), queueEvents.end(), event), queueEvents.end());
+    }
+    inputQueueFinishEvent(queue, event, handled);
+}
+// Native touch input: NativeActivity games read touches from an AInputQueue.
+decltype(&AInputQueue_getEvent) inputQueueGetEvent = nullptr;
+std::atomic<bool> loggedNativeInput{false};
+int32_t gotInputEvent(AInputQueue* queue, AInputEvent** event) {
+    int32_t result = inputQueueGetEvent(queue, event);
+    if (result >= 0 && event && *event && AInputEvent_getType(*event) == AINPUT_EVENT_TYPE_MOTION) {
+        std::lock_guard<std::mutex> lock(queueEventsMutex);
+        // Events are finished in order; a game that never finishes one must not grow this.
+        if (queueEvents.size() >= 64) queueEvents.erase(queueEvents.begin());
+        queueEvents.push_back(*event);
+    }
+    if (result >= 0 && event && *event && AInputEvent_getType(*event) == AINPUT_EVENT_TYPE_MOTION &&
+        (AMotionEvent_getAction(*event) & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_DOWN &&
+        !loggedNativeInput.exchange(true)) {
+        DIAG("Input path: native AInputQueue (NativeActivity) first touch=%.0f,%.0f raw=%.0f,%.0f engine=%s",
+             AMotionEvent_getX(*event, 0), AMotionEvent_getY(*event, 0),
+             AMotionEvent_getRawX(*event, 0), AMotionEvent_getRawY(*event, 0), engineName());
+    }
+    return result;
 }
 struct Window {
     ANativeWindow* native;
@@ -458,7 +497,10 @@ struct Window {
     // Mode of the pass. Kept while switching off so the last full-size frame
     // is still upscaled.
     std::atomic<int> upscaleMode{virtual_blur::UpscaleOff};
-    Window(ANativeWindow* value, bool upscaleCandidate, bool vulkanWindow = false) : native(value), vulkan(vulkanWindow) {
+    // A game's window, not the Android UI's (HWUI): its drawing size is its touch space.
+    const bool gameWindow;
+    Window(ANativeWindow* value, bool upscaleCandidate, bool vulkanWindow = false)
+        : native(value), vulkan(vulkanWindow), gameWindow(upscaleCandidate) {
         ANativeWindow_acquire(native);
         sourceWidth = ownWidth(native);
         sourceHeight = ownHeight(native);
@@ -845,9 +887,27 @@ bool rasterSize(rgt::RasterSize& size) {
     return true;
 }
 bool passThrough() { return internalRendering || fgv2::onPresenterThread(); }
+std::map<EGLContext, int> observedViewports;
+// The first full-window viewports of each game context tell its touch space.
+void observeViewport(GLint x, GLint y, GLsizei w, GLsizei h) {
+    if (x != 0 || y != 0 || !raster.currentContext || !currentDisplay || !currentSurface || onHwuiRenderThread()) return;
+    EGLContext context = raster.currentContext();
+    {
+        std::lock_guard<std::mutex> lock(diagMutex);
+        if (observedViewports[context] >= 30) return;
+    }
+    auto window = findEgl(currentDisplay(), currentSurface(EGL_DRAW));
+    if (!window || !window->gameWindow || window->width <= 0) return;
+    GLint framebuffer = 0;
+    if (raster.getInteger) raster.getInteger(GL_FRAMEBUFFER_BINDING, &framebuffer);
+    if (framebuffer != 0) return;
+    { std::lock_guard<std::mutex> lock(diagMutex); ++observedViewports[context]; }
+    observeGameSpace(w, h, window->width, window->height, window->sourceWidth, window->sourceHeight, "GL viewport");
+}
 void viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
     if (!viewportGl) return;
     if (passThrough()) { viewportGl(x, y, w, h); return; }
+    observeViewport(x, y, w, h);
     raster.viewport(x, y, w, h);
     // The first few window viewports of each context: whether the game draws in
     // window (source) or reduced coordinates, and what was applied.
@@ -1310,6 +1370,9 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
     const VkExtent2D upscaleTo = window ? window->fullVkExtent(info->imageExtent) : VkExtent2D{0, 0};
     bool upscaled = false;
     VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk, upscaleTo, &upscaled);
+    if (result == VK_SUCCESS && window && window->gameWindow && window->width > 0)
+        observeGameSpace(int(info->imageExtent.width), int(info->imageExtent.height),
+                         window->width, window->height, window->sourceWidth, window->sourceHeight, "Vulkan swapchain");
     if (result == VK_SUCCESS && info && out) {
         std::lock_guard<std::mutex> lock(registry);
         if (window && window->frameGen) vkSwapchains[*out] = window;
@@ -1456,6 +1519,15 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass
     DIAG("Real display %dx%d; reduced windows are shown at this size", width, height);
 }
 
+// {scaleX, scaleY} from window pixels into the game's drawing size, for Java touches.
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_getVirtualTouchScale(JNIEnv* env, jclass) {
+    jfloat values[2] = {touchScaleX.load(), touchScaleY.load()};
+    jfloatArray result = env->NewFloatArray(2);
+    if (result) env->SetFloatArrayRegion(result, 0, 2, values);
+    return result;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualUpscaler(JNIEnv*, jclass, jint mode) {
     upscalerMode = mode > virtual_blur::UpscaleOff && mode <= virtual_blur::UpscaleNearest ? int(mode) : int(virtual_blur::UpscaleOff);
@@ -1538,12 +1610,15 @@ void installVirtualPresentationHooks() {
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
     hook(android, "AInputQueue_getEvent", reinterpret_cast<void*>(gotInputEvent), inputQueueGetEvent);
-    {
-        void* windows = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
-        void* owner = windows && dlsym(windows, "ANativeWindow_getWidth") ? windows : android;
-        hook(owner, "ANativeWindow_getWidth", reinterpret_cast<void*>(reportedWindowWidth), windowWidthOriginal);
-        hook(owner, "ANativeWindow_getHeight", reinterpret_cast<void*>(reportedWindowHeight), windowHeightOriginal);
-    }
+    hook(android, "AInputQueue_finishEvent", reinterpret_cast<void*>(finishedInputEvent), inputQueueFinishEvent);
+    hook(android, "AMotionEvent_getX", reinterpret_cast<void*>(gotMotionX), motionX);
+    hook(android, "AMotionEvent_getY", reinterpret_cast<void*>(gotMotionY), motionY);
+    hook(android, "AMotionEvent_getRawX", reinterpret_cast<void*>(gotMotionRawX), motionRawX);
+    hook(android, "AMotionEvent_getRawY", reinterpret_cast<void*>(gotMotionRawY), motionRawY);
+    hook(android, "AMotionEvent_getHistoricalX", reinterpret_cast<void*>(gotHistoricalX), motionHistoricalX);
+    hook(android, "AMotionEvent_getHistoricalY", reinterpret_cast<void*>(gotHistoricalY), motionHistoricalY);
+    hook(android, "AMotionEvent_getHistoricalRawX", reinterpret_cast<void*>(gotHistoricalRawX), motionHistoricalRawX);
+    hook(android, "AMotionEvent_getHistoricalRawY", reinterpret_cast<void*>(gotHistoricalRawY), motionHistoricalRawY);
     setWindowFrameRate = android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
     void* nativeWindow = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
     setBuffersDimensions = nativeWindow ? reinterpret_cast<SetBuffersDimensions>(dlsym(nativeWindow, "ANativeWindow_setBuffersDimensions")) : nullptr;
