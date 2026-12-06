@@ -142,6 +142,21 @@ public final class VirtualScreen {
 
     private static boolean loggedDisplayChoice;
 
+    /** The display's physical pixels per inch, as the system reports them. */
+    private static volatile float realXDpi, realYDpi;
+
+    /**
+     * Factor for the physical DPI of a reduced display, so that its size in
+     * inches stays the screen's: a game that sizes its interface by the
+     * physical screen (the GTA port's settings, given 792 pixels at 512 DPI,
+     * a 1.5 inch screen) drew it zoomed in. 0 when the display is not reduced.
+     */
+    private static float reducedDpiScale(int[] size) {
+        if (!reducesDisplay() || realXDpi <= 0 || realYDpi <= 0 || realWidth <= 0 || realHeight <= 0) return 0;
+        float scale = (float) Math.max(size[0], size[1]) / Math.max(realWidth, realHeight);
+        return scale > 0 && scale < 1 ? scale : 0;
+    }
+
     private static int[] logicalSize(int currentWidth, int currentHeight) {
         if (!reducesDisplay()) return new int[]{currentWidth, currentHeight};
         return currentWidth > currentHeight
@@ -197,8 +212,17 @@ public final class VirtualScreen {
                     // configureRenderer() passes it on once the library is loaded.
                 }
             }
+            if (realXDpi == 0) {
+                Object x = get(info, "physicalXDpi"), y = get(info, "physicalYDpi");
+                if (x instanceof Float && y instanceof Float) { realXDpi = (Float) x; realYDpi = (Float) y; }
+            }
             int[] size = logicalSize(oldWidth, oldHeight);
             set(info, "logicalWidth", size[0]); set(info, "logicalHeight", size[1]);
+            float dpiScale = reducedDpiScale(size);
+            if (dpiScale > 0) {
+                set(info, "physicalXDpi", realXDpi * dpiScale);
+                set(info, "physicalYDpi", realYDpi * dpiScale);
+            }
             if (width > 0) {
                 set(info, "appWidth", size[0]); set(info, "appHeight", size[1]);
                 set(info, "smallestNominalAppWidth", Math.min(size[0], size[1]));
@@ -271,6 +295,8 @@ public final class VirtualScreen {
         metrics.setTo(resources.getDisplayMetrics());
         int[] size = logicalSize(metrics.widthPixels, metrics.heightPixels);
         metrics.widthPixels = size[0]; metrics.heightPixels = size[1];
+        float dpiScale = reducedDpiScale(size);
+        if (dpiScale > 0) { metrics.xdpi = realXDpi * dpiScale; metrics.ydpi = realYDpi * dpiScale; }
         if (density > 0) {
             float fontScale = metrics.density > 0 ? metrics.scaledDensity / metrics.density : 1;
             metrics.densityDpi = density;

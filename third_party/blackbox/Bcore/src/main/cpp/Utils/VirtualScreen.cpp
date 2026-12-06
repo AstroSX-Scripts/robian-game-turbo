@@ -387,6 +387,11 @@ bool coversScreen(int width, int height) {
     if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
     return width * 100 >= realWidth * 85 && height * 100 >= realHeight * 85;
 }
+// Set when a game's launch arguments were reduced (see setEnvironment): it
+// renders at the reduced size it was given there, but takes its touches in
+// window pixels, as its touch controls are laid out (the GTA port's touches
+// landed in the top-left third when scaled).
+std::atomic<bool> touchesInWindowPixels{false};
 // The real resolution in a game's launch arguments ("-width=2376
 // -height=1080"), which RAGE (a GTA V port) renders at and sizes its
 // swapchain by. Its launcher, a plain Java activity that keeps the real
@@ -432,7 +437,9 @@ int setEnvironment(const char* name, const char* value, int overwrite) {
         if ((argW > argH) != (width > height)) std::swap(width, height);
         if (argW > width && argH > height && coversScreen(argW, argH) &&
             reducedArgument(arguments, "width", width) && reducedArgument(arguments, "height", height)) {
-            DIAG("Game launch arguments in %s: -width=%d -height=%d -> %dx%d", name, argW, argH, width, height);
+            DIAG("Game launch arguments in %s: -width=%d -height=%d -> %dx%d; touches stay in window pixels",
+                 name, argW, argH, width, height);
+            touchesInWindowPixels = true;
             return setenvOriginal(name, arguments.c_str(), overwrite);
         }
     }
@@ -453,7 +460,9 @@ bool nearSize(int value, int expected) { return std::abs(value - expected) <= st
 void observeGameSpace(int gameW, int gameH, int reducedW, int reducedH, int sourceW, int sourceH, const char* api) {
     if (gameW <= 0 || gameH <= 0 || sourceW <= 0 || sourceH <= 0 || reducedW <= 0 || reducedH <= 0) return;
     float scaleX = 1.f, scaleY = 1.f;
-    if ((reducedW < sourceW || reducedH < sourceH) && nearSize(gameW, reducedW) && nearSize(gameH, reducedH)) {
+    if (touchesInWindowPixels.load()) {
+        // Touches stay in window pixels.
+    } else if ((reducedW < sourceW || reducedH < sourceH) && nearSize(gameW, reducedW) && nearSize(gameH, reducedH)) {
         scaleX = float(gameW) / float(sourceW);
         scaleY = float(gameH) / float(sourceH);
     } else if (!nearSize(gameW, sourceW) || !nearSize(gameH, sourceH)) {
