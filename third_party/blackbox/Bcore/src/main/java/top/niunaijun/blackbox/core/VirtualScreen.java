@@ -116,7 +116,10 @@ public final class VirtualScreen {
      * Such games lay out their own UI in the display size Android reports, but get
      * touches in view pixels: told a reduced display, every touch landed at twice its
      * place (Exploration Lite). They keep the real display; their rendering is still
-     * reduced at the buffer, where the viewport is mapped. Engines that size their
+     * reduced at the buffer, where the viewport is mapped. MonoGame (Mono/Xamarin)
+     * keeps it too: it renders at its view's size, not the display's, and Stardew
+     * Valley laid out its screen for a reduced display taken while the activity
+     * was still portrait (360x792 in a 2376x1080 view). Engines that size their
      * rendering from the display (Unity, Unreal, ...) are given the reduced one.
      */
     private static volatile boolean reducesDisplay = true;
@@ -127,12 +130,12 @@ public final class VirtualScreen {
 
     private static void chooseDisplayFor(Activity activity) {
         String kind = activityKind(activity);
-        boolean reduce = !kind.equals("Java Activity");
+        boolean reduce = !kind.equals("Java Activity") && !kind.startsWith("Mono");
         if (reduce != reducesDisplay || !loggedDisplayChoice) {
             loggedDisplayChoice = true;
             if (width > 0) Log.i(DIAG, "Display " + (reduce ? "reduced to " + width + "x" + height : "kept at the real size")
                     + " for " + activity.getClass().getName() + " kind=" + kind
-                    + (reduce ? "" : ": a custom engine lays out its UI in display pixels and gets touches in view pixels"));
+                    + (reduce ? "" : ": its engine sizes its rendering by the view, which is reduced at the buffer"));
         }
         reducesDisplay = reduce;
     }

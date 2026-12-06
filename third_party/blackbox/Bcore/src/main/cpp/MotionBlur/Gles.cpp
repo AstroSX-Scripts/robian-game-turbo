@@ -191,9 +191,18 @@ bool initializeUpscaleState(UpscaleState& s,int inputWidth,int inputHeight,int m
     if(red==5&&green==6&&blue==5){internal=GL_RGB565;format=GL_RGB;type=GL_UNSIGNED_SHORT_5_6_5;}
     else if(red==10&&green==10&&blue==10&&alpha==2){internal=GL_RGB10_A2;type=GL_UNSIGNED_INT_2_10_10_10_REV;}
     else if(red==8&&green==8&&blue==8&&alpha==0){internal=GL_RGB8;format=GL_RGB;}
+    // An sRGB window (Unity in linear color space) copies only into an sRGB
+    // texture: a texture copy or a multisample resolve into a linear one is
+    // refused (GL_INVALID_OPERATION). Sampling decodes it, the window encodes
+    // the upscaled result again.
+    GLint encoding=GL_LINEAR;
+    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,GL_BACK,GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING,&encoding);
+    for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+    const bool srgb=encoding==GL_SRGB&&red==8&&green==8&&blue==8;
+    if(srgb){internal=GL_SRGB8_ALPHA8;format=GL_RGBA;type=GL_UNSIGNED_BYTE;}
     s.blit=samples>0;
-    __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES window R%dG%dB%dA%d samples=%d copy=%s",
-                        red,green,blue,alpha,samples,s.blit?"blit":"texture");
+    __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES window R%dG%dB%dA%d%s samples=%d copy=%s",
+                        red,green,blue,alpha,srgb?" sRGB":"",samples,s.blit?"blit":"texture");
     glGenTextures(1,&s.source);
     glBindTexture(GL_TEXTURE_2D,s.source);
     glTexImage2D(GL_TEXTURE_2D,0,GLint(internal),inputWidth,inputHeight,0,format,type,nullptr);

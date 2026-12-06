@@ -88,6 +88,9 @@ public class NativeCore {
     /** {scaleX, scaleY} from window pixels into the size the game draws at; {1, 1} when they match. */
     public static native float[] getVirtualTouchScale();
 
+    /** Frames the game has presented in this process (GLES and Vulkan). */
+    public static native long getVirtualPresentedFrames();
+
     public static native void setVirtualScreen(int width, int height, float fps);
 
     /** The real display size, for windows laid out in the reduced size (see VirtualScreen). */

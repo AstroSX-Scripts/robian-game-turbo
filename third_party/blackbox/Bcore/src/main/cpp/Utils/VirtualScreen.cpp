@@ -77,7 +77,10 @@ void publishFpsIfDue() {
     { std::ofstream output(temporary, std::ios::trunc); if (!output) return; output << native << ' ' << extra << " 0 " << displayed << '\n'; }
     std::rename(temporary.c_str(), path.c_str());
 }
+// Frames the game presented, for the diagnostics' frame watchdog.
+std::atomic<int64_t> presentedFrames{0};
 void recordFps(bool generated) {
+    if (!generated) presentedFrames.fetch_add(1, std::memory_order_relaxed);
     if (!fpsOverlayEnabled.load() || liveConfigPath.empty()) return;
     (generated ? generatedPresents : nativePresents).fetch_add(1);
     publishFpsIfDue();
@@ -1569,6 +1572,11 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass
     realDisplayWidth = width;
     realDisplayHeight = height;
     DIAG("Real display %dx%d; reduced windows are shown at this size", width, height);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_getVirtualPresentedFrames(JNIEnv*, jclass) {
+    return presentedFrames.load(std::memory_order_relaxed);
 }
 
 // {scaleX, scaleY} from window pixels into the game's drawing size, for Java touches.
