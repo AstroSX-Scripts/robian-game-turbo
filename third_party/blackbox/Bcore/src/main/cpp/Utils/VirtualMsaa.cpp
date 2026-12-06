@@ -1,10 +1,11 @@
-// MSAA limit for virtual OpenGL ES apps, like a driver control panel's.
+// MSAA limit for virtual OpenGL ES apps, like a driver control panel's
+// (Vulkan: VirtualMsaaVulkan.cpp).
 // Only lowers what the game asks for: a game without MSAA stays without it.
 //
 // The window's samples come from its EGL config. The game keeps choosing
 // configs as it likes; its context and surfaces are then created with an
 // otherwise identical config of fewer samples. Offscreen framebuffers are
-// capped where their storage is made. Vulkan is not covered.
+// capped where their storage is made.
 #include "VirtualMsaa.h"
 #include "VirtualScreen.h"
 #include "../Dobby/dobby.h"
@@ -189,6 +190,7 @@ void install() {
         HOOK_GL(gl2, "glTexStorage3DMultisampleOES", texStorage3D, texStorage3DOes, nullptr)
 #undef HOOK_GL
         active = true;
+        installVulkan();
         MSAA_LOG(ANDROID_LOG_INFO, "MSAA limit %d samples", maxSamples);
     });
 }
@@ -207,8 +209,11 @@ EGLConfig config(EGLDisplay display, EGLConfig chosen) {
     return replacement;
 }
 
+int limit() { return active.load(std::memory_order_relaxed) ? maxSamples : 0; }
+
 void* route(const char* name, void* resolved) {
     if (!active.load(std::memory_order_relaxed) || !name || !resolved) return nullptr;
+    if (void* vulkan = routeVulkan(name, resolved)) return vulkan;
 #define ROUTE(symbol, original, replacement) \
     if (std::strcmp(name, symbol) == 0) { \
         if (!original) original = reinterpret_cast<decltype(original)>(resolved); \

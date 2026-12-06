@@ -2,7 +2,7 @@ package com.yassernull.rootgameturbo.core
 
 /**
  * MSAA limit for virtual apps, stored as VIRTUAL_MSAA and read when the game
- * starts. It only lowers the game's own multisampling (OpenGL ES): Default
+ * starts. It only lowers the game's own multisampling (OpenGL ES and Vulkan): Default
  * keeps it, 1x turns it off, 2x and 4x cap it.
  */
 object Msaa {

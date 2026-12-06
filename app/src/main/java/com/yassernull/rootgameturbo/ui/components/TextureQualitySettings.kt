@@ -95,7 +95,11 @@ fun textureQualitySettings(
             }
         }
         Text(
-            Msaa.description(msaa) + if (Msaa.samples(msaa) > 0) ". Lowers the game's MSAA in OpenGL ES games, never raises it." else "",
+            Msaa.description(msaa) + when (Msaa.samples(msaa)) {
+                0 -> ""
+                1 -> ". Lowers the game's MSAA, never raises it. If a Vulkan game draws wrongly, use 2x."
+                else -> ". Lowers the game's MSAA, never raises it."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

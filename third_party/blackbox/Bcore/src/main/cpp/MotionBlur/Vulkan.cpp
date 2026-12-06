@@ -4,6 +4,7 @@
 #include "../Dobby/dobby.h"
 #include "../Utils/VirtualScreen.h"
 #include "../Utils/VirtualTexture.h"
+#include "../Utils/VirtualMsaa.h"
 #include <android/log.h>
 #include <dlfcn.h>
 #include <algorithm>
@@ -121,6 +122,7 @@ std::shared_ptr<Chain> findChain(VkSwapchainKHR chain) {
 VkResult createdDevice(VkPhysicalDevice physical,const VkDeviceCreateInfo* info,const VkAllocationCallbacks* allocator,VkDevice* out){
     VkResult result=virtual_texture::createDevice(originalCreateDevice,physical,info,allocator,out);
     if(result!=VK_SUCCESS||!out)return result;
+    virtual_msaa::deviceCreated(physical,*out);
     auto d=std::make_shared<Device>();d->handle=*out;d->physical=physical;
     bool okay=true;
 #define LOAD(name) d->api.name=reinterpret_cast<PFN_vk##name>(deviceProc(*out,"vk" #name));okay=okay&&d->api.name;
@@ -156,7 +158,7 @@ void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
         for(auto i=upscaleChains.begin();i!=upscaleChains.end();)if(upscaleDevice(*i->second)==device){retiredUpscale.push_back(std::move(i->second));i=upscaleChains.erase(i);}else ++i;
         for(auto i=queues.begin();i!=queues.end();)if(i->second.device->handle==device)i=queues.erase(i);else ++i;
         devices.erase(device);}
-    retired.clear();retiredUpscale.clear();virtual_texture::deviceDestroyed(device);originalDestroyDevice(device,allocator);
+    retired.clear();retiredUpscale.clear();virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
 }
 bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageFlags usage,
               VkFormat format=VK_FORMAT_R8G8B8A8_UNORM){
