@@ -488,7 +488,8 @@ void Session::run() {
             FGV2_LOG(ANDROID_LOG_INFO,
                      "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d (keeping up with x%d), display %.0f Hz",
                      framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, pacing().multiplier,
-                     std::max(1, budget_.budget), pacing().displayHz);
+                     pacing().multiplier > 1 ? std::clamp(budget_.budget, 1, pacing().multiplier) : 1,
+                     pacing().displayHz);
             framesIn_ = framesGenerated_ = framesSkipped_ = 0;
             reportAt_ = now + 5000000000LL;
         }

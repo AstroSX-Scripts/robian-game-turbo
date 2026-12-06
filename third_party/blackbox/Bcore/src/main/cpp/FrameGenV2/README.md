@@ -26,7 +26,7 @@ These open-source frame generators were compared for use on Android:
    current→previous) the flow is computed on 8x8 blocks:
    - One 64-thread workgroup per block, with the search window held in shared memory.
    - The top level searches ±8.
-   - Lower levels test predictors (parent, neighbours, diagonal, zero) and then search ±4.
+   - Lower levels test predictors (parent, neighbours, diagonal, zero) and then search ±3.
    - A smoothness penalty is added (λ = 4).
    - The finest level gets parabolic sub-pixel refinement.
 4. **Filtering.** A 3x3 vector median is applied.
@@ -74,7 +74,9 @@ These open-source frame generators were compared for use on Android:
      several game frames has too much motion to interpolate cleanly. A lone
      skip is uneven game timing and changes nothing. The budget never goes
      below x2 and rises by one after 20 real frames without a skip, up to
-     the multiplier (x1 to x8).
+     the multiplier (x1 to x8). A raise that is undone within 60 frames
+     doubles the wait before the next one (up to 160 frames), so the level
+     settles instead of swinging; 300 frames without a drop reset the wait.
    - Frames are never queued as a catch-up burst.
 
 ## Changes from the reference

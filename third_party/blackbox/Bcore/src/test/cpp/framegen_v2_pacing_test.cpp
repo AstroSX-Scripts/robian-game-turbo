@@ -56,6 +56,28 @@ int main() {
     assert(phases == 3);
     for (int i = 0; i < 10 * PhaseBudget::kRecovery; ++i) phases = busy.update(8, 0);
     assert(phases == 8);
+    // A raise that does not hold doubles the wait before the next one.
+    PhaseBudget swing;
+    swing.update(4, 0);
+    auto dropOnce = [&](PhaseBudget& b) { for (int i = 0; i < PhaseBudget::kDropSkips; ++i) b.update(4, 1); };
+    dropOnce(swing);                                   // 4 -> 3
+    assert(swing.budget == 3);
+    int waited = 0;
+    while (swing.update(4, 0) != 4) ++waited;          // raise after the base wait
+    assert(waited + 1 == PhaseBudget::kRecovery);
+    dropOnce(swing);                                   // dropped right after the raise
+    assert(swing.budget == 3 && swing.recovery == 2 * PhaseBudget::kRecovery);
+    waited = 0;
+    while (swing.update(4, 0) != 4) ++waited;
+    assert(waited + 1 == 2 * PhaseBudget::kRecovery);
+    for (int i = 0; i < 10; ++i) {                     // keeps swinging: the wait is capped
+        dropOnce(swing);
+        while (swing.update(4, 0) != 4) {}
+    }
+    assert(swing.recovery == PhaseBudget::kMaxRecovery);
+    for (int i = 0; i < PhaseBudget::kCalm; ++i) swing.update(4, 0);  // a long calm resets it
+    assert(swing.recovery == PhaseBudget::kRecovery);
+
     // A new request starts in full; x2 stays x2.
     assert(busy.update(3, 0) == 3);
     PhaseBudget two;

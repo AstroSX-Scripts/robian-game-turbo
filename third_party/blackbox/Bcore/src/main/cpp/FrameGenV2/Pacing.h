@@ -28,12 +28,20 @@ inline PhasePlan planPhases(int multiplier, double periodNs, int64_t sourceCapNs
 // uneven game frame timing, so the budget drops by one only when kDropSkips
 // of the last kWindow real frames were skipped. It never drops below x2
 // (with frame generation on, x1 would generate nothing) and climbs back by
-// one after kRecovery frames without a skip, up to the requested phases.
+// one after `recovery` frames without a skip, up to the requested phases.
+// A drop soon after a raise (within kSettle frames) means the raise did not
+// hold: the wait before the next raise doubles, up to kMaxRecovery, so the
+// level settles instead of swinging (each change of cadence reads as a
+// stutter). kCalm frames without a drop reset the wait.
 struct PhaseBudget {
     static constexpr int kWindow = 30;
     static constexpr int kDropSkips = 3;
     static constexpr int kRecovery = 20;
+    static constexpr int kMaxRecovery = 160;
+    static constexpr int kSettle = 60;
+    static constexpr int kCalm = 300;
     int budget = 0, requested = 0, clean = 0;
+    int recovery = kRecovery, sinceRaise = kSettle, sinceDrop = kCalm;
     uint32_t history = 0;  // one bit per real frame: 1 = frames were skipped before it
 
     int update(int phases, int skipped) {
@@ -42,18 +50,29 @@ struct PhaseBudget {
             budget = phases;
             clean = 0;
             history = 0;
+            recovery = kRecovery;
+            sinceRaise = kSettle;
+            sinceDrop = kCalm;
         }
         const int floor = std::min(2, requested);
+        sinceRaise = std::min(sinceRaise + 1, kSettle);
+        sinceDrop = std::min(sinceDrop + 1, kCalm);
+        if (sinceDrop >= kCalm) recovery = kRecovery;
         history = ((history << 1) | (skipped > 0 ? 1u : 0u)) & ((1u << kWindow) - 1u);
         if (__builtin_popcount(history) >= kDropSkips) {
-            budget = std::max(floor, budget - 1);
+            if (budget > floor) {
+                --budget;
+                if (sinceRaise < kSettle) recovery = std::min(recovery * 2, kMaxRecovery);
+                sinceDrop = 0;
+            }
             history = 0;
             clean = 0;
         } else if (skipped > 0) {
             clean = 0;
-        } else if (budget < requested && ++clean >= kRecovery) {
+        } else if (budget < requested && ++clean >= recovery) {
             ++budget;
             clean = 0;
+            sinceRaise = 0;
         }
         return std::clamp(budget, floor, requested);
     }

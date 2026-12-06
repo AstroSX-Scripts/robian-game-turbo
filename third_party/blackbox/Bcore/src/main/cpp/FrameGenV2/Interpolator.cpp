@@ -191,7 +191,10 @@ bool Gpu::init(bool compute) {
         classify_ = computeProgram("", shaders::kClassify, "classify");
         decide_ = computeProgram("", shaders::kDecide, "decide");
         flowTop_ = computeProgram("#define RADIUS 8\n", shaders::kFlow, "flow-top");
-        flowRefine_ = computeProgram("#define RADIUS 4\n#define PREDICT 1\n", shaders::kFlow, "flow-refine");
+        // The upscaled parent vector is within about one pixel at the finer
+        // level, so +-3 is ample: 49 positions instead of 81, the same
+        // in-between quality on the host check (src/test/cpp/framegen_v2_quality).
+        flowRefine_ = computeProgram("#define RADIUS 3\n#define PREDICT 1\n", shaders::kFlow, "flow-refine");
         median_ = computeProgram("", shaders::kMedian, "median");
         stats_ = computeProgram("", shaders::kStats, "stats");
         occlusion_ = computeProgram("", shaders::kOcclusion, "occlusion");
