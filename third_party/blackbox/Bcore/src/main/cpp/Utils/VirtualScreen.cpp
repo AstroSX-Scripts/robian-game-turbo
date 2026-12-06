@@ -261,7 +261,13 @@ bool onHwuiRenderThread() {
 // Engine from the libraries it loaded. Scanned until one is recognized.
 const char* engineName() {
     static std::atomic<const char*> found{nullptr};
+    static std::atomic<int64_t> nextScanNs{0};
     if (const char* known = found.load()) return known;
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const int64_t nowNs = int64_t(now.tv_sec) * 1000000000 + now.tv_nsec;
+    if (nowNs < nextScanNs.load()) return "unrecognized (Java/custom)";
+    nextScanNs = nowNs + 1000000000;
     struct Match { const char* library; const char* engine; };
     static const Match matches[] = {
         {"libunity.so", "Unity"}, {"libUE4.so", "Unreal 4"}, {"libUnreal.so", "Unreal 5"},
@@ -286,6 +292,11 @@ const char* engineName() {
     return engine ? engine : "unrecognized (Java/custom)";
 }
 const char* surfaceOwner() { return onHwuiRenderThread() ? "HWUI (Android UI)" : "game"; }
+// Engines that scale touches from view pixels into their screen by the window size.
+bool touchesFollowWindowSize() {
+    const char* engine = engineName();
+    return std::strncmp(engine, "Unity", 5) == 0 || std::strncmp(engine, "Unreal", 6) == 0;
+}
 // Native touch input: NativeActivity games read touches from an AInputQueue.
 decltype(&AInputQueue_getEvent) inputQueueGetEvent = nullptr;
 std::atomic<bool> loggedNativeInput{false};
@@ -304,6 +315,56 @@ std::mutex diagMutex;
 std::set<EGLContext> diagContexts;
 std::map<EGLContext, int> diagViewports;
 std::atomic<int> diagViewportQueries{0};
+// Sizes of a native window as the system reports them, not as the hooks below do.
+decltype(&ANativeWindow_getWidth) windowWidthOriginal = nullptr;
+decltype(&ANativeWindow_getHeight) windowHeightOriginal = nullptr;
+int ownWidth(ANativeWindow* window) { return windowWidthOriginal ? windowWidthOriginal(window) : ANativeWindow_getWidth(window); }
+int ownHeight(ANativeWindow* window) { return windowHeightOriginal ? windowHeightOriginal(window) : ANativeWindow_getHeight(window); }
+// A surface whose own size is the reduced resolution (a SurfaceView fixed to it
+// by Java VirtualScreen) is stretched over the screen: |width|, |height| become
+// the size it is shown at. False for any other surface.
+bool shownAtScreenSize(int& width, int& height) {
+    int reducedWidth = requestedWidth.load(), reducedHeight = requestedHeight.load();
+    int realWidth = realDisplayWidth.load(), realHeight = realDisplayHeight.load();
+    if (reducedWidth <= 0 || realWidth <= 0 || width <= 0 || height <= 0) return false;
+    if ((reducedWidth > reducedHeight) != (width > height)) std::swap(reducedWidth, reducedHeight);
+    if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
+    if (realWidth <= reducedWidth || width > reducedWidth + 2 || height > reducedHeight + 2 ||
+        width * 20 < reducedWidth * 17 || height * 20 < reducedHeight * 17) return false;
+    int scaledWidth = int(std::lround(double(width) * realWidth / reducedWidth));
+    int scaledHeight = int(std::lround(double(height) * realHeight / reducedHeight));
+    if (std::abs(scaledWidth - realWidth) <= 3 && std::abs(scaledHeight - realHeight) <= 3) {
+        scaledWidth = realWidth; scaledHeight = realHeight;
+    }
+    width = scaledWidth; height = scaledHeight;
+    return true;
+}
+// Unity and Unreal map a touch from view pixels into their screen by the
+// window's size: for a surface fixed to the reduced size they must get the
+// size it is shown at, or every touch lands too far right and down. Their
+// rendering size comes from the surface (EGL, Vulkan, Java), which keeps the
+// reduced size.
+std::atomic<bool> loggedWindowSize{false};
+bool reportedWindowSize(ANativeWindow* window, int& width, int& height) {
+    width = ownWidth(window); height = ownHeight(window);
+    if (!touchesFollowWindowSize()) return false;
+    int ownW = width, ownH = height;
+    if (!shownAtScreenSize(width, height)) return false;
+    if (!loggedWindowSize.exchange(true))
+        DIAG("Window size reported %dx%d for the %dx%d surface (%s maps touches with it)",
+             width, height, ownW, ownH, engineName());
+    return true;
+}
+int32_t reportedWindowWidth(ANativeWindow* window) {
+    int width, height;
+    reportedWindowSize(window, width, height);
+    return width;
+}
+int32_t reportedWindowHeight(ANativeWindow* window) {
+    int width, height;
+    reportedWindowSize(window, width, height);
+    return height;
+}
 struct Window {
     ANativeWindow* native;
     int width, height, sourceWidth, sourceHeight;
@@ -349,23 +410,12 @@ struct Window {
     std::atomic<int> upscaleMode{virtual_blur::UpscaleOff};
     Window(ANativeWindow* value, bool upscaleCandidate, bool vulkanWindow = false) : native(value), vulkan(vulkanWindow) {
         ANativeWindow_acquire(native);
-        sourceWidth = ANativeWindow_getWidth(native);
-        sourceHeight = ANativeWindow_getHeight(native);
+        sourceWidth = ownWidth(native);
+        sourceHeight = ownHeight(native);
         width = requestedWidth.load(); height = requestedHeight.load();
-        if ((ANativeWindow_getWidth(native) > ANativeWindow_getHeight(native)) != (width > height))
-            std::swap(width, height);
+        if ((sourceWidth > sourceHeight) != (width > height)) std::swap(width, height);
         // A surface sized to the reduced resolution is shown at screen size.
-        int realWidth = realDisplayWidth.load(), realHeight = realDisplayHeight.load();
-        if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
-        if (width > 0 && height > 0 && realWidth > width && sourceWidth > 0 && sourceHeight > 0 &&
-            sourceWidth <= width + 2 && sourceHeight <= height + 2 &&
-            sourceWidth * 20 >= width * 17 && sourceHeight * 20 >= height * 17) {
-            sourceWidth = int(std::lround(double(sourceWidth) * realWidth / width));
-            sourceHeight = int(std::lround(double(sourceHeight) * realHeight / height));
-            if (std::abs(sourceWidth - realWidth) <= 3 && std::abs(sourceHeight - realHeight) <= 3) {
-                sourceWidth = realWidth; sourceHeight = realHeight;
-            }
-        }
+        shownAtScreenSize(sourceWidth, sourceHeight);
         upscaleEligible = upscaleCandidate && (vulkan || setBuffersDimensions) &&
             width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
             width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
@@ -431,8 +481,8 @@ struct Window {
                 gameWidth = setWidth;
                 gameHeight = setHeight;
             } else {
-                bufferWidth = ANativeWindow_getWidth(native);
-                bufferHeight = ANativeWindow_getHeight(native);
+                bufferWidth = ownWidth(native);
+                bufferHeight = ownHeight(native);
             }
         }
         frameGen = fgv2::createSession(native, bufferWidth, bufferHeight);
@@ -1438,6 +1488,12 @@ void installVirtualPresentationHooks() {
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
     hook(android, "AInputQueue_getEvent", reinterpret_cast<void*>(gotInputEvent), inputQueueGetEvent);
+    {
+        void* windows = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
+        void* owner = windows && dlsym(windows, "ANativeWindow_getWidth") ? windows : android;
+        hook(owner, "ANativeWindow_getWidth", reinterpret_cast<void*>(reportedWindowWidth), windowWidthOriginal);
+        hook(owner, "ANativeWindow_getHeight", reinterpret_cast<void*>(reportedWindowHeight), windowHeightOriginal);
+    }
     setWindowFrameRate = android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
     void* nativeWindow = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
     setBuffersDimensions = nativeWindow ? reinterpret_cast<SetBuffersDimensions>(dlsym(nativeWindow, "ANativeWindow_setBuffersDimensions")) : nullptr;

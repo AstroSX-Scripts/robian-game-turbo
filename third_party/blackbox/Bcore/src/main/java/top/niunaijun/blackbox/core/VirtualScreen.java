@@ -36,6 +36,7 @@ public final class VirtualScreen {
     private static final WeakHashMap<View, Boolean> rasterViews = new WeakHashMap<>();
     private static boolean loggedRaster, warnedRaster;
     private static final WeakHashMap<View, String> fixedSurfaces = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> loggedTitles = new WeakHashMap<>();
     private static final WeakHashMap<Activity, String> diagnosedViews = new WeakHashMap<>();
     private static final String DIAG = "VirtualDiag";
 
@@ -367,6 +368,70 @@ public final class VirtualScreen {
         }
     }
 
+    /**
+     * A game window draws its own screen: an action bar or title bar left by
+     * the theme (Minecraft showed its name across the top) is hidden.
+     */
+    private static void hideGameTitle(Activity activity, View decor) {
+        if (activityKind(activity).equals("Java Activity")) return;
+        try {
+            android.app.ActionBar bar = activity.getActionBar();
+            if (bar != null && bar.isShowing()) {
+                bar.hide();
+                Log.i(DIAG, "Hid the action bar of game window " + activity.getClass().getName());
+            }
+        } catch (RuntimeException ignored) {
+            // AppCompat windows have no framework action bar.
+        }
+        try {
+            Object bar = activity.getClass().getMethod("getSupportActionBar").invoke(activity);
+            if (bar != null && (Boolean) bar.getClass().getMethod("isShowing").invoke(bar)) {
+                bar.getClass().getMethod("hide").invoke(bar);
+                Log.i(DIAG, "Hid the AppCompat action bar of game window " + activity.getClass().getName());
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Not an AppCompat activity.
+        }
+        CharSequence title = activity.getTitle();
+        if (title != null && title.length() > 0) hideTitleViews(decor, title.toString(), activity);
+    }
+
+    /** A visible title text inside a bar (action bar, toolbar or title container) is hidden with its bar. */
+    private static void hideTitleViews(View view, String title, Activity activity) {
+        if (view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof android.widget.TextView && title.contentEquals(((android.widget.TextView) view).getText())) {
+            StringBuilder chain = new StringBuilder(view.getClass().getSimpleName());
+            for (android.view.ViewParent parent = view.getParent(); parent instanceof View; parent = parent.getParent()) {
+                View bar = (View) parent;
+                String name = bar.getClass().getName();
+                chain.append(" < ").append(bar.getClass().getSimpleName());
+                boolean titleBar = name.contains("ActionBar") || name.contains("Toolbar")
+                        || bar.getId() == android.R.id.title || (bar.getId() != View.NO_ID
+                        && "title_container".equals(resourceName(bar)));
+                if (titleBar) {
+                    bar.setVisibility(View.GONE);
+                    Log.i(DIAG, "Hid title bar \"" + title + "\" of game window " + activity.getClass().getName() + ": " + chain);
+                    return;
+                }
+            }
+            if (loggedTitles.put(activity, true) == null)
+                Log.i(DIAG, "Title text \"" + title + "\" shown outside a bar, left as is: " + chain);
+            return;
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); ++i) hideTitleViews(group.getChildAt(i), title, activity);
+        }
+    }
+
+    private static String resourceName(View view) {
+        try {
+            return view.getResources().getResourceEntryName(view.getId());
+        } catch (RuntimeException unnamed) {
+            return "";
+        }
+    }
+
     public static void applyWindow(Activity activity) {
         ensureRealDisplay(activity);
         if (!diagnosedViews.containsKey(activity)) {
@@ -381,6 +446,7 @@ public final class VirtualScreen {
                 Activity owner = weakActivity.get();
                 View root = weakDecor.get();
                 if (owner == null || root == null) return;
+                hideGameTitle(owner, root);
                 fixSurfaceSizes(owner, root);
                 diagnoseWindow(owner, root);
             });
