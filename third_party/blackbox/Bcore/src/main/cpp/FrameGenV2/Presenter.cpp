@@ -20,7 +20,14 @@ namespace {
 constexpr int32_t kFormatPrivate = 0x22;                        // AIMAGE_FORMAT_PRIVATE
 constexpr uint64_t kUsageSampled = 1ULL << 8;                   // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
 constexpr uint64_t kUsageColorOutput = 1ULL << 9;               // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
-constexpr int32_t kReaderImages = 2;                            // the presenter holds at most one, briefly
+// The presenter holds up to kInFlight frames whose rendering is still
+// running on the GPU and takes them in order as each finishes; one more
+// slot lets the next frame in.
+constexpr int32_t kReaderImages = 4;
+constexpr size_t kInFlight = 3;
+// How long one wait for a frame's fence lasts before newly queued frames
+// are taken in.
+constexpr int kFencePollMs = 2;
 constexpr size_t kMaxImports = 8;
 constexpr int64_t kMaxSourcePeriodNs = 250000000LL;
 constexpr auto kIdleWait = std::chrono::milliseconds(100);
@@ -511,26 +518,39 @@ void Session::sizeWindow(int width, int height) {
              nativeHeight, fixed ? "fixed-size" : "default");
 }
 
-// The newest queued frame. Each older one goes back to the game with its own
-// acquire fence as the release fence (the fence's ownership goes with it).
-bool Session::acquireLatest(AImage** image, int* fence, int* skipped) {
+// Takes every queued frame in. A frame whose rendering has not finished
+// is kept until it has: a game frame finishes about 1.2 periods after its
+// present (Minecraft through Starling: 29 ms at 24 ms a frame), so waiting
+// for one frame at a time let the game's next one be replaced in the
+// reader, and x2 showed every other game frame. Beyond kInFlight the
+// oldest goes back with its acquire fence as the release fence.
+int Session::acquireAll() {
     const Ndk& api = ndk();
-    AImage* latest = nullptr;
-    int latestFence = -1;
-    if (api.acquireNext(reader_, &latest, &latestFence) != 0 || !latest) return false;
+    int dropped = 0;
     for (;;) {
-        AImage* next = nullptr;
-        int nextFence = -1;
-        if (api.acquireNext(reader_, &next, &nextFence) != 0 || !next) break;
-        api.imageDelete(latest, latestFence);
-        ++*skipped;
-        latest = next;
-        latestFence = nextFence;
+        AImage* image = nullptr;
+        int fence = -1;
+        if (api.acquireNext(reader_, &image, &fence) != 0 || !image) break;
+        inflight_.push_back({image, fence});
+        while (inflight_.size() > kInFlight) {
+            api.imageDelete(inflight_.front().image, inflight_.front().fence);
+            inflight_.pop_front();
+            ++dropped;
+        }
     }
-    *image = latest;
-    *fence = latestFence;
-    return true;
+    return dropped;
 }
+
+namespace {
+// 1 signaled, 0 not yet, -1 error (treated as done).
+int pollFence(int fence, int timeoutMs) {
+    if (fence < 0) return 1;
+    pollfd ready{fence, POLLIN, 0};
+    int polled;
+    while ((polled = poll(&ready, 1, timeoutMs)) < 0 && errno == EINTR) {}
+    return polled == 0 ? 0 : 1;
+}
+}  // namespace
 
 void Session::processFrame(AImage* image, int fence) {
     const Ndk& api = ndk();
@@ -662,21 +682,36 @@ void Session::run() {
     for (;;) {
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            wake_.wait_for(lock, kIdleWait, [&] { return pending_ || stopping_; });
+            if (inflight_.empty()) wake_.wait_for(lock, kIdleWait, [&] { return pending_ || stopping_; });
             if (stopping_) break;
             pending_ = false;
         }
         hintFrameRate();
         const uint64_t count = queued_.load();
-        AImage* image = nullptr;
-        int fence = -1;
-        int skipped = 0;
-        if (!acquireLatest(&image, &fence, &skipped)) continue;
-        skipped_ = skipped;
-        framesSkipped_ += uint64_t(skipped);
+        const int dropped = acquireAll();
+        pendingSkipped_ += dropped;
+        framesSkipped_ += uint64_t(dropped);
         consumed(count);
+        if (inflight_.empty()) continue;
+        const int64_t waitStart = nowNs();
+        const int done = pollFence(inflight_.front().fence, kFencePollMs);
+        fenceNs_ += nowNs() - waitStart;
+        if (!done) continue;  // still rendering: take in new frames meanwhile
+        // Behind the game: when a later frame has finished too, go to it.
+        while (inflight_.size() >= 2 && pollFence(inflight_[1].fence, 0)) {
+            ndk().imageDelete(inflight_.front().image, inflight_.front().fence);
+            inflight_.pop_front();
+            ++pendingSkipped_;
+            ++framesSkipped_;
+        }
+        AImage* image = inflight_.front().image;
+        const int fence = inflight_.front().fence;
+        inflight_.pop_front();
+        if (fence >= 0) close(fence);
+        skipped_ = pendingSkipped_;
+        pendingSkipped_ = 0;
         const int64_t busyStart = nowNs();
-        processFrame(image, fence);
+        processFrame(image, -1);
         const int64_t now = nowNs();
         busyNs_ += now - busyStart;
         if (now >= reportAt_) {
@@ -711,6 +746,8 @@ void Session::run() {
             reportAt_ = now + 5000000000LL;
         }
     }
+    for (const InFlight& frame : inflight_) ndk().imageDelete(frame.image, frame.fence);
+    inflight_.clear();
     teardownEgl();
 }
 

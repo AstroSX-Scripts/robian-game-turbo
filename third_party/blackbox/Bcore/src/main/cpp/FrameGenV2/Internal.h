@@ -188,7 +188,7 @@ private:
     void releaseImage(AImage* image);
     void consumed(uint64_t count);
     void sizeWindow(int width, int height);
-    bool acquireLatest(AImage** image, int* fence, int* skipped);
+    int acquireAll();
     void processFrame(AImage* image, int fence);
     bool present(int64_t when);
     // Presents at |when|, or with |aligned| on the display refresh nearest
@@ -255,6 +255,12 @@ private:
     PhaseBudget budget_;
     LoadGuard loadGuard_;
     int skipped_ = 0;  // real frames skipped before the one being processed
+    struct InFlight {
+        AImage* image;
+        int fence;
+    };
+    std::deque<InFlight> inflight_;  // taken in, oldest first, rendering maybe unfinished
+    int pendingSkipped_ = 0;
     int64_t reportAt_ = 0;
     GpuTimer timer_;
     // Presenter wall time per real frame: busy in total, blocked in swaps.
