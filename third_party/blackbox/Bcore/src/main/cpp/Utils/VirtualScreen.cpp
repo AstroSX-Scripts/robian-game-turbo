@@ -387,17 +387,16 @@ bool coversScreen(int width, int height) {
     if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
     return width * 100 >= realWidth * 85 && height * 100 >= realHeight * 85;
 }
-// Set when a game's launch arguments were reduced (see setEnvironment): it
-// renders at the reduced size it was given there, but takes its touches in
-// window pixels, as its touch controls are laid out (the GTA port's touches
-// landed in the top-left third when scaled).
+// Set when a game is given its resolution in its launch arguments (see
+// setEnvironment): it renders at that size, but takes its touches in window
+// pixels and maps them itself, as its touch controls are laid out (the GTA
+// port's touches landed in the top-left third when scaled).
 std::atomic<bool> touchesInWindowPixels{false};
-// The real resolution in a game's launch arguments ("-width=2376
-// -height=1080"), which RAGE (a GTA V port) renders at and sizes its
-// swapchain by. Its launcher, a plain Java activity that keeps the real
-// display, puts them into an environment variable, while the game's own
-// display is reduced: it rendered at full size and laid out its settings for
-// the reduced display, drawn zoomed in. Both become the reduced size.
+// The resolution in a game's launch arguments ("-width=2376 -height=1080"),
+// which RAGE (a GTA V port) renders at and sizes its swapchain by. Its
+// launcher puts them into an environment variable; one chosen while the
+// launcher saw the real display rendered at full size, and laid out the
+// settings for the reduced display, drawn zoomed in. It becomes the reduced size.
 bool reducedArgument(std::string& value, const char* name, int size) {
     const std::string key = std::string("-") + name;
     bool changed = false;
@@ -433,14 +432,19 @@ int setEnvironment(const char* name, const char* value, int overwrite) {
     if (name && value && requestedWidth.load() > 0) {
         std::string arguments(value);
         const int argW = argumentValue(arguments, "width"), argH = argumentValue(arguments, "height");
-        int width = requestedWidth.load(), height = requestedHeight.load();
-        if ((argW > argH) != (width > height)) std::swap(width, height);
-        if (argW > width && argH > height && coversScreen(argW, argH) &&
-            reducedArgument(arguments, "width", width) && reducedArgument(arguments, "height", height)) {
-            DIAG("Game launch arguments in %s: -width=%d -height=%d -> %dx%d; touches stay in window pixels",
-                 name, argW, argH, width, height);
-            touchesInWindowPixels = true;
-            return setenvOriginal(name, arguments.c_str(), overwrite);
+        if (argW > 0 && argH > 0) {
+            // Its launcher now offers the reduced display as native, and lower
+            // sizes; whichever is chosen, touches stay in window pixels.
+            if (!touchesInWindowPixels.exchange(true))
+                DIAG("Game launch arguments in %s: -width=%d -height=%d; touches stay in window pixels", name, argW, argH);
+            int width = requestedWidth.load(), height = requestedHeight.load();
+            if ((argW > argH) != (width > height)) std::swap(width, height);
+            // A size chosen while the launcher still saw the real display.
+            if (argW > width && argH > height && coversScreen(argW, argH) &&
+                reducedArgument(arguments, "width", width) && reducedArgument(arguments, "height", height)) {
+                DIAG("Game launch arguments in %s: -width=%d -height=%d -> %dx%d", name, argW, argH, width, height);
+                return setenvOriginal(name, arguments.c_str(), overwrite);
+            }
         }
     }
     return setenvOriginal(name, value, overwrite);

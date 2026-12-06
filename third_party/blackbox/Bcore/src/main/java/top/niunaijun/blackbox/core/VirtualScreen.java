@@ -120,24 +120,76 @@ public final class VirtualScreen {
      * keeps it too: it renders at its view's size, not the display's, and Stardew
      * Valley laid out its screen for a reduced display taken while the activity
      * was still portrait (360x792 in a 2376x1080 view). Engines that size their
-     * rendering from the display (Unity, Unreal, ...) are given the reduced one.
+     * rendering from the display (Unity, Unreal, ...) are given the reduced one,
+     * and so is a Java launcher of such a game (see engineGameOf).
      */
     private static volatile boolean reducesDisplay = true;
+
+    /**
+     * Set while the current activity is a Java launcher of an engine game: its
+     * interface is laid out for the real screen (Configuration's dp sizes), as
+     * it is drawn and touched in window pixels; only pixel sizes are reduced.
+     */
+    private static volatile boolean launcherDisplay;
 
     private static boolean reducesDisplay() {
         return width > 0 && reducesDisplay;
     }
 
+    private static boolean reducesFor(String kind) {
+        return !kind.equals("Java Activity") && !kind.startsWith("Mono");
+    }
+
     private static void chooseDisplayFor(Activity activity) {
         String kind = activityKind(activity);
-        boolean reduce = !kind.equals("Java Activity") && !kind.startsWith("Mono");
-        if (reduce != reducesDisplay || !loggedDisplayChoice) {
+        boolean reduce = reducesFor(kind);
+        String game = reduce || width == 0 || !kind.equals("Java Activity") ? null : engineGameOf(activity);
+        boolean launcher = game != null;
+        if (launcher) reduce = true;
+        if (reduce != reducesDisplay || launcher != launcherDisplay || !loggedDisplayChoice) {
             loggedDisplayChoice = true;
             if (width > 0) Log.i(DIAG, "Display " + (reduce ? "reduced to " + width + "x" + height : "kept at the real size")
                     + " for " + activity.getClass().getName() + " kind=" + kind
-                    + (reduce ? "" : ": its engine sizes its rendering by the view, which is reduced at the buffer"));
+                    + (launcher ? ": the launcher of " + game + ", offered the display its game gets; layout keeps the window's size"
+                    : reduce ? "" : ": its engine sizes its rendering by the view, which is reduced at the buffer"));
         }
+        launcherDisplay = launcher;
         reducesDisplay = reduce;
+    }
+
+    private static String engineGame;
+    private static boolean engineGameKnown;
+
+    /**
+     * The engine activity of a plain Java activity's app, or null. Such an
+     * activity is the game's launcher (the GTA port's runs its game in a
+     * NativeActivity in another process): it offers the screen's own size as
+     * the native resolution and launches the game with it, so it is told the
+     * reduced display the game gets, the screen this game runs on.
+     */
+    private static String engineGameOf(Activity activity) {
+        if (engineGameKnown) return engineGame;
+        engineGameKnown = true;
+        try {
+            android.content.pm.PackageInfo info = activity.getPackageManager().getPackageInfo(
+                    activity.getPackageName(), android.content.pm.PackageManager.GET_ACTIVITIES);
+            if (info.activities == null) return null;
+            ClassLoader loader = activity.getClassLoader();
+            for (android.content.pm.ActivityInfo declared : info.activities) {
+                try {
+                    String kind = classKind(Class.forName(declared.name, false, loader));
+                    if (reducesFor(kind)) {
+                        engineGame = declared.name + " (" + kind + ")";
+                        return engineGame;
+                    }
+                } catch (ClassNotFoundException | LinkageError unavailable) {
+                    // Declared by a library the app leaves out.
+                }
+            }
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException error) {
+            Log.w(DIAG, "Cannot list the activities of " + activity.getPackageName(), error);
+        }
+        return null;
     }
 
     private static boolean loggedDisplayChoice;
@@ -155,6 +207,13 @@ public final class VirtualScreen {
         if (!reducesDisplay() || realXDpi <= 0 || realYDpi <= 0 || realWidth <= 0 || realHeight <= 0) return 0;
         float scale = (float) Math.max(size[0], size[1]) / Math.max(realWidth, realHeight);
         return scale > 0 && scale < 1 ? scale : 0;
+    }
+
+    /** The real display in the orientation of |like|. */
+    private static int[] realSize(int[] like) {
+        if (realWidth <= 0 || realHeight <= 0) return like;
+        int longer = Math.max(realWidth, realHeight), shorter = Math.min(realWidth, realHeight);
+        return like[0] > like[1] ? new int[]{longer, shorter} : new int[]{shorter, longer};
     }
 
     private static int[] logicalSize(int currentWidth, int currentHeight) {
@@ -325,15 +384,20 @@ public final class VirtualScreen {
             set(metrics, "noncompatScaledDensity", metrics.scaledDensity);
         }
         config.densityDpi = metrics.densityDpi;
-        config.screenWidthDp = Math.max(1, Math.round(metrics.widthPixels / metrics.density));
-        config.screenHeightDp = Math.max(1, Math.round(metrics.heightPixels / metrics.density));
+        int[] layout = launcherDisplay ? realSize(size) : size;
+        config.screenWidthDp = Math.max(1, Math.round(layout[0] / metrics.density));
+        config.screenHeightDp = Math.max(1, Math.round(layout[1] / metrics.density));
         config.smallestScreenWidthDp = Math.min(config.screenWidthDp, config.screenHeightDp);
         resources.updateConfiguration(config, metrics);
     }
 
     /** The Activity kind decides how a game gets its surface and its touches. */
     private static String activityKind(Activity activity) {
-        for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
+        return classKind(activity.getClass());
+    }
+
+    private static String classKind(Class<?> activityClass) {
+        for (Class<?> type = activityClass; type != null && type != Activity.class; type = type.getSuperclass()) {
             String name = type.getName();
             if (name.equals("android.app.NativeActivity")) return "NativeActivity (native window + AInputQueue)";
             if (name.equals("com.google.androidgamesdk.GameActivity")) return "GameActivity (SurfaceView + Java input)";
