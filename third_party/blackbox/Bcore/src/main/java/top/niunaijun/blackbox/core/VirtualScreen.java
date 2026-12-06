@@ -564,6 +564,89 @@ public final class VirtualScreen {
         return viewWidth * 100 >= screenWidth * 85 && viewHeight * 100 >= screenHeight * 85;
     }
 
+    /**
+     * Native code reduces the buffer of every window that covers the screen,
+     * so each one's HWUI drawing is scaled to it; layout and input keep the
+     * window's size. Any other window keeps its buffer, and its drawing scale 1:
+     * a dialog's surface also holds its shadow, so its view and surface sizes differ.
+     */
+    private static void rasterize(View root) {
+        synchronized (rasterViews) {
+            if (rasterViews.containsKey(root)) return;
+            rasterViews.put(root, true);
+        }
+        WeakReference<View> weak = new WeakReference<>(root);
+        root.getViewTreeObserver().addOnPreDrawListener(() -> {
+            View view = weak.get();
+            if (view == null || width == 0) return true;
+            try {
+                if (!coversScreen(view.getWidth(), view.getHeight())) WindowRaster.clearView(view);
+                else if (WindowRaster.applyView(view, width, height) && !loggedRaster) {
+                    loggedRaster = true;
+                    Log.i("VirtualScreen", "HWUI root drawing scaled to render buffer");
+                }
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                if (!warnedRaster) { warnedRaster = true; Log.w("VirtualScreen", "Cannot scale HWUI root", error); }
+            }
+            return true;
+        });
+    }
+
+    /** WindowManagerGlobal's list of window roots, scaling each root it is given. */
+    private static final class WindowRoots extends ArrayList<View> {
+        WindowRoots(java.util.Collection<View> roots) { super(roots); }
+
+        @Override
+        public boolean add(View root) {
+            if (root != null) {
+                if (windowLogBudget > 0) {
+                    --windowLogBudget;
+                    Object params = root.getLayoutParams();
+                    Log.i(DIAG, "Window added: " + root.getClass().getSimpleName()
+                            + (params instanceof WindowManager.LayoutParams ? " \"" + ((WindowManager.LayoutParams) params).getTitle()
+                            + "\" type=" + ((WindowManager.LayoutParams) params).type : "")
+                            + "; drawing scaled to its buffer when it covers the screen");
+                }
+                rasterize(root);
+            }
+            return super.add(root);
+        }
+    }
+
+    private static boolean watchingRoots;
+    private static int windowLogBudget = 8;
+
+    /**
+     * Every window of the process is a root WindowManagerGlobal adds: an
+     * activity's, and a dialog's over it, which the GTA port's launcher shows
+     * its settings in. Unscaled, a dialog covering the screen drew at screen
+     * size into the reduced buffer, and the compositor showed one corner of it
+     * stretched over the screen.
+     */
+    @SuppressWarnings("unchecked")
+    private static void watchWindowRoots() {
+        if (watchingRoots) return;
+        watchingRoots = true;
+        try {
+            Class<?> type = Class.forName("android.view.WindowManagerGlobal");
+            Object global = type.getMethod("getInstance").invoke(null);
+            java.lang.reflect.Field lock = type.getDeclaredField("mLock");
+            java.lang.reflect.Field views = type.getDeclaredField("mViews");
+            lock.setAccessible(true);
+            views.setAccessible(true);
+            synchronized (lock.get(global)) {
+                Object current = views.get(global);
+                if (current instanceof WindowRoots) return;
+                WindowRoots roots = new WindowRoots((List<View>) current);
+                views.set(global, roots);
+                for (View root : roots) rasterize(root);
+            }
+            Log.i(DIAG, "Every window of the process now draws to its render buffer, dialogs included");
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(DIAG, "Cannot watch the process windows; only activity windows are scaled", error);
+        }
+    }
+
     public static void applyWindow(Activity activity) {
         ensureRealDisplay(activity);
         if (!diagnosedViews.containsKey(activity)) {
@@ -585,28 +668,8 @@ public final class VirtualScreen {
             });
         }
         if (width > 0) {
-            View decor = activity.getWindow().getDecorView();
-            if (!rasterViews.containsKey(decor)) {
-                rasterViews.put(decor, true);
-                WeakReference<View> weak = new WeakReference<>(decor);
-                decor.getViewTreeObserver().addOnPreDrawListener(() -> {
-                    View view = weak.get();
-                    if (view == null) return true;
-                    try {
-                        // Native code reduces only a window that covers the screen; any
-                        // other keeps its size, and its drawing its scale.
-                        boolean reduced = coversScreen(view.getWidth(), view.getHeight());
-                        if (!reduced) WindowRaster.applyView(view, view.getWidth(), view.getHeight());
-                        else if (WindowRaster.applyView(view, width, height) && !loggedRaster) {
-                            loggedRaster = true;
-                            Log.i("VirtualScreen", "HWUI root drawing scaled to render buffer");
-                        }
-                    } catch (ReflectiveOperationException | RuntimeException error) {
-                        if (!warnedRaster) { warnedRaster = true; Log.w("VirtualScreen", "Cannot scale HWUI root", error); }
-                    }
-                    return true;
-                });
-            }
+            watchWindowRoots();
+            rasterize(activity.getWindow().getDecorView());
         }
         // Some OEM refresh-rate policies cap NativeActivity at 60 Hz unless the
         // Activity window also requests the output rate. Keep the native surface
