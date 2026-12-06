@@ -125,6 +125,11 @@ private:
     // phase). blocks_: per 4x4-pixel block, motion and side (per phase).
     GLuint staticMask_ = 0, tiles_ = 0, blocks_ = 0;
     int blockWidth_ = 0, blockHeight_ = 0;
+    // In-between frames above kComposePixels are composed here, then scaled
+    // to the window.
+    GLuint composeTexture_ = 0, composeFbo_ = 0;
+    int composeWidth_ = 0, composeHeight_ = 0;
+    void freeCompose();
 };
 
 class Session {

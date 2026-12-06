@@ -78,15 +78,24 @@ struct PhaseBudget {
     }
 };
 
-// Share of the game's frame period a real frame's batch is spread over. The
-// presenter takes the next real frame only once its batch is queued, and the
-// game waits for it: spread over the whole period, any delay of the
-// presenter's lengthened the game's period, which spread the next batch wider
-// still. The game slowed with every extra phase (Minecraft through Starling:
-// 31 real frames a second at x1, 20 at x2, 6.6 at x8). Ending each batch a
-// quarter period early leaves the game its own pace; the gap before the next
-// real frame is the price.
-constexpr double kBatchSpread = 0.75;
+// Size the in-between frames are composed at before the compositor-free
+// upscale to the window. The per-pixel pass is the bulk of a generated
+// frame's GPU time, and the game shares that GPU: at 2376x1080 each
+// generated frame cost the game about 15 ms (Minecraft through Starling: 30
+// real frames a second at x1, 20 at x2, 6.6 at x8). Above kComposePixels the
+// pass runs at that many pixels, same aspect; the real frames keep full size.
+constexpr double kComposePixels = 1.3e6;
+
+struct Size {
+    int width, height;
+};
+
+inline Size composeSize(int width, int height) {
+    const double pixels = double(width) * double(height);
+    if (width <= 0 || height <= 0 || pixels <= kComposePixels) return {width, height};
+    const double scale = std::sqrt(kComposePixels / pixels);
+    return {std::max(1, int(std::lround(width * scale))), std::max(1, int(std::lround(height * scale)))};
+}
 
 // Phases per real frame that keep the game's frames plus the in-between
 // frames within capFps (0 = no cap): the game's own rate always comes first,
