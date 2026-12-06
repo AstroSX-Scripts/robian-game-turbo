@@ -493,9 +493,9 @@ struct Window {
     // With an upscaler the window keeps its full-size buffer: the game
     // rasterizes into a reduced region of it and the swap hook upscales that
     // region. Otherwise the buffer itself is reduced and the compositor scales.
-    // Either way the window reports the reduced size, which is what the game
-    // sizes its rendering by: GLES gets the full buffers through
-    // setBuffersDimensions, Vulkan through the swapchain's image extent.
+    // Either way the game is told the reduced size and sizes its rendering by
+    // it: GLES through eglQuerySurface (see fullBuffers), Vulkan through the
+    // surface's extent while its swapchain images have the full size.
     std::atomic<bool> upscale{false};
     const bool vulkan;
     // GLES buffer dimensions set on |native| by apply().
@@ -629,11 +629,18 @@ struct Window {
         ANativeWindow* redirected = fgv2::sessionWindow(frameGen);
         return redirected ? redirected : native;
     }
+    // An upscaled GLES window on its own (not redirected): full-size buffers,
+    // and the full size as the window's own too. The GLES driver sizes the
+    // surface by the window's size (the one setBuffersGeometry sets), not by
+    // its buffers: told the reduced size it rendered only into a corner of
+    // the full buffer and reported the reduced size to the upscale pass, which
+    // then had nothing to upscale. The game is still told the reduced size,
+    // by eglQuerySurface, and its viewport is mapped into it.
+    bool fullBuffers() const { return !vulkan && !frameGen && setBuffersDimensions && upscale.load(); }
     void apply() {
         if (width > 0 && height > 0 && geometry) {
-            geometry(target(), geometryWidth(), geometryHeight(), 0);
-            // A GLES window on its own (not redirected) gets full-size buffers
-            // for the upscaler while still reporting the reduced size.
+            if (fullBuffers()) geometry(native, sourceWidth, sourceHeight, 0);
+            else geometry(target(), geometryWidth(), geometryHeight(), 0);
             if (!vulkan && !frameGen && setBuffersDimensions && (upscale.load() || explicitDimensions)) {
                 const bool full = upscale.load();
                 if (setBuffersDimensions(native, full ? sourceWidth : 0, full ? sourceHeight : 0) == 0) explicitDimensions = full;
@@ -1154,7 +1161,8 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
             return true;
         }
         if (tracked->width <= 0) return false;
-        result = geometry(window, tracked->width, tracked->height, format);
+        if (tracked->fullBuffers()) result = geometry(window, tracked->sourceWidth, tracked->sourceHeight, format);
+        else result = geometry(window, tracked->width, tracked->height, format);
         return true;
     };
     int32_t result = 0;

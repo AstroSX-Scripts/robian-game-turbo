@@ -343,7 +343,12 @@ bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int in
        width<=0||height<=0||uint64_t(width)*height>16777216)return false;
     // The window still has the reduced size (for example before the full-size
     // geometry reached the queue): the image already fills it.
-    if(width<=inputWidth&&height<=inputHeight)return true;
+    if(width<=inputWidth&&height<=inputHeight){
+        static std::atomic<bool> logged{false};
+        if(!logged.exchange(true))__android_log_print(ANDROID_LOG_INFO,"VirtualUpscale",
+            "GLES upscale skipped: the surface is %dx%d, no larger than the render size %dx%d",width,height,inputWidth,inputHeight);
+        return true;
+    }
     inputWidth=std::min(inputWidth,int(width));inputHeight=std::min(inputHeight,int(height));
     // A query or transform feedback still active at swap is game state that a
     // draw would corrupt. Skip this frame rather than give up on the surface.

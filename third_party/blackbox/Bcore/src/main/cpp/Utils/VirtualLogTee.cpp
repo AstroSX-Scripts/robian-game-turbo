@@ -42,16 +42,26 @@ char priorityLetter(int priority) {
     }
 }
 
+// liblog's own filter: lines it would drop (verbose lines of system
+// libraries, such as AudioTrack's thousands a second) are not copied either.
+int (*isLoggable)(int, const char*, int) = nullptr;
+
 void record(int priority, const char* tag, const char* message) {
     int fd = teeFd.load(std::memory_order_relaxed);
     if (fd < 0 || inside || !message) return;
+    if (written.load(std::memory_order_relaxed) >= kLimit) return;
     inside = true;
-    if (written.load(std::memory_order_relaxed) < kLimit) {
+    if (!isLoggable || isLoggable(priority, tag ? tag : "", ANDROID_LOG_VERBOSE)) {
         timespec now{};
         clock_gettime(CLOCK_REALTIME, &now);
-        tm local{};
-        time_t seconds = now.tv_sec;
-        localtime_r(&seconds, &local);
+        // The local time of the current second, worked out once per second.
+        thread_local time_t cachedSecond = -1;
+        thread_local tm local{};
+        if (now.tv_sec != cachedSecond) {
+            cachedSecond = now.tv_sec;
+            time_t seconds = now.tv_sec;
+            localtime_r(&seconds, &local);
+        }
         char prefix[160];
         int prefixLength = snprintf(prefix, sizeof(prefix), "%02d-%02d %02d:%02d:%02d.%03ld %5d %5d %c %s: ",
                                     local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec,
@@ -197,6 +207,7 @@ void installVirtualLogTee(const char* path) {
     // Each entry point is hooked: liblog may inline one into another (Java Log
     // and __android_log_print never reach __android_log_write_log_message on
     // some builds), and the recursion guard records a line only once.
+    isLoggable = reinterpret_cast<int (*)(int, const char*, int)>(dlsym(liblog, "__android_log_is_loggable"));
     realBufWrite = reinterpret_cast<int (*)(int, int, const char*, const char*)>(dlsym(liblog, "__android_log_buf_write"));
     int hooks = 0;
     hooks += hook(liblog, "__android_log_write_log_message", writeMessage, originalWriteMessage);
