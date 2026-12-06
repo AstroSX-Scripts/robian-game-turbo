@@ -9,6 +9,7 @@
 #include <android/native_window.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <GLES3/gl3.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
 #include <dlfcn.h>
@@ -31,9 +32,19 @@
 #include <cstdio>
 #include <unistd.h>
 #include <sys/prctl.h>
+#include <link.h>
+#include <thread>
+#include <cctype>
+#include <android/input.h>
 
 namespace {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
+// The real display size, 0 until known. A game surface whose own size is the
+// reduced one (a SurfaceView given that fixed size by Java VirtualScreen, or
+// by the game) is stretched over the screen by the compositor: its source,
+// for the upscaler and for viewports in screen pixels, is the screen size.
+std::atomic<int> realDisplayWidth{0}, realDisplayHeight{0};
+std::atomic<int> upscalerMode{virtual_blur::UpscaleOff};
 std::atomic<int64_t> interval{0};
 std::atomic<float> physicalMaxRefreshRate{0.f};
 std::atomic<float> configuredDisplayRate{0.f};
@@ -66,7 +77,10 @@ void publishFpsIfDue() {
     { std::ofstream output(temporary, std::ios::trunc); if (!output) return; output << native << ' ' << extra << " 0 " << displayed << '\n'; }
     std::rename(temporary.c_str(), path.c_str());
 }
+// Frames the game presented, for the diagnostics' frame watchdog.
+std::atomic<int64_t> presentedFrames{0};
 void recordFps(bool generated) {
+    if (!generated) presentedFrames.fetch_add(1, std::memory_order_relaxed);
     if (!fpsOverlayEnabled.load() || liveConfigPath.empty()) return;
     (generated ? generatedPresents : nativePresents).fetch_add(1);
     publishFpsIfDue();
@@ -84,6 +98,13 @@ void setDisplayedSourceActive(bool active) {
 float displayCeilingHz() {
     return virtual_blur::displayCeiling(configuredDisplayRate.load(), physicalMaxRefreshRate.load());
 }
+// Values of VIRTUAL_UPSCALER, as written by the app (core/Upscaler.kt).
+int parseUpscalerMode(const std::string& value) {
+    if (value == "SGSR") return virtual_blur::UpscaleSgsr;
+    if (value == "SGSR Quality") return virtual_blur::UpscaleSgsrQuality;
+    if (value == "Nearest") return virtual_blur::UpscaleNearest;
+    return virtual_blur::UpscaleOff;
+}
 void refreshLiveConfig() {
     if (liveConfigPath.empty()) return;
     const int64_t now = nowNs();
@@ -91,7 +112,7 @@ void refreshLiveConfig() {
     if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
     std::ifstream input(liveConfigPath);
     if (!input) return;
-    std::string line; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
+    std::string line; int upscaler = virtual_blur::UpscaleOff; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
     // Real + generated frames a second: 0 (or absent) = the default 120,
     // "max" = no cap.
     float frameGenCap = 120.f;
@@ -122,6 +143,7 @@ void refreshLiveConfig() {
             }
         }
         else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
+        else if (key == "VIRTUAL_UPSCALER") upscaler = parseUpscalerMode(value);
         else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_DEBUG") options.debug = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_LOG") options.log = value == "true";
@@ -138,6 +160,8 @@ void refreshLiveConfig() {
     interval = int64_t(virtual_blur::frameRatePeriod(fps));
     configuredDisplayRate = screenHz;
     bypassVsync = maxFps || unlockFps;
+    // Windows pick up a new upscaler mode at their next swap.
+    upscalerMode = upscaler;
     if (!showFps && fpsOverlayEnabled.exchange(false)) {
         nativePresents = 0; generatedPresents = 0; displayedPresents = 0;
         lastFpsPublishNs = 0;
@@ -179,6 +203,18 @@ decltype(&glBindFramebuffer) bindGl = nullptr;
 decltype(&glViewport) viewportGl1 = nullptr, viewportGl3 = nullptr;
 decltype(&glScissor) scissorGl1 = nullptr, scissorGl3 = nullptr;
 decltype(&glBindFramebuffer) bindGl3 = nullptr;
+decltype(&glBlitFramebuffer) blitGl = nullptr, blitGl3 = nullptr;
+decltype(&glGetIntegerv) getIntegerGl = nullptr, getIntegerGl1 = nullptr, getIntegerGl3 = nullptr;
+decltype(&glGetFloatv) getFloatGl = nullptr, getFloatGl1 = nullptr, getFloatGl3 = nullptr;
+decltype(&glDrawBuffers) drawBuffersGl = nullptr, drawBuffersGl3 = nullptr;
+decltype(&glReadBuffer) readBufferGl = nullptr, readBufferGl3 = nullptr;
+// glInvalidateFramebuffer and glDiscardFramebufferEXT.
+using InvalidateFramebuffer = void (GL_APIENTRYP)(GLenum, GLsizei, const GLenum*);
+InvalidateFramebuffer invalidateGl = nullptr, invalidateGl3 = nullptr, discardGl = nullptr;
+decltype(&glGetFramebufferAttachmentParameteriv) attachmentGl = nullptr, attachmentGl3 = nullptr;
+// The upscale redirect standing in for framebuffer 0 (the window) of this
+// thread's current context; 0 when the window itself is framebuffer 0.
+thread_local GLuint redirectFramebuffer = 0;
 rgt::GlesRaster raster;
 decltype(&eglGetCurrentDisplay) currentDisplay = nullptr;
 decltype(&eglGetCurrentSurface) currentSurface = nullptr;
@@ -234,6 +270,284 @@ std::atomic<int> sizeLogBudget{48};
 bool sizeLog() { return sizeLogBudget.fetch_sub(1) > 0; }
 bool rememberedGameSize(ANativeWindow* window, int& width, int& height);
 void rememberGameSize(ANativeWindow* window, int width, int height);
+// Android's own UI renderer (HWUI) runs on the thread "RenderThread".
+bool onHwuiRenderThread() {
+    char thread[16] = {};
+    prctl(PR_GET_NAME, thread, 0, 0, 0);
+    return std::strcmp(thread, "RenderThread") == 0;
+}
+// ---- Diagnostics: one-time lines under the "VirtualDiag" tag that say how a
+// game draws (engine, API, sizes) and takes input, so a failure can be placed.
+#define DIAG(...) __android_log_print(ANDROID_LOG_INFO, "VirtualDiag", __VA_ARGS__)
+// Engine from the libraries it loaded. Scanned until one is recognized.
+// Unity's own touch scaling changed between versions, so its version is part of the
+// diagnosis. libunity.so carries it as a string ("4.6.9f1", "2017.4.40f1").
+void logUnityVersion(std::string path) {
+    std::thread([path] {
+        FILE* file = std::fopen(path.c_str(), "rb");
+        if (!file) return;
+        std::vector<char> chunk(1 << 20);
+        std::string carry;
+        bool found = false;
+        size_t read;
+        while (!found && (read = std::fread(chunk.data(), 1, chunk.size(), file)) > 0) {
+            std::string text = carry + std::string(chunk.data(), read);
+            for (size_t i = 1; i + 6 < text.size() && !found; ++i) {
+                if (text[i - 1] != '\0' || !std::isdigit(static_cast<unsigned char>(text[i]))) continue;
+                size_t j = i;
+                int parts = 0;
+                long major = std::strtol(text.c_str() + i, nullptr, 10);
+                while (parts < 3) {
+                    size_t start = j;
+                    while (j < text.size() && std::isdigit(static_cast<unsigned char>(text[j]))) ++j;
+                    if (j == start) break;
+                    ++parts;
+                    if (parts < 3) { if (j < text.size() && text[j] == '.') ++j; else break; }
+                }
+                if (parts != 3 || j + 1 >= text.size() || !std::strchr("abfp", text[j])) continue;
+                size_t k = j + 1;
+                while (k < text.size() && std::isdigit(static_cast<unsigned char>(text[k]))) ++k;
+                if (k == j + 1 || k >= text.size() || text[k] != '\0') continue;
+                if (!((major >= 3 && major <= 6) || (major >= 2017 && major <= 2100))) continue;
+                DIAG("Unity version %s", text.substr(i, k - i).c_str());
+                found = true;
+            }
+            carry = text.size() > 32 ? text.substr(text.size() - 32) : text;
+        }
+        std::fclose(file);
+        if (!found) DIAG("Unity version not found in %s", path.c_str());
+    }).detach();
+}
+const char* engineName() {
+    static std::atomic<const char*> found{nullptr};
+    static std::atomic<int64_t> nextScanNs{0};
+    if (const char* known = found.load()) return known;
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const int64_t nowNs = int64_t(now.tv_sec) * 1000000000 + now.tv_nsec;
+    if (nowNs < nextScanNs.load()) return "unrecognized (Java/custom)";
+    nextScanNs = nowNs + 1000000000;
+    struct Match { const char* library; const char* engine; };
+    static const Match matches[] = {
+        {"libunity.so", "Unity"}, {"libUE4.so", "Unreal 4"}, {"libUnreal.so", "Unreal 5"},
+        {"libgodot_android.so", "Godot"}, {"libcocos2djs.so", "Cocos2d-x (JS)"},
+        {"libcocos2dlua.so", "Cocos2d-x (Lua)"}, {"libcocos2dcpp.so", "Cocos2d-x"}, {"libcocos.so", "Cocos Creator"},
+        {"libgdx.so", "libGDX"}, {"libyoyo.so", "GameMaker"}, {"libmonosgen-2.0.so", "Mono (MonoGame/Xamarin)"},
+        {"libmonodroid.so", "Mono (MonoGame/Xamarin)"}, {"libminecraftpe.so", "Minecraft (Bedrock)"},
+        {"libSDL2.so", "SDL2"}, {"libSDL3.so", "SDL3"}, {"libDefoldGame.so", "Defold"}, {"libsolar2d.so", "Solar2D"},
+        {"libcorona.so", "Corona"}, {"libsfml-graphics.so", "SFML"}, {"libRenPy.so", "Ren'Py"},
+    };
+    struct Found { const char* engine = nullptr; std::string path; } result;
+    dl_iterate_phdr([](dl_phdr_info* info, size_t, void* out) {
+        if (!info->dlpi_name) return 0;
+        const char* slash = std::strrchr(info->dlpi_name, '/');
+        const char* name = slash ? slash + 1 : info->dlpi_name;
+        for (const auto& match : matches) {
+            if (std::strcmp(name, match.library) == 0) {
+                auto* found = static_cast<Found*>(out);
+                found->engine = match.engine;
+                found->path = info->dlpi_name;
+                return 1;
+            }
+        }
+        return 0;
+    }, &result);
+    const char* engine = result.engine;
+    if (engine) {
+        const char* expected = nullptr;
+        if (found.compare_exchange_strong(expected, engine) && std::strcmp(engine, "Unity") == 0)
+            logUnityVersion(result.path);
+    }
+    return engine ? engine : "unrecognized (Java/custom)";
+}
+const char* surfaceOwner() { return onHwuiRenderThread() ? "HWUI (Android UI)" : "game"; }
+std::mutex diagMutex;
+std::set<EGLContext> diagContexts;
+std::map<EGLContext, int> diagViewports;
+std::atomic<int> diagViewportQueries{0};
+// Sizes of a native window as the system reports them, not as the hooks below do.
+decltype(&ANativeWindow_getWidth) windowWidthOriginal = nullptr;
+decltype(&ANativeWindow_getHeight) windowHeightOriginal = nullptr;
+int ownWidth(ANativeWindow* window) { return windowWidthOriginal ? windowWidthOriginal(window) : ANativeWindow_getWidth(window); }
+int ownHeight(ANativeWindow* window) { return windowHeightOriginal ? windowHeightOriginal(window) : ANativeWindow_getHeight(window); }
+// A surface whose own size is the reduced resolution (a SurfaceView fixed to it
+// by Java VirtualScreen) is stretched over the screen: |width|, |height| become
+// the size it is shown at. False for any other surface.
+bool shownAtScreenSize(int& width, int& height) {
+    int reducedWidth = requestedWidth.load(), reducedHeight = requestedHeight.load();
+    int realWidth = realDisplayWidth.load(), realHeight = realDisplayHeight.load();
+    if (reducedWidth <= 0 || realWidth <= 0 || width <= 0 || height <= 0) return false;
+    if ((reducedWidth > reducedHeight) != (width > height)) std::swap(reducedWidth, reducedHeight);
+    if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
+    if (realWidth <= reducedWidth || width > reducedWidth + 2 || height > reducedHeight + 2 ||
+        width * 20 < reducedWidth * 17 || height * 20 < reducedHeight * 17) return false;
+    int scaledWidth = int(std::lround(double(width) * realWidth / reducedWidth));
+    int scaledHeight = int(std::lround(double(height) * realHeight / reducedHeight));
+    if (std::abs(scaledWidth - realWidth) <= 3 && std::abs(scaledHeight - realHeight) <= 3) {
+        scaledWidth = realWidth; scaledHeight = realHeight;
+    }
+    width = scaledWidth; height = scaledHeight;
+    return true;
+}
+// Only a window that covers the screen (the game's) is rendered at the reduced
+// size. A dialog, popup or toast over it keeps its own size: given the
+// screen's reduced size, its drawing would be cropped and shifted.
+bool coversScreen(int width, int height) {
+    int realWidth = realDisplayWidth.load(), realHeight = realDisplayHeight.load();
+    if (realWidth <= 0 || realHeight <= 0) return true;
+    if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
+    return width * 100 >= realWidth * 85 && height * 100 >= realHeight * 85;
+}
+// Set when a game is given its resolution in its launch arguments (see
+// setEnvironment): it renders at that size, but takes its touches in window
+// pixels and maps them itself, as its touch controls are laid out (the GTA
+// port's touches landed in the top-left third when scaled).
+std::atomic<bool> touchesInWindowPixels{false};
+// The resolution in a game's launch arguments ("-width=2376 -height=1080"),
+// which RAGE (a GTA V port) renders at and sizes its swapchain by. Its
+// launcher puts them into an environment variable; one chosen while the
+// launcher saw the real display rendered at full size, and laid out the
+// settings for the reduced display, drawn zoomed in. It becomes the reduced size.
+bool reducedArgument(std::string& value, const char* name, int size) {
+    const std::string key = std::string("-") + name;
+    bool changed = false;
+    for (size_t at = value.find(key); at != std::string::npos; at = value.find(key, at + key.size())) {
+        if (at > 0 && value[at - 1] != ' ') continue;
+        size_t digits = at + key.size();
+        if (digits >= value.size() || (value[digits] != '=' && value[digits] != ' ')) continue;
+        ++digits;
+        size_t end = digits;
+        while (end < value.size() && std::isdigit(static_cast<unsigned char>(value[end]))) ++end;
+        if (end == digits) continue;
+        value.replace(digits, end - digits, std::to_string(size));
+        changed = true;
+    }
+    return changed;
+}
+// The value of "-width" or "-height" in |value|, 0 when it has none.
+int argumentValue(const std::string& value, const char* name) {
+    const std::string key = std::string("-") + name;
+    for (size_t at = value.find(key); at != std::string::npos; at = value.find(key, at + key.size())) {
+        if (at > 0 && value[at - 1] != ' ') continue;
+        const size_t digits = at + key.size() + 1;
+        if (digits > value.size() || (value[digits - 1] != '=' && value[digits - 1] != ' ')) continue;
+        return std::atoi(value.c_str() + digits);
+    }
+    return 0;
+}
+decltype(&setenv) setenvOriginal = nullptr;
+std::atomic<int> setenvLogBudget{24};
+int setEnvironment(const char* name, const char* value, int overwrite) {
+    // Names only: values can hold accounts and tokens.
+    if (name && setenvLogBudget.fetch_sub(1) > 0) DIAG("Game environment sets %s", name);
+    if (name && value && requestedWidth.load() > 0) {
+        std::string arguments(value);
+        const int argW = argumentValue(arguments, "width"), argH = argumentValue(arguments, "height");
+        if (argW > 0 && argH > 0) {
+            // Its launcher now offers the reduced display as native, and lower
+            // sizes; whichever is chosen, touches stay in window pixels.
+            if (!touchesInWindowPixels.exchange(true))
+                DIAG("Game launch arguments in %s: -width=%d -height=%d; touches stay in window pixels", name, argW, argH);
+            int width = requestedWidth.load(), height = requestedHeight.load();
+            if ((argW > argH) != (width > height)) std::swap(width, height);
+            // A size chosen while the launcher still saw the real display.
+            if (argW > width && argH > height && coversScreen(argW, argH) &&
+                reducedArgument(arguments, "width", width) && reducedArgument(arguments, "height", height)) {
+                DIAG("Game launch arguments in %s: -width=%d -height=%d -> %dx%d", name, argW, argH, width, height);
+                return setenvOriginal(name, arguments.c_str(), overwrite);
+            }
+        }
+    }
+    return setenvOriginal(name, value, overwrite);
+}
+// One touch space for every engine and API. Touches arrive in window pixels;
+// a game that was told the reduced size (by the native window, EGL, Vulkan's
+// surface extent or a SurfaceView fixed to it) draws in that size and takes
+// touches as if they were in it, so each one landed too far right and down.
+// What the game draws at is observed (its full-window GL viewport, its Vulkan
+// swapchain extent): at the reduced size, touches are scaled to it; at the
+// window's own size (the rendering is mapped for it), they are left alone.
+// Java views apply the scale at dispatch (NativeCore.getVirtualTouchScale),
+// NativeActivity games through their AInputQueue events below.
+std::atomic<float> touchScaleX{1.f}, touchScaleY{1.f};
+std::atomic<bool> touchSpaceKnown{false};
+bool nearSize(int value, int expected) { return std::abs(value - expected) <= std::max(2, expected / 100); }
+void observeGameSpace(int gameW, int gameH, int reducedW, int reducedH, int sourceW, int sourceH, const char* api) {
+    if (gameW <= 0 || gameH <= 0 || sourceW <= 0 || sourceH <= 0 || reducedW <= 0 || reducedH <= 0) return;
+    float scaleX = 1.f, scaleY = 1.f;
+    if (touchesInWindowPixels.load()) {
+        // Touches stay in window pixels.
+    } else if ((reducedW < sourceW || reducedH < sourceH) && nearSize(gameW, reducedW) && nearSize(gameH, reducedH)) {
+        scaleX = float(gameW) / float(sourceW);
+        scaleY = float(gameH) / float(sourceH);
+    } else if (!nearSize(gameW, sourceW) || !nearSize(gameH, sourceH)) {
+        return;  // A letterboxed or partial viewport says nothing about the touch space.
+    }
+    float oldX = touchScaleX.exchange(scaleX), oldY = touchScaleY.exchange(scaleY);
+    if (!touchSpaceKnown.exchange(true) || std::fabs(oldX - scaleX) > 1e-4f || std::fabs(oldY - scaleY) > 1e-4f)
+        DIAG("Touch space: %s %dx%d in a %dx%d window (reduced %dx%d): touches scaled %.4f x %.4f",
+             api, gameW, gameH, sourceW, sourceH, reducedW, reducedH, scaleX, scaleY);
+}
+// NativeActivity input: coordinates of the events the game takes from its
+// AInputQueue are scaled when read. Other events (AMotionEvent_fromJava of a
+// Java view's touch, already scaled at dispatch) are not.
+std::mutex queueEventsMutex;
+std::vector<const AInputEvent*> queueEvents;
+bool fromQueue(const AInputEvent* event) {
+    std::lock_guard<std::mutex> lock(queueEventsMutex);
+    return std::find(queueEvents.begin(), queueEvents.end(), event) != queueEvents.end();
+}
+bool scalesQueueEvent(const AInputEvent* event) {
+    return (touchScaleX.load() != 1.f || touchScaleY.load() != 1.f) && event && fromQueue(event);
+}
+decltype(&AMotionEvent_getX) motionX = nullptr;
+decltype(&AMotionEvent_getY) motionY = nullptr;
+decltype(&AMotionEvent_getRawX) motionRawX = nullptr;
+decltype(&AMotionEvent_getRawY) motionRawY = nullptr;
+decltype(&AMotionEvent_getHistoricalX) motionHistoricalX = nullptr;
+decltype(&AMotionEvent_getHistoricalY) motionHistoricalY = nullptr;
+decltype(&AMotionEvent_getHistoricalRawX) motionHistoricalRawX = nullptr;
+decltype(&AMotionEvent_getHistoricalRawY) motionHistoricalRawY = nullptr;
+float scaledX(const AInputEvent* event, float value) { return scalesQueueEvent(event) ? value * touchScaleX.load() : value; }
+float scaledY(const AInputEvent* event, float value) { return scalesQueueEvent(event) ? value * touchScaleY.load() : value; }
+float gotMotionX(const AInputEvent* e, size_t i) { return scaledX(e, motionX(e, i)); }
+float gotMotionY(const AInputEvent* e, size_t i) { return scaledY(e, motionY(e, i)); }
+float gotMotionRawX(const AInputEvent* e, size_t i) { return scaledX(e, motionRawX(e, i)); }
+float gotMotionRawY(const AInputEvent* e, size_t i) { return scaledY(e, motionRawY(e, i)); }
+float gotHistoricalX(const AInputEvent* e, size_t i, size_t h) { return scaledX(e, motionHistoricalX(e, i, h)); }
+float gotHistoricalY(const AInputEvent* e, size_t i, size_t h) { return scaledY(e, motionHistoricalY(e, i, h)); }
+float gotHistoricalRawX(const AInputEvent* e, size_t i, size_t h) { return scaledX(e, motionHistoricalRawX(e, i, h)); }
+float gotHistoricalRawY(const AInputEvent* e, size_t i, size_t h) { return scaledY(e, motionHistoricalRawY(e, i, h)); }
+decltype(&AInputQueue_finishEvent) inputQueueFinishEvent = nullptr;
+void finishedInputEvent(AInputQueue* queue, AInputEvent* event, int handled) {
+    {
+        std::lock_guard<std::mutex> lock(queueEventsMutex);
+        queueEvents.erase(std::remove(queueEvents.begin(), queueEvents.end(), event), queueEvents.end());
+    }
+    inputQueueFinishEvent(queue, event, handled);
+}
+// Native touch input: NativeActivity games read touches from an AInputQueue.
+decltype(&AInputQueue_getEvent) inputQueueGetEvent = nullptr;
+std::atomic<bool> loggedNativeInput{false};
+int32_t gotInputEvent(AInputQueue* queue, AInputEvent** event) {
+    int32_t result = inputQueueGetEvent(queue, event);
+    if (result >= 0 && event && *event && AInputEvent_getType(*event) == AINPUT_EVENT_TYPE_MOTION) {
+        std::lock_guard<std::mutex> lock(queueEventsMutex);
+        // Events are finished in order; a game that never finishes one must not grow this.
+        if (queueEvents.size() >= 64) queueEvents.erase(queueEvents.begin());
+        queueEvents.push_back(*event);
+    }
+    if (result >= 0 && event && *event && AInputEvent_getType(*event) == AINPUT_EVENT_TYPE_MOTION &&
+        (AMotionEvent_getAction(*event) & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_DOWN &&
+        !loggedNativeInput.exchange(true)) {
+        DIAG("Input path: native AInputQueue (NativeActivity) first touch=%.0f,%.0f raw=%.0f,%.0f engine=%s",
+             AMotionEvent_getX(*event, 0), AMotionEvent_getY(*event, 0),
+             AMotionEvent_getRawX(*event, 0), AMotionEvent_getRawY(*event, 0), engineName());
+    }
+    return result;
+}
+// Guards the window maps below and the measured sizes of their windows.
+std::mutex registry;
 struct Window {
     ANativeWindow* native;
     int width, height, sourceWidth, sourceHeight;
@@ -259,13 +573,105 @@ struct Window {
     std::mutex frameRateMutex;
     float hintedFrameRate = 0.f;
     int64_t lastFrameRateHintNs = 0;
-    explicit Window(ANativeWindow* value) : native(value) {
+    // With an upscaler the window keeps its full-size buffer: the game
+    // rasterizes into a reduced region of it and the swap hook upscales that
+    // region. Otherwise the buffer itself is reduced and the compositor scales.
+    // Either way the game is told the reduced size and sizes its rendering by
+    // it: GLES through eglQuerySurface (see fullBuffers), Vulkan through the
+    // surface's extent while its swapchain images have the full size.
+    std::atomic<bool> upscale{false};
+    const bool vulkan;
+    // A game window rendered at a reduced size: the upscaler can be switched
+    // on and off for it while the game runs.
+    bool upscaleEligible = false;
+    // Set when the context or the pass cannot upscale; stays off for this window.
+    std::atomic<bool> upscaleBlocked{false};
+    // Mode of the pass. Kept while switching off so the last full-size frame
+    // is still upscaled.
+    std::atomic<int> upscaleMode{virtual_blur::UpscaleOff};
+    // A game's window, not the Android UI's (HWUI): its drawing size is its touch space.
+    const bool gameWindow;
+    // The window's own size when it was last measured.
+    int measuredWidth = 0, measuredHeight = 0;
+    // No redirect could be made for this window: its back buffer is copied.
+    bool redirectFailed = false;
+    Window(ANativeWindow* value, bool upscaleCandidate, bool vulkanWindow = false)
+        : native(value), vulkan(vulkanWindow), gameWindow(upscaleCandidate) {
         ANativeWindow_acquire(native);
-        sourceWidth = ANativeWindow_getWidth(native);
-        sourceHeight = ANativeWindow_getHeight(native);
+        measure(ownWidth(native), ownHeight(native));
+        upscaleMode = upscalerMode.load();
+        upscale = upscaleEligible && upscaleMode.load() != virtual_blur::UpscaleOff;
+    }
+    void measure(int ownW, int ownH) {
+        measuredWidth = ownW; measuredHeight = ownH;
+        sourceWidth = ownW; sourceHeight = ownH;
         width = requestedWidth.load(); height = requestedHeight.load();
-        if ((ANativeWindow_getWidth(native) > ANativeWindow_getHeight(native)) != (width > height))
-            std::swap(width, height);
+        if ((sourceWidth > sourceHeight) != (width > height)) std::swap(width, height);
+        // A surface sized to the reduced resolution is shown at screen size.
+        shownAtScreenSize(sourceWidth, sourceHeight);
+        if (sourceWidth > 0 && sourceHeight > 0 && !coversScreen(sourceWidth, sourceHeight)) width = height = 0;
+        upscaleEligible = gameWindow &&
+            width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
+            width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
+    }
+    // A GLES window resized or rotated since it was measured (a game that
+    // creates its surface before turning to landscape, a dialog that grows):
+    // the reduced size and the upscaler follow from the next frame on.
+    void followWindowSize() {
+        if (vulkan || frameGen) return;
+        const int ownW = ownWidth(native), ownH = ownHeight(native);
+        if (ownW <= 0 || ownH <= 0 || (ownW == measuredWidth && ownH == measuredHeight)) return;
+        const int oldWidth = sourceWidth, oldHeight = sourceHeight;
+        {
+            std::lock_guard<std::mutex> lock(registry);
+            measure(ownW, ownH);
+        }
+        const int mode = upscalerMode.load();
+        if (upscaleEligible && mode != virtual_blur::UpscaleOff && !upscaleBlocked.load()) upscaleMode = mode;
+        upscale = upscaleEligible && !upscaleBlocked.load() && mode != virtual_blur::UpscaleOff;
+        if (width <= 0 || height <= 0) {
+            // No longer reduced: the window's own buffers again.
+            if (geometry) geometry(native, 0, 0, 0);
+        }
+        apply();
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Window %p resized %dx%d -> %dx%d render=%dx%d upscaler=%d",
+                            native, oldWidth, oldHeight, sourceWidth, sourceHeight, width, height, upscale.load() ? 1 : 0);
+    }
+    // Buffer size of a GLES frame generation redirect: the full window size
+    // while upscaling, otherwise the reduced size. Other windows keep the
+    // reduced geometry (see |upscale|).
+    int windowBufferWidth() const { return upscale.load() && !vulkan ? sourceWidth : width; }
+    int windowBufferHeight() const { return upscale.load() && !vulkan ? sourceHeight : height; }
+    int geometryWidth() const { return frameGen ? windowBufferWidth() : width; }
+    int geometryHeight() const { return frameGen ? windowBufferHeight() : height; }
+    // Vulkan: the full-size images for a swapchain requested at the reduced
+    // size, or {0, 0} when it is not one.
+    VkExtent2D fullVkExtent(VkExtent2D requested) const {
+        if (!upscale.load() || upscaleBlocked.load() || width <= 0 || height <= 0) return {0, 0};
+        if (requested.width == uint32_t(width) && requested.height == uint32_t(height))
+            return {uint32_t(sourceWidth), uint32_t(sourceHeight)};
+        if (requested.width == uint32_t(height) && requested.height == uint32_t(width))
+            return {uint32_t(sourceHeight), uint32_t(sourceWidth)};
+        return {0, 0};
+    }
+    // Follow the live setting after this frame's pass: switching on gives the
+    // next buffer the full size, switching off returns to the reduced one.
+    void syncUpscale() {
+        const int mode = upscalerMode.load();
+        const bool wanted = upscaleEligible && !upscaleBlocked.load() && mode != virtual_blur::UpscaleOff;
+        if (wanted) upscaleMode = mode;
+        if (upscale.exchange(wanted) == wanted) return;
+        __android_log_print(ANDROID_LOG_INFO, "VirtualUpscale", "Upscaler %s for %dx%d window (mode %d)",
+                            wanted ? "on" : "off", width, height, mode);
+        apply();
+    }
+    // Fall back to the reduced buffer from the next dequeued buffer on.
+    void stopUpscale(const char* reason) {
+        upscaleBlocked = true;
+        if (!upscale.exchange(false)) return;
+        __android_log_print(ANDROID_LOG_WARN, "VirtualUpscale", "Upscaler off for %dx%d window (%s); using system scaling",
+                            width, height, reason);
+        apply();
     }
     ~Window() {
         if (displayMetricSourceActive) setDisplayedSourceActive(false);
@@ -280,7 +686,7 @@ struct Window {
         char thread[16] = {};
         prctl(PR_GET_NAME, thread, 0, 0, 0);
         if (std::strcmp(thread, "RenderThread") == 0) return;
-        int bufferWidth = width, bufferHeight = height;
+        int bufferWidth = windowBufferWidth(), bufferHeight = windowBufferHeight();
         if (bufferWidth <= 0 || bufferHeight <= 0) {
             int setWidth = 0, setHeight = 0;
             if (rememberedGameSize(native, setWidth, setHeight)) {
@@ -289,8 +695,8 @@ struct Window {
                 gameWidth = setWidth;
                 gameHeight = setHeight;
             } else {
-                bufferWidth = ANativeWindow_getWidth(native);
-                bufferHeight = ANativeWindow_getHeight(native);
+                bufferWidth = ownWidth(native);
+                bufferHeight = ownHeight(native);
             }
         }
         frameGen = fgv2::createSession(native, bufferWidth, bufferHeight);
@@ -303,8 +709,24 @@ struct Window {
         ANativeWindow* redirected = fgv2::sessionWindow(frameGen);
         return redirected ? redirected : native;
     }
+    // An upscaled GLES window on its own (not redirected): full-size buffers,
+    // and the full size as the window's own too. The GLES driver sizes the
+    // surface by the window's size (the one setBuffersGeometry sets), not by
+    // its buffers: told the reduced size it rendered only into a corner of
+    // the full buffer and reported the reduced size to the upscale pass, which
+    // then had nothing to upscale. The game is still told the reduced size,
+    // by eglQuerySurface, and its viewport is mapped into it.
+    // Only the window size is set (setBuffersGeometry), never the buffer
+    // dimensions (ANativeWindow_setBuffersDimensions): the driver sets those
+    // itself, swapped, for a window it renders pre-rotated (a landscape game
+    // on a portrait phone). Setting them unswapped made the compositor read
+    // the buffer with the wrong layout (repeated, sheared bands).
+    bool fullBuffers() const { return !vulkan && !frameGen && upscale.load(); }
     void apply() {
-        if (width > 0 && height > 0 && geometry) geometry(target(), width, height, 0);
+        if (width > 0 && height > 0 && geometry) {
+            if (fullBuffers()) geometry(native, sourceWidth, sourceHeight, 0);
+            else geometry(target(), geometryWidth(), geometryHeight(), 0);
+        }
         // A redirect that could not start leaves the game on its window, at
         // the size it set for the redirect.
         else if (!frameGen && gameWidth.load() > 0 && gameHeight.load() > 0 && geometry)
@@ -332,7 +754,6 @@ struct Window {
     }
 };
 using EglKey = std::pair<EGLDisplay, EGLSurface>;
-std::mutex registry;
 std::map<EglKey, std::shared_ptr<Window>> eglWindows;
 std::map<EglKey, std::shared_ptr<Pacer>> eglPacers;
 std::map<EglKey, EGLint> requestedSwapIntervals;
@@ -340,6 +761,13 @@ std::set<EglKey> uncappedEglSurfaces;
 std::map<VkSurfaceKHR, std::shared_ptr<Window>> vkWindows;
 std::map<VkQueue, std::shared_ptr<Pacer>> vkPacers;
 std::map<VkSwapchainKHR, std::weak_ptr<Window>> vkSwapchains;
+// Swapchains of windows rendered at a reduced size, and whether their images
+// have the full size with the upscale pass.
+struct VkUpscaleTarget {
+    std::weak_ptr<Window> window;
+    bool upscaled = false;
+};
+std::map<VkSwapchainKHR, VkUpscaleTarget> vkUpscaleTargets;
 bool rememberedGameSize(ANativeWindow* window, int& width, int& height) {
     std::lock_guard<std::mutex> lock(registry);
     auto found = gameSizes.find(window);
@@ -543,8 +971,85 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
     }
     return result;
 }
+// The real value, not the one reported to the game.
+void rawInteger(GLenum name, GLint* data) {
+    if (getIntegerGl) getIntegerGl(name, data);
+    else if (getIntegerGl3) getIntegerGl3(name, data);
+    else if (getIntegerGl1) getIntegerGl1(name, data);
+    else glGetIntegerv(name, data);
+}
+// After eglMakeCurrent and each swap: while the current draw surface is an
+// upscaled GLES window, the game's framebuffer 0 is the surface's redirect:
+// it renders the reduced frame there, and the swap upscales it onto the
+// window. The window's back buffer is never read, so a driver may store it
+// pre-rotated (a landscape game on a portrait phone). Otherwise framebuffer
+// 0 is the window again. Framebuffers of the game's own stay bound.
+void syncRedirect(EGLDisplay display, EGLSurface draw, const std::shared_ptr<Window>& window) {
+    if (!bindGl) return;
+    const bool wanted = window && !window->vulkan && !window->frameGen && !window->redirectFailed &&
+        window->upscale.load() && !window->upscaleBlocked.load() && window->width > 0 && window->height > 0;
+    if (!wanted && !redirectFramebuffer && !virtual_blur::hasUpscaleRedirectsGles()) return;
+    const bool previous = internalRendering;
+    internalRendering = true;
+    GLuint next = 0;
+    if (wanted) {
+        next = virtual_blur::upscaleRedirectGles(display, draw, window->width, window->height, window->upscaleMode.load());
+        if (!next) window->redirectFailed = true;
+    } else if (window) {
+        virtual_blur::releaseUpscaleRedirectGles(draw);
+    }
+    GLint drawBinding = 0, readBinding = 0;
+    rawInteger(GL_DRAW_FRAMEBUFFER_BINDING, &drawBinding);
+    rawInteger(GL_READ_FRAMEBUFFER_BINDING, &readBinding);
+    // Bound to the window, or to a redirect that no longer stands for it.
+    auto stale = [next](GLint binding) {
+        return GLuint(binding) != next && (binding == 0 || virtual_blur::isUpscaleRedirectGles(GLuint(binding)));
+    };
+    if (stale(drawBinding)) bindGl(GL_DRAW_FRAMEBUFFER, next);
+    if (stale(readBinding)) bindGl(GL_READ_FRAMEBUFFER, next);
+    redirectFramebuffer = next;
+    internalRendering = previous;
+}
+// A redirect deleted with its surface or context no longer stands for framebuffer 0.
+void forgetDeletedRedirect() {
+    if (!redirectFramebuffer) return;
+    const bool previous = internalRendering;
+    internalRendering = true;
+    if (!virtual_blur::isUpscaleRedirectGles(redirectFramebuffer)) redirectFramebuffer = 0;
+    internalRendering = previous;
+}
 EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
     EGLBoolean result = makeCurrentEgl(display, draw, read, context);
+    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && !fgv2::onPresenterThread() && !internalRendering) {
+        bool first;
+        { std::lock_guard<std::mutex> lock(diagMutex); first = diagContexts.insert(context).second; }
+        if (first) {
+            EGLint client = 0, width = 0, height = 0;
+            eglQueryContext(display, context, EGL_CONTEXT_CLIENT_VERSION, &client);
+            if (draw != EGL_NO_SURFACE && queryEgl) {
+                queryEgl(display, draw, EGL_WIDTH, &width);
+                queryEgl(display, draw, EGL_HEIGHT, &height);
+            }
+            const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+            const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+            DIAG("Render API: OpenGL ES %d context=%p owner=%s engine=%s version=\"%s\" gpu=\"%s\" surface=%dx%d window=%s",
+                 client, context, surfaceOwner(), engineName(), version ? version : "?", renderer ? renderer : "?",
+                 width, height, draw == EGL_NO_SURFACE ? "none" : findEgl(display, draw) ? "tracked" : "offscreen/untracked");
+        }
+    }
+    // Only windows with a reduced resolution can upscale.
+    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && draw != EGL_NO_SURFACE &&
+        requestedWidth.load() > 0 && !fgv2::onPresenterThread()) {
+        auto window = findEgl(display, draw);
+        if (window && window->upscaleEligible && !window->upscaleBlocked.load() &&
+            !virtual_blur::currentContextSupportsGles3(display))
+            window->stopUpscale("context is not GLES 3");
+    }
+    if (result == EGL_TRUE && !fgv2::onPresenterThread() && !internalRendering) {
+        if (context == EGL_NO_CONTEXT) redirectFramebuffer = 0;
+        else if (requestedWidth.load() > 0)
+            syncRedirect(display, draw, draw == EGL_NO_SURFACE ? nullptr : findEgl(display, draw));
+    }
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && bypassVsync.load() && !fgv2::onPresenterThread()) {
         applyEglSwapInterval(display, draw, true);
     }
@@ -563,24 +1068,283 @@ bool rasterSize(rgt::RasterSize& size) {
     return true;
 }
 bool passThrough() { return internalRendering || fgv2::onPresenterThread(); }
-void viewport(GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) { if(passThrough())viewportGl(x,y,w,h);else raster.viewport(x, y, w, h); } }
+std::map<EGLContext, int> observedViewports;
+// The first full-window viewports of each game context tell its touch space.
+void observeViewport(GLint x, GLint y, GLsizei w, GLsizei h) {
+    if (x != 0 || y != 0 || !raster.currentContext || !currentDisplay || !currentSurface || onHwuiRenderThread()) return;
+    EGLContext context = raster.currentContext();
+    {
+        std::lock_guard<std::mutex> lock(diagMutex);
+        if (observedViewports[context] >= 30) return;
+    }
+    auto window = findEgl(currentDisplay(), currentSurface(EGL_DRAW));
+    if (!window || !window->gameWindow || window->width <= 0) return;
+    GLint framebuffer = 0;
+    if (raster.getInteger) raster.getInteger(GL_FRAMEBUFFER_BINDING, &framebuffer);
+    if (framebuffer != 0) return;
+    { std::lock_guard<std::mutex> lock(diagMutex); ++observedViewports[context]; }
+    observeGameSpace(w, h, window->width, window->height, window->sourceWidth, window->sourceHeight, "GL viewport");
+}
+void viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
+    if (!viewportGl) return;
+    if (passThrough()) { viewportGl(x, y, w, h); return; }
+    observeViewport(x, y, w, h);
+    raster.viewport(x, y, w, h);
+    // The first few window viewports of each context: whether the game draws in
+    // window (source) or reduced coordinates, and what was applied.
+    if (!raster.currentContext) return;
+    EGLContext context = raster.currentContext();
+    {
+        std::lock_guard<std::mutex> lock(diagMutex);
+        if (diagViewports[context] >= 3) return;
+    }
+    GLint framebuffer = 0;
+    if (raster.getInteger) raster.getInteger(GL_FRAMEBUFFER_BINDING, &framebuffer);
+    rgt::RasterSize size{};
+    if (framebuffer != 0 || !rasterSize(size)) return;
+    GLint applied[4] = {};
+    if (raster.getInteger) raster.getInteger(GL_VIEWPORT, applied);
+    { std::lock_guard<std::mutex> lock(diagMutex); ++diagViewports[context]; }
+    DIAG("GL viewport game=%d,%d %dx%d applied=%d,%d %dx%d window=%dx%d buffer=%dx%d (%s)",
+         x, y, w, h, applied[0], applied[1], applied[2], applied[3], size.sourceWidth, size.sourceHeight,
+         size.width, size.height,
+         applied[2] != w || applied[3] != h ? "scaled to buffer" : "unchanged");
+}
 void scissor(GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) { if(passThrough())scissorGl(x,y,w,h);else raster.scissor(x, y, w, h); } }
-void bindFramebuffer(GLenum target, GLuint name) { if (bindGl) { if(passThrough())bindGl(target,name);else raster.bind(target, name); } }
+void bindFramebuffer(GLenum target, GLuint name) {
+    if (!bindGl) return;
+    if (passThrough()) { bindGl(target, name); return; }
+    if (name == 0) name = redirectFramebuffer;
+    raster.bind(target, name);
+}
+// Whether the redirect is bound to |target| (standing in for the window there).
+bool redirectBound(GLenum target) {
+    if (!redirectFramebuffer || passThrough()) return false;
+    GLint binding = 0;
+    rawInteger(target == GL_READ_FRAMEBUFFER ? GL_READ_FRAMEBUFFER_BINDING : GL_DRAW_FRAMEBUFFER_BINDING, &binding);
+    return GLuint(binding) == redirectFramebuffer;
+}
+// The redirect's attachment for a window buffer (GL_BACK, GL_COLOR, GL_DEPTH, GL_STENCIL).
+GLenum redirectAttachment(GLenum buffer) {
+    switch (buffer) {
+        case GL_BACK: case GL_COLOR: return GL_COLOR_ATTACHMENT0;
+        case GL_DEPTH: return GL_DEPTH_ATTACHMENT;
+        case GL_STENCIL: return GL_STENCIL_ATTACHMENT;
+        default: return buffer;
+    }
+}
+// The game sees the window wherever the redirect stands for it.
+void reportWindow(GLenum name, GLint* data) {
+    if (!data || !redirectFramebuffer || passThrough()) return;
+    switch (name) {
+        case GL_DRAW_FRAMEBUFFER_BINDING: case GL_READ_FRAMEBUFFER_BINDING:
+            if (GLuint(*data) == redirectFramebuffer) *data = 0;
+            break;
+        case GL_DRAW_BUFFER0:
+            if (*data == GL_COLOR_ATTACHMENT0 && redirectBound(GL_DRAW_FRAMEBUFFER)) *data = GL_BACK;
+            break;
+        case GL_READ_BUFFER:
+            if (*data == GL_COLOR_ATTACHMENT0 && redirectBound(GL_READ_FRAMEBUFFER)) *data = GL_BACK;
+            break;
+        default: break;
+    }
+}
+template<decltype(&glDrawBuffers)* Original>
+void drawBuffers(GLsizei count, const GLenum* buffers) {
+    const auto original = *Original;
+    if (!original) return;
+    if (count == 1 && buffers && buffers[0] == GL_BACK && redirectBound(GL_DRAW_FRAMEBUFFER)) {
+        const GLenum attachment = GL_COLOR_ATTACHMENT0;
+        original(1, &attachment);
+        return;
+    }
+    original(count, buffers);
+}
+template<decltype(&glReadBuffer)* Original>
+void readBuffer(GLenum buffer) {
+    const auto original = *Original;
+    if (!original) return;
+    original(buffer == GL_BACK && redirectBound(GL_READ_FRAMEBUFFER) ? GL_COLOR_ATTACHMENT0 : buffer);
+}
+// Window attachments are named GL_COLOR, GL_DEPTH and GL_STENCIL.
+template<InvalidateFramebuffer* Original>
+void invalidateFramebuffer(GLenum target, GLsizei count, const GLenum* attachments) {
+    const auto original = *Original;
+    if (!original) return;
+    GLenum mapped[8];
+    if (count <= 0 || count > 8 || !attachments || !redirectBound(target)) { original(target, count, attachments); return; }
+    for (GLsizei i = 0; i < count; ++i) mapped[i] = redirectAttachment(attachments[i]);
+    original(target, count, mapped);
+}
+template<decltype(&glGetFramebufferAttachmentParameteriv)* Original>
+void attachmentParameter(GLenum target, GLenum attachment, GLenum name, GLint* data) {
+    const auto original = *Original;
+    if (!original) return;
+    if ((attachment != GL_BACK && attachment != GL_DEPTH && attachment != GL_STENCIL) || !redirectBound(target)) {
+        original(target, attachment, name, data);
+        return;
+    }
+    original(target, redirectAttachment(attachment), name, data);
+    if (data && name == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE && *data != GL_NONE) *data = GL_FRAMEBUFFER_DEFAULT;
+}
+// One replacement per library: each must forward to its own original.
+template<decltype(&glGetIntegerv)* Original>
+void getInteger(GLenum name, GLint* data) {
+    GLint rect[4];
+    if (data && !passThrough() && raster.query(name, rect)) {
+        std::copy(rect, rect + 4, data);
+        if (diagViewportQueries.fetch_add(1) == 0)
+            DIAG("Game queried %s; reported game coordinates %d,%d %dx%d",
+                 name == GL_VIEWPORT ? "GL_VIEWPORT" : "GL_SCISSOR_BOX", rect[0], rect[1], rect[2], rect[3]);
+        return;
+    }
+    if (*Original) (*Original)(name, data);
+    reportWindow(name, data);
+}
+template<decltype(&glGetFloatv)* Original>
+void getFloat(GLenum name, GLfloat* data) {
+    GLint rect[4];
+    if (data && !passThrough() && raster.query(name, rect)) {
+        for (int i = 0; i < 4; ++i) data[i] = GLfloat(rect[i]);
+        return;
+    }
+    if (*Original) (*Original)(name, data);
+}
+// Single-sample copy of a multisampled framebuffer, for blits that must be
+// scaled into the window: a multisample resolve cannot change the size.
+struct ResolveTarget { GLuint framebuffer = 0, renderbuffer = 0; GLint width = 0, height = 0; GLenum format = 0; };
+std::mutex resolveMutex;
+std::map<EGLContext, ResolveTarget> resolveTargets;
+GLenum readColorFormat(GLint read) {
+    GLint buffer = GL_COLOR_ATTACHMENT0, type = GL_NONE, name = 0, format = 0;
+    glGetIntegerv(GL_READ_BUFFER, &buffer);
+    if (read == 0 || buffer == GL_NONE) return GL_RGBA8;
+    glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER, GLenum(buffer), GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER, GLenum(buffer), GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &name);
+    if (type != GL_RENDERBUFFER || name <= 0) return GL_RGBA8;
+    GLint previous = 0;
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &previous);
+    glBindRenderbuffer(GL_RENDERBUFFER, GLuint(name));
+    glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_INTERNAL_FORMAT, &format);
+    glBindRenderbuffer(GL_RENDERBUFFER, GLuint(previous));
+    return format ? GLenum(format) : GL_RGBA8;
+}
+// The game blits a frame drawn at the display size into a window rendered at
+// a reduced size: like its viewport, the window side of the blit is scaled.
+// Without this only the bottom-left part of the frame would be shown.
+template<decltype(&glBlitFramebuffer)* Original>
+void blitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1,
+                     GLbitfield mask, GLenum filter) {
+    const auto original = *Original;
+    if (!original) return;
+    rgt::RasterSize size{};
+    if (passThrough() || !rasterSize(size) || size.width <= 0 || size.height <= 0 ||
+        size.sourceWidth <= 0 || size.sourceHeight <= 0) {
+        original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+        return;
+    }
+    GLint draw = 0, read = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+    // A rectangle within the reduced window already uses its real size.
+    auto beyond = [&](GLint x0, GLint y0, GLint x1, GLint y1) {
+        return std::max(x0, x1) > size.width || std::max(y0, y1) > size.height;
+    };
+    const bool scaleDraw = draw == 0 && beyond(dx0, dy0, dx1, dy1);
+    const bool scaleRead = read == 0 && beyond(sx0, sy0, sx1, sy1);
+    if (!scaleDraw && !scaleRead) {
+        original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+        return;
+    }
+    const double fx = double(size.width) / size.sourceWidth, fy = double(size.height) / size.sourceHeight;
+    auto x = [fx](GLint v) { return GLint(std::lround(v * fx)); };
+    auto y = [fy](GLint v) { return GLint(std::lround(v * fy)); };
+    if (scaleRead) { sx0 = x(sx0); sx1 = x(sx1); sy0 = y(sy0); sy1 = y(sy1); }
+    if (scaleDraw) { dx0 = x(dx0); dx1 = x(dx1); dy0 = y(dy0); dy1 = y(dy1); }
+    // Depth and stencil can only be blitted with nearest filtering.
+    if (mask & (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)) filter = GL_NEAREST;
+    const bool sameSize = std::abs(sx1 - sx0) == std::abs(dx1 - dx0) && std::abs(sy1 - sy0) == std::abs(dy1 - dy0);
+    // The bindings themselves, where the game was told 0 for the redirect.
+    const GLuint drawName = draw == 0 ? redirectFramebuffer : GLuint(draw);
+    const GLuint readName = read == 0 ? redirectFramebuffer : GLuint(read);
+    internalRendering = true;
+    GLint samples = 0;
+    if (!sameSize && read != 0) {
+        // SAMPLE_BUFFERS describes the draw framebuffer.
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, readName);
+        glGetIntegerv(GL_SAMPLE_BUFFERS, &samples);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawName);
+    }
+    if (samples <= 0 || mask != GL_COLOR_BUFFER_BIT || !raster.currentContext) {
+        original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+        internalRendering = false;
+        return;
+    }
+    // Resolve at the game's coordinates first, then scale the resolved copy.
+    const GLint width = std::max(sx0, sx1), height = std::max(sy0, sy1);
+    const GLenum format = readColorFormat(read);
+    std::lock_guard<std::mutex> lock(resolveMutex);
+    auto& target = resolveTargets[raster.currentContext()];
+    if (!target.framebuffer || target.width < width || target.height < height || target.format != format) {
+        GLint previous = 0;
+        glGetIntegerv(GL_RENDERBUFFER_BINDING, &previous);
+        if (!target.framebuffer) glGenFramebuffers(1, &target.framebuffer);
+        if (!target.renderbuffer) glGenRenderbuffers(1, &target.renderbuffer);
+        target.width = std::max(width, target.width);
+        target.height = std::max(height, target.height);
+        target.format = format;
+        glBindRenderbuffer(GL_RENDERBUFFER, target.renderbuffer);
+        glRenderbufferStorage(GL_RENDERBUFFER, format, target.width, target.height);
+        glBindRenderbuffer(GL_RENDERBUFFER, GLuint(previous));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
+        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, target.renderbuffer);
+    }
+    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor) glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
+    original(sx0, sy0, sx1, sy1, sx0, sy0, sx1, sy1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawName);
+    original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, readName);
+    internalRendering = false;
+}
 EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
     if (fgv2::onPresenterThread()) return destroyContext(display, context);
     virtual_blur::releaseContext(context);
+    {
+        // Its GL objects go with the context.
+        std::lock_guard<std::mutex> lock(resolveMutex);
+        resolveTargets.erase(context);
+    }
+    forgetDeletedRedirect();
     EGLBoolean result = destroyContext(display, context);
     if (result) raster.forget(context);
     return result;
 }
 EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
     EGLBoolean result=queryEgl(d,s,attribute,value);
-    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&!fgv2::onPresenterThread()&&virtual_blur::enabled())*value=0;
+    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&!fgv2::onPresenterThread()){
+        // Post-processed frames replace the whole buffer, so no earlier
+        // contents may be reused. The upscaler also overwrites the render region.
+        if(virtual_blur::enabled())*value=0;
+        else if(requestedWidth.load()>0){
+            auto window=findEgl(d,s);
+            if(window&&window->upscale.load())*value=0;
+        }
+    }
     // A redirect resized by the game reports its new size from the next frame
     // on; the game checks it at once, as it does on its own window.
-    if (result && value && (attribute == EGL_WIDTH || attribute == EGL_HEIGHT) && !fgv2::onPresenterThread()) {
+    if (result && value && (attribute == EGL_WIDTH || attribute == EGL_HEIGHT) && !passThrough()) {
         if (auto window = findEgl(d, s)) {
-            if (window->frameGen) {
+            if (window->upscale.load() && window->width > 0 && window->height > 0) {
+                // The upscaled window keeps its full-size buffer, but the game
+                // must size its render targets for the reduced resolution, as
+                // it does without the upscaler. Otherwise it renders at the
+                // display size and only its final draw is reduced.
+                *value = attribute == EGL_WIDTH ? window->width : window->height;
+            } else if (window->frameGen) {
                 const int w = window->gameWidth.load(), h = window->gameHeight.load();
                 if (w > 0 && h > 0) *value = attribute == EGL_WIDTH ? w : h;
                 if (sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
@@ -599,8 +1363,8 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         // A redirected game resizes the buffers it renders into, never the
         // window the presenter owns.
         if (tracked->frameGen) {
-            result = geometry(tracked->target(), tracked->width > 0 ? tracked->width : width,
-                              tracked->width > 0 ? tracked->height : height, format);
+            result = geometry(tracked->target(), tracked->width > 0 ? tracked->windowBufferWidth() : width,
+                              tracked->width > 0 ? tracked->windowBufferHeight() : height, format);
             if (tracked->width <= 0 && result == 0) {
                 const bool reset = width <= 0 || height <= 0;
                 tracked->gameWidth = reset ? 0 : width;
@@ -610,7 +1374,8 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
             return true;
         }
         if (tracked->width <= 0) return false;
-        result = geometry(window, tracked->width, tracked->height, format);
+        if (tracked->fullBuffers()) result = geometry(window, tracked->sourceWidth, tracked->sourceHeight, format);
+        else result = geometry(window, tracked->width, tracked->height, format);
         return true;
     };
     int32_t result = 0;
@@ -647,7 +1412,7 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
     if (!window || fgv2::onPresenterThread()) return call(window);
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
-    auto tracked = std::make_shared<Window>(window);
+    auto tracked = std::make_shared<Window>(window, !onHwuiRenderThread());
     tracked->eglConfig = config;
     // Frame generation must be on when the surface is created; the level
     // and on/off then apply live.
@@ -668,8 +1433,12 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
         tracked->apply();
         std::lock_guard<std::mutex> lock(registry);
         eglWindows[{display, surface}] = tracked;
-        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d frameGen=%d window=%p game=%dx%d",
-                            tracked->width, tracked->height, tracked->frameGen ? 1 : 0, window,
+        DIAG("EGL window surface owner=%s engine=%s window=%dx%d (as created) buffer=%dx%d resolution=%dx%d",
+             surfaceOwner(), engineName(), tracked->sourceWidth, tracked->sourceHeight,
+             tracked->windowBufferWidth(), tracked->windowBufferHeight(), tracked->width, tracked->height);
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d render=%dx%d upscaler=%d frameGen=%d window=%p game=%dx%d",
+                            tracked->windowBufferWidth(), tracked->windowBufferHeight(), tracked->width, tracked->height,
+                            tracked->upscale.load() ? upscalerMode.load() : 0, tracked->frameGen ? 1 : 0, window,
                             tracked->gameWidth.load(), tracked->gameHeight.load());
     } else {
         fgv2::destroySession(tracked->frameGen);
@@ -700,6 +1469,7 @@ EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
         fgv2::destroySession(window->frameGen);
     }
     virtual_blur::releaseSurface(d, s);
+    forgetDeletedRedirect();
     std::lock_guard<std::mutex> lock(registry);
     eglWindows.erase({d, s});
     eglPacers.erase({d, s});
@@ -708,6 +1478,22 @@ EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
     return EGL_TRUE;
 }
 thread_local bool swapping = false;
+// Whether the system asks for |window|'s buffers rotated 90 degrees (a
+// landscape surface on a portrait panel): drivers may then store them
+// pre-rotated. Unknown counts as rotated.
+bool rotatedWindow(ANativeWindow* window) {
+    using Query = int (*)(const ANativeWindow*, int, int*);
+    static Query query = [] {
+        void* library = dlopen("libnativewindow.so", RTLD_NOW | RTLD_NOLOAD);
+        if (!library) library = dlopen("libnativewindow.so", RTLD_NOW);
+        return library ? reinterpret_cast<Query>(dlsym(library, "ANativeWindow_query")) : nullptr;
+    }();
+    constexpr int kTransformHint = 8;  // NATIVE_WINDOW_TRANSFORM_HINT
+    constexpr int kRotate90 = 0x04;    // NATIVE_WINDOW_TRANSFORM_ROT_90
+    int hint = 0;
+    if (!query || query(window, kTransformHint, &hint) != 0) return true;
+    return (hint & kRotate90) != 0;
+}
 
 template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (swapping || fgv2::onPresenterThread()) return call(false);
@@ -716,6 +1502,21 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     auto window = findEgl(d, s);
     std::unique_lock<std::mutex> renderLock;
     if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
+
+    // Upscale first: color correction, motion blur and frame generation then
+    // work on the full-size image.
+    if (window && window->upscale.load() && eglGetCurrentDisplay() == d &&
+        eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentContext() != EGL_NO_CONTEXT) {
+        internalRendering = true;
+        const bool upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load(),
+                                                            rotatedWindow(window->native));
+        internalRendering = false;
+        if (!upscaled) window->stopUpscale("upscale pass unavailable");
+    }
+    if (window) {
+        window->syncUpscale();
+        window->followWindowSize();
+    }
 
     std::shared_ptr<Pacer> fallbackPacer;
     Pacer* pacer = window ? &window->pacer : nullptr;
@@ -763,6 +1564,10 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         result = swapWithDisplayMetric(window, d, s, [&] { return call(blur || scaledWindow); });
     }
     if (result) recordFps(false);
+    // The upscaler switched on or off, or the render size changed, with this frame.
+    if (window && requestedWidth.load() > 0 && eglGetCurrentDisplay() == d && eglGetCurrentSurface(EGL_DRAW) == s &&
+        eglGetCurrentContext() != EGL_NO_CONTEXT)
+        syncRedirect(d, s, window);
     swapping = false;
     return result;
 }
@@ -774,8 +1579,10 @@ template<class Swap>
 EGLBoolean swappedWithDamage(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint count, Swap swap) {
     return swapped(d, s, [&](bool fullDamage) {
         EGLint full[4] = {};
-        if (fullDamage && eglQuerySurface(d, s, EGL_WIDTH, &full[2]) &&
-            eglQuerySurface(d, s, EGL_HEIGHT, &full[3]) && full[2] > 0 && full[3] > 0) {
+        // The real buffer size: the game is told a reduced one while upscaling.
+        auto query = queryEgl ? queryEgl : eglQuerySurface;
+        if (fullDamage && query(d, s, EGL_WIDTH, &full[2]) &&
+            query(d, s, EGL_HEIGHT, &full[3]) && full[2] > 0 && full[3] > 0) {
             return swap(d, s, full, 1);
         }
         return swap(d, s, rects, count);
@@ -791,7 +1598,10 @@ VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* inf
     if (!info || !info->window || !surface) return createVk(instance, info, allocator, surface);
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
-    auto window = std::make_shared<Window>(info->window);
+    // HWUI can render with Vulkan too; only game windows are upscaled.
+    auto window = std::make_shared<Window>(info->window, !onHwuiRenderThread(), true);
+    DIAG("Render API: Vulkan surface owner=%s engine=%s window=%dx%d resolution=%dx%d",
+         surfaceOwner(), engineName(), window->sourceWidth, window->sourceHeight, window->width, window->height);
     // Same rule as EGL: generation has to be on when the surface is created.
     if (fgv2::multiplier() > 1) window->startFrameGen();
     window->apply();
@@ -828,10 +1638,16 @@ void destroyedVk(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCa
     }
     if (window) fgv2::destroySession(window->frameGen);
 }
+std::atomic<int> loggedVkExtents{0};
 VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR* out) {
     auto window = findVk(surface);
     if (window) window->apply();
-    return capsVk(device, surface, out);
+    VkResult result = capsVk(device, surface, out);
+    if (result == VK_SUCCESS && out && window && window->gameWindow && loggedVkExtents.fetch_add(1) < 2)
+        DIAG("Vulkan surface extent reported to the game %ux%u (window %dx%d, resolution %dx%d)",
+             out->currentExtent.width, out->currentExtent.height, window->sourceWidth, window->sourceHeight,
+             window->width, window->height);
+    return result;
 }
 VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* info, VkSurfaceCapabilities2KHR* out) {
     auto window = info ? findVk(info->surface) : nullptr;
@@ -841,14 +1657,30 @@ VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2K
 VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSwapchainKHR* out) {
     // Never rewrite an app's swapchain extent after it has allocated matching render targets.
     // Geometry is applied before capabilities queries so the renderer chooses the actual size.
-    VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk);
+    // An upscaled window asks for full-size images; the game still renders
+    // the reduced extent it chose, into their top-left corner.
+    auto window = info ? findVk(info->surface) : nullptr;
+    const VkExtent2D upscaleTo = window ? window->fullVkExtent(info->imageExtent) : VkExtent2D{0, 0};
+    bool upscaled = false;
+    VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk, upscaleTo, &upscaled);
+    if (result == VK_SUCCESS && window && window->gameWindow && window->width > 0)
+        observeGameSpace(int(info->imageExtent.width), int(info->imageExtent.height),
+                         window->width, window->height, window->sourceWidth, window->sourceHeight, "Vulkan swapchain");
     if (result == VK_SUCCESS && info && out) {
-        auto window = findVk(info->surface);
         std::lock_guard<std::mutex> lock(registry);
         if (window && window->frameGen) vkSwapchains[*out] = window;
         else vkSwapchains.erase(*out);
+        if (window && window->upscaleEligible) vkUpscaleTargets[*out] = {window, upscaled};
+        else vkUpscaleTargets.erase(*out);
     }
-    if (info) __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u result=%d", info->imageExtent.width, info->imageExtent.height, result);
+    if (info) DIAG("Vulkan swapchain owner=%s engine=%s game extent=%ux%u images=%ux%u window=%dx%d resolution=%dx%d format=%d result=%d",
+        surfaceOwner(), engineName(), info->imageExtent.width, info->imageExtent.height,
+        upscaled ? upscaleTo.width : info->imageExtent.width, upscaled ? upscaleTo.height : info->imageExtent.height,
+        window ? window->sourceWidth : 0, window ? window->sourceHeight : 0,
+        window ? window->width : 0, window ? window->height : 0, int(info->imageFormat), result);
+    if (info) __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u images=%ux%u result=%d",
+        info->imageExtent.width, info->imageExtent.height,
+        upscaled ? upscaleTo.width : info->imageExtent.width, upscaled ? upscaleTo.height : info->imageExtent.height, result);
     return result;
 }
 VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
@@ -861,9 +1693,32 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
         pacer = entry;
     }
     pacer->wait();
-    VkResult result = virtual_blur::present(queue, info, presentVk);
+    // A swapchain created full size keeps its pass when the upscaler is turned
+    // off: Off then blits bilinearly, as the compositor would.
+    VkResult result = virtual_blur::present(queue, info, presentVk, upscalerMode.load());
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) return result;
     recordFps(false);
+    // Follow the live upscaler setting. A swapchain whose size no longer
+    // matches it is reported suboptimal, so the game recreates it at the
+    // size the surface now asks for.
+    std::vector<std::pair<std::shared_ptr<Window>, bool>> upscaleTargets;
+    {
+        std::lock_guard<std::mutex> lock(registry);
+        for (uint32_t i = 0; info && i < info->swapchainCount; ++i) {
+            auto found = vkUpscaleTargets.find(info->pSwapchains[i]);
+            if (found == vkUpscaleTargets.end()) continue;
+            if (auto window = found->second.window.lock()) upscaleTargets.emplace_back(window, found->second.upscaled);
+        }
+    }
+    for (const auto& target : upscaleTargets) {
+        const bool before = target.first->upscale.load();
+        target.first->syncUpscale();
+        const bool after = target.first->upscale.load();
+        if (before != after && after != target.second && result == VK_SUCCESS) {
+            result = VK_SUBOPTIMAL_KHR;
+            if (info->pResults && info->swapchainCount == 1) info->pResults[0] = result;
+        }
+    }
     // Redirected swapchains present into the reader: wait for the presenter
     // to take the frame, as the display queue would.
     std::vector<std::shared_ptr<fgv2::Session>> sessions;
@@ -913,6 +1768,14 @@ void* virtualScreenProc(const char* name, void* resolved) {
         RESOLVE("glViewport", viewportGl, viewport);
         RESOLVE("glScissor", scissorGl, scissor);
         RESOLVE("glBindFramebuffer", bindGl, bindFramebuffer);
+        RESOLVE("glBlitFramebuffer", blitGl, blitFramebuffer<&blitGl>);
+        RESOLVE("glGetIntegerv", getIntegerGl, getInteger<&getIntegerGl>);
+        RESOLVE("glGetFloatv", getFloatGl, getFloat<&getFloatGl>);
+        RESOLVE("glDrawBuffers", drawBuffersGl, drawBuffers<&drawBuffersGl>);
+        RESOLVE("glReadBuffer", readBufferGl, readBuffer<&readBufferGl>);
+        RESOLVE("glInvalidateFramebuffer", invalidateGl, invalidateFramebuffer<&invalidateGl>);
+        RESOLVE("glDiscardFramebufferEXT", discardGl, invalidateFramebuffer<&discardGl>);
+        RESOLVE("glGetFramebufferAttachmentParameteriv", attachmentGl, attachmentParameter<&attachmentGl>);
     }
     RESOLVE("vkCreateAndroidSurfaceKHR", createVk, createdVk);
     RESOLVE("vkDestroySurfaceKHR", destroyVk, destroyedVk);
@@ -929,6 +1792,8 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualDisplayMaxRefreshRate(JNIE
     physicalMaxRefreshRate = std::isfinite(fps) && fps > 0.f && fps <= 1000.f ? fps : 0.f;
 }
 
+void installVirtualRasterHooks();
+
 extern "C" JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, jint width, jint height, jfloat fps) {
     requestedWidth = width > 0 && width <= 16384 && height > 0 && height <= 16384 ? width : 0;
@@ -939,6 +1804,36 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
     if(requestedWidth||interval)installVirtualPresentationHooks();
+    // The presentation hooks may already be in place from the live config,
+    // installed before this resolution was known.
+    if(requestedWidth&&installed)installVirtualRasterHooks();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass, jint width, jint height) {
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return;
+    realDisplayWidth = width;
+    realDisplayHeight = height;
+    DIAG("Real display %dx%d; reduced windows are shown at this size", width, height);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_getVirtualPresentedFrames(JNIEnv*, jclass) {
+    return presentedFrames.load(std::memory_order_relaxed);
+}
+
+// {scaleX, scaleY} from window pixels into the game's drawing size, for Java touches.
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_getVirtualTouchScale(JNIEnv* env, jclass) {
+    jfloat values[2] = {touchScaleX.load(), touchScaleY.load()};
+    jfloatArray result = env->NewFloatArray(2);
+    if (result) env->SetFloatArrayRegion(result, 0, 2, values);
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualUpscaler(JNIEnv*, jclass, jint mode) {
+    upscalerMode = mode > virtual_blur::UpscaleOff && mode <= virtual_blur::UpscaleNearest ? int(mode) : int(virtual_blur::UpscaleOff);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -965,6 +1860,63 @@ void initializeVirtualShortHooks() {
 #endif
 }
 
+// GL hooks that keep the game's coordinates while it rasterizes into a reduced
+// window. Installed once a resolution is configured, which can be after the
+// presentation hooks: the live config path installs those first.
+void installVirtualRasterHooks() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
+        void* gl = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
+        raster.currentContext = reinterpret_cast<decltype(raster.currentContext)>(dlsym(egl, "eglGetCurrentContext"));
+        currentDisplay = reinterpret_cast<decltype(currentDisplay)>(dlsym(egl, "eglGetCurrentDisplay"));
+        currentSurface = reinterpret_cast<decltype(currentSurface)>(dlsym(egl, "eglGetCurrentSurface"));
+        // Read the real binding: the hooked glGetIntegerv may replace a viewport query.
+        // The redirect counts as the window.
+        raster.getInteger = [](GLenum name, GLint* data) {
+            rawInteger(name, data);
+            if (name == GL_FRAMEBUFFER_BINDING && redirectFramebuffer && GLuint(*data) == redirectFramebuffer) *data = 0;
+        };
+        raster.size = rasterSize;
+        raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) viewportGl(x, y, w, h); };
+        raster.scissorOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) scissorGl(x, y, w, h); };
+        raster.bindOriginal = [](GLenum target, GLuint name) { if (bindGl) bindGl(target, name); };
+        hook(gl, "glViewport", reinterpret_cast<void*>(viewport), viewportGl);
+        hook(gl, "glScissor", reinterpret_cast<void*>(scissor), scissorGl);
+        hook(gl, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl);
+        // libandroid_runtime binds common GL symbols from GLES1 as well as GLES2/3.
+        void* gl1 = dlopen("libGLESv1_CM.so", RTLD_NOW | RTLD_LOCAL);
+        void* gl3 = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
+        hook(gl1, "glViewport", reinterpret_cast<void*>(viewport), viewportGl1);
+        hook(gl1, "glScissor", reinterpret_cast<void*>(scissor), scissorGl1);
+        hook(gl3, "glViewport", reinterpret_cast<void*>(viewport), viewportGl3);
+        hook(gl3, "glScissor", reinterpret_cast<void*>(scissor), scissorGl3);
+        hook(gl3, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl3);
+        hook(gl, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl>), blitGl);
+        hook(gl3, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl3>), blitGl3);
+        hook(gl, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl>), getIntegerGl);
+        hook(gl1, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl1>), getIntegerGl1);
+        hook(gl3, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl3>), getIntegerGl3);
+        hook(gl, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl>), getFloatGl);
+        hook(gl1, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl1>), getFloatGl1);
+        hook(gl3, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl3>), getFloatGl3);
+        // The window's names for its buffers, while the upscale redirect stands in for it.
+        hook(gl, "glDrawBuffers", reinterpret_cast<void*>(drawBuffers<&drawBuffersGl>), drawBuffersGl);
+        hook(gl3, "glDrawBuffers", reinterpret_cast<void*>(drawBuffers<&drawBuffersGl3>), drawBuffersGl3);
+        hook(gl, "glReadBuffer", reinterpret_cast<void*>(readBuffer<&readBufferGl>), readBufferGl);
+        hook(gl3, "glReadBuffer", reinterpret_cast<void*>(readBuffer<&readBufferGl3>), readBufferGl3);
+        hook(gl, "glInvalidateFramebuffer", reinterpret_cast<void*>(invalidateFramebuffer<&invalidateGl>), invalidateGl);
+        hook(gl3, "glInvalidateFramebuffer", reinterpret_cast<void*>(invalidateFramebuffer<&invalidateGl3>), invalidateGl3);
+        hook(gl, "glDiscardFramebufferEXT", reinterpret_cast<void*>(invalidateFramebuffer<&discardGl>), discardGl);
+        hook(gl, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl>), attachmentGl);
+        hook(gl3, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl3>), attachmentGl3);
+        void* libc = dlopen("libc.so", RTLD_NOW | RTLD_NOLOAD);
+        hook(libc, "setenv", reinterpret_cast<void*>(setEnvironment), setenvOriginal);
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Raster hooks enabled resolution=%dx%d",
+                            requestedWidth.load(), requestedHeight.load());
+    });
+}
+
 void installVirtualPresentationHooks() {
     initializeVirtualShortHooks();
     if(installed)return;
@@ -972,6 +1924,17 @@ void installVirtualPresentationHooks() {
     fgv2::setGeneratedFrameCallback(recordGeneratedFrame);
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
+    hook(android, "AInputQueue_getEvent", reinterpret_cast<void*>(gotInputEvent), inputQueueGetEvent);
+
+    hook(android, "AInputQueue_finishEvent", reinterpret_cast<void*>(finishedInputEvent), inputQueueFinishEvent);
+    hook(android, "AMotionEvent_getX", reinterpret_cast<void*>(gotMotionX), motionX);
+    hook(android, "AMotionEvent_getY", reinterpret_cast<void*>(gotMotionY), motionY);
+    hook(android, "AMotionEvent_getRawX", reinterpret_cast<void*>(gotMotionRawX), motionRawX);
+    hook(android, "AMotionEvent_getRawY", reinterpret_cast<void*>(gotMotionRawY), motionRawY);
+    hook(android, "AMotionEvent_getHistoricalX", reinterpret_cast<void*>(gotHistoricalX), motionHistoricalX);
+    hook(android, "AMotionEvent_getHistoricalY", reinterpret_cast<void*>(gotHistoricalY), motionHistoricalY);
+    hook(android, "AMotionEvent_getHistoricalRawX", reinterpret_cast<void*>(gotHistoricalRawX), motionHistoricalRawX);
+    hook(android, "AMotionEvent_getHistoricalRawY", reinterpret_cast<void*>(gotHistoricalRawY), motionHistoricalRawY);
     setWindowFrameRate = android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
     void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
     queryStringEgl = reinterpret_cast<decltype(queryStringEgl)>(dlsym(egl, "eglQueryString"));
@@ -999,28 +1962,7 @@ void installVirtualPresentationHooks() {
     hook(egl, "eglSwapBuffersWithDamageKHR", reinterpret_cast<void*>(damagedKhr), swapDamageKhr);
     if (dlsym(egl, "eglSwapBuffersWithDamageEXT") == dlsym(egl, "eglSwapBuffersWithDamageKHR")) swapDamageExt = swapDamageKhr;
     else hook(egl, "eglSwapBuffersWithDamageEXT", reinterpret_cast<void*>(damagedExt), swapDamageExt);
-    if (requestedWidth.load() > 0) {
-        void* gl = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
-        raster.currentContext = reinterpret_cast<decltype(raster.currentContext)>(dlsym(egl, "eglGetCurrentContext"));
-        currentDisplay = reinterpret_cast<decltype(currentDisplay)>(dlsym(egl, "eglGetCurrentDisplay"));
-        currentSurface = reinterpret_cast<decltype(currentSurface)>(dlsym(egl, "eglGetCurrentSurface"));
-        raster.getInteger = reinterpret_cast<decltype(raster.getInteger)>(dlsym(gl, "glGetIntegerv"));
-        raster.size = rasterSize;
-        raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) viewportGl(x, y, w, h); };
-        raster.scissorOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) scissorGl(x, y, w, h); };
-        raster.bindOriginal = [](GLenum target, GLuint name) { if (bindGl) bindGl(target, name); };
-        hook(gl, "glViewport", reinterpret_cast<void*>(viewport), viewportGl);
-        hook(gl, "glScissor", reinterpret_cast<void*>(scissor), scissorGl);
-        hook(gl, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl);
-        // libandroid_runtime binds common GL symbols from GLES1 as well as GLES2/3.
-        void* gl1 = dlopen("libGLESv1_CM.so", RTLD_NOW | RTLD_LOCAL);
-        void* gl3 = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
-        hook(gl1, "glViewport", reinterpret_cast<void*>(viewport), viewportGl1);
-        hook(gl1, "glScissor", reinterpret_cast<void*>(scissor), scissorGl1);
-        hook(gl3, "glViewport", reinterpret_cast<void*>(viewport), viewportGl3);
-        hook(gl3, "glScissor", reinterpret_cast<void*>(scissor), scissorGl3);
-        hook(gl3, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl3);
-    }
+    if (requestedWidth.load() > 0) installVirtualRasterHooks();
     void* vk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     hook(vk, "vkCreateAndroidSurfaceKHR", reinterpret_cast<void*>(createdVk), createVk);
     hook(vk, "vkDestroySurfaceKHR", reinterpret_cast<void*>(destroyedVk), destroyVk);
@@ -1033,4 +1975,5 @@ void installVirtualPresentationHooks() {
     virtual_blur::installVulkan();
     installVirtualGraphicsResolvers();
     __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d", requestedWidth.load(), requestedHeight.load());
+    DIAG("Hooks ready resolution=%dx%d engine so far=%s", requestedWidth.load(), requestedHeight.load(), engineName());
 }

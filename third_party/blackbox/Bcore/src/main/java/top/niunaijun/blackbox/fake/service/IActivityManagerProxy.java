@@ -344,6 +344,15 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             String resolvedType = (String) args[3];
             IServiceConnection connection = (IServiceConnection) args[4];
 
+            // The advertising ID service of Google Play services, inside the virtual
+            // environment, accepts the bind but never connects. Ad SDKs wait for it,
+            // some without a timeout (Anzu, Facebook): Drift Max 2's engine waited on
+            // Anzu and froze after its splash screen. Unavailable instead: bindService
+            // returns false and they go on without an advertising ID at once.
+            if (intent != null && "com.google.android.gms.ads.identifier.service.START".equals(intent.getAction())) {
+                Slog.d(TAG, "BindServiceCommon: advertising ID service unavailable in the virtual environment");
+                return 0;
+            }
             if (intent != null) {
                 String targetPackage = intent.getComponent() != null
                         ? intent.getComponent().getPackageName() : intent.getPackage();

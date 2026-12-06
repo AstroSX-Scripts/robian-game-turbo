@@ -3,6 +3,7 @@ package top.niunaijun.blackbox.fake.service;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Handler;
 import android.os.IBinder;
@@ -146,11 +147,26 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
         ActivityInfo activityInfo = stubRecord.mActivityInfo;
         if (activityInfo != null) {
             if (BActivityThread.getAppConfig() == null) {
+                // The system is recreating an activity whose process died (a game that ends its
+                // own process to restart, or one the system reclaimed). Like Android, bring back
+                // the activity that was running. Only when its intent is gone, start the app's
+                // launcher activity, with that activity's own info and process: an intent for one
+                // activity with another's info makes NativeActivity read the wrong meta-data and
+                // fail to find its library.
+                Intent target = stubRecord.mTarget;
+                if (target == null || target.getComponent() == null
+                        || !activityInfo.name.equals(target.getComponent().getClassName())) {
+                    target = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(activityInfo.packageName, stubRecord.mUserId);
+                    ActivityInfo launcherInfo = target == null || target.getComponent() == null ? null
+                            : BlackBoxCore.getBPackageManager().getActivityInfo(target.getComponent(), PackageManager.GET_META_DATA, stubRecord.mUserId);
+                    if (launcherInfo != null) activityInfo = launcherInfo;
+                }
+                Log.d(TAG, "Recreating " + (target == null ? null : target.getComponent())
+                        + " in a new process " + activityInfo.processName);
                 BlackBoxCore.getBActivityManager().restartProcess(activityInfo.packageName, activityInfo.processName, stubRecord.mUserId);
 
-                Intent launchIntentForPackage = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(activityInfo.packageName, stubRecord.mUserId);
                 intent.setExtrasClassLoader(this.getClass().getClassLoader());
-                ProxyActivityRecord.saveStub(intent, launchIntentForPackage, stubRecord.mActivityInfo, stubRecord.mActivityRecord, stubRecord.mUserId);
+                ProxyActivityRecord.saveStub(intent, target, activityInfo, stubRecord.mActivityRecord, stubRecord.mUserId);
                 if (BuildCompat.isPie()) {
                     LaunchActivityItemContext launchActivityItemContext = BRLaunchActivityItem.get(r);
                     launchActivityItemContext._set_mIntent(intent);

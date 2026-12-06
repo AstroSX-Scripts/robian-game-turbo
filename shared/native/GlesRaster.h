@@ -40,6 +40,25 @@ public:
         auto found = states.find(currentContext());
         if (found != states.end()) apply(found->second);
     }
+    // glGetIntegerv/glGetFloatv(GL_VIEWPORT or GL_SCISSOR_BOX) must return what the
+    // game set, not the scaled rectangle: games unproject touches with it, or save
+    // and restore it (restoring a scaled rectangle would scale it a second time).
+    // Before the game sets a viewport, a reduced window reports its source size,
+    // matching the coordinates it receives touches in.
+    bool query(GLenum name, GLint out[4]) {
+        if ((name != GL_VIEWPORT && name != GL_SCISSOR_BOX) || !ready()) return false;
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = states.find(currentContext());
+        if (found != states.end()) {
+            const State& state = found->second;
+            if (name == GL_VIEWPORT && state.hasViewport) return copy(state.viewport, out);
+            if (name == GL_SCISSOR_BOX && state.hasScissor) return copy(state.scissor, out);
+        }
+        RasterSize dimensions{};
+        if (!size(dimensions) || dimensions.sourceWidth <= 0 || dimensions.sourceHeight <= 0
+            || (dimensions.sourceWidth == dimensions.width && dimensions.sourceHeight == dimensions.height)) return false;
+        return copy({0, 0, dimensions.sourceWidth, dimensions.sourceHeight}, out);
+    }
     void forget(EGLContext context) {
         std::lock_guard<std::mutex> lock(mutex);
         states.erase(context);
@@ -55,6 +74,10 @@ private:
     bool ready() const {
         return viewportOriginal && scissorOriginal && getInteger && currentContext
             && currentContext() != EGL_NO_CONTEXT && size;
+    }
+    static bool copy(const Rect& rect, GLint out[4]) {
+        out[0] = rect.x; out[1] = rect.y; out[2] = rect.width; out[3] = rect.height;
+        return true;
     }
     static Rect scaled(Rect rect, double sx, double sy) {
         GLint left = std::lround(rect.x * sx), bottom = std::lround(rect.y * sy);

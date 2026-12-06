@@ -109,12 +109,7 @@
     <string name="virtual_motion_blur">Motion Blur (ضبابية الحركة)</string>
     <string name="frame_generation_title">توليد الإطارات</string>
     <string name="fps_counter_title">عداد إطارات عائم</string>
-    <string name="fps_counter_note">يعرض الإطارات المرسلة. يعتمد FPS المعروض على callbacks العرض من SurfaceControl في الوضع المستقل، وعلى طوابع EGL لبدء العرض في وضع GLES داخل اللعبة إذا كان الجهاز يدعمها؛ وقد يبقى غير متاح في Vulkan أو الأسطح غير المدعومة.</string>
-    <string name="fps_counter_native">إطارات مرسلة</string>
-    <string name="fps_counter_generated">مرسلة مولدة</string>
-    <string name="fps_counter_internal">(داخلي)</string>
-    <string name="fps_counter_displayed">المعروض فعلياً: %1$d FPS</string>
-    <string name="fps_counter_displayed_unavailable">المعروض فعلياً: غير متاح</string>
+    <string name="fps_counter_note">يعرض عدد الإطارات التي ترسمها اللعبة كل ثانية؛ ومع توليد الإطارات يعرض المجموع وكم منها مولّد.</string>
     <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d هرتز</string>
     <string name="screen_fps_default">افتراضي</string>
     <string name="screen_fps_max">الأقصى ∞</string>

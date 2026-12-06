@@ -58,6 +58,7 @@ public final class TouchSensitivityController {
         private float gestureScale = 1f;
         private int lastLoggedAdjustment = Integer.MIN_VALUE;
         private boolean loggedTransform;
+        private boolean loggedSpaces;
 
         TouchCallback(Activity activity, Window.Callback callback, String packageName) {
             this.activity = activity;
@@ -73,10 +74,56 @@ public final class TouchSensitivityController {
             }
 
             MotionEvent event = (MotionEvent) args[0];
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                gestureAdjustment = logAdjustment(parseAdjustment(readSettings().getProperty(SETTING_KEY)));
+                logSpaces(event);
+                Window window = activity.getWindow();
+                gestureSpace = top.niunaijun.blackbox.core.VirtualScreen.javaTouchSpace(
+                        window == null ? null : window.peekDecorView());
+                if (gestureSpace != null && !loggedSpace) {
+                    loggedSpace = true;
+                    android.util.Log.i("VirtualDiag", "Touch space: Java view input scaled " + gestureSpace[2] + " x "
+                            + gestureSpace[3] + " into the game's surface (from " + event.getX() + "," + event.getY() + ")");
+                }
+            }
+            if (gestureSpace == null) return handle(method, args, event);
+            // One mapping for the whole gesture, so a pointer never jumps.
+            MotionEvent scaled = MotionEvent.obtain(event);
+            try {
+                android.graphics.Matrix matrix = new android.graphics.Matrix();
+                matrix.setScale(gestureSpace[2], gestureSpace[3], gestureSpace[0], gestureSpace[1]);
+                scaled.transform(matrix);
+                Object[] scaledArgs = args.clone();
+                scaledArgs[0] = scaled;
+                return handle(method, scaledArgs, scaled);
+            } finally {
+                scaled.recycle();
+            }
+        }
+
+        private float[] gestureSpace;
+        private boolean loggedSpace;
+
+        /** Once per Activity: the sizes a touch can be measured against, to diagnose games. */
+        private void logSpaces(MotionEvent event) {
+            if (loggedSpaces) return;
+            loggedSpaces = true;
+            Window window = activity.getWindow();
+            android.view.View decor = window == null ? null : window.peekDecorView();
+            android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+            android.util.Log.i("VirtualDiag", "Input path: Java views first touch package=" + packageName +
+                    " window=" + (decor == null ? 0 : decor.getWidth()) + "x" + (decor == null ? 0 : decor.getHeight()) +
+                    " display=" + metrics.widthPixels + "x" + metrics.heightPixels +
+                    " first=" + Math.round(event.getX()) + "," + Math.round(event.getY()) +
+                    " raw=" + Math.round(event.getRawX()) + "," + Math.round(event.getRawY()) +
+                    " activity=" + activity.getClass().getName() +
+                    " surfaces:" + top.niunaijun.blackbox.core.VirtualScreen.surfacesOf(decor));
+        }
+
+        private Object handle(Method method, Object[] args, MotionEvent event) throws Throwable {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 pointers.clear();
-                gestureAdjustment = readSensitivity();
                 gestureScale = 1f + gestureAdjustment / 10f;
                 loggedTransform = false;
                 addPointer(event, event.getActionIndex(), 1f);
@@ -219,15 +266,15 @@ public final class TouchSensitivityController {
             }
         }
 
-        private int readSensitivity() {
+        private Properties readSettings() {
             File config = new File(new File(BlackBoxCore.getContext().getFilesDir(), "config"), packageName);
             Properties properties = new Properties();
             try (FileInputStream input = new FileInputStream(config)) {
                 properties.load(input);
-                return logAdjustment(parseAdjustment(properties.getProperty(SETTING_KEY)));
-            } catch (Exception error) {
-                return logAdjustment(0);
+            } catch (Exception ignored) {
+                // A missing or unreadable file keeps the defaults.
             }
+            return properties;
         }
 
         private int logAdjustment(int adjustment) {

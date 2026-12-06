@@ -20,12 +20,44 @@ void configure(bool value);
 void configureSettings(const Settings& value);
 void drawGles(EGLDisplay display, EGLSurface surface);
 void drawColorCorrectionGles(EGLDisplay display, EGLSurface surface);
+// Spatial upscaler modes, stored as VIRTUAL_UPSCALER in the app config.
+enum UpscaleMode { UpscaleOff = 0, UpscaleSgsr = 1, UpscaleSgsrQuality = 2, UpscaleNearest = 3 };
+// Upscale the bottom-left inputWidth x inputHeight region of the current
+// window back buffer, or the surface's redirect, to the whole buffer. Returns false when the surface
+// cannot use the upscaler and should fall back to a reduced window buffer.
+// |rotated|: the window may be stored pre-rotated, so a blit from it reads a rotated region.
+bool drawUpscaleGles(EGLDisplay display, EGLSurface surface, int inputWidth, int inputHeight, int mode, bool rotated);
+// Upscale redirect: the game renders an upscaled window into an offscreen
+// framebuffer of the reduced size, used in place of the window's own
+// (framebuffer 0), and drawUpscaleGles draws it over the window. Nothing is
+// read back from the window, whose buffers a driver may store pre-rotated.
+// Returns the framebuffer of (current context, surface), made at that size
+// with the window's color format, depth, stencil and multisampling; 0 when
+// it cannot be made (the upscale then copies the window).
+unsigned upscaleRedirectGles(EGLDisplay display, EGLSurface surface, int inputWidth, int inputHeight, int mode);
+// Deletes the redirect of (current context, surface), if any, and those of
+// the current context whose surface is gone. A bound one leaves the window bound.
+void releaseUpscaleRedirectGles(EGLSurface surface);
+// Whether |framebuffer| is a redirect of the current context.
+bool isUpscaleRedirectGles(unsigned framebuffer);
+// Whether a redirect was ever made in this process.
+bool hasUpscaleRedirectsGles();
+// True when the current context accepts GLES 3 calls and ESSL 3.00 shaders.
+bool currentContextSupportsGles3(EGLDisplay display);
 void releaseSurface(EGLDisplay display, EGLSurface surface);
 void releaseContext(EGLContext context);
 void installVulkan();
 void* routeVulkan(const char* name, void* resolved);
+// With a non-zero upscaleTo the swapchain images get that size while the game
+// keeps rendering info->imageExtent into their top-left corner; present then
+// scales the corner over the image. *upscaled says whether that was set up:
+// otherwise the swapchain has the game's own extent.
 VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                         const VkAllocationCallbacks* allocator, VkSwapchainKHR* out,
-                        PFN_vkCreateSwapchainKHR original);
-VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original);
+                        PFN_vkCreateSwapchainKHR original, VkExtent2D upscaleTo = {0, 0},
+                        bool* upscaled = nullptr);
+// upscaleMode applies to upscaled swapchains: Off and Nearest blit the corner
+// (bilinear, as the compositor would, or nearest), the SGSR modes run SGSR.
+VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original,
+                 int upscaleMode = UpscaleOff);
 }

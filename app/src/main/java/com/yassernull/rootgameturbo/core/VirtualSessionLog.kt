@@ -5,10 +5,10 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
-import android.util.Log
 import android.util.AtomicFile
-import java.util.Properties
+import android.util.Log
 import java.io.File
+import java.util.Properties
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -18,9 +18,16 @@ object VirtualSessionLog {
     private const val TAG = "VirtualSessionLog"
     private const val MAX_LOG_BYTES = 2L * 1024 * 1024
 
+    // Every process's log is larger: keep more of it.
+    private const val MAX_FULL_LOG_BYTES = 8L * 1024 * 1024
+
+    @Volatile private var logLimit = MAX_LOG_BYTES
+
     @Volatile private var generation = 0L
 
     @Volatile private var process: Process? = null
+
+    @Volatile private var shizukuCapture: java.io.Closeable? = null
 
     @Synchronized fun start(context: Context, packageName: String) {
         stop()
@@ -61,17 +68,43 @@ object VirtualSessionLog {
         val token = ++generation
         Thread({
             try {
-                val child = ProcessBuilder("logcat", "-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime", "-T", "1")
-                    .redirectErrorStream(true).start()
-                synchronized(this) {
-                    if (generation == token) process = child else child.destroy()
-                }
-                child.inputStream.bufferedReader().useLines { lines ->
-                    for (line in lines) {
-                        if (generation != token) break
-                        // Capture all lines visible to this UID. A tag filter can hide the only crash clue.
-                        appendTail(sessionFile, line + "\n")
+                val buffers = listOf("-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime")
+                // With Shizuku, logcat runs as the shell user and sees every process:
+                // the system server, SurfaceFlinger and crash dumps, not only this app.
+                // It starts from the session start, so lines logged while it connects are kept.
+                val since = String.format(java.util.Locale.ROOT, "%d.%03d", startedAt / 1000, startedAt % 1000)
+                val capture = ShizukuLogcat.open(app, buffers + listOf("-T", since))
+                val input = if (capture != null) {
+                    synchronized(this) {
+                        if (generation == token) shizukuCapture = capture else capture.close()
                     }
+                    logLimit = MAX_FULL_LOG_BYTES
+                    appendTail(sessionFile, "Log source: Shizuku (all processes)\n")
+                    capture.input
+                } else {
+                    val child = ProcessBuilder(listOf("logcat") + buffers + listOf("-T", "1"))
+                        .redirectErrorStream(true).start()
+                    synchronized(this) {
+                        if (generation == token) process = child else child.destroy()
+                    }
+                    logLimit = MAX_LOG_BYTES
+                    val reason = ShizukuLogcat.lastFailure.ifBlank { "grant Shizuku for every process's log" }
+                    appendTail(sessionFile, "Log source: app only ($reason)\n")
+                    child.inputStream
+                }
+                input.bufferedReader().use { reader ->
+                    // Lines are written in batches: a whole-device log can be hundreds of lines a second.
+                    val pending = StringBuilder()
+                    while (generation == token) {
+                        // Capture every line visible. A tag filter can hide the only crash clue.
+                        val line = reader.readLine() ?: break
+                        pending.append(line).append('\n')
+                        if (pending.length >= 64 * 1024 || !reader.ready()) {
+                            appendTail(sessionFile, pending.toString())
+                            pending.setLength(0)
+                        }
+                    }
+                    if (pending.isNotEmpty()) appendTail(sessionFile, pending.toString())
                 }
             } catch (error: Exception) {
                 if (generation == token) appendTail(sessionFile, "Log capture failed: ${error.message}\n")
@@ -119,6 +152,8 @@ object VirtualSessionLog {
         generation++
         process?.destroy()
         process = null
+        shizukuCapture?.let { capture -> runCatching { capture.close() } }
+        shizukuCapture = null
     }
 
     /** Called from the guest's uncaught-exception hook before Android terminates it. */
@@ -150,8 +185,10 @@ object VirtualSessionLog {
         fun exitKey(exit: ApplicationExitInfo) = "${exit.pid}:${exit.timestamp}:${exit.reason}"
         val guestExits = exits.filter {
             val identity = identities[it.pid]
-            it.timestamp >= startedAt && exitKey(it) !in processed &&
-                identity != null && identity.boundAt <= it.timestamp
+            it.timestamp >= startedAt &&
+                exitKey(it) !in processed &&
+                identity != null &&
+                identity.boundAt <= it.timestamp
         }.sortedBy { it.timestamp }
         for (exit in guestExits) {
             val identity = identities.getValue(exit.pid)
@@ -209,7 +246,12 @@ object VirtualSessionLog {
                     append('\n')
                 }
                 val nativeEvidence = if (exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
-                    exit.reason == ApplicationExitInfo.REASON_SIGNALED) nativeEventSummary(context, startedAt, exit.pid) else null
+                    exit.reason == ApplicationExitInfo.REASON_SIGNALED
+                ) {
+                    nativeEventSummary(context, startedAt, exit.pid)
+                } else {
+                    null
+                }
                 if (nativeEvidence != null) {
                     append("\n--- Native process evidence ---\n")
                     append(nativeEvidence)
@@ -349,22 +391,20 @@ object VirtualSessionLog {
 
     private data class GuestIdentity(val guest: String, val process: String, val boundAt: Long)
 
-    private fun sessionDirectory(context: Context, startedAt: Long): File =
-        File(context.filesDir, "virtual-diagnostics/$startedAt")
+    private fun sessionDirectory(context: Context, startedAt: Long): File = File(context.filesDir, "virtual-diagnostics/$startedAt")
 
-    private fun sessionIdentities(context: Context, startedAt: Long): Map<Int, GuestIdentity> =
-        sessionDirectory(context, startedAt).listFiles { f -> f.name.endsWith(".identity") }
-            .orEmpty().mapNotNull { file ->
-                runCatching {
-                    val pid = file.name.substringBefore('.').toInt()
-                    val props = Properties().apply { file.inputStream().use { load(it) } }
-                    val guest = requireNotNull(props.getProperty("package"))
-                    val process = requireNotNull(props.getProperty("process"))
-                    val bound = requireNotNull(props.getProperty("bound_at")).toLong()
-                    require(bound >= startedAt)
-                    pid to GuestIdentity(guest, process, bound)
-                }.getOrNull()
-            }.toMap()
+    private fun sessionIdentities(context: Context, startedAt: Long): Map<Int, GuestIdentity> = sessionDirectory(context, startedAt).listFiles { f -> f.name.endsWith(".identity") }
+        .orEmpty().mapNotNull { file ->
+            runCatching {
+                val pid = file.name.substringBefore('.').toInt()
+                val props = Properties().apply { file.inputStream().use { load(it) } }
+                val guest = requireNotNull(props.getProperty("package"))
+                val process = requireNotNull(props.getProperty("process"))
+                val bound = requireNotNull(props.getProperty("bound_at")).toLong()
+                require(bound >= startedAt)
+                pid to GuestIdentity(guest, process, bound)
+            }.getOrNull()
+        }.toMap()
 
     private fun nativeEventSummary(context: Context, startedAt: Long, pid: Int): String? {
         val file = File(sessionDirectory(context, startedAt), "$pid.native")
@@ -458,7 +498,7 @@ object VirtualSessionLog {
     }
 
     @Synchronized private fun appendTail(file: File, line: String) {
-        if (file.length() > MAX_LOG_BYTES) {
+        if (file.length() > logLimit) {
             val bytes = file.readBytes()
             file.writeBytes(bytes.copyOfRange(bytes.size / 2, bytes.size))
         }

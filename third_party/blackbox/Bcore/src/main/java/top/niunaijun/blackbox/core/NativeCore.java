@@ -82,7 +82,21 @@ public class NativeCore {
 
     public static native void installVirtualCrashCapture(String path);
 
+    /** Copies this process's log lines into the file, ahead of any system log quota. */
+    public static native void installVirtualLogTee(String path);
+
+    /** {scaleX, scaleY} from window pixels into the size the game draws at; {1, 1} when they match. */
+    public static native float[] getVirtualTouchScale();
+
+    /** Frames the game has presented in this process (GLES and Vulkan). */
+    public static native long getVirtualPresentedFrames();
+
     public static native void setVirtualScreen(int width, int height, float fps);
+
+    /** The real display size, for windows laid out in the reduced size (see VirtualScreen). */
+    public static native void setVirtualWindowSize(int width, int height);
+    /** 0 = off (system scaling), 1 = SGSR, 2 = SGSR quality, 3 = nearest. */
+    public static native void setVirtualUpscaler(int mode);
     public static native void setVirtualDisplayMaxRefreshRate(float fps);
     public static native void setVirtualLiveConfig(String path);
     public static native void setVirtualMotionBlur(boolean enabled);

@@ -35,12 +35,21 @@ public final class WindowRaster {
         type.getMethod("setScaleY", float.class).invoke(node, (float) height / sourceHeight);
     }
 
-    public static boolean applyView(Object view, int width, int height) throws ReflectiveOperationException {
+    private static Object viewRenderer(Object view) throws ReflectiveOperationException {
         Object root = view.getClass().getMethod("getViewRootImpl").invoke(view);
-        if (root == null) return false;
-        Object renderer = field(field(root, "mAttachInfo"), "mThreadedRenderer");
+        return root == null ? null : field(field(root, "mAttachInfo"), "mThreadedRenderer");
+    }
+
+    public static boolean applyView(Object view, int width, int height) throws ReflectiveOperationException {
+        Object renderer = viewRenderer(view);
         if (renderer == null) return false;
         applyRenderer(renderer, width, height);
         return true;
+    }
+
+    /** Back to the window's own scale, for a window whose buffer is not reduced. */
+    public static void clearView(Object view) throws ReflectiveOperationException {
+        Object renderer = viewRenderer(view);
+        if (renderer != null) scaleRoot(renderer, 1, 1, 1, 1);
     }
 }

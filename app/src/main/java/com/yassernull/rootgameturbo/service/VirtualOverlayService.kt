@@ -46,7 +46,7 @@ import java.util.function.Consumer
 import kotlin.math.abs
 
 class VirtualOverlayService : Service() {
-    private data class FpsMetrics(val native: Int, val generated: Int, val displayed: Int)
+    private data class FpsMetrics(val native: Int, val generated: Int)
 
     private lateinit var window: WindowManager
     private var bubble: ImageView? = null
@@ -166,8 +166,8 @@ class VirtualOverlayService : Service() {
         }
         val view = fpsCounter ?: return
         val metrics = readFpsMetrics()
-        val generated = if (config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()) metrics.generated else 0
-        val text = floatingFpsText(this, metrics.native, generated, metrics.displayed)
+        val generated = if (config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()) metrics.generated else null
+        val text = floatingFpsText(this, metrics.native, generated)
         if (view.text.toString() == text && fpsCounterAttached) return
         view.text = text
         view.measure(
@@ -189,12 +189,10 @@ class VirtualOverlayService : Service() {
     }
 
     private fun readFpsMetrics(): FpsMetrics {
-        val config = configFile() ?: return FpsMetrics(0, 0, -1)
+        val config = configFile() ?: return FpsMetrics(0, 0)
         val now = System.currentTimeMillis()
         var native = 0
         var generated = 0
-        var displayed = 0
-        var hasDisplayedMetric = false
         config.parentFile?.listFiles { file ->
             file.name.startsWith("${config.name}.fps.") && !file.name.endsWith(".tmp")
         }?.forEach { file ->
@@ -203,15 +201,8 @@ class VirtualOverlayService : Service() {
             if (parts.size < 2) return@forEach
             native += parts[0].toIntOrNull()?.coerceAtLeast(0) ?: 0
             generated += parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0
-            if (parts.size > 3) {
-                val processDisplayed = parts[3].toIntOrNull() ?: -1
-                if (processDisplayed >= 0) {
-                    displayed += processDisplayed
-                    hasDisplayedMetric = true
-                }
-            }
         }
-        return FpsMetrics(native, generated, if (hasDisplayedMetric) displayed else -1)
+        return FpsMetrics(native, generated)
     }
 
     private fun hideFpsCounter() {
@@ -370,14 +361,19 @@ class VirtualOverlayService : Service() {
         val panelContext = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 createDisplayContext(window.defaultDisplay).createWindowContext(panelParams.type, null)
-            } else this
+            } else {
+                this
+            }
         }.getOrElse {
             lifecycleOwner.destroy()
             android.util.Log.e(TAG, "Could not create the in-game floating window context", it)
             return
         }
         val dialog = Dialog(panelContext, R.style.Theme_RGT_FloatingPanel)
-        val panelWindow = dialog.window ?: run { lifecycleOwner.destroy(); return }
+        val panelWindow = dialog.window ?: run {
+            lifecycleOwner.destroy()
+            return
+        }
         panelLifecycleOwner = lifecycleOwner
         val compose = androidx.compose.ui.platform.ComposeView(panelContext).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
@@ -399,11 +395,13 @@ class VirtualOverlayService : Service() {
                             storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                             onValueChange = { updateConfig("SCREEN_FPS", it) },
                         )
-                        touchSensitivitySettings(settingValues) { key, value -> updateConfig(key, value) }
                         com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(
                             storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
                             onValueChange = { updateConfig("VIRTUAL_FPS_OVERLAY", it) },
                         )
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        androidx.compose.material3.Text("Touch", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        touchSensitivitySettings(settingValues) { key, value -> updateConfig(key, value) }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         com.yassernull.rootgameturbo.ui.components.frameGenerationSettings(
                             values = settingValues,
@@ -438,11 +436,13 @@ class VirtualOverlayService : Service() {
         panelWindow.addFlags(panelParams.flags)
         panelWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         panelWindow.setGravity(panelParams.gravity)
-        panelWindow.setBackgroundDrawable(GradientDrawable().apply {
-            // Window backdrop blur follows this drawable's rounded bounds.
-            setColor(Color.argb(1, 0, 0, 0))
-            cornerRadius = dp(24).toFloat()
-        })
+        panelWindow.setBackgroundDrawable(
+            GradientDrawable().apply {
+                // Window backdrop blur follows this drawable's rounded bounds.
+                setColor(Color.argb(1, 0, 0, 0))
+                cornerRadius = dp(24).toFloat()
+            },
+        )
         applyPanelPosition(panelWindow)
         panel = dialog
         runCatching { dialog.show() }

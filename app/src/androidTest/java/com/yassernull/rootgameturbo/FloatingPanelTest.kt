@@ -19,11 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yassernull.rootgameturbo.ui.components.floatingFpsText
 import com.yassernull.rootgameturbo.ui.components.floatingPanel
-import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.util.Locale
 
 class FloatingPanelTest {
     @get:Rule val compose = createComposeRule()
@@ -49,10 +49,10 @@ class FloatingPanelTest {
     }
 
     @Test
-    fun counterShowsOriginalGeneratedAndDisplayedOnSeparateLines() {
+    fun counterShowsFpsAndGeneratedFramesOnOneLine() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val english = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.US) })
-        assertEquals("Fps: 30\nGenerated Fps: 27\nDisplayed Fps: 56", floatingFpsText(english, 30, 27, 56))
-        assertEquals("Fps: 30\nGenerated Fps: 0\nDisplayed Fps: —", floatingFpsText(english, 30, 0, -1))
+        assertEquals("fps : 60", floatingFpsText(english, 60, null))
+        assertEquals("fps : 120 (generated 60)", floatingFpsText(english, 60, 60))
     }
 }

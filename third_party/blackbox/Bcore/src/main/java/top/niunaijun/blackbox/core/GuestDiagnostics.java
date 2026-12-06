@@ -15,6 +15,7 @@ public final class GuestDiagnostics {
     private static RandomAccessFile journal;
     private static RandomAccessFile crash;
     private static File nativeFile;
+    private static File logFile;
     private static String guest;
     private static String process;
     private static boolean target;
@@ -57,13 +58,99 @@ public final class GuestDiagnostics {
             crash = new RandomAccessFile(new File(dir, pid + ".java"), "rw");
             crash.setLength(0);
             nativeFile = new File(dir, pid + ".native");
+            logFile = new File(dir, pid + ".log");
         } catch (Throwable ignored) {
             // Diagnostics must not prevent guest startup.
         } finally {
             writing = false;
         }
         event("BIND", "package=" + packageName + " process=" + processName, null);
-        if (target && journal != null) startTracerObservation();
+        if (target && journal != null) {
+            startTracerObservation();
+            startFrameWatch();
+        }
+    }
+
+    private static final long FRAMES_STOPPED_MS = 6000;
+    private static final int STACK_DUMPS = 2;
+    private static final int STACK_FRAMES = 30;
+
+    /**
+     * When a game that was presenting frames stops for a few seconds, logs where
+     * each of its threads is: the Java stack of every thread, and for every
+     * native thread its kernel state and wait channel (futex, binder, ...). A
+     * game that freezes without crashing leaves nothing else to find the cause.
+     * Observation only; also fires when the game is simply sent to the background.
+     */
+    private static void startFrameWatch() {
+        Thread watcher = new Thread(() -> {
+            long last = -1, changedAt = SystemClock.uptimeMillis();
+            boolean dumped = false;
+            int dumps = 0;
+            while (dumps < STACK_DUMPS) {
+                try { Thread.sleep(1000); } catch (InterruptedException stopped) { return; }
+                long frames;
+                try {
+                    frames = NativeCore.getVirtualPresentedFrames();
+                } catch (Throwable notLoaded) {
+                    continue;
+                }
+                long now = SystemClock.uptimeMillis();
+                if (frames != last) {
+                    last = frames;
+                    changedAt = now;
+                    dumped = false;
+                } else if (frames > 0 && !dumped && now - changedAt >= FRAMES_STOPPED_MS) {
+                    dumped = true;
+                    dumps++;
+                    dumpThreads(frames, now - changedAt);
+                }
+            }
+        }, "RGT-FrameWatch");
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
+    private static void dumpThreads(long frames, long stoppedMs) {
+        String diag = "VirtualDiag";
+        Log.i(diag, "Frames stopped: none presented for " + stoppedMs + " ms after " + frames
+                + "; thread states follow");
+        for (java.util.Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+            Thread thread = entry.getKey();
+            StackTraceElement[] stack = entry.getValue();
+            StringBuilder text = new StringBuilder("Java thread \"").append(thread.getName()).append("\" ")
+                    .append(thread.getState());
+            for (int i = 0; i < stack.length && i < STACK_FRAMES; ++i) text.append("\n    at ").append(stack[i]);
+            if (stack.length > STACK_FRAMES) text.append("\n    ...");
+            Log.i(diag, text.toString());
+        }
+        File[] tasks = new File("/proc/self/task").listFiles();
+        if (tasks == null) return;
+        StringBuilder text = new StringBuilder("Native threads (tid name state wait):");
+        for (File task : tasks) {
+            String stat = readFirstLine(new File(task, "stat"));
+            String wchan = readFirstLine(new File(task, "wchan"));
+            if (stat == null) continue;
+            int open = stat.indexOf('('), close = stat.lastIndexOf(')');
+            if (open < 0 || close < open || close + 2 >= stat.length()) continue;
+            text.append("\n  ").append(task.getName()).append(' ').append(stat, open + 1, close)
+                    .append(' ').append(stat.charAt(close + 2)).append(' ')
+                    .append(wchan == null || wchan.isEmpty() ? "-" : wchan);
+            if (text.length() > 3500) {
+                Log.i(diag, text.toString());
+                text.setLength(0);
+                text.append("Native threads (continued):");
+            }
+        }
+        Log.i(diag, text.toString());
+    }
+
+    private static String readFirstLine(File file) {
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            return reader.readLine();
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
     }
 
     // Observation only: read the kernel's reported TracerPid of our own process.
@@ -103,6 +190,11 @@ public final class GuestDiagnostics {
             }
         } catch (Throwable ignored) {}
         return "unavailable";
+    }
+
+    /** Where the game process's own log lines are copied; null outside the selected game. */
+    public static synchronized String logCapturePath() {
+        return target && logFile != null ? logFile.getAbsolutePath() : null;
     }
 
     public static synchronized String nativeCapturePath() {
