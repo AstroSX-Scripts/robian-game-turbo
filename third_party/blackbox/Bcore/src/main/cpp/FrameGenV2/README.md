@@ -34,17 +34,27 @@ These open-source frame generators were compared for use on Android:
    directions) and estimates the dominant motion.
 6. **Occlusion fix.** A block that fails the forward/backward consistency check
    takes the confirmed 5x5 neighbour closest to the dominant motion.
-7. **Per in-between frame:**
+   Still tiles: 16x16 tiles whose half-resolution luma did not change are
+   marked once per real frame.
+7. **Per in-between frame.** The heavy search runs on a small part of the
+   frame; the full-resolution pass is light:
    - Vectors are splatted to time t with `atomicMax` on (confidence, block) keys.
    - A resolve pass fills holes.
-   - A final pass scores each pixel's candidates against the luma of both
-     frames: forward, backward, the most different neighbour of each, zero,
-     and the forward and backward fields blended over the four nearest cells
-     (overlapped block motion compensation, so pans and zooms have no
-     16-pixel block edges).
-   - Occluded pixels take the side that sees them. A pixel no candidate
+   - Every 16x16 tile is classified as still, uniform motion (both fields
+     agree over it and its 8 neighbours) or complex.
+   - The motion decision is made per 4x4-pixel block (1/16 of the pixels), in
+     complex tiles only; other blocks take their tile's answer. It scores the
+     candidates against the luma of both frames: forward, backward, the most
+     different neighbour of each, zero, and the forward and backward fields
+     blended over the four nearest cells (overlapped block motion
+     compensation, so pans and zooms have no 16-pixel block edges).
+   - Occluded blocks take the side that sees them. A block no candidate
      explains is taken from the nearer frame alone, never as a blend of two
      mismatched images (a double image).
+   - The final full-resolution pass blends still tiles, warps uniform tiles
+     with the tile's motion, and in complex tiles chooses per pixel between
+     the block's decision, the most different neighbour block and zero, so
+     motion edges stay pixel-sharp.
    - Static pixels (HUD) are copied exactly.
    - Scene cuts are held, not blended.
    - Fast-motion response: when 30% or more of the blocks find no match, the
@@ -77,13 +87,32 @@ These open-source frame generators were compared for use on Android:
 
 ## Validation
 
-The interpolator was run with Mesa (surfaceless EGL) on synthetic scenes: a
-moving textured object over a panning background with a static HUD, and a
-scene cut.
+`src/test/cpp/framegen_v2_quality/` runs `Interpolator.cpp` on the host
+with Mesa (surfaceless EGL, llvmpipe). It uses four synthetic scenes with
+known in-between frames:
 
-- In-between frames at t = 0.5 scored 31.2 dB PSNR, against 21.2 dB for a plain blend.
-- The HUD was exact (99 dB).
-- The cut was held exactly.
+- a panning background with a moving object and a static HUD;
+- a fast pan;
+- two objects crossing;
+- a camera pan alone.
+
+It prints the PSNR at t = 0.25, 0.5 and 0.75 and the time per pass. Before
+and after the tile and block split, at 960x544 (x4):
+
+| | Before | After |
+|---|---|---|
+| PSNR, pan + object + HUD | 37.5 dB | 38.1 dB |
+| PSNR, fast pan | 32.6 dB | 32.9 dB |
+| PSNR, two objects crossing | 32.8 dB | 33.4 dB |
+| PSNR, camera pan | 40.2 dB | 41.9 dB |
+| Analysis, per real frame | 35 to 45 ms | the same, within run-to-run noise |
+| Per in-between frame | 26.8 ms | 10 to 11 ms |
+
+A plain blend scores 20.8 to 28.0 dB on the same scenes. llvmpipe renders on
+the CPU, so the times are only relative to each other. At 1282x582 the time
+per in-between frame went from 34.0 ms to 14.2 ms.
+
+Earlier, a scene cut was checked to be held exactly.
 
 Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.
 

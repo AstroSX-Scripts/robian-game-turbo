@@ -457,49 +457,111 @@ void main() {
 }
 )";
 
-// Final full-resolution pass, drawn straight to the window.
-//  * Pixels that did not change at full resolution (HUD, menus, static
-//    scenery) are kept exactly and skip the rest.
-//  * Every other pixel scores five motion candidates by luma agreement of
-//    its two endpoints: both fields at its cell, the most different vector
-//    of each field in the 3x3 cells around it (near a motion boundary, the
-//    motion of the other side) and zero.
-//  * Two more candidates are the fields bilinearly blended over the four
-//    nearest cells (overlapped block motion compensation): smooth camera
-//    pans, zooms and rotations then have no 16-pixel block edges. They are
-//    scored only where they differ from the cell's own vector.
-//  * When even the best candidate disagrees, the pixel is being covered or
-//    uncovered. Forward/backward consistency at both endpoints finds the
-//    candidate exactly one frame's flow confirms (the background around a
-//    moving object) and the pixel is taken from that frame alone. A pixel
-//    that no candidate explains is taken from the nearer frame alone along
-//    the best vector: blending two mismatched images is what reads as a
-//    smeared double image.
-//  * Motion too fast for the flow (many blocks without a match) shows the
-//    nearer real frame instead of a garbled one, like the fast-motion
-//    response of AMD Fluid Motion Frames 2.1.
-inline constexpr const char* kInterpolate = R"(#version 300 es
+// Once per real frame: a 16x16 tile whose half-resolution luma did not
+// change between the two frames (HUD, menus, static scenery) is marked still
+// (r = 1). Its in-between pixels are a plain blend and skip every other pass.
+// One 8x8 group per tile (its 8x8 half-resolution luma texels). A change the
+// luma misses is below about 2/255 per pixel, and a blend shows it correctly.
+inline constexpr const char* kStaticTiles = R"(
 precision highp float;
 precision highp int;
-uniform highp sampler2D uPrev;
-uniform highp sampler2D uCur;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+uniform highp sampler2D uPrevLuma;
+uniform highp sampler2D uCurLuma;
+layout(r32f, binding = 0) writeonly uniform highp image2D uStatic;
+uniform ivec2 uSize;
+shared uint sMoved;
+
+void main() {
+    if (gl_LocalInvocationIndex == 0u) sMoved = 0u;
+    memoryBarrierShared();
+    barrier();
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x < uSize.x && p.y < uSize.y &&
+        abs(texelFetch(uCurLuma, p, 0).r - texelFetch(uPrevLuma, p, 0).r) > 0.5 / 255.0) {
+        atomicOr(sMoved, 1u);
+    }
+    memoryBarrierShared();
+    barrier();
+    if (gl_LocalInvocationIndex == 0u)
+        imageStore(uStatic, ivec2(gl_WorkGroupID.xy), vec4(sMoved == 0u ? 1.0 : 0.0));
+}
+)";
+
+// Per in-between frame, per 16x16 tile: r = 0 still, 1 uniform motion (both
+// fields agree over the tile and its 8 neighbours; gb = that motion), 2
+// complex (motion boundaries, occlusion, disagreement). Only complex tiles
+// get the full per-block candidate search.
+inline constexpr const char* kClassify = R"(
+precision highp float;
+precision highp int;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+uniform highp sampler2D uFieldF;
+uniform highp sampler2D uFieldB;
+uniform highp sampler2D uStatic;
+layout(rgba16f, binding = 0) writeonly uniform highp image2D uTiles;
+uniform ivec2 uGrid;
+uniform float uTolerance;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= uGrid.x || p.y >= uGrid.y) return;
+    vec4 tile = vec4(2.0, 0.0, 0.0, 1.0);
+    if (texelFetch(uStatic, p, 0).r > 0.5) {
+        tile = vec4(0.0, 0.0, 0.0, 1.0);
+    } else {
+        vec4 f = texelFetch(uFieldF, p, 0);
+        vec4 b = texelFetch(uFieldB, p, 0);
+        bool uniformMotion = f.w > 0.5 && b.w > 0.5 && f.z > 0.05 && b.z > 0.05 &&
+                             distance(f.xy, b.xy) <= uTolerance;
+        for (int i = 0; i < 9 && uniformMotion; ++i) {
+            if (i == 4) continue;
+            ivec2 q = clamp(p + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), uGrid - 1);
+            vec4 nf = texelFetch(uFieldF, q, 0);
+            vec4 nb = texelFetch(uFieldB, q, 0);
+            uniformMotion = nf.w > 0.5 && nb.w > 0.5 &&
+                            distance(nf.xy, f.xy) <= uTolerance && distance(nb.xy, f.xy) <= uTolerance;
+        }
+        if (uniformMotion) tile = vec4(1.0, 0.5 * (f.xy + b.xy), 1.0);
+    }
+    imageStore(uTiles, p, tile);
+}
+)";
+
+// Per in-between frame, per 4x4-pixel block (1/16 of the pixels): the motion
+// decision. Blocks in still or uniform tiles take the tile's answer. Blocks in
+// complex tiles score the candidates at the block centre against the luma of
+// both frames:
+//  * both fields at the cell, the most different vector of each field in the
+//    3x3 cells around it (near a motion boundary, the motion of the other
+//    side), zero, and both fields blended over the four nearest cells
+//    (overlapped block motion compensation: no 16-pixel block edges).
+//  * When even the best candidate disagrees, the block is being covered or
+//    uncovered: forward/backward consistency at both endpoints finds the
+//    candidate exactly one frame's flow confirms, and that frame alone is
+//    used. A block no candidate explains takes the nearer frame alone.
+// Output: xy = motion in source pixels, z = 0 blend, 1 previous frame only,
+// 2 current frame only, w = 1.
+inline constexpr const char* kDecide = R"(
+precision highp float;
+precision highp int;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 uniform highp sampler2D uPrevLuma;
 uniform highp sampler2D uCurLuma;
 uniform highp sampler2D uFieldF;
 uniform highp sampler2D uFieldB;
 uniform highp sampler2D uFlowF;
 uniform highp sampler2D uFlowB;
-uniform highp sampler2D uStats;
-uniform vec2 uSourceSize;
+uniform highp sampler2D uTiles;
+layout(rgba16f, binding = 0) writeonly uniform highp image2D uBlocks;
 uniform vec2 uInvSource;
-uniform vec2 uInvOutput;
 uniform ivec2 uGrid;
+uniform ivec2 uBlockGrid;
 uniform float uCell;
+uniform float uBlock;
 uniform float uT;
-uniform float uHoldFraction;
-out vec4 oColor;
 
-// Sum of three luma differences above which no candidate explains the pixel.
+// Sum of three luma differences above which no candidate explains the block.
 const float kOcclusionError = 0.08;
 
 float matchError(vec2 x, vec2 v) {
@@ -507,16 +569,15 @@ float matchError(vec2 x, vec2 v) {
     vec2 c = (x + (1.0 - uT) * v) * uInvSource;
     vec2 a = vec2(2.5, 1.0) * uInvSource;
     vec2 b = vec2(-1.0, 2.5) * uInvSource;
-    return abs(texture(uPrevLuma, p).r - texture(uCurLuma, c).r)
-         + abs(texture(uPrevLuma, p + a).r - texture(uCurLuma, c + a).r)
-         + abs(texture(uPrevLuma, p + b).r - texture(uCurLuma, c + b).r);
+    return abs(textureLod(uPrevLuma, p, 0.0).r - textureLod(uCurLuma, c, 0.0).r)
+         + abs(textureLod(uPrevLuma, p + a, 0.0).r - textureLod(uCurLuma, c + a, 0.0).r)
+         + abs(textureLod(uPrevLuma, p + b, 0.0).r - textureLod(uCurLuma, c + b, 0.0).r);
 }
 
 ivec2 cellOf(vec2 position) {
     return clamp(ivec2(floor(position / uCell)), ivec2(0), uGrid - 1);
 }
 
-// The field blended over the four cells around x, valid cells only.
 vec4 blended(highp sampler2D field, vec2 x) {
     vec2 cell = x / uCell - 0.5;
     ivec2 base = ivec2(floor(cell));
@@ -534,22 +595,15 @@ vec4 blended(highp sampler2D field, vec2 x) {
 }
 
 void main() {
-    vec2 uv = gl_FragCoord.xy * uInvOutput;
-    uv.y = 1.0 - uv.y;
-    vec4 stats = texelFetch(uStats, ivec2(0), 0);
-    if (stats.r > 0.5 || stats.a > uHoldFraction) {
-        if (uT < 0.5) oColor = vec4(texture(uPrev, uv).rgb, 1.0);
-        else oColor = vec4(texture(uCur, uv).rgb, 1.0);
-        return;
-    }
-    vec3 stillP = texture(uPrev, uv).rgb;
-    vec3 stillC = texture(uCur, uv).rgb;
-    if (all(lessThan(abs(stillC - stillP), vec3(1.5 / 255.0)))) {
-        oColor = vec4(mix(stillP, stillC, uT), 1.0);
-        return;
-    }
-    vec2 x = uv * uSourceSize;
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    if (block.x >= uBlockGrid.x || block.y >= uBlockGrid.y) return;
+    vec2 x = (vec2(block) + 0.5) * uBlock;
     ivec2 n0 = cellOf(x);
+    vec4 tile = texelFetch(uTiles, n0, 0);
+    if (tile.r < 1.5) {
+        imageStore(uBlocks, block, vec4(tile.r > 0.5 ? tile.gb : vec2(0.0), 0.0, 1.0));
+        return;
+    }
     vec4 candidates[6];
     candidates[0] = texelFetch(uFieldF, n0, 0);
     candidates[1] = texelFetch(uFieldB, n0, 0);
@@ -557,7 +611,6 @@ void main() {
     candidates[3] = vec4(0.0);
     candidates[4] = blended(uFieldF, x);
     candidates[5] = blended(uFieldB, x);
-    // Where the blend equals the cell's own vector it adds nothing.
     if (candidates[0].w > 0.5 && distance(candidates[4].xy, candidates[0].xy) < 0.5) candidates[4].w = 0.0;
     if (candidates[1].w > 0.5 && distance(candidates[5].xy, candidates[1].xy) < 0.5) candidates[5].w = 0.0;
     float spreadF = 0.25, spreadB = 0.25;
@@ -578,15 +631,9 @@ void main() {
         float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i == 2 || i == 3 ? 0.01 : 0.0);
         if (e < bestError) { bestError = e; best = candidates[i].xy; }
     }
-    float wP = 1.0 - uT;
-    float wC = uT;
+    float side = 0.0;
     if (bestError > kOcclusionError) {
-        // Unless one frame's flow confirms a candidate below, the nearer
-        // frame alone.
-        wP = uT < 0.5 ? 1.0 : 0.0;
-        wC = 1.0 - wP;
-        // No vector matches both frames: the pixel is covered or uncovered.
-        // Take the vector one frame's flow confirms and that frame's colour.
+        side = uT < 0.5 ? 1.0 : 2.0;
         float oneSided = 1e9;
         for (int i = 0; i < 6; ++i) {
             if (candidates[i].w < 0.5) continue;
@@ -602,14 +649,113 @@ void main() {
             if (d < oneSided) {
                 oneSided = d;
                 best = v;
-                wP = seenP ? 1.0 : 0.0;
-                wC = seenP ? 0.0 : 1.0;
+                side = seenP ? 1.0 : 2.0;
             }
         }
     }
-    vec3 colorP = texture(uPrev, (x - uT * best) * uInvSource).rgb;
-    vec3 colorC = texture(uCur, (x + (1.0 - uT) * best) * uInvSource).rgb;
-    oColor = vec4((colorP * wP + colorC * wC) / (wP + wC), 1.0);
+    imageStore(uBlocks, block, vec4(best, side, 1.0));
+}
+)";
+
+// Final full-resolution pass, drawn straight to the window. Light per pixel:
+//  * Scene cuts and motion too fast for the flow (many blocks without a
+//    match) show the nearer real frame, like the fast-motion response of AMD
+//    Fluid Motion Frames 2.1.
+//  * Still tiles and still pixels (HUD) are a plain blend, exact.
+//  * Uniform tiles warp with the tile's motion, or zero where that fits the
+//    pixel clearly better (HUD over a moving scene).
+//  * Complex tiles choose per pixel between the block's decision, the most
+//    different of its four neighbour blocks (motion edges stay pixel-sharp)
+//    and zero.
+//  * A pixel nothing explains comes from the nearer frame alone: a blend of
+//    two mismatched images reads as a smeared double image.
+inline constexpr const char* kCompose = R"(#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D uPrev;
+uniform highp sampler2D uCur;
+uniform highp sampler2D uPrevLuma;
+uniform highp sampler2D uCurLuma;
+uniform highp sampler2D uTiles;
+uniform highp sampler2D uBlocks;
+uniform highp sampler2D uStats;
+uniform vec2 uSourceSize;
+uniform vec2 uInvSource;
+uniform vec2 uInvOutput;
+uniform ivec2 uGrid;
+uniform ivec2 uBlockGrid;
+uniform float uCell;
+uniform float uBlock;
+uniform float uT;
+uniform float uHoldFraction;
+out vec4 oColor;
+
+// Two luma differences above which a vector does not explain the pixel.
+const float kUnexplained = 0.06;
+
+float matchError(vec2 x, vec2 v) {
+    vec2 p = (x - uT * v) * uInvSource;
+    vec2 c = (x + (1.0 - uT) * v) * uInvSource;
+    vec2 a = vec2(2.5, 1.0) * uInvSource;
+    return abs(texture(uPrevLuma, p).r - texture(uCurLuma, c).r)
+         + abs(texture(uPrevLuma, p + a).r - texture(uCurLuma, c + a).r);
+}
+
+vec3 warp(vec2 x, vec2 v, float side) {
+    if (side > 1.5) return texture(uCur, (x + (1.0 - uT) * v) * uInvSource).rgb;
+    if (side > 0.5) return texture(uPrev, (x - uT * v) * uInvSource).rgb;
+    return mix(texture(uPrev, (x - uT * v) * uInvSource).rgb,
+               texture(uCur, (x + (1.0 - uT) * v) * uInvSource).rgb, uT);
+}
+
+void main() {
+    vec2 uv = gl_FragCoord.xy * uInvOutput;
+    uv.y = 1.0 - uv.y;
+    vec4 stats = texelFetch(uStats, ivec2(0), 0);
+    if (stats.r > 0.5 || stats.a > uHoldFraction) {
+        if (uT < 0.5) oColor = vec4(texture(uPrev, uv).rgb, 1.0);
+        else oColor = vec4(texture(uCur, uv).rgb, 1.0);
+        return;
+    }
+    vec2 x = uv * uSourceSize;
+    vec4 tile = texelFetch(uTiles, clamp(ivec2(floor(x / uCell)), ivec2(0), uGrid - 1), 0);
+    vec3 stillP = texture(uPrev, uv).rgb;
+    vec3 stillC = texture(uCur, uv).rgb;
+    if (tile.r < 0.5 || all(lessThan(abs(stillC - stillP), vec3(1.5 / 255.0)))) {
+        oColor = vec4(mix(stillP, stillC, uT), 1.0);
+        return;
+    }
+    vec2 v;
+    float side;
+    float best;
+    if (tile.r < 1.5) {
+        v = tile.gb;
+        side = 0.0;
+        best = matchError(x, v);
+    } else {
+        ivec2 b = clamp(ivec2(floor(x / uBlock)), ivec2(0), uBlockGrid - 1);
+        vec4 own = texelFetch(uBlocks, b, 0);
+        vec4 other = own;
+        float spread = 0.25;
+        bool edge = false;
+        for (int i = 0; i < 4; ++i) {
+            ivec2 o = i == 0 ? ivec2(-1, 0) : i == 1 ? ivec2(1, 0) : i == 2 ? ivec2(0, -1) : ivec2(0, 1);
+            vec4 n = texelFetch(uBlocks, clamp(b + o, ivec2(0), uBlockGrid - 1), 0);
+            vec2 d = n.xy - own.xy;
+            if (dot(d, d) > spread) { spread = dot(d, d); other = n; edge = true; }
+        }
+        v = own.xy;
+        side = own.z;
+        best = matchError(x, v);
+        if (edge) {
+            float e = matchError(x, other.xy);
+            if (e + 0.005 < best) { best = e; v = other.xy; side = other.z; }
+        }
+    }
+    float still = matchError(x, vec2(0.0));
+    if (still + 0.02 < best) { best = still; v = vec2(0.0); side = 0.0; }
+    if (side < 0.5 && best > kUnexplained) side = uT < 0.5 ? 1.0 : 2.0;
+    oColor = vec4(warp(x, v, side), 1.0);
 }
 )";
 

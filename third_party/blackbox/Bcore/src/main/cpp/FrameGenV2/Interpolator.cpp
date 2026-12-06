@@ -22,6 +22,12 @@ constexpr float kFilledCost = 32.f;       // occlusion-filled blocks: zero splat
 // Above this fraction of unmatched blocks the motion is too fast to track:
 // show the nearer real frame rather than a garbled one.
 constexpr float kHoldFraction = 0.3f;
+// The motion decision runs per block of this many source pixels square (1/16
+// of the pixels); the final pass refines motion edges per pixel.
+constexpr float kBlock = 4.f;
+// A tile is uniform when both fields of it and its 8 neighbours agree within
+// this many pixels.
+constexpr float kUniformTolerance = 0.75f;
 
 GLuint compileShader(GLenum type, const std::string& source, const char* name) {
     GLuint shader = glCreateShader(type);
@@ -180,7 +186,10 @@ bool Gpu::init(bool compute) {
     if (compute) {
         luma_ = graphics(shaders::kVertex, shaders::kLuma, "luma");
         downsample_ = graphics(shaders::kVertex, shaders::kDownsample, "downsample");
-        interpolate_ = graphics(shaders::kVertex, shaders::kInterpolate, "interpolate");
+        compose_ = graphics(shaders::kVertex, shaders::kCompose, "compose");
+        staticTiles_ = computeProgram("", shaders::kStaticTiles, "static-tiles");
+        classify_ = computeProgram("", shaders::kClassify, "classify");
+        decide_ = computeProgram("", shaders::kDecide, "decide");
         flowTop_ = computeProgram("#define RADIUS 8\n", shaders::kFlow, "flow-top");
         flowRefine_ = computeProgram("#define RADIUS 4\n#define PREDICT 1\n", shaders::kFlow, "flow-refine");
         median_ = computeProgram("", shaders::kMedian, "median");
@@ -189,13 +198,16 @@ bool Gpu::init(bool compute) {
         clear_ = computeProgram("", shaders::kClear, "clear");
         splat_ = computeProgram("", shaders::kSplat, "splat");
         resolve_ = computeProgram("", shaders::kResolve, "resolve");
-        interpolation_ = luma_ && downsample_ && interpolate_ && flowTop_ && flowRefine_ &&
-                         median_ && stats_ && occlusion_ && clear_ && splat_ && resolve_;
+        interpolation_ = luma_ && downsample_ && compose_ && staticTiles_ && classify_ && decide_ &&
+                         flowTop_ && flowRefine_ && median_ && stats_ && occlusion_ && clear_ && splat_ &&
+                         resolve_;
         if (interpolation_) {
             samplers(luma_, {"uSource"});
             samplers(downsample_, {"uSource"});
-            samplers(interpolate_, {"uPrev", "uCur", "uPrevLuma", "uCurLuma", "uFieldF", "uFieldB",
-                                    "uFlowF", "uFlowB", "uStats"});
+            samplers(compose_, {"uPrev", "uCur", "uPrevLuma", "uCurLuma", "uTiles", "uBlocks", "uStats"});
+            samplers(staticTiles_, {"uPrevLuma", "uCurLuma"});
+            samplers(classify_, {"uFieldF", "uFieldB", "uStatic"});
+            samplers(decide_, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles"});
             samplers(flowTop_, {"uSource", "uTarget", "uCoarse"});
             samplers(flowRefine_, {"uSource", "uTarget", "uCoarse"});
             samplers(median_, {"uFlow"});
@@ -204,8 +216,9 @@ bool Gpu::init(bool compute) {
             samplers(splat_, {"uFlowF", "uFlowB"});
             samplers(resolve_, {"uFlowF", "uFlowB"});
         } else {
-            for (GLuint* program : {&luma_, &downsample_, &interpolate_, &flowTop_, &flowRefine_,
-                                    &median_, &stats_, &occlusion_, &clear_, &splat_, &resolve_})
+            for (GLuint* program : {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_,
+                                    &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
+                                    &resolve_})
                 deleteProgram(*program);
         }
     }
@@ -217,8 +230,9 @@ bool Gpu::init(bool compute) {
 
 void Gpu::release() {
     freeSized();
-    for (GLuint* program : {&ingest_, &blit_, &luma_, &downsample_, &interpolate_, &flowTop_,
-                            &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_, &resolve_})
+    for (GLuint* program : {&ingest_, &blit_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
+                            &decide_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
+                            &resolve_})
         deleteProgram(*program);
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
@@ -278,6 +292,11 @@ bool Gpu::allocateAnalysis() {
     fieldF_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     fieldB_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     statsTexture_ = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
+    staticMask_ = makeTexture(GL_R32F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
+    tiles_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
+    blockWidth_ = groups(width_, int(kBlock));
+    blockHeight_ = groups(height_, int(kBlock));
+    blocks_ = makeTexture(GL_RGBA16F, blockWidth_, blockHeight_, GL_NEAREST);
     glGenBuffers(2, keys_);
     for (GLuint buffer : keys_) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
@@ -299,7 +318,10 @@ void Gpu::freeAnalysis() {
         deleteTexture(flowF_[level]);
         deleteTexture(flowB_[level]);
     }
-    for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_}) deleteTexture(*texture);
+    for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &staticMask_, &tiles_,
+                            &blocks_})
+        deleteTexture(*texture);
+    blockWidth_ = blockHeight_ = 0;
     if (keys_[0] || keys_[1]) glDeleteBuffers(2, keys_);
     keys_[0] = keys_[1] = 0;
     levels_ = 0;
@@ -419,6 +441,13 @@ void Gpu::analyze() {
     glBindImageTexture(0, flowF_[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glBindImageTexture(1, flowB_[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glDispatchCompute(gx, gy, 2);
+    // Once per real frame: tiles that did not change (one 8x8 group per tile).
+    glUseProgram(staticTiles_);
+    bindTexture(0, frames_[previous_].luma[0]);
+    bindTexture(1, frames_[current_].luma[0]);
+    glBindImageTexture(0, staticMask_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    glUniform2i(at(staticTiles_, "uSize"), levelWidth_[0], levelHeight_[0]);
+    glDispatchCompute(GLuint(gridWidth_[0]), GLuint(gridHeight_[0]), 1);
     barrier();
 }
 
@@ -456,20 +485,47 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glDispatchCompute(gx, gy, 2);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
-    bindTarget(0, outputWidth, outputHeight);
-    glUseProgram(interpolate_);
+    // Tile classes at phase t: only complex tiles get the full search.
+    glUseProgram(classify_);
+    bindTexture(0, fieldF_);
+    bindTexture(1, fieldB_);
+    bindTexture(2, staticMask_);
+    glBindImageTexture(0, tiles_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glUniform2i(at(classify_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform1f(at(classify_, "uTolerance"), kUniformTolerance);
+    glDispatchCompute(gx, gy, 1);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+
     const Frame& previous = frames_[previous_];
     const Frame& current = frames_[current_];
+    // The motion decision per 4x4-pixel block.
+    glUseProgram(decide_);
+    const GLuint decideUnits[] = {previous.luma[0], current.luma[0], fieldF_, fieldB_, flowF_[0], flowB_[0], tiles_};
+    for (int unit = 0; unit < 7; ++unit) bindTexture(unit, decideUnits[unit]);
+    glBindImageTexture(0, blocks_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glUniform2f(at(decide_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
+    glUniform2i(at(decide_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform2i(at(decide_, "uBlockGrid"), blockWidth_, blockHeight_);
+    glUniform1f(at(decide_, "uCell"), kCell);
+    glUniform1f(at(decide_, "uBlock"), kBlock);
+    glUniform1f(at(decide_, "uT"), t);
+    glDispatchCompute(GLuint(groups(blockWidth_, 8)), GLuint(groups(blockHeight_, 8)), 1);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+
+    bindTarget(0, outputWidth, outputHeight);
+    glUseProgram(compose_);
     const GLuint units[] = {previous.color, current.color, previous.luma[0], current.luma[0],
-                            fieldF_, fieldB_, flowF_[0], flowB_[0], statsTexture_};
-    for (int unit = 0; unit < 9; ++unit) bindTexture(unit, units[unit]);
-    glUniform2f(at(interpolate_, "uSourceSize"), float(width_), float(height_));
-    glUniform2f(at(interpolate_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
-    glUniform2f(at(interpolate_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
-    glUniform2i(at(interpolate_, "uGrid"), gridWidth_[0], gridHeight_[0]);
-    glUniform1f(at(interpolate_, "uCell"), kCell);
-    glUniform1f(at(interpolate_, "uT"), t);
-    glUniform1f(at(interpolate_, "uHoldFraction"), kHoldFraction);
+                            tiles_, blocks_, statsTexture_};
+    for (int unit = 0; unit < 7; ++unit) bindTexture(unit, units[unit]);
+    glUniform2f(at(compose_, "uSourceSize"), float(width_), float(height_));
+    glUniform2f(at(compose_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
+    glUniform2f(at(compose_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    glUniform2i(at(compose_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform2i(at(compose_, "uBlockGrid"), blockWidth_, blockHeight_);
+    glUniform1f(at(compose_, "uCell"), kCell);
+    glUniform1f(at(compose_, "uBlock"), kBlock);
+    glUniform1f(at(compose_, "uT"), t);
+    glUniform1f(at(compose_, "uHoldFraction"), kHoldFraction);
     drawTriangle();
 }
 
