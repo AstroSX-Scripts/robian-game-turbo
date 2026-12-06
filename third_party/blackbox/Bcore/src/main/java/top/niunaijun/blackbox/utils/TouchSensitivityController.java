@@ -92,7 +92,9 @@ public final class TouchSensitivityController {
                     " window=" + (decor == null ? 0 : decor.getWidth()) + "x" + (decor == null ? 0 : decor.getHeight()) +
                     " display=" + metrics.widthPixels + "x" + metrics.heightPixels +
                     " first=" + Math.round(event.getX()) + "," + Math.round(event.getY()) +
-                    " raw=" + Math.round(event.getRawX()) + "," + Math.round(event.getRawY()));
+                    " raw=" + Math.round(event.getRawX()) + "," + Math.round(event.getRawY()) +
+                    " activity=" + activity.getClass().getName() +
+                    " surfaces:" + top.niunaijun.blackbox.core.VirtualScreen.surfacesOf(decor));
         }
 
         private Object handle(Method method, Object[] args, MotionEvent event) throws Throwable {

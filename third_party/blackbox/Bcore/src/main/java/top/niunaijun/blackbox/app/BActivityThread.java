@@ -469,6 +469,14 @@ public class BActivityThread extends IBActivityThread.Stub {
 
         GuestDiagnostics.event("NATIVE_INIT", "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
+        String logPath = GuestDiagnostics.logCapturePath();
+        if (logPath != null) {
+            try {
+                NativeCore.installVirtualLogTee(logPath);
+            } catch (Throwable error) {
+                GuestDiagnostics.event("LOG_COPY_FAILED", "Unable to copy the process log", error);
+            }
+        }
         String capturePath = GuestDiagnostics.nativeCapturePath();
         if (capturePath != null) {
             try {

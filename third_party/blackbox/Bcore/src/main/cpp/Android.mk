@@ -40,6 +40,7 @@ Utils/VirtualGpu.cpp \
 Utils/VirtualScreen.cpp \
 Utils/SandboxPaths.cpp \
 Utils/VirtualCrashCapture.cpp \
+Utils/VirtualLogTee.cpp \
 FsProxy/FsProxyClient.cpp \
 MotionBlur/Gles.cpp \
 MotionBlur/Vulkan.cpp \

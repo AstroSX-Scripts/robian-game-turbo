@@ -88,10 +88,8 @@ object VirtualSessionLog {
                         if (generation == token) process = child else child.destroy()
                     }
                     logLimit = MAX_LOG_BYTES
-                    appendTail(
-                        sessionFile,
-                        "Log source: app only (grant Shizuku for every process's log)\n",
-                    )
+                    val reason = ShizukuLogcat.lastFailure.ifBlank { "grant Shizuku for every process's log" }
+                    appendTail(sessionFile, "Log source: app only ($reason)\n")
                     child.inputStream
                 }
                 input.bufferedReader().use { reader ->

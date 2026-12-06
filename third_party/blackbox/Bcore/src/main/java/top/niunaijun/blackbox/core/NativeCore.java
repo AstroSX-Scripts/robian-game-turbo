@@ -82,6 +82,9 @@ public class NativeCore {
 
     public static native void installVirtualCrashCapture(String path);
 
+    /** Copies this process's log lines into the file, ahead of any system log quota. */
+    public static native void installVirtualLogTee(String path);
+
     public static native void setVirtualScreen(int width, int height, float fps);
 
     /** The real display size, for windows laid out in the reduced size (see VirtualScreen). */

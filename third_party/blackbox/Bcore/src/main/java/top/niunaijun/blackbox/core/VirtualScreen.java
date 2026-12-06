@@ -111,8 +111,36 @@ public final class VirtualScreen {
         try { info.getClass().getField(name).set(info, value); }
         catch (Exception ignored) { /* Optional fields differ across Android versions. */ }
     }
+    /**
+     * False while the game's current activity is a plain Java activity (no known engine).
+     * Such games lay out their own UI in the display size Android reports, but get
+     * touches in view pixels: told a reduced display, every touch landed at twice its
+     * place (Exploration Lite). They keep the real display; their rendering is still
+     * reduced at the buffer, where the viewport is mapped. Engines that size their
+     * rendering from the display (Unity, Unreal, ...) are given the reduced one.
+     */
+    private static volatile boolean reducesDisplay = true;
+
+    private static boolean reducesDisplay() {
+        return width > 0 && reducesDisplay;
+    }
+
+    private static void chooseDisplayFor(Activity activity) {
+        String kind = activityKind(activity);
+        boolean reduce = !kind.equals("Java Activity");
+        if (reduce != reducesDisplay || !loggedDisplayChoice) {
+            loggedDisplayChoice = true;
+            if (width > 0) Log.i(DIAG, "Display " + (reduce ? "reduced to " + width + "x" + height : "kept at the real size")
+                    + " for " + activity.getClass().getName() + " kind=" + kind
+                    + (reduce ? "" : ": a custom engine lays out its UI in display pixels and gets touches in view pixels"));
+        }
+        reducesDisplay = reduce;
+    }
+
+    private static boolean loggedDisplayChoice;
+
     private static int[] logicalSize(int currentWidth, int currentHeight) {
-        if (width == 0) return new int[]{currentWidth, currentHeight};
+        if (!reducesDisplay()) return new int[]{currentWidth, currentHeight};
         return currentWidth > currentHeight
                 ? new int[]{Math.max(width, height), Math.min(width, height)}
                 : new int[]{Math.min(width, height), Math.max(width, height)};
@@ -192,14 +220,14 @@ public final class VirtualScreen {
                     if (configuredModes.isEmpty()) {
                         Display.Mode mode = realModes[i];
                         id = mode.getModeId();
-                        w = width > 0 ? width : mode.getPhysicalWidth();
-                        h = height > 0 ? height : mode.getPhysicalHeight();
+                        w = reducesDisplay() ? width : mode.getPhysicalWidth();
+                        h = reducesDisplay() ? height : mode.getPhysicalHeight();
                         hz = refreshRate > 0 ? refreshRate : mode.getRefreshRate();
                     } else {
                         if (i == 0) {
                             id = currentId;
-                            w = width > 0 ? width : activeMode.getPhysicalWidth();
-                            h = height > 0 ? height : activeMode.getPhysicalHeight();
+                            w = reducesDisplay() ? width : activeMode.getPhysicalWidth();
+                            h = reducesDisplay() ? height : activeMode.getPhysicalHeight();
                             hz = refreshRate > 0 ? refreshRate : activeMode.getRefreshRate();
                         } else {
                             Mode mode = configuredModes.get(i - 1);
@@ -234,6 +262,7 @@ public final class VirtualScreen {
     @SuppressWarnings("deprecation")
     public static void applyResources(Context context) {
         if (width == 0 && density == 0) return;
+        if (context instanceof Activity) chooseDisplayFor((Activity) context);
         Resources resources = context.getResources();
         DisplayMetrics metrics = new DisplayMetrics();
         metrics.setTo(resources.getDisplayMetrics());
@@ -289,6 +318,13 @@ public final class VirtualScreen {
             if (name.startsWith("crc64") || name.startsWith("mono.")) return "Mono/Xamarin (" + type.getSimpleName() + ")";
         }
         return "Java Activity";
+    }
+
+    /** The game's SurfaceViews and TextureViews with their view and surface sizes, for diagnostics. */
+    public static String surfacesOf(View root) {
+        if (root == null) return "";
+        String found = describeSurfaces(root, new StringBuilder(), 0);
+        return found.isEmpty() ? " none (draws to the window itself)" : found;
     }
 
     /** Surface-backed views and their sizes against the window and the reported display. */

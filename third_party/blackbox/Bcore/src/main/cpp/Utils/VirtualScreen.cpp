@@ -33,6 +33,8 @@
 #include <unistd.h>
 #include <sys/prctl.h>
 #include <link.h>
+#include <thread>
+#include <cctype>
 #include <android/input.h>
 
 namespace {
@@ -259,6 +261,44 @@ bool onHwuiRenderThread() {
 // game draws (engine, API, sizes) and takes input, so a failure can be placed.
 #define DIAG(...) __android_log_print(ANDROID_LOG_INFO, "VirtualDiag", __VA_ARGS__)
 // Engine from the libraries it loaded. Scanned until one is recognized.
+// Unity's own touch scaling changed between versions, so its version is part of the
+// diagnosis. libunity.so carries it as a string ("4.6.9f1", "2017.4.40f1").
+void logUnityVersion(std::string path) {
+    std::thread([path] {
+        FILE* file = std::fopen(path.c_str(), "rb");
+        if (!file) return;
+        std::vector<char> chunk(1 << 20);
+        std::string carry;
+        bool found = false;
+        size_t read;
+        while (!found && (read = std::fread(chunk.data(), 1, chunk.size(), file)) > 0) {
+            std::string text = carry + std::string(chunk.data(), read);
+            for (size_t i = 1; i + 6 < text.size() && !found; ++i) {
+                if (text[i - 1] != '\0' || !std::isdigit(static_cast<unsigned char>(text[i]))) continue;
+                size_t j = i;
+                int parts = 0;
+                long major = std::strtol(text.c_str() + i, nullptr, 10);
+                while (parts < 3) {
+                    size_t start = j;
+                    while (j < text.size() && std::isdigit(static_cast<unsigned char>(text[j]))) ++j;
+                    if (j == start) break;
+                    ++parts;
+                    if (parts < 3) { if (j < text.size() && text[j] == '.') ++j; else break; }
+                }
+                if (parts != 3 || j + 1 >= text.size() || !std::strchr("abfp", text[j])) continue;
+                size_t k = j + 1;
+                while (k < text.size() && std::isdigit(static_cast<unsigned char>(text[k]))) ++k;
+                if (k == j + 1 || k >= text.size() || text[k] != '\0') continue;
+                if (!((major >= 3 && major <= 6) || (major >= 2017 && major <= 2100))) continue;
+                DIAG("Unity version %s", text.substr(i, k - i).c_str());
+                found = true;
+            }
+            carry = text.size() > 32 ? text.substr(text.size() - 32) : text;
+        }
+        std::fclose(file);
+        if (!found) DIAG("Unity version not found in %s", path.c_str());
+    }).detach();
+}
 const char* engineName() {
     static std::atomic<const char*> found{nullptr};
     static std::atomic<int64_t> nextScanNs{0};
@@ -278,17 +318,27 @@ const char* engineName() {
         {"libSDL2.so", "SDL2"}, {"libSDL3.so", "SDL3"}, {"libDefoldGame.so", "Defold"}, {"libsolar2d.so", "Solar2D"},
         {"libcorona.so", "Corona"}, {"libsfml-graphics.so", "SFML"}, {"libRenPy.so", "Ren'Py"},
     };
-    const char* engine = nullptr;
+    struct Found { const char* engine = nullptr; std::string path; } result;
     dl_iterate_phdr([](dl_phdr_info* info, size_t, void* out) {
         if (!info->dlpi_name) return 0;
         const char* slash = std::strrchr(info->dlpi_name, '/');
         const char* name = slash ? slash + 1 : info->dlpi_name;
         for (const auto& match : matches) {
-            if (std::strcmp(name, match.library) == 0) { *static_cast<const char**>(out) = match.engine; return 1; }
+            if (std::strcmp(name, match.library) == 0) {
+                auto* found = static_cast<Found*>(out);
+                found->engine = match.engine;
+                found->path = info->dlpi_name;
+                return 1;
+            }
         }
         return 0;
-    }, &engine);
-    if (engine) found.store(engine);
+    }, &result);
+    const char* engine = result.engine;
+    if (engine) {
+        const char* expected = nullptr;
+        if (found.compare_exchange_strong(expected, engine) && std::strcmp(engine, "Unity") == 0)
+            logUnityVersion(result.path);
+    }
     return engine ? engine : "unrecognized (Java/custom)";
 }
 const char* surfaceOwner() { return onHwuiRenderThread() ? "HWUI (Android UI)" : "game"; }

@@ -15,6 +15,7 @@ public final class GuestDiagnostics {
     private static RandomAccessFile journal;
     private static RandomAccessFile crash;
     private static File nativeFile;
+    private static File logFile;
     private static String guest;
     private static String process;
     private static boolean target;
@@ -57,6 +58,7 @@ public final class GuestDiagnostics {
             crash = new RandomAccessFile(new File(dir, pid + ".java"), "rw");
             crash.setLength(0);
             nativeFile = new File(dir, pid + ".native");
+            logFile = new File(dir, pid + ".log");
         } catch (Throwable ignored) {
             // Diagnostics must not prevent guest startup.
         } finally {
@@ -103,6 +105,11 @@ public final class GuestDiagnostics {
             }
         } catch (Throwable ignored) {}
         return "unavailable";
+    }
+
+    /** Where the game process's own log lines are copied; null outside the selected game. */
+    public static synchronized String logCapturePath() {
+        return target && logFile != null ? logFile.getAbsolutePath() : null;
     }
 
     public static synchronized String nativeCapturePath() {

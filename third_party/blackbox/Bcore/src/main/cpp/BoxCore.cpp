@@ -15,6 +15,7 @@
 #include <Hook/RuntimeHook.h>
 #include "Utils/HexDump.h"
 #include "Utils/VirtualCrashCapture.h"
+#include "Utils/VirtualLogTee.h"
 #include "Utils/VirtualScreen.h"
 #include "FsProxy/FsProxyClient.h"
 #include "hidden_api.h"
@@ -214,6 +215,14 @@ static void installCrashCapture(JNIEnv* env, jclass, jstring path) {
     env->ReleaseStringUTFChars(path, value);
 }
 
+static void installLogTee(JNIEnv* env, jclass, jstring path) {
+    if (!path) return;
+    const char* value = env->GetStringUTFChars(path, nullptr);
+    if (!value) return;
+    installVirtualLogTee(value);
+    env->ReleaseStringUTFChars(path, value);
+}
+
 static JNINativeMethod gMethods[] = {
         {"disableHiddenApi",    "()Z",                               (void *) disableHiddenApi},
         {"disableResourceLoading", "()Z",                            (void *) disableResourceLoading},
@@ -224,6 +233,7 @@ static JNINativeMethod gMethods[] = {
         {"getArtMethodPtr",     "(Ljava/lang/reflect/Method;)J",     (void *) getArtMethodPtr},
         {"readNativeInt",       "(J)I",                              (void *) readNativeInt},
         {"installVirtualCrashCapture", "(Ljava/lang/String;)V",       (void *) installCrashCapture},
+        {"installVirtualLogTee", "(Ljava/lang/String;)V",             (void *) installLogTee},
         {"setExternalDataProxy", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V", (void *) setExternalDataProxy},
         {"clearExternalDataProxy", "()V",                            (void *) clearExternalDataProxy},
 };

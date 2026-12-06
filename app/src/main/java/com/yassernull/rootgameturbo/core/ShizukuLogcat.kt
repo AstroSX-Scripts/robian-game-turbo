@@ -20,15 +20,23 @@ import java.util.concurrent.TimeUnit
  */
 internal object ShizukuLogcat {
     private const val TAG = "ShizukuLogcat"
-    private const val CONNECT_TIMEOUT_SECONDS = 5L
+    private const val CONNECT_TIMEOUT_SECONDS = 10L
 
     class Capture(val input: InputStream, private val close: () -> Unit) : Closeable {
         override fun close() = close.invoke()
     }
 
+    /** Why the last [open] returned null, for the session log. */
+    @Volatile var lastFailure: String = ""
+        private set
+
     /** Starts logcat with [args] in Shizuku's shell process, or returns null to use the app's own. */
     fun open(context: Context, args: List<String>): Capture? {
-        if (!ShizukuFileProxy.hasPermission()) return null
+        lastFailure = ""
+        if (!ShizukuFileProxy.hasPermission()) {
+            lastFailure = "Shizuku is not running or not granted"
+            return null
+        }
         val serviceArgs = Shizuku.UserServiceArgs(ComponentName(context.applicationContext, LogcatUserService::class.java))
             .daemon(false)
             .debuggable(false)
@@ -44,16 +52,20 @@ internal object ShizukuLogcat {
 
             override fun onServiceDisconnected(name: ComponentName?) = Unit
         }
-        val unbind = { runCatching { Shizuku.unbindUserService(serviceArgs, connection, true) } }
+        // The service stays alive between sessions: a new session starts right after the last one
+        // closes, and removing the service then raced the next bind, which timed out.
+        val unbind = { runCatching { Shizuku.unbindUserService(serviceArgs, connection, false) } }
         if (runCatching { Shizuku.bindUserService(serviceArgs, connection) }
                 .onFailure { Log.w(TAG, "Could not bind the Shizuku logcat service", it) }.isFailure
         ) {
+            lastFailure = "the Shizuku service could not be bound"
             return null
         }
         val connected = runCatching { latch.await(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS) }.getOrDefault(false)
         val binder = binderHolder[0]
         if (!connected || binder == null) {
             Log.w(TAG, "Timed out waiting for the Shizuku logcat service")
+            lastFailure = "the Shizuku service did not connect in ${CONNECT_TIMEOUT_SECONDS}s"
             unbind()
             return null
         }
@@ -61,6 +73,7 @@ internal object ShizukuLogcat {
         val output = runCatching { service.start(args.toTypedArray()) }
             .onFailure { Log.w(TAG, "Shizuku logcat did not start", it) }.getOrNull()
         if (output == null) {
+            lastFailure = "logcat did not start in Shizuku"
             unbind()
             return null
         }
