@@ -514,7 +514,7 @@ void Session::processFrame(AImage* image, int fence) {
         lastPresent_ = 0;
         return;
     }
-    const int64_t step = plan.stepNs * plan.phases / phases;
+    const int64_t step = int64_t(double(plan.stepNs) * plan.phases / phases * kBatchSpread);
     // Continue the display timeline; never queue a burst to catch up.
     const int64_t base = batchStart(lastPresent_, step, now);
     // While every frame fits on its own display refresh, each one is aimed at

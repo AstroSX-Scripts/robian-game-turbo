@@ -78,6 +78,16 @@ struct PhaseBudget {
     }
 };
 
+// Share of the game's frame period a real frame's batch is spread over. The
+// presenter takes the next real frame only once its batch is queued, and the
+// game waits for it: spread over the whole period, any delay of the
+// presenter's lengthened the game's period, which spread the next batch wider
+// still. The game slowed with every extra phase (Minecraft through Starling:
+// 31 real frames a second at x1, 20 at x2, 6.6 at x8). Ending each batch a
+// quarter period early leaves the game its own pace; the gap before the next
+// real frame is the price.
+constexpr double kBatchSpread = 0.75;
+
 // Phases per real frame that keep the game's frames plus the in-between
 // frames within capFps (0 = no cap): the game's own rate always comes first,
 // the in-between frames fill what is left. A game at 60 fps under a 120 cap
