@@ -344,7 +344,7 @@ GLenum copyUpscaleSource(UpscaleState& s,int width,int height) {
     if(readBuffer!=GL_BACK)glReadBuffer(GLenum(readBuffer));
     return glGetError();
 }
-bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int inputHeight,int mode) {
+bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int inputHeight,int mode,bool rotated) {
     if(mode<=UpscaleOff||mode>UpscaleNearest||inputWidth<=0||inputHeight<=0)return false;
     EGLContext context=eglGetCurrentContext();EGLint width=0,height=0;
     if(context==EGL_NO_CONTEXT||eglGetCurrentSurface(EGL_DRAW)!=surface||!currentContextSupportsGles3(display))return false;
@@ -381,18 +381,22 @@ bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int in
     }
     UpscaleState& state=*pointer;
     if(state.failed)return false;
+    // A multisampled window can only be copied with a blit (a resolve), which
+    // reads a pre-rotated window in its stored orientation.
+    if(state.blit&&rotated){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES upscale unavailable: multisampled window may be stored pre-rotated");
+        return false;
+    }
 
     // The game rasterized into the bottom-left inputWidth x inputHeight region
     // of the full-size back buffer. Copy it out (resolving window MSAA), then
     // cover the whole buffer with the upscaled image.
+    // A refused copy is not retried with a blit: Adreno refuses it for a
+    // pre-rotated window (a landscape game on a portrait phone, its buffer
+    // stored rotated), and a blit then reads the buffer's own orientation, a
+    // rotated region (Stardew Valley showed a corner of its frame, stretched).
     GLenum copied=copyUpscaleSource(state,inputWidth,inputHeight);
-    if(copied!=GL_NO_ERROR&&!state.blit&&state.fbo){
-        // Some drivers refuse the texture copy for their window format; a blit converts.
-        for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
-        state.blit=true;
-        __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","GLES texture copy failed (0x%x); copying with a blit",copied);
-        copied=copyUpscaleSource(state,inputWidth,inputHeight);
-    }
     if(copied!=GL_NO_ERROR){
         state.failed=true;
         __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","GLES back buffer copy failed %dx%d (0x%x)",inputWidth,inputHeight,copied);

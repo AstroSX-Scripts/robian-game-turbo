@@ -25,7 +25,8 @@ enum UpscaleMode { UpscaleOff = 0, UpscaleSgsr = 1, UpscaleSgsrQuality = 2, Upsc
 // Upscale the bottom-left inputWidth x inputHeight region of the current
 // window back buffer to the whole buffer. Returns false when the surface
 // cannot use the upscaler and should fall back to a reduced window buffer.
-bool drawUpscaleGles(EGLDisplay display, EGLSurface surface, int inputWidth, int inputHeight, int mode);
+// |rotated|: the window may be stored pre-rotated, so a blit from it reads a rotated region.
+bool drawUpscaleGles(EGLDisplay display, EGLSurface surface, int inputWidth, int inputHeight, int mode, bool rotated);
 // True when the current context accepts GLES 3 calls and ESSL 3.00 shaders.
 bool currentContextSupportsGles3(EGLDisplay display);
 void releaseSurface(EGLDisplay display, EGLSurface surface);

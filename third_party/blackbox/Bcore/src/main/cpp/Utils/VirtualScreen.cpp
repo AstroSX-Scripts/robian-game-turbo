@@ -1267,6 +1267,22 @@ EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
     return EGL_TRUE;
 }
 thread_local bool swapping = false;
+// Whether the system asks for |window|'s buffers rotated 90 degrees (a
+// landscape surface on a portrait panel): drivers may then store them
+// pre-rotated. Unknown counts as rotated.
+bool rotatedWindow(ANativeWindow* window) {
+    using Query = int (*)(const ANativeWindow*, int, int*);
+    static Query query = [] {
+        void* library = dlopen("libnativewindow.so", RTLD_NOW | RTLD_NOLOAD);
+        if (!library) library = dlopen("libnativewindow.so", RTLD_NOW);
+        return library ? reinterpret_cast<Query>(dlsym(library, "ANativeWindow_query")) : nullptr;
+    }();
+    constexpr int kTransformHint = 8;  // NATIVE_WINDOW_TRANSFORM_HINT
+    constexpr int kRotate90 = 0x04;    // NATIVE_WINDOW_TRANSFORM_ROT_90
+    int hint = 0;
+    if (!query || query(window, kTransformHint, &hint) != 0) return true;
+    return (hint & kRotate90) != 0;
+}
 
 template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (swapping || fgv2::onPresenterThread()) return call(false);
@@ -1281,7 +1297,8 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (window && window->upscale.load() && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentContext() != EGL_NO_CONTEXT) {
         internalRendering = true;
-        const bool upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load());
+        const bool upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load(),
+                                                            rotatedWindow(window->native));
         internalRendering = false;
         if (!upscaled) window->stopUpscale("upscale pass unavailable");
     }
