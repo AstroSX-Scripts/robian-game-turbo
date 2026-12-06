@@ -176,10 +176,6 @@ using Geometry = decltype(&ANativeWindow_setBuffersGeometry);
 Geometry geometry = nullptr;
 using SetWindowFrameRate = int32_t (*)(ANativeWindow*, float, int8_t);
 SetWindowFrameRate setWindowFrameRate = nullptr;
-// LL-NDK: sets the size of the buffers dequeued from a window without
-// changing the size the window reports (0 x 0 returns to that size).
-using SetBuffersDimensions = int32_t (*)(ANativeWindow*, uint32_t, uint32_t);
-SetBuffersDimensions setBuffersDimensions = nullptr;
 decltype(&eglCreateWindowSurface) createEgl = nullptr;
 PFNEGLCREATEPLATFORMWINDOWSURFACEPROC createPlatform = nullptr;
 PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC createPlatformExt = nullptr;
@@ -510,8 +506,6 @@ struct Window {
     // surface's extent while its swapchain images have the full size.
     std::atomic<bool> upscale{false};
     const bool vulkan;
-    // GLES buffer dimensions set on |native| by apply().
-    bool explicitDimensions = false;
     // A game window rendered at a reduced size: the upscaler can be switched
     // on and off for it while the game runs.
     bool upscaleEligible = false;
@@ -541,7 +535,7 @@ struct Window {
         // A surface sized to the reduced resolution is shown at screen size.
         shownAtScreenSize(sourceWidth, sourceHeight);
         if (sourceWidth > 0 && sourceHeight > 0 && !coversScreen(sourceWidth, sourceHeight)) width = height = 0;
-        upscaleEligible = gameWindow && (vulkan || setBuffersDimensions) &&
+        upscaleEligible = gameWindow &&
             width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
             width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
     }
@@ -562,8 +556,6 @@ struct Window {
         upscale = upscaleEligible && !upscaleBlocked.load() && mode != virtual_blur::UpscaleOff;
         if (width <= 0 || height <= 0) {
             // No longer reduced: the window's own buffers again.
-            if (explicitDimensions && setBuffersDimensions) setBuffersDimensions(native, 0, 0);
-            explicitDimensions = false;
             if (geometry) geometry(native, 0, 0, 0);
         }
         apply();
@@ -607,7 +599,6 @@ struct Window {
         apply();
     }
     ~Window() {
-        if (explicitDimensions && setBuffersDimensions) setBuffersDimensions(native, 0, 0);
         if (displayMetricSourceActive) setDisplayedSourceActive(false);
         fgv2::destroySession(frameGen);
         ANativeWindow_release(native);
@@ -650,15 +641,16 @@ struct Window {
     // the full buffer and reported the reduced size to the upscale pass, which
     // then had nothing to upscale. The game is still told the reduced size,
     // by eglQuerySurface, and its viewport is mapped into it.
-    bool fullBuffers() const { return !vulkan && !frameGen && setBuffersDimensions && upscale.load(); }
+    // Only the window size is set (setBuffersGeometry), never the buffer
+    // dimensions (ANativeWindow_setBuffersDimensions): the driver sets those
+    // itself, swapped, for a window it renders pre-rotated (a landscape game
+    // on a portrait phone). Setting them unswapped made the compositor read
+    // the buffer with the wrong layout (repeated, sheared bands).
+    bool fullBuffers() const { return !vulkan && !frameGen && upscale.load(); }
     void apply() {
         if (width > 0 && height > 0 && geometry) {
             if (fullBuffers()) geometry(native, sourceWidth, sourceHeight, 0);
             else geometry(target(), geometryWidth(), geometryHeight(), 0);
-            if (!vulkan && !frameGen && setBuffersDimensions && (upscale.load() || explicitDimensions)) {
-                const bool full = upscale.load();
-                if (setBuffersDimensions(native, full ? sourceWidth : 0, full ? sourceHeight : 0) == 0) explicitDimensions = full;
-            }
         }
         // A redirect that could not start leaves the game on its window, at
         // the size it set for the redirect.
@@ -1860,11 +1852,6 @@ void installVirtualPresentationHooks() {
     hook(android, "AMotionEvent_getHistoricalRawX", reinterpret_cast<void*>(gotHistoricalRawX), motionHistoricalRawX);
     hook(android, "AMotionEvent_getHistoricalRawY", reinterpret_cast<void*>(gotHistoricalRawY), motionHistoricalRawY);
     setWindowFrameRate = android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
-    void* nativeWindow = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
-    setBuffersDimensions = nativeWindow ? reinterpret_cast<SetBuffersDimensions>(dlsym(nativeWindow, "ANativeWindow_setBuffersDimensions")) : nullptr;
-    if (!setBuffersDimensions && android) setBuffersDimensions = reinterpret_cast<SetBuffersDimensions>(dlsym(android, "ANativeWindow_setBuffersDimensions"));
-    if (!setBuffersDimensions) __android_log_print(ANDROID_LOG_WARN, "VirtualUpscale",
-        "ANativeWindow_setBuffersDimensions unavailable; GLES games keep system scaling");
     void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
     queryStringEgl = reinterpret_cast<decltype(queryStringEgl)>(dlsym(egl, "eglQueryString"));
     surfaceAttribEgl = reinterpret_cast<decltype(surfaceAttribEgl)>(dlsym(egl, "eglSurfaceAttrib"));
