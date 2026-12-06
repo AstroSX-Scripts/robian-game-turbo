@@ -117,6 +117,10 @@ void Session::onImage(void* context, AImageReader*) {
 // not keep up with.
 void Session::queued() {
     queued_.fetch_add(1);
+    const int64_t now = nowNs();
+    const int64_t previous = gameQueuedAt_.exchange(now);
+    const double period = updatePeriod(double(gamePeriodNs_.load()), previous, now, kMaxSourcePeriodNs);
+    gamePeriodNs_.store(int64_t(period));
 }
 
 void Session::gameWaits(int64_t acquireNs, int64_t presentNs) {
@@ -557,6 +561,10 @@ void Session::processFrame(AImage* image, int fence) {
     if (stamp <= 0 || std::llabs(stamp - now) > 1000000000LL) stamp = now;
     period_ = updatePeriod(period_, lastStamp_, stamp, kMaxSourcePeriodNs);
     lastStamp_ = stamp;
+    // The game's own rate, while it is presenting: the batch fits between
+    // its frames, so the presenter is ready for the next one.
+    const int64_t gamePeriod = gamePeriodNs_.load();
+    if (gamePeriod > 0 && now - gameQueuedAt_.load() < kMaxSourcePeriodNs) period_ = double(gamePeriod);
     const PhasePlan plan = planPhases(settings.multiplier, period_, settings.sourceCapNs, gpu_.hasPair());
     // Only as many in-between frames as the presenter keeps up with: a
     // skipped real frame makes the next pair too far apart to interpolate.

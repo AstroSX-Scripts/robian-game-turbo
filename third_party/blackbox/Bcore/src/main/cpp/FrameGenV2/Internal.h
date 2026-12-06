@@ -212,6 +212,13 @@ private:
     State state_ = State::Starting;
     uint64_t consumed_ = 0;
     std::atomic<uint64_t> queued_{0};
+    // The game's own frame period, from its presents (game thread writes).
+    // The frames the presenter takes cannot give it: while a batch is spread
+    // over the period, frames the game queues meanwhile are replaced, so a
+    // period measured from the frames taken matches the batch, whatever the
+    // game's rate (Minecraft through Starling: the game at 41 fps, x2 locked
+    // at 20 real frames a second).
+    std::atomic<int64_t> gameQueuedAt_{0}, gamePeriodNs_{0};
 
     // Presenter thread only.
     EGLDisplay display_ = EGL_NO_DISPLAY;
