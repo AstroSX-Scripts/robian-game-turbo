@@ -1,6 +1,7 @@
 #include "MotionBlur.h"
 #include "shaders.h"
 #include "upscale_spirv.h"
+#include "color_spirv.h"
 #include "../Dobby/dobby.h"
 #include "../Utils/VirtualScreen.h"
 #include <android/log.h>
@@ -69,10 +70,10 @@ struct Chain {
     VkSampler sampler=VK_NULL_HANDLE;
     VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;
     VkPipelineLayout layout=VK_NULL_HANDLE;
-    VkPipeline pipelines[3]{};VkDescriptorPool descriptorsPool=VK_NULL_HANDLE;
+    VkPipeline pipelines[4]{};VkDescriptorPool descriptorsPool=VK_NULL_HANDLE;
     VkDescriptorSet sets[4]{};VkCommandPool commands=VK_NULL_HANDLE;
     uint32_t family=UINT32_MAX,write=0,generation=0;uint64_t last=0,memoryBytes=0;
-    bool prepared=false,initialized=false,history=false,failed=false,announced=false;
+    bool prepared=false,initialized=false,history=false,failed=false,announced=false,colorAnnounced=false;
     VkQueue queue = VK_NULL_HANDLE;
     std::mutex mutex;
     Chain(std::shared_ptr<Device> d,VkSwapchainKHR chain,const VkSwapchainCreateInfoKHR& info):
@@ -216,11 +217,12 @@ bool initialize(Chain& s,uint32_t family){
         bindings[i].descriptorType=i==2||i==4||i==6?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;}
     VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};setLayout.bindingCount=8;setLayout.pBindings=bindings;
     if(a.CreateDescriptorSetLayout(d,&setLayout,nullptr,&s.descriptors)!=VK_SUCCESS)return false;
-    VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT,0,24};
+    VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT,0,32};
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};layout.setLayoutCount=1;layout.pSetLayouts=&s.descriptors;
     layout.pushConstantRangeCount=1;layout.pPushConstantRanges=&constants;
     if(a.CreatePipelineLayout(d,&layout,nullptr,&s.layout)!=VK_SUCCESS||!pipeline(s,guideShader,sizeof(guideShader),s.pipelines[0],"guide")||
-       !pipeline(s,motionShader,sizeof(motionShader),s.pipelines[1],"motion")||!pipeline(s,resolveShader,sizeof(resolveShader),s.pipelines[2],"resolve"))return false;
+       !pipeline(s,motionShader,sizeof(motionShader),s.pipelines[1],"motion")||!pipeline(s,resolveShader,sizeof(resolveShader),s.pipelines[2],"resolve")||
+       !pipeline(s,colorShader,sizeof(colorShader),s.pipelines[3],"color"))return false;
     VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,20},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,12}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pool.maxSets=4;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
     if(a.CreateDescriptorPool(d,&pool,nullptr,&s.descriptorsPool)!=VK_SUCCESS)return false;
@@ -256,7 +258,7 @@ void barrier(const Api& api,VkCommandBuffer cmd,VkImage image,VkImageLayout from
 void barrier(Chain& s,VkCommandBuffer cmd,VkImage image,VkImageLayout from,VkImageLayout to,VkAccessFlags destination){
     barrier(s.device->api,cmd,image,from,to,destination);
 }
-bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,float strength){
+bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,float strength,const Settings& color,bool correct){
     auto& a=s.device->api;auto cmd=slot.command;
     if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -290,11 +292,28 @@ bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,float strength){
             a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
             barrier(s,cmd,out.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,stage==2?VK_ACCESS_TRANSFER_READ_BIT:VK_ACCESS_SHADER_READ_BIT);
         }
+    }else if(correct){
+        // No blur this frame: the color pass works on a full-size copy.
+        barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+        blit.dstOffsets[1]=blit.srcOffsets[1];
+        a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_NEAREST);
+    }
+    if(correct){
+        barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
+        float constants[]={float(s.extent.width),float(s.extent.height),0.f,0.f,color.colorRed,color.colorGreen,color.colorBlue,color.colorSaturation};
+        a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.sets[s.write+2],0,nullptr);
+        a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
+        a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.pipelines[3]);
+        a.CmdDispatch(cmd,(s.extent.width+7)/8,(s.extent.height+7)/8,1);
+        barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
+    }
+    const bool written=blurFrame||correct;
+    if(written){
         barrier(s,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
         blit.dstOffsets[1]=blit.srcOffsets[1];
         a.CmdBlitImage(cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_NEAREST);
     }
-    barrier(s,cmd,image,blurFrame?VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
+    barrier(s,cmd,image,written?VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
     return a.EndCommandBuffer(cmd)==VK_SUCCESS;
 }
 // Upscaler. The game renders its own extent into the top-left corner of
@@ -595,7 +614,10 @@ static VkResult createBlurSwapchain(VkDevice device,const VkSwapchainCreateInfoK
 }
 
 static VkResult presentBlur(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original){
-    if(!info||info->swapchainCount!=1||!info->pSwapchains||!info->pImageIndices||!enabled())
+    // Motion blur and color correction (GTA's port and Starling render with
+    // Vulkan; color correction was GLES only) share this pass.
+    const bool blurOn=enabled(),correct=colorCorrectionEnabled();
+    if(!info||info->swapchainCount!=1||!info->pSwapchains||!info->pImageIndices||(!blurOn&&!correct))
         return original(queue,info);
     auto s=findChain(info->pSwapchains[0]);
     if(!s)return original(queue,info);
@@ -616,7 +638,7 @@ static VkResult presentBlur(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQue
         s->prepared=initialize(*s,family);
         if(!s->prepared){
             s->failed=true;
-            __android_log_print(ANDROID_LOG_WARN,"VirtualMotionBlur","Unsupported Vulkan queue or image resources");
+            __android_log_print(ANDROID_LOG_WARN,"VirtualMotionBlur","Unsupported Vulkan queue or image resources: no motion blur or color correction");
             return original(queue,info);
         }
         s->queue=queue;
@@ -638,10 +660,10 @@ static VkResult presentBlur(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQue
     const uint64_t now=nowNs();
     const uint64_t delta=now-s->last;
     const bool recent=s->history&&delta>0&&delta<=500000000ULL;
-    const bool blurFrame=recent&&s->generation==configGeneration()&&delta<=uint64_t(s->options.timeoutMs)*1000000;
+    const bool blurFrame=blurOn&&recent&&s->generation==configGeneration()&&delta<=uint64_t(s->options.timeoutMs)*1000000;
     const float strength=s->options.strength*
         std::clamp(s->options.exposureMs*1000000.f/float(delta?delta:16666667),0.1f,2.f);
-    if(!record(*s,slot,real,blurFrame,strength)||api.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
+    if(!record(*s,slot,real,blurFrame,strength,settings(),correct)||api.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
         s->failed=true;
         return original(queue,info);
     }
@@ -670,6 +692,10 @@ static VkResult presentBlur(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQue
     VkPresentInfoKHR native=*info;
     native.waitSemaphoreCount=1;
     native.pWaitSemaphores=&slot.ready;
+    if(correct&&!s->colorAnnounced){
+        s->colorAnnounced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualRender","Vulkan color correction active %ux%u",s->extent.width,s->extent.height);
+    }
     if(blurFrame&&!s->announced&&s->options.log){
         s->announced=true;
         __android_log_print(ANDROID_LOG_INFO,"VirtualMotionBlur","Vulkan active %ux%u",s->extent.width,s->extent.height);
