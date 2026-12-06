@@ -98,6 +98,55 @@ inline int capPhases(int previous, float capFps, double periodNs) {
     return phases;
 }
 
+// Keeps frame generation from slowing the game it runs over. In-between
+// frames share the GPU with the game; when the output cap lets more of them
+// in as the game slows down, they can slow it further, and so on: Minecraft
+// through Starling went from 58 to 8 real frames a second at x8, shown as
+// 60-90 frames a second that moved like 8. Each time the phases rise, the
+// game's frame period before the rise is kept; if, kSettle real frames on,
+// the game is more than kSlowdown slower, the rise is undone and not tried
+// again for `hold` real frames, which doubles each time a retry fails.
+struct LoadGuard {
+    static constexpr int kSettle = 30;
+    static constexpr double kSlowdown = 1.2;
+    static constexpr int kHold = 600;
+    static constexpr int kMaxHold = 4800;
+    int limit = 0;        // most phases allowed while held, 0 = none
+    int held = 0;         // real frames left in the hold
+    int hold = kHold;     // length of the next hold
+    int current = 0;      // phases last returned
+    int lower = 0;        // phases before the rise being watched, 0 = none
+    double before = 0.0;  // game frame period before that rise
+    int since = 0;        // real frames since that rise
+    int trips = 0;        // rises undone so far
+
+    int update(int wanted, double periodNs) {
+        if (held > 0 && --held == 0) limit = 0;
+        int phases = limit > 0 ? std::min(wanted, limit) : wanted;
+        if (current > 0 && phases > current) {
+            lower = current;
+            before = periodNs;
+            since = 0;
+        } else if (lower > 0 && phases <= lower) {
+            lower = 0;  // came back down on its own
+        }
+        if (lower > 0 && ++since >= kSettle) {
+            if (before > 0.0 && periodNs > before * kSlowdown) {
+                limit = lower;
+                ++trips;
+                held = hold;
+                hold = std::min(hold * 2, kMaxHold);
+                phases = std::min(wanted, limit);
+            } else {
+                hold = kHold;
+            }
+            lower = 0;
+        }
+        current = phases;
+        return phases;
+    }
+};
+
 // The display refresh a present should land on: the vsync nearest |desired|
 // on the grid refNs + k * periodNs, and a later one than the previous
 // present's target, so two frames never land on one refresh (one of them

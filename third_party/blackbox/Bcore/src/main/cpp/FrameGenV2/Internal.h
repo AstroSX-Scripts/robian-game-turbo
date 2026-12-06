@@ -213,6 +213,7 @@ private:
     float hintedHz_ = -1.f;
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;
     PhaseBudget budget_;
+    LoadGuard loadGuard_;
     int skipped_ = 0;  // real frames skipped before the one being processed
     int64_t reportAt_ = 0;
 };

@@ -100,6 +100,28 @@ int main() {
     assert(capPhases(1, 120.f, 1e9 / 61.5) == 1);     // just past the boundary: stays
     assert(capPhases(1, 120.f, 1e9 / 56.0) == 2);     // 2.14: back up
 
+    // Load guard: a rise that slows the game is undone and held off.
+    {
+        LoadGuard guard;
+        const double p58 = 1e9 / 58.0, p29 = 1e9 / 29.0, p20 = 1e9 / 20.0;
+        assert(guard.update(2, p58) == 2);
+        assert(guard.update(4, p29) == 4);                       // the game slowed on its own: rise
+        for (int i = 0; i < LoadGuard::kSettle - 2; ++i) assert(guard.update(4, p20) == 4);
+        assert(guard.update(4, p20) == 2);                       // 20 fps after it: back to x2
+        for (int i = 0; i < 100; ++i) assert(guard.update(4, p29) == 2);  // held
+        LoadGuard fine;
+        assert(fine.update(2, p58) == 2);
+        assert(fine.update(4, p29) == 4);
+        for (int i = 0; i < 200; ++i) assert(fine.update(4, p29) == 4);   // no slowdown: kept
+        LoadGuard expire;
+        expire.update(2, p58);
+        expire.update(4, p29);
+        for (int i = 0; i < LoadGuard::kSettle; ++i) expire.update(4, p20);
+        int last = 0;
+        for (int i = 0; i < LoadGuard::kHold + 1; ++i) last = expire.update(4, p58);
+        assert(last == 4);                                       // tried again after the hold
+    }
+
     // Vsync targets: nearest refresh, each present on its own refresh.
     const int64_t P = 8333333, ref = 1000000000;
     assert(vsyncTarget(ref + 5 * P + 100, 0, P, 0) == 0);              // no grid

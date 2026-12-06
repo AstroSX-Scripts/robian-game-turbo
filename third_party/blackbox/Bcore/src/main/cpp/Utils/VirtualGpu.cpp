@@ -181,6 +181,7 @@ void vkProperties2Khr(VkPhysicalDevice device, VkPhysicalDeviceProperties2* prop
     originalVkProperties2Khr(device, properties);
     if (properties) { renameDevice(&properties->properties); driverProperties(properties->pNext); }
 }
+PFN_vkVoidFunction vkDeviceProc(VkDevice device, const char* name);
 PFN_vkVoidFunction vkProc(VkInstance instance, const char* name) {
     auto result = originalVkProc(instance, name);
     if (!result || !name) return result;
@@ -192,6 +193,14 @@ PFN_vkVoidFunction vkProc(VkInstance instance, const char* name) {
         return reinterpret_cast<PFN_vkVoidFunction>(vkProperties2);
     if (std::strcmp(name, "vkGetPhysicalDeviceProperties2KHR") == 0 && originalVkProperties2Khr)
         return reinterpret_cast<PFN_vkVoidFunction>(vkProperties2Khr);
+    // A game that loads its device functions through the instance (ash/wgpu:
+    // Starling) took the driver's resolver, and with it a vkCreateSwapchainKHR
+    // and vkQueuePresentKHR that bypass ours: its frames went uncounted, so
+    // the FPS counter showed only generated frames.
+    if (std::strcmp(name, "vkGetDeviceProcAddr") == 0) {
+        if (!originalVkDeviceProc) originalVkDeviceProc = reinterpret_cast<PFN_vkGetDeviceProcAddr>(result);
+        return reinterpret_cast<PFN_vkVoidFunction>(vkDeviceProc);
+    }
     return reinterpret_cast<PFN_vkVoidFunction>(virtualScreenProc(name, reinterpret_cast<void*>(result)));
 }
 

@@ -488,6 +488,13 @@ void Session::processFrame(AImage* image, int fence) {
         if (capPhases_ > 0) phases = std::min(phases, capPhases_);
         if (phases <= 1) ++framesCapped_;
     }
+    if (phases > 1) {
+        const int wanted = phases, trips = loadGuard_.trips;
+        phases = loadGuard_.update(phases, period_);
+        if (loadGuard_.trips != trips)
+            FGV2_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
+                     phases, loadGuard_.held);
+    }
     pollVsync();
 
     EGLint outputWidth = 0, outputHeight = 0;
