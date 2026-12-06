@@ -81,14 +81,19 @@ struct PhaseBudget {
 // Phases per real frame that keep the game's frames plus the in-between
 // frames within capFps (0 = no cap): the game's own rate always comes first,
 // the in-between frames fill what is left. A game at 60 fps under a 120 cap
-// gets x2, at 32 fps x3, at 120 fps or more none. The count changes only once
-// the rate is past an integer boundary by 0.1 of a phase, so a game hovering
-// at a boundary does not switch cadence back and forth.
+// gets x2, at 32 fps x3, at 120 fps or more none. Up to kCapSlack over the cap
+// is allowed: a game at 60 fps runs at 61-63 between frames, which counted as
+// over 120 with x2 and turned generation off, and it stayed off until the game
+// fell below 57 fps (Minecraft through Starling: 60 fps, 9 generated). The
+// count changes only once the rate is past a boundary by kCapHysteresis of a
+// phase, so a game hovering at one does not switch cadence back and forth.
+constexpr double kCapSlack = 1.05;
+constexpr double kCapHysteresis = 0.06;
 inline int capPhases(int previous, float capFps, double periodNs) {
     if (capFps <= 0.f || periodNs <= 0.0) return 0;
-    const double raw = double(capFps) * periodNs / 1e9;  // frames that fit per real frame
-    const int phases = std::max(1, int(std::floor(raw + 0.05)));
-    if (previous > 0 && phases != previous && std::fabs(raw - double(std::max(phases, previous))) < 0.1)
+    const double raw = double(capFps) * periodNs / 1e9 * kCapSlack;  // frames that fit per real frame
+    const int phases = std::max(1, int(std::floor(raw + 1e-9)));
+    if (previous > 0 && phases != previous && std::fabs(raw - double(std::max(phases, previous))) < kCapHysteresis)
         return previous;
     return phases;
 }

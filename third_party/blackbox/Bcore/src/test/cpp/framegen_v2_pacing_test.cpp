@@ -95,7 +95,9 @@ int main() {
     // Hysteresis at a boundary (120 / 60 = 2 phases).
     assert(capPhases(2, 120.f, 1e9 / 62.0) == 2);     // 1.94: stays at 2
     assert(capPhases(2, 120.f, 1e9 / 66.0) == 1);     // 1.82: drops
-    assert(capPhases(1, 120.f, 1e9 / 60.0) == 1);     // 2.00: not yet back up
+    assert(capPhases(1, 120.f, 1e9 / 60.0) == 2);     // 60 fps after a fast stretch: x2 again
+    assert(capPhases(0, 120.f, 1e9 / 62.5) == 2);     // 60 fps game between frames: still x2
+    assert(capPhases(1, 120.f, 1e9 / 61.5) == 1);     // just past the boundary: stays
     assert(capPhases(1, 120.f, 1e9 / 56.0) == 2);     // 2.14: back up
 
     // Vsync targets: nearest refresh, each present on its own refresh.

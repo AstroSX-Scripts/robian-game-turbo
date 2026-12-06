@@ -486,6 +486,7 @@ void Session::processFrame(AImage* image, int fence) {
     if (phases > 1) {
         capPhases_ = capPhases(capPhases_, settings.outputCapFps, period_);
         if (capPhases_ > 0) phases = std::min(phases, capPhases_);
+        if (phases <= 1) ++framesCapped_;
     }
     pollVsync();
 
@@ -511,7 +512,7 @@ void Session::processFrame(AImage* image, int fence) {
     // before it is shown. Above the display rate (no cap) frames go out as
     // soon as they are due and the compositor drops the excess.
     const bool aligned = settings.displayHz > 0.f && period_ > 0.0 &&
-                         double(phases) * 1e9 / period_ <= double(settings.displayHz) * 1.05;
+                         double(phases) * 1e9 / period_ <= double(settings.displayHz) * kCapSlack;
     if (!aligned) lastTarget_ = 0;
     gpu_.analyze();
     for (int phase = 1; phase < phases; ++phase) {
@@ -566,14 +567,15 @@ void Session::run() {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
             FGV2_LOG(ANDROID_LOG_INFO,
-                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d (keeping up with x%d, cap %s), "
+                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d (keeping up with x%d, cap %s, none under the cap %.1f fps), "
                      "vsync-aligned %.0f%%, display %.0f Hz",
                      framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
                      current.multiplier > 1 ? std::clamp(budget_.budget, 1, current.multiplier) : 1,
                      current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
+                     framesCapped_ / seconds,
                      framesIn_ + framesGenerated_ > 0 ? 100.0 * double(framesAligned_) / double(framesIn_ + framesGenerated_) : 0.0,
                      current.displayHz);
-            framesIn_ = framesGenerated_ = framesSkipped_ = framesAligned_ = 0;
+            framesIn_ = framesGenerated_ = framesSkipped_ = framesAligned_ = framesCapped_ = 0;
             reportAt_ = now + 5000000000LL;
         }
     }

@@ -202,6 +202,7 @@ private:
     std::deque<EGLuint64KHR> pendingFrames_;
     int64_t vsyncRef_ = 0, lastTarget_ = 0;
     int capPhases_ = 0;
+    uint64_t framesCapped_ = 0;  // real frames the output cap left without in-between frames
     uint64_t framesAligned_ = 0;
     std::vector<Import> imports_;
     uint64_t importClock_ = 0;
