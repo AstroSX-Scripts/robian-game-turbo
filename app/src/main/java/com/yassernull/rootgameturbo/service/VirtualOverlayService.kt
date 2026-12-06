@@ -41,7 +41,6 @@ import com.yassernull.rootgameturbo.ui.components.floatingFpsText
 import com.yassernull.rootgameturbo.ui.components.floatingPanel
 import com.yassernull.rootgameturbo.ui.components.gameColorCorrectionSettings
 import com.yassernull.rootgameturbo.ui.components.resolutionReduced
-import com.yassernull.rootgameturbo.ui.components.touchResolutionSettings
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.rootgameturbo.ui.components.upscalerSettings
 import java.io.File
@@ -429,7 +428,6 @@ class VirtualOverlayService : Service() {
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         androidx.compose.material3.Text("Touch", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         touchSensitivitySettings(settingValues) { key, value -> updateConfig(key, value) }
-                        touchResolutionSettings(settingValues) { key, value -> updateConfig(key, value) }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         com.yassernull.rootgameturbo.ui.components.frameGenerationSettings(
                             values = settingValues,

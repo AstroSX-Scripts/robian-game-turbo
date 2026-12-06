@@ -33,6 +33,8 @@ public final class VirtualScreen {
     private static boolean loggedQueries;
     private static final WeakHashMap<View, Boolean> rasterViews = new WeakHashMap<>();
     private static boolean loggedRaster, warnedRaster;
+    private static final WeakHashMap<Activity, String> diagnosedViews = new WeakHashMap<>();
+    private static final String DIAG = "VirtualDiag";
 
     public static boolean isEnabled() {
         return width > 0 || density > 0 || refreshRate > 0 || !configuredModes.isEmpty();
@@ -104,14 +106,6 @@ public final class VirtualScreen {
         try { info.getClass().getField(name).set(info, value); }
         catch (Exception ignored) { /* Optional fields differ across Android versions. */ }
     }
-    /**
-     * The display size this process reports for a window currently {@code currentWidth} by
-     * {@code currentHeight}, or null if the resolution is not overridden.
-     */
-    public static int[] reportedSize(int currentWidth, int currentHeight) {
-        return width == 0 ? null : logicalSize(currentWidth, currentHeight);
-    }
-
     private static int[] logicalSize(int currentWidth, int currentHeight) {
         if (width == 0) return new int[]{currentWidth, currentHeight};
         return currentWidth > currentHeight
@@ -255,7 +249,72 @@ public final class VirtualScreen {
         resources.updateConfiguration(config, metrics);
     }
 
+    /** The Activity kind decides how a game gets its surface and its touches. */
+    private static String activityKind(Activity activity) {
+        for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
+            String name = type.getName();
+            if (name.equals("android.app.NativeActivity")) return "NativeActivity (native window + AInputQueue)";
+            if (name.equals("com.google.androidgamesdk.GameActivity")) return "GameActivity (SurfaceView + Java input)";
+            if (name.startsWith("com.unity3d.player.")) return "Unity (" + type.getSimpleName() + ")";
+            if (name.startsWith("com.epicgames.")) return "Unreal (" + type.getSimpleName() + ")";
+            if (name.startsWith("org.libsdl.app.")) return "SDL (SDLActivity)";
+            if (name.startsWith("org.godotengine.")) return "Godot (" + type.getSimpleName() + ")";
+            if (name.startsWith("org.cocos2dx.") || name.startsWith("com.cocos.")) return "Cocos (" + type.getSimpleName() + ")";
+            if (name.startsWith("com.badlogic.gdx.")) return "libGDX (" + type.getSimpleName() + ")";
+            if (name.startsWith("com.yoyogames.")) return "GameMaker (" + type.getSimpleName() + ")";
+            if (name.startsWith("crc64") || name.startsWith("mono.")) return "Mono/Xamarin (" + type.getSimpleName() + ")";
+        }
+        return "Java Activity";
+    }
+
+    /** Surface-backed views and their sizes against the window and the reported display. */
+    private static String describeSurfaces(View view, StringBuilder out, int depth) {
+        if (view instanceof android.view.SurfaceView) {
+            android.view.SurfaceView surface = (android.view.SurfaceView) view;
+            Rect frame = surface.getHolder().getSurfaceFrame();
+            out.append(" [").append(view.getClass().getName()).append(view instanceof android.opengl.GLSurfaceView ? " (GLSurfaceView)" : "")
+                    .append(" view=").append(view.getWidth()).append('x').append(view.getHeight())
+                    .append(" surface=").append(frame.width()).append('x').append(frame.height()).append(']');
+        } else if (view instanceof android.view.TextureView) {
+            out.append(" [").append(view.getClass().getName()).append(" (TextureView) view=")
+                    .append(view.getWidth()).append('x').append(view.getHeight()).append(']');
+        }
+        if (view instanceof android.view.ViewGroup && depth < 12) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); ++i) describeSurfaces(group.getChildAt(i), out, depth + 1);
+        }
+        return out.toString();
+    }
+
+    private static void diagnoseWindow(Activity activity, View decor) {
+        if (decor.getWidth() <= 0) return;
+        StringBuilder surfaces = new StringBuilder();
+        describeSurfaces(decor, surfaces, 0);
+        DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+        String line = "Window " + activity.getClass().getName() + " kind=" + activityKind(activity)
+                + " window=" + decor.getWidth() + "x" + decor.getHeight()
+                + " display=" + metrics.widthPixels + "x" + metrics.heightPixels + "@" + metrics.densityDpi + "dpi"
+                + " surfaces:" + (surfaces.length() == 0 ? " none (draws to the window itself)" : surfaces.toString());
+        if (line.equals(diagnosedViews.get(activity))) return;
+        diagnosedViews.put(activity, line);
+        Log.i(DIAG, line);
+    }
+
     public static void applyWindow(Activity activity) {
+        if (!diagnosedViews.containsKey(activity)) {
+            diagnosedViews.put(activity, "");
+            Log.i(DIAG, "Activity " + activity.getClass().getName() + " kind=" + activityKind(activity)
+                    + " resolution=" + (width > 0 ? width + "x" + height : "native"));
+            View decor = activity.getWindow().getDecorView();
+            WeakReference<Activity> weakActivity = new WeakReference<>(activity);
+            WeakReference<View> weakDecor = new WeakReference<>(decor);
+            // Logs again only when the window or its surfaces change size.
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                Activity owner = weakActivity.get();
+                View root = weakDecor.get();
+                if (owner != null && root != null) diagnoseWindow(owner, root);
+            });
+        }
         if (width > 0) {
             View decor = activity.getWindow().getDecorView();
             if (!rasterViews.containsKey(decor)) {
