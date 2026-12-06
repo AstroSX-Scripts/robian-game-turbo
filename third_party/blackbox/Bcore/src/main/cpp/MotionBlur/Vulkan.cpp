@@ -3,6 +3,7 @@
 #include "upscale_spirv.h"
 #include "../Dobby/dobby.h"
 #include "../Utils/VirtualScreen.h"
+#include "../Utils/VirtualTexture.h"
 #include <android/log.h>
 #include <dlfcn.h>
 #include <algorithm>
@@ -118,7 +119,7 @@ std::shared_ptr<Chain> findChain(VkSwapchainKHR chain) {
     return found == chains.end() ? nullptr : found->second;
 }
 VkResult createdDevice(VkPhysicalDevice physical,const VkDeviceCreateInfo* info,const VkAllocationCallbacks* allocator,VkDevice* out){
-    VkResult result=originalCreateDevice(physical,info,allocator,out);
+    VkResult result=virtual_texture::createDevice(originalCreateDevice,physical,info,allocator,out);
     if(result!=VK_SUCCESS||!out)return result;
     auto d=std::make_shared<Device>();d->handle=*out;d->physical=physical;
     bool okay=true;
@@ -155,7 +156,7 @@ void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
         for(auto i=upscaleChains.begin();i!=upscaleChains.end();)if(upscaleDevice(*i->second)==device){retiredUpscale.push_back(std::move(i->second));i=upscaleChains.erase(i);}else ++i;
         for(auto i=queues.begin();i!=queues.end();)if(i->second.device->handle==device)i=queues.erase(i);else ++i;
         devices.erase(device);}
-    retired.clear();retiredUpscale.clear();originalDestroyDevice(device,allocator);
+    retired.clear();retiredUpscale.clear();virtual_texture::deviceDestroyed(device);originalDestroyDevice(device,allocator);
 }
 bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageFlags usage,
               VkFormat format=VK_FORMAT_R8G8B8A8_UNORM){

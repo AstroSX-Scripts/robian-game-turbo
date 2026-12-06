@@ -1,4 +1,5 @@
 #include "VirtualScreen.h"
+#include "VirtualTexture.h"
 #include "GlesRaster.h"
 #include "../MotionBlur/MotionBlur.h"
 #include "../MotionBlur/FrameRateLimits.h"
@@ -1784,6 +1785,7 @@ void* virtualScreenProc(const char* name, void* resolved) {
     RESOLVE("vkCreateSwapchainKHR", swapchainVk, swapchainCreated);
     RESOLVE("vkQueuePresentKHR", presentVk, presentedVk);
 #undef RESOLVE
+    if (void* texture = virtual_texture::route(name, resolved)) return texture;
     return virtual_blur::routeVulkan(name,resolved);
 }
 

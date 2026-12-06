@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Display
 import com.yassernull.rootgameturbo.core.ShizukuFileProxy
+import com.yassernull.rootgameturbo.core.TextureQuality
 import com.yassernull.rootgameturbo.core.Upscaler
 import com.yassernull.rootgameturbo.core.VirtualCpuInfo
 import top.niunaijun.blackbox.BlackBoxCore
@@ -48,6 +49,11 @@ class RootGameTurboApplication : Application() {
                         config.getProperty("VIRTUAL_FRAMEGEN_LEVEL", "2").toIntOrNull() ?: 2,
                     )
                     NativeCore.setVirtualUpscaler(Upscaler.mode(config.getProperty(Upscaler.KEY)))
+                    NativeCore.setVirtualTextureSettings(
+                        TextureQuality.lodBias(config.getProperty(TextureQuality.LOD_BIAS_KEY)),
+                        TextureQuality.filtering(config.getProperty(TextureQuality.FILTERING_KEY)),
+                        TextureQuality.anisotropy(config.getProperty(TextureQuality.ANISOTROPY_KEY)),
+                    )
                     VirtualScreen.configureRenderer()
                     NativeCore.setVirtualMotionBlurSettings(
                         config.getProperty("VIRTUAL_MOTION_BLUR_STRENGTH", "4").toFloatOrNull() ?: 4f,

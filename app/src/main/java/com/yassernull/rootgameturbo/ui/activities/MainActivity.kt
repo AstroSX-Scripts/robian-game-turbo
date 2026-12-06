@@ -105,6 +105,7 @@ import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
 import com.yassernull.rootgameturbo.ui.components.resolutionReduced
 import com.yassernull.rootgameturbo.ui.components.resolutionSlider
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
+import com.yassernull.rootgameturbo.ui.components.textureQualitySettings
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.rootgameturbo.ui.components.upscalerSettings
 import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
@@ -557,6 +558,11 @@ private fun mainScreen(
                         unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
                         onUnlockValueChange = { saveSetting("VIRTUAL_UNLOCK_FPS", it) },
                     ) { saveSetting("GAME_FPS", it) }
+                    textureQualitySettings(
+                        values = settingValues,
+                        enabled = activeApp != null,
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
 
                     Spacer(Modifier.size(20.dp))
                     Text("Screen", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
