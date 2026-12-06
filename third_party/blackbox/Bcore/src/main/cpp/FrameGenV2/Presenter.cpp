@@ -20,11 +20,12 @@ namespace {
 constexpr int32_t kFormatPrivate = 0x22;                        // AIMAGE_FORMAT_PRIVATE
 constexpr uint64_t kUsageSampled = 1ULL << 8;                   // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
 constexpr uint64_t kUsageColorOutput = 1ULL << 9;               // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
-// The presenter holds up to kInFlight frames whose rendering is still
-// running on the GPU and takes them in order as each finishes; one more
-// slot lets the next frame in.
-constexpr int32_t kReaderImages = 4;
-constexpr size_t kInFlight = 3;
+// The presenter holds up to kInFlight frames whose rendering may still be
+// running on the GPU and takes them in order as each finishes. The reader
+// keeps two images, as before: with four, the screen turned green with
+// frame generation on (Minecraft through Starling).
+constexpr int32_t kReaderImages = 2;
+constexpr size_t kInFlight = 2;
 // How long one wait for a frame's fence lasts before newly queued frames
 // are taken in.
 constexpr int kFencePollMs = 2;
@@ -523,7 +524,8 @@ void Session::sizeWindow(int width, int height) {
 // present (Minecraft through Starling: 29 ms at 24 ms a frame), so waiting
 // for one frame at a time let the game's next one be replaced in the
 // reader, and x2 showed every other game frame. Beyond kInFlight the
-// oldest goes back with its acquire fence as the release fence.
+// oldest goes back with its acquire fence as the release fence; with the
+// reader full, newer frames wait in its queue.
 int Session::acquireAll() {
     const Ndk& api = ndk();
     int dropped = 0;
