@@ -130,7 +130,6 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
     public void callActivityOnCreate(Activity activity, Bundle icicle, PersistableBundle persistentState) {
         checkActivity(activity);
         super.callActivityOnCreate(activity, icicle, persistentState);
-        VirtualScreen.wrapNativeActivity(activity);
         TouchSensitivityController.install(activity);
     }
 
@@ -138,7 +137,6 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
     public void callActivityOnCreate(Activity activity, Bundle icicle) {
         checkActivity(activity);
         super.callActivityOnCreate(activity, icicle);
-        VirtualScreen.wrapNativeActivity(activity);
         TouchSensitivityController.install(activity);
     }
 

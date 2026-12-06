@@ -36,7 +36,6 @@
 #include <thread>
 #include <cctype>
 #include <android/input.h>
-#include <android/native_activity.h>
 
 namespace {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
@@ -388,82 +387,56 @@ bool coversScreen(int width, int height) {
     if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
     return width * 100 >= realWidth * 85 && height * 100 >= realHeight * 85;
 }
-// Set from Java while the game's activity is a NativeActivity that is given
-// the reduced display.
-std::atomic<bool> nativeActivityReduced{false};
-std::atomic<bool> reportedWindowSizeLogged{false};
-// A NativeActivity engine sizes its rendering by ANativeWindow_getWidth/
-// getHeight: told the window's own size, it made a full-size Vulkan swapchain
-// while the surface's extent and its display gave the reduced one (a GTA port
-// laid out its settings for one size and drew them at the other, zoomed in,
-// and played at the full size). Its window covering the screen reports the
-// reduced size, as its display does; its touches then follow its swapchain
-// (see observeGameSpace). The system's own calls (HWUI, the frame generation
-// presenter, this file through ownWidth/ownHeight) get the real size.
-bool reportedWindowSize(ANativeWindow* window, int& width, int& height) {
-    if (!nativeActivityReduced.load() || !windowWidthOriginal || !windowHeightOriginal || !window) return false;
-    const int ownW = windowWidthOriginal(window), ownH = windowHeightOriginal(window);
-    width = requestedWidth.load(); height = requestedHeight.load();
-    if (width <= 0 || height <= 0 || ownW <= 0 || ownH <= 0 || !coversScreen(ownW, ownH)) return false;
-    if ((ownW > ownH) != (width > height)) std::swap(width, height);
-    if (width > ownW || height > ownH || (width == ownW && height == ownH)) return false;
-    char thread[16] = {};
-    prctl(PR_GET_NAME, thread, 0, 0, 0);
-    if (std::strcmp(thread, "RenderThread") == 0 || fgv2::onPresenterThread()) return false;
-    if (!reportedWindowSizeLogged.exchange(true))
-        DIAG("NativeActivity window %dx%d reported to the game as %dx%d", ownW, ownH, width, height);
-    return true;
-}
-// The same for the content rectangle NativeActivity passes to the game
-// (android_native_app_glue's contentRect), which engines size their
-// rendering by as well: scaled from the window into the reduced size.
-using ContentRectChanged = void (*)(ANativeActivity*, const ARect*);
-std::mutex contentRectMutex;
-std::map<ANativeActivity*, ContentRectChanged> contentRectOriginals;
-std::atomic<bool> contentRectLogged{false};
-void contentRectChanged(ANativeActivity* activity, const ARect* rect) {
-    ContentRectChanged original = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(contentRectMutex);
-        auto found = contentRectOriginals.find(activity);
-        if (found != contentRectOriginals.end()) original = found->second;
+// The real resolution in a game's launch arguments ("-width=2376
+// -height=1080"), which RAGE (a GTA V port) renders at and sizes its
+// swapchain by. Its launcher, a plain Java activity that keeps the real
+// display, puts them into an environment variable, while the game's own
+// display is reduced: it rendered at full size and laid out its settings for
+// the reduced display, drawn zoomed in. Both become the reduced size.
+bool reducedArgument(std::string& value, const char* name, int size) {
+    const std::string key = std::string("-") + name;
+    bool changed = false;
+    for (size_t at = value.find(key); at != std::string::npos; at = value.find(key, at + key.size())) {
+        if (at > 0 && value[at - 1] != ' ') continue;
+        size_t digits = at + key.size();
+        if (digits >= value.size() || (value[digits] != '=' && value[digits] != ' ')) continue;
+        ++digits;
+        size_t end = digits;
+        while (end < value.size() && std::isdigit(static_cast<unsigned char>(value[end]))) ++end;
+        if (end == digits) continue;
+        value.replace(digits, end - digits, std::to_string(size));
+        changed = true;
     }
-    if (!original) return;
-    if (!rect || !nativeActivityReduced.load()) { original(activity, rect); return; }
-    const int ownW = rect->right - rect->left, ownH = rect->bottom - rect->top;
-    int realW = realDisplayWidth.load(), realH = realDisplayHeight.load();
-    int width = requestedWidth.load(), height = requestedHeight.load();
-    if (ownW <= 0 || ownH <= 0 || width <= 0 || height <= 0 || !coversScreen(ownW, ownH)) { original(activity, rect); return; }
-    if ((ownW > ownH) != (width > height)) std::swap(width, height);
-    if (realW <= 0 || realH <= 0) { realW = ownW; realH = ownH; }
-    if ((realW > realH) != (ownW > ownH)) std::swap(realW, realH);
-    const double fx = double(width) / realW, fy = double(height) / realH;
-    if (fx >= 1.0 && fy >= 1.0) { original(activity, rect); return; }
-    ARect reported{};
-    reported.left = int32_t(std::lround(rect->left * fx));
-    reported.top = int32_t(std::lround(rect->top * fy));
-    reported.right = int32_t(std::lround(rect->right * fx));
-    reported.bottom = int32_t(std::lround(rect->bottom * fy));
-    if (!contentRectLogged.exchange(true))
-        DIAG("NativeActivity content rect %d,%d-%d,%d reported to the game as %d,%d-%d,%d", rect->left, rect->top,
-             rect->right, rect->bottom, reported.left, reported.top, reported.right, reported.bottom);
-    original(activity, &reported);
+    return changed;
 }
-// Diagnostics: what a game sets in its environment (a Java side passing its
-// screen size to native code that way).
+// The value of "-width" or "-height" in |value|, 0 when it has none.
+int argumentValue(const std::string& value, const char* name) {
+    const std::string key = std::string("-") + name;
+    for (size_t at = value.find(key); at != std::string::npos; at = value.find(key, at + key.size())) {
+        if (at > 0 && value[at - 1] != ' ') continue;
+        const size_t digits = at + key.size() + 1;
+        if (digits > value.size() || (value[digits - 1] != '=' && value[digits - 1] != ' ')) continue;
+        return std::atoi(value.c_str() + digits);
+    }
+    return 0;
+}
 decltype(&setenv) setenvOriginal = nullptr;
 std::atomic<int> setenvLogBudget{24};
 int setEnvironment(const char* name, const char* value, int overwrite) {
-    if (name && value && setenvLogBudget.fetch_sub(1) > 0) DIAG("setenv %s=%.64s", name, value);
+    // Names only: values can hold accounts and tokens.
+    if (name && setenvLogBudget.fetch_sub(1) > 0) DIAG("Game environment sets %s", name);
+    if (name && value && requestedWidth.load() > 0) {
+        std::string arguments(value);
+        const int argW = argumentValue(arguments, "width"), argH = argumentValue(arguments, "height");
+        int width = requestedWidth.load(), height = requestedHeight.load();
+        if ((argW > argH) != (width > height)) std::swap(width, height);
+        if (argW > width && argH > height && coversScreen(argW, argH) &&
+            reducedArgument(arguments, "width", width) && reducedArgument(arguments, "height", height)) {
+            DIAG("Game launch arguments in %s: -width=%d -height=%d -> %dx%d", name, argW, argH, width, height);
+            return setenvOriginal(name, arguments.c_str(), overwrite);
+        }
+    }
     return setenvOriginal(name, value, overwrite);
-}
-int32_t gotWindowWidth(ANativeWindow* window) {
-    int width = 0, height = 0;
-    return reportedWindowSize(window, width, height) ? width : windowWidthOriginal(window);
-}
-int32_t gotWindowHeight(ANativeWindow* window) {
-    int width = 0, height = 0;
-    return reportedWindowSize(window, width, height) ? height : windowHeightOriginal(window);
 }
 // One touch space for every engine and API. Touches arrive in window pixels;
 // a game that was told the reduced size (by the native window, EGL, Vulkan's
@@ -1813,28 +1786,6 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualNativeActivity(JNIEnv*, jclass, jboolean reduced) {
-    if (nativeActivityReduced.exchange(reduced == JNI_TRUE) != (reduced == JNI_TRUE))
-        DIAG("NativeActivity reduced window size %s", reduced ? "on" : "off");
-}
-
-// |handle|: NativeActivity.mNativeHandle, the platform's ANativeActivity,
-// once the game's ANativeActivity_onCreate has set its callbacks.
-extern "C" JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_wrapVirtualNativeActivity(JNIEnv*, jclass, jlong handle) {
-    auto* activity = reinterpret_cast<ANativeActivity*>(static_cast<intptr_t>(handle));
-    if (!activity || !activity->callbacks) return;
-    ANativeActivityCallbacks* callbacks = activity->callbacks;
-    if (!callbacks->onContentRectChanged || callbacks->onContentRectChanged == contentRectChanged) return;
-    {
-        std::lock_guard<std::mutex> lock(contentRectMutex);
-        contentRectOriginals[activity] = callbacks->onContentRectChanged;
-    }
-    callbacks->onContentRectChanged = contentRectChanged;
-    DIAG("NativeActivity content rect callback wrapped");
-}
-
-extern "C" JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass, jint width, jint height) {
     if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return;
     realDisplayWidth = width;
@@ -1961,9 +1912,6 @@ void installVirtualPresentationHooks() {
     hook(android, "AMotionEvent_getHistoricalRawX", reinterpret_cast<void*>(gotHistoricalRawX), motionHistoricalRawX);
     hook(android, "AMotionEvent_getHistoricalRawY", reinterpret_cast<void*>(gotHistoricalRawY), motionHistoricalRawY);
     setWindowFrameRate = android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
-    void* nativeWindow = dlopen("libnativewindow.so", RTLD_NOW | RTLD_LOCAL);
-    hook(nativeWindow ? nativeWindow : android, "ANativeWindow_getWidth", reinterpret_cast<void*>(gotWindowWidth), windowWidthOriginal);
-    hook(nativeWindow ? nativeWindow : android, "ANativeWindow_getHeight", reinterpret_cast<void*>(gotWindowHeight), windowHeightOriginal);
     void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
     queryStringEgl = reinterpret_cast<decltype(queryStringEgl)>(dlsym(egl, "eglQueryString"));
     surfaceAttribEgl = reinterpret_cast<decltype(surfaceAttribEgl)>(dlsym(egl, "eglSurfaceAttrib"));
