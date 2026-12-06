@@ -370,6 +370,15 @@ bool shownAtScreenSize(int& width, int& height) {
     width = scaledWidth; height = scaledHeight;
     return true;
 }
+// Only a window that covers the screen (the game's) is rendered at the reduced
+// size. A dialog, popup or toast over it keeps its own size: given the
+// screen's reduced size, its drawing would be cropped and shifted.
+bool coversScreen(int width, int height) {
+    int realWidth = realDisplayWidth.load(), realHeight = realDisplayHeight.load();
+    if (realWidth <= 0 || realHeight <= 0) return true;
+    if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
+    return width * 100 >= realWidth * 85 && height * 100 >= realHeight * 85;
+}
 // One touch space for every engine and API. Touches arrive in window pixels;
 // a game that was told the reduced size (by the native window, EGL, Vulkan's
 // surface extent or a SurfaceView fixed to it) draws in that size and takes
@@ -454,6 +463,8 @@ int32_t gotInputEvent(AInputQueue* queue, AInputEvent** event) {
     }
     return result;
 }
+// Guards the window maps below and the measured sizes of their windows.
+std::mutex registry;
 struct Window {
     ANativeWindow* native;
     int width, height, sourceWidth, sourceHeight;
@@ -499,20 +510,51 @@ struct Window {
     std::atomic<int> upscaleMode{virtual_blur::UpscaleOff};
     // A game's window, not the Android UI's (HWUI): its drawing size is its touch space.
     const bool gameWindow;
+    // The window's own size when it was last measured.
+    int measuredWidth = 0, measuredHeight = 0;
     Window(ANativeWindow* value, bool upscaleCandidate, bool vulkanWindow = false)
         : native(value), vulkan(vulkanWindow), gameWindow(upscaleCandidate) {
         ANativeWindow_acquire(native);
-        sourceWidth = ownWidth(native);
-        sourceHeight = ownHeight(native);
+        measure(ownWidth(native), ownHeight(native));
+        upscaleMode = upscalerMode.load();
+        upscale = upscaleEligible && upscaleMode.load() != virtual_blur::UpscaleOff;
+    }
+    void measure(int ownW, int ownH) {
+        measuredWidth = ownW; measuredHeight = ownH;
+        sourceWidth = ownW; sourceHeight = ownH;
         width = requestedWidth.load(); height = requestedHeight.load();
         if ((sourceWidth > sourceHeight) != (width > height)) std::swap(width, height);
         // A surface sized to the reduced resolution is shown at screen size.
         shownAtScreenSize(sourceWidth, sourceHeight);
-        upscaleEligible = upscaleCandidate && (vulkan || setBuffersDimensions) &&
+        if (sourceWidth > 0 && sourceHeight > 0 && !coversScreen(sourceWidth, sourceHeight)) width = height = 0;
+        upscaleEligible = gameWindow && (vulkan || setBuffersDimensions) &&
             width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
             width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
-        upscaleMode = upscalerMode.load();
-        upscale = upscaleEligible && upscaleMode.load() != virtual_blur::UpscaleOff;
+    }
+    // A GLES window resized or rotated since it was measured (a game that
+    // creates its surface before turning to landscape, a dialog that grows):
+    // the reduced size and the upscaler follow from the next frame on.
+    void followWindowSize() {
+        if (vulkan || frameGen) return;
+        const int ownW = ownWidth(native), ownH = ownHeight(native);
+        if (ownW <= 0 || ownH <= 0 || (ownW == measuredWidth && ownH == measuredHeight)) return;
+        const int oldWidth = sourceWidth, oldHeight = sourceHeight;
+        {
+            std::lock_guard<std::mutex> lock(registry);
+            measure(ownW, ownH);
+        }
+        const int mode = upscalerMode.load();
+        if (upscaleEligible && mode != virtual_blur::UpscaleOff && !upscaleBlocked.load()) upscaleMode = mode;
+        upscale = upscaleEligible && !upscaleBlocked.load() && mode != virtual_blur::UpscaleOff;
+        if (width <= 0 || height <= 0) {
+            // No longer reduced: the window's own buffers again.
+            if (explicitDimensions && setBuffersDimensions) setBuffersDimensions(native, 0, 0);
+            explicitDimensions = false;
+            if (geometry) geometry(native, 0, 0, 0);
+        }
+        apply();
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Window %p resized %dx%d -> %dx%d render=%dx%d upscaler=%d",
+                            native, oldWidth, oldHeight, sourceWidth, sourceHeight, width, height, upscale.load() ? 1 : 0);
     }
     // Buffer size of a GLES frame generation redirect: the full window size
     // while upscaling, otherwise the reduced size. Other windows keep the
@@ -624,7 +666,6 @@ struct Window {
     }
 };
 using EglKey = std::pair<EGLDisplay, EGLSurface>;
-std::mutex registry;
 std::map<EglKey, std::shared_ptr<Window>> eglWindows;
 std::map<EglKey, std::shared_ptr<Pacer>> eglPacers;
 std::map<EglKey, EGLint> requestedSwapIntervals;
@@ -1233,7 +1274,10 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         internalRendering = false;
         if (!upscaled) window->stopUpscale("upscale pass unavailable");
     }
-    if (window) window->syncUpscale();
+    if (window) {
+        window->syncUpscale();
+        window->followWindowSize();
+    }
 
     std::shared_ptr<Pacer> fallbackPacer;
     Pacer* pacer = window ? &window->pacer : nullptr;

@@ -4,6 +4,7 @@
 
 #include <android/log.h>
 #include <atomic>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <dlfcn.h>
@@ -97,15 +98,87 @@ struct LogMessage {
     const char* message;
 };
 
+// Inside a hooked liblog call on this thread: an entry point that calls
+// another (or one inlined in another) is recorded once, by the outermost.
+thread_local int depth = 0;
+struct Depth {
+    Depth() { ++depth; }
+    ~Depth() { --depth; }
+};
+
+int (*originalWrite)(int, const char*, const char*) = nullptr;
+int (*originalVprint)(int, const char*, const char*, va_list) = nullptr;
+int (*originalPrint)(int, const char*, const char*, ...) = nullptr;
+int (*originalBufPrint)(int, int, const char*, const char*, ...) = nullptr;
+int (*realBufWrite)(int, int, const char*, const char*) = nullptr;
+
 void writeMessage(void* raw) {
     auto* message = static_cast<LogMessage*>(raw);
-    if (message && message->struct_size >= sizeof(LogMessage)) record(message->priority, message->tag, message->message);
+    if (!depth && message && message->struct_size >= sizeof(LogMessage)) record(message->priority, message->tag, message->message);
+    Depth inside;
     if (originalWriteMessage) originalWriteMessage(raw);
 }
 
 int bufWrite(int buffer, int priority, const char* tag, const char* text) {
-    record(priority, tag, text);
+    if (!depth) record(priority, tag, text);
+    Depth inside;
     return originalBufWrite ? originalBufWrite(buffer, priority, tag, text) : 0;
+}
+
+int logWrite(int priority, const char* tag, const char* text) {
+    if (!depth) record(priority, tag, text);
+    Depth inside;
+    return originalWrite ? originalWrite(priority, tag, text) : 0;
+}
+
+// The formatted entry points are passed on already formatted, as liblog does
+// itself (1 KB, its own limit), since variable arguments cannot be forwarded.
+constexpr size_t kFormatted = 1024;
+int bufWriteFormatted(int buffer, int priority, const char* tag, const char* text) {
+    if (originalBufWrite) return originalBufWrite(buffer, priority, tag, text);
+    return realBufWrite ? realBufWrite(buffer, priority, tag, text) : 0;
+}
+
+int logVprint(int priority, const char* tag, const char* format, va_list arguments) {
+    if (depth) return originalVprint ? originalVprint(priority, tag, format, arguments) : 0;
+    char text[kFormatted];
+    vsnprintf(text, sizeof(text), format ? format : "", arguments);
+    record(priority, tag, text);
+    Depth inside;
+    return bufWriteFormatted(0 /* LOG_ID_MAIN */, priority, tag, text);
+}
+
+int logPrint(int priority, const char* tag, const char* format, ...) {
+    char text[kFormatted];
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(text, sizeof(text), format ? format : "", arguments);
+    va_end(arguments);
+    if (!depth) record(priority, tag, text);
+    Depth inside;
+    return bufWriteFormatted(0 /* LOG_ID_MAIN */, priority, tag, text);
+}
+
+int logBufPrint(int buffer, int priority, const char* tag, const char* format, ...) {
+    char text[kFormatted];
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(text, sizeof(text), format ? format : "", arguments);
+    va_end(arguments);
+    if (!depth) record(priority, tag, text);
+    Depth inside;
+    return bufWriteFormatted(buffer, priority, tag, text);
+}
+
+template<class Function>
+bool hook(void* library, const char* name, Function replacement, Function& original) {
+    void* symbol = dlsym(library, name);
+    if (!symbol) return false;
+    if (DobbyHook(symbol, reinterpret_cast<void*>(replacement), reinterpret_cast<void**>(&original))) {
+        original = nullptr;
+        return false;
+    }
+    return true;
 }
 }
 
@@ -121,21 +194,20 @@ void installVirtualLogTee(const char* path) {
     void* liblog = dlopen("liblog.so", RTLD_NOW | RTLD_NOLOAD);
     if (!liblog) liblog = dlopen("liblog.so", RTLD_NOW);
     if (!liblog) return;
-    int result = -1;
-    // Every liblog entry point (Java Log, __android_log_print, _buf_write) ends in
-    // __android_log_write_log_message from API 30; earlier versions in _buf_write.
-    void* symbol = dlsym(liblog, "__android_log_write_log_message");
-    if (symbol) {
-        result = DobbyHook(symbol, reinterpret_cast<void*>(writeMessage), reinterpret_cast<void**>(&originalWriteMessage));
-        if (result) originalWriteMessage = nullptr;
+    // Each entry point is hooked: liblog may inline one into another (Java Log
+    // and __android_log_print never reach __android_log_write_log_message on
+    // some builds), and the recursion guard records a line only once.
+    realBufWrite = reinterpret_cast<int (*)(int, int, const char*, const char*)>(dlsym(liblog, "__android_log_buf_write"));
+    int hooks = 0;
+    hooks += hook(liblog, "__android_log_write_log_message", writeMessage, originalWriteMessage);
+    hooks += hook(liblog, "__android_log_buf_write", bufWrite, originalBufWrite);
+    hooks += hook(liblog, "__android_log_write", logWrite, originalWrite);
+    if (realBufWrite) {
+        hooks += hook(liblog, "__android_log_vprint", logVprint, originalVprint);
+        hooks += hook(liblog, "__android_log_print", logPrint, originalPrint);
+        hooks += hook(liblog, "__android_log_buf_print", logBufPrint, originalBufPrint);
     }
-    if (result) {
-        symbol = dlsym(liblog, "__android_log_buf_write");
-        if (symbol) {
-            result = DobbyHook(symbol, reinterpret_cast<void*>(bufWrite), reinterpret_cast<void**>(&originalBufWrite));
-            if (result) originalBufWrite = nullptr;
-        }
-    }
+    const int result = hooks ? 0 : -1;
     __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualDiag",
                         "Process log copy %s: %s", result ? "unavailable" : "on", path);
 }

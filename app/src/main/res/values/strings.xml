@@ -113,12 +113,7 @@
     <string name="virtual_motion_blur">Motion Blur</string>
     <string name="frame_generation_title">Frame Generation</string>
     <string name="fps_counter_title">Floating FPS counter</string>
-    <string name="fps_counter_note">Shows submitted frames. Displayed FPS uses SurfaceControl presentation callbacks in Direct Display and EGL display-present timestamps in In-Game GLES when supported; Vulkan or unsupported EGL surfaces may show unavailable.</string>
-    <string name="fps_counter_native">submitted FPS</string>
-    <string name="fps_counter_generated">generated submitted</string>
-    <string name="fps_counter_internal">(internal)</string>
-    <string name="fps_counter_displayed">Displayed FPS: %1$d</string>
-    <string name="fps_counter_displayed_unavailable">Displayed FPS: unavailable</string>
+    <string name="fps_counter_note">Shows the frames the game renders each second; with frame generation on, the total shown and how many of them are generated.</string>
     <string name="screen_fps_physical_max">Physical screen maximum: %1$d Hz</string>
     <string name="screen_fps_default">Default</string>
     <string name="screen_fps_max">Max ∞</string>

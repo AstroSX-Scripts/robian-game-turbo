@@ -509,6 +509,17 @@ public final class VirtualScreen {
         }
     }
 
+    // Mirrors coversScreen in VirtualScreen.cpp.
+    private static boolean coversScreen(int viewWidth, int viewHeight) {
+        if (realWidth <= 0 || realHeight <= 0 || viewWidth <= 0 || viewHeight <= 0) return true;
+        int screenWidth = realWidth, screenHeight = realHeight;
+        if ((screenWidth > screenHeight) != (viewWidth > viewHeight)) {
+            screenWidth = realHeight;
+            screenHeight = realWidth;
+        }
+        return viewWidth * 100 >= screenWidth * 85 && viewHeight * 100 >= screenHeight * 85;
+    }
+
     public static void applyWindow(Activity activity) {
         ensureRealDisplay(activity);
         if (!diagnosedViews.containsKey(activity)) {
@@ -537,7 +548,11 @@ public final class VirtualScreen {
                     View view = weak.get();
                     if (view == null) return true;
                     try {
-                        if (WindowRaster.applyView(view, width, height) && !loggedRaster) {
+                        // Native code reduces only a window that covers the screen; any
+                        // other keeps its size, and its drawing its scale.
+                        boolean reduced = coversScreen(view.getWidth(), view.getHeight());
+                        if (!reduced) WindowRaster.applyView(view, view.getWidth(), view.getHeight());
+                        else if (WindowRaster.applyView(view, width, height) && !loggedRaster) {
                             loggedRaster = true;
                             Log.i("VirtualScreen", "HWUI root drawing scaled to render buffer");
                         }

@@ -35,21 +35,18 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.rootgameturbo.R
-import com.yassernull.rootgameturbo.core.Upscaler
 import com.yassernull.rootgameturbo.ui.components.ColorCorrectionValues
 import com.yassernull.rootgameturbo.ui.components.floatingFpsText
 import com.yassernull.rootgameturbo.ui.components.floatingPanel
 import com.yassernull.rootgameturbo.ui.components.gameColorCorrectionSettings
-import com.yassernull.rootgameturbo.ui.components.resolutionReduced
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
-import com.yassernull.rootgameturbo.ui.components.upscalerSettings
 import java.io.File
 import java.util.Properties
 import java.util.function.Consumer
 import kotlin.math.abs
 
 class VirtualOverlayService : Service() {
-    private data class FpsMetrics(val native: Int, val generated: Int, val displayed: Int)
+    private data class FpsMetrics(val native: Int, val generated: Int)
 
     private lateinit var window: WindowManager
     private var bubble: ImageView? = null
@@ -169,8 +166,8 @@ class VirtualOverlayService : Service() {
         }
         val view = fpsCounter ?: return
         val metrics = readFpsMetrics()
-        val generated = if (config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()) metrics.generated else 0
-        val text = floatingFpsText(this, metrics.native, generated, metrics.displayed)
+        val generated = if (config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()) metrics.generated else null
+        val text = floatingFpsText(this, metrics.native, generated)
         if (view.text.toString() == text && fpsCounterAttached) return
         view.text = text
         view.measure(
@@ -192,12 +189,10 @@ class VirtualOverlayService : Service() {
     }
 
     private fun readFpsMetrics(): FpsMetrics {
-        val config = configFile() ?: return FpsMetrics(0, 0, -1)
+        val config = configFile() ?: return FpsMetrics(0, 0)
         val now = System.currentTimeMillis()
         var native = 0
         var generated = 0
-        var displayed = 0
-        var hasDisplayedMetric = false
         config.parentFile?.listFiles { file ->
             file.name.startsWith("${config.name}.fps.") && !file.name.endsWith(".tmp")
         }?.forEach { file ->
@@ -206,15 +201,8 @@ class VirtualOverlayService : Service() {
             if (parts.size < 2) return@forEach
             native += parts[0].toIntOrNull()?.coerceAtLeast(0) ?: 0
             generated += parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0
-            if (parts.size > 3) {
-                val processDisplayed = parts[3].toIntOrNull() ?: -1
-                if (processDisplayed >= 0) {
-                    displayed += processDisplayed
-                    hasDisplayedMetric = true
-                }
-            }
         }
-        return FpsMetrics(native, generated, if (hasDisplayedMetric) displayed else -1)
+        return FpsMetrics(native, generated)
     }
 
     private fun hideFpsCounter() {
@@ -337,14 +325,6 @@ class VirtualOverlayService : Service() {
         applyPanelPosition(panelWindow)
     }
 
-    /** Largest display mode; the resolution slider measures against it too. */
-    private fun nativeDisplaySize(): Pair<Int, Int> = runCatching {
-        val display = (getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager)
-            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
-        val largest = display?.supportedModes?.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
-        largest?.let { it.physicalWidth to it.physicalHeight }
-    }.getOrNull() ?: (0 to 0)
-
     private fun applyPanelPosition(panelWindow: Window) {
         panelWindow.attributes = panelWindow.attributes.apply {
             width = panelParams.width
@@ -402,7 +382,6 @@ class VirtualOverlayService : Service() {
                 com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme {
                     val config = readConfig()
                     val settingValues = config.stringPropertyNames().associateWith { config.getProperty(it) }
-                    val (nativeWidth, nativeHeight) = nativeDisplaySize()
                     floatingPanel(blurred = blurred.value, onHide = ::dismissPanel) {
                         androidx.compose.material3.Text("Graphics", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         com.yassernull.rootgameturbo.ui.components.gameFpsSlider(
@@ -415,11 +394,6 @@ class VirtualOverlayService : Service() {
                         com.yassernull.rootgameturbo.ui.components.screenFpsSlider(
                             storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                             onValueChange = { updateConfig("SCREEN_FPS", it) },
-                        )
-                        upscalerSettings(
-                            storedValue = settingValues[Upscaler.KEY].orEmpty(),
-                            resolutionReduced = resolutionReduced(settingValues["SCREEN_RESOLUTION"].orEmpty(), nativeWidth, nativeHeight),
-                            onValueChange = { updateConfig(Upscaler.KEY, it) },
                         )
                         com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(
                             storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
