@@ -64,10 +64,25 @@ These open-source frame generators were compared for use on Android:
    timeline (`Pacing.h`):
    - The game's frame rate comes first: it is never paced to the display and
      never waits for the presenter.
-   - Every real frame gets the full multiplier, spread over the game's own
-     frame period. A game at 200 fps with x2 gives 400 frames a second.
-   - Presents do not wait for vsync; the compositor drops frames the display
-     cannot show.
+   - Every real frame gets up to the multiplier, spread over the game's own
+     frame period.
+   - Output cap ("Max generated fps", `VIRTUAL_FRAMEGEN_MAX_FPS`): real and
+     generated frames together stay within it, 120 by default, 30 to 240,
+     or no cap (`max`). The game's own rate is never limited; in-between
+     frames fill what is left. A game at 60 fps under 120 gets x2, at 32 fps
+     x3, at 120 fps or more none, and the analysis is then skipped. The phase
+     count changes only once the rate is 0.1 of a phase past a boundary
+     (`capPhases`).
+   - While every frame fits on its own display refresh, each present is
+     aimed at a refresh of its own (`vsyncTarget`), on the vsync grid read
+     back with `EGL_ANDROID_get_frame_timestamps`. This gives even spacing,
+     and no frame is replaced before it is shown. Above the display rate
+     (no cap) presents do not wait for vsync and the compositor drops the
+     excess.
+   - The presenter asks for a high-priority GPU context
+     (`EGL_IMG_context_priority`), so its short passes run ahead of a
+     game's long frame on a saturated GPU. The driver may grant less; the
+     log reports the granted level.
    - When the presenter falls behind, it takes the newest real frame and
      skips the older ones. Three skips within 30 real frames lower the
      number of in-between frames by one (`PhaseBudget`): a pair that spans

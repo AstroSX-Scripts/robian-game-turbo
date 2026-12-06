@@ -27,6 +27,25 @@ import kotlin.math.roundToInt
 // in-between frames cost more than they show.
 private const val VIRTUAL_MAX_LEVEL = 8
 
+// Max generated fps: the most frames a second, real and generated together.
+// Slider positions: 0 = Default (120), 1..22 = 30..240 in steps of 10, 23 = Max
+// (no cap). Saved as "0", the number, or "max".
+private const val CAP_KEY = "VIRTUAL_FRAMEGEN_MAX_FPS"
+private const val CAP_MAX_POSITION = 23
+
+private fun capPosition(saved: String?): Int {
+    if (saved.equals("max", ignoreCase = true)) return CAP_MAX_POSITION
+    val fps = saved?.toIntOrNull() ?: return 0
+    if (fps <= 0) return 0
+    return ((fps.coerceIn(30, 240) - 30 + 5) / 10 + 1).coerceIn(1, CAP_MAX_POSITION - 1)
+}
+
+private fun capValue(position: Int): String = when {
+    position <= 0 -> "0"
+    position >= CAP_MAX_POSITION -> "max"
+    else -> (30 + (position - 1) * 10).toString()
+}
+
 @Composable
 fun frameGenerationSettings(
     values: Map<String, String>,
@@ -102,6 +121,36 @@ fun frameGenerationSettings(
                 valueRange = 1f..VIRTUAL_MAX_LEVEL.toFloat(),
                 steps = VIRTUAL_MAX_LEVEL - 2,
                 enabled = enabled,
+            )
+            var capSlider by remember(values[CAP_KEY]) { mutableFloatStateOf(capPosition(values[CAP_KEY]).toFloat()) }
+            val position = capSlider.roundToInt()
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.frame_generation_max_fps),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    when {
+                        position <= 0 -> stringResource(R.string.frame_generation_max_fps_default)
+                        position >= CAP_MAX_POSITION -> stringResource(R.string.frame_generation_max_fps_unlimited)
+                        else -> capValue(position)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Slider(
+                value = capSlider,
+                onValueChange = { capSlider = it.roundToInt().toFloat() },
+                onValueChangeFinished = { onSettingChange(CAP_KEY, capValue(capSlider.roundToInt())) },
+                valueRange = 0f..CAP_MAX_POSITION.toFloat(),
+                steps = CAP_MAX_POSITION - 1,
+                enabled = enabled,
+            )
+            Text(
+                stringResource(R.string.frame_generation_max_fps_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Text(stringResource(R.string.frame_generation_level), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))

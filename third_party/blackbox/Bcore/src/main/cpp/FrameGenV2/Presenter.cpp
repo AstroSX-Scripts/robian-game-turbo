@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <poll.h>
+#include <string>
 #include <pthread.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -178,15 +179,37 @@ bool Session::setupEgl() {
             break;
         }
     }
-    const EGLint context31[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_NONE};
-    const EGLint context30[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-    context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, context31);
+    // A high-priority context lets the presenter's short passes run ahead of
+    // a game's long frame when the GPU is saturated, so in-between frames stay
+    // on time. It is a hint: the driver may grant less, or refuse it, and then
+    // the context is created without it.
+    const bool priority = hasExtension(extensions, "EGL_IMG_context_priority");
+    const EGLint context31[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1,
+                                EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
+    const EGLint context30[] = {EGL_CONTEXT_CLIENT_VERSION, 3,
+                                EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
+    auto create = [&](const EGLint* attributes, int plainLength) {
+        EGLContext context = EGL_NO_CONTEXT;
+        if (priority) context = eglCreateContext(display_, config_, EGL_NO_CONTEXT, attributes);
+        if (context == EGL_NO_CONTEXT) {
+            EGLint plain[8] = {};
+            for (int i = 0; i < plainLength; ++i) plain[i] = attributes[i];
+            plain[plainLength] = EGL_NONE;
+            context = eglCreateContext(display_, config_, EGL_NO_CONTEXT, plain);
+        }
+        return context;
+    };
+    context_ = create(context31, 4);
     compute_ = context_ != EGL_NO_CONTEXT;
-    if (!compute_) context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, context30);
+    if (!compute_) context_ = create(context30, 2);
     if (context_ == EGL_NO_CONTEXT) {
         FGV2_LOG(ANDROID_LOG_WARN, "GLES 3 context unavailable (0x%x)", eglGetError());
         return false;
     }
+    EGLint granted = EGL_CONTEXT_PRIORITY_MEDIUM_IMG;
+    if (priority) eglQueryContext(display_, context_, EGL_CONTEXT_PRIORITY_LEVEL_IMG, &granted);
+    FGV2_LOG(ANDROID_LOG_INFO, "GPU priority %s", granted == EGL_CONTEXT_PRIORITY_HIGH_IMG ? "high"
+                                                    : granted == EGL_CONTEXT_PRIORITY_LOW_IMG ? "low" : "medium");
     sizeWindow(width_, height_);
     surface_ = eglCreateWindowSurface(display_, config_, window_, nullptr);
     if (surface_ == EGL_NO_SURFACE) {
@@ -201,6 +224,13 @@ bool Session::setupEgl() {
     // dropped by the compositor instead of slowing the presenter (and with
     // it the game).
     eglSwapInterval(display_, 0);
+    // When presents reach the display gives the vsync grid to align to.
+    if (hasExtension(extensions, "EGL_ANDROID_get_frame_timestamps")) {
+        nextFrameId_ = proc<PFNEGLGETNEXTFRAMEIDANDROIDPROC>("eglGetNextFrameIdANDROID");
+        frameTimestamps_ = proc<PFNEGLGETFRAMETIMESTAMPSANDROIDPROC>("eglGetFrameTimestampsANDROID");
+        timestamps_ = nextFrameId_ && frameTimestamps_ &&
+                      eglSurfaceAttrib(display_, surface_, EGL_TIMESTAMPS_ANDROID, EGL_TRUE) == EGL_TRUE;
+    }
     frameWidth_ = width_;
     frameHeight_ = height_;
     return true;
@@ -331,6 +361,13 @@ void Session::hintFrameRate() {
 
 bool Session::present(int64_t when) {
     if (when > 0 && presentationTime_) presentationTime_(display_, surface_, when);
+    if (timestamps_) {
+        EGLuint64KHR id = 0;
+        if (nextFrameId_(display_, surface_, &id) == EGL_TRUE) {
+            pendingFrames_.push_back(id);
+            while (pendingFrames_.size() > 16) pendingFrames_.pop_front();
+        }
+    }
     if (eglSwapBuffers(display_, surface_) == EGL_TRUE) return true;
     const EGLint error = eglGetError();
     if (error == EGL_BAD_SURFACE || error == EGL_BAD_NATIVE_WINDOW || error == EGL_CONTEXT_LOST) {
@@ -338,6 +375,34 @@ bool Session::present(int64_t when) {
         FGV2_LOG(ANDROID_LOG_WARN, "Window lost (0x%x); frames are dropped until the game recreates it", error);
     }
     return false;
+}
+
+bool Session::presentAt(int64_t when, bool aligned) {
+    const float hz = pacing().displayHz;
+    const int64_t refresh = hz > 0.f ? int64_t(1e9 / double(hz)) : 0;
+    if (aligned && refresh > 0) {
+        const int64_t target = vsyncTarget(when, vsyncRef_, refresh, lastTarget_);
+        if (target > 0) {
+            lastTarget_ = target;
+            ++framesAligned_;
+            return present(target - refresh / 2);
+        }
+    }
+    return present(when);
+}
+
+void Session::pollVsync() {
+    while (timestamps_ && !pendingFrames_.empty()) {
+        const EGLint name = EGL_DISPLAY_PRESENT_TIME_ANDROID;
+        EGLnsecsANDROID value = 0;
+        if (frameTimestamps_(display_, surface_, pendingFrames_.front(), 1, &name, &value) != EGL_TRUE) {
+            pendingFrames_.pop_front();  // too old or unknown
+            continue;
+        }
+        if (value == EGL_TIMESTAMP_PENDING_ANDROID) break;
+        if (value > 0) vsyncRef_ = int64_t(value);
+        pendingFrames_.pop_front();
+    }
 }
 
 // Frames of the window's own size use its default buffers, exactly as the game
@@ -415,7 +480,14 @@ void Session::processFrame(AImage* image, int fence) {
     const PhasePlan plan = planPhases(settings.multiplier, period_, settings.sourceCapNs, gpu_.hasPair());
     // Only as many in-between frames as the presenter keeps up with: a
     // skipped real frame makes the next pair too far apart to interpolate.
-    const int phases = plan.phases > 1 ? budget_.update(plan.phases, skipped_) : 1;
+    int phases = plan.phases > 1 ? budget_.update(plan.phases, skipped_) : 1;
+    // Output cap: the game's frames plus the in-between frames stay within
+    // it; the game's own rate is never limited.
+    if (phases > 1) {
+        capPhases_ = capPhases(capPhases_, settings.outputCapFps, period_);
+        if (capPhases_ > 0) phases = std::min(phases, capPhases_);
+    }
+    pollVsync();
 
     EGLint outputWidth = 0, outputHeight = 0;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &outputWidth);
@@ -434,16 +506,23 @@ void Session::processFrame(AImage* image, int fence) {
     const int64_t step = plan.stepNs * plan.phases / phases;
     // Continue the display timeline; never queue a burst to catch up.
     const int64_t base = batchStart(lastPresent_, step, now);
+    // While every frame fits on its own display refresh, each one is aimed at
+    // a refresh of its own: even spacing, and none replaced by the next
+    // before it is shown. Above the display rate (no cap) frames go out as
+    // soon as they are due and the compositor drops the excess.
+    const bool aligned = settings.displayHz > 0.f && period_ > 0.0 &&
+                         double(phases) * 1e9 / period_ <= double(settings.displayHz) * 1.05;
+    if (!aligned) lastTarget_ = 0;
     gpu_.analyze();
     for (int phase = 1; phase < phases; ++phase) {
         gpu_.drawPhase(float(phase) / float(phases), outputWidth, outputHeight);
-        if (!present(base + step * (phase - 1))) return;
+        if (!presentAt(base + step * (phase - 1), aligned)) return;
         ++framesGenerated_;
         notifyGenerated();
     }
     gpu_.drawCurrent(outputWidth, outputHeight);
     lastPresent_ = base + step * (phases - 1);
-    present(lastPresent_);
+    presentAt(lastPresent_, aligned);
 }
 
 void Session::run() {
@@ -485,12 +564,16 @@ void Session::run() {
         const int64_t now = nowNs();
         if (now >= reportAt_) {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
+            const Pacing current = pacing();
             FGV2_LOG(ANDROID_LOG_INFO,
-                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d (keeping up with x%d), display %.0f Hz",
-                     framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, pacing().multiplier,
-                     pacing().multiplier > 1 ? std::clamp(budget_.budget, 1, pacing().multiplier) : 1,
-                     pacing().displayHz);
-            framesIn_ = framesGenerated_ = framesSkipped_ = 0;
+                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d (keeping up with x%d, cap %s), "
+                     "vsync-aligned %.0f%%, display %.0f Hz",
+                     framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
+                     current.multiplier > 1 ? std::clamp(budget_.budget, 1, current.multiplier) : 1,
+                     current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
+                     framesIn_ + framesGenerated_ > 0 ? 100.0 * double(framesAligned_) / double(framesIn_ + framesGenerated_) : 0.0,
+                     current.displayHz);
+            framesIn_ = framesGenerated_ = framesSkipped_ = framesAligned_ = 0;
             reportAt_ = now + 5000000000LL;
         }
     }

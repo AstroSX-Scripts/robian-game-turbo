@@ -92,6 +92,9 @@ void refreshLiveConfig() {
     std::ifstream input(liveConfigPath);
     if (!input) return;
     std::string line; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
+    // Real + generated frames a second: 0 (or absent) = the default 120,
+    // "max" = no cap.
+    float frameGenCap = 120.f;
     auto options = virtual_blur::settings();
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
@@ -110,6 +113,13 @@ void refreshLiveConfig() {
         else if (key == "VIRTUAL_FRAMEGEN_LEVEL") {
             int level = std::atoi(value.c_str());
             frameGenLevel = level >= 1 ? std::min(level, fgv2::kMaxMultiplier) : 2;
+        }
+        else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
+            if (value == "max" || value == "Max") frameGenCap = 0.f;
+            else {
+                const int cap = std::atoi(value.c_str());
+                frameGenCap = cap > 0 ? float(std::clamp(cap, 30, 1000)) : 120.f;
+            }
         }
         else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
         else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
@@ -138,6 +148,7 @@ void refreshLiveConfig() {
     if (virtual_blur::enabled() != blur) virtual_blur::configure(blur);
     fgv2::configure(frameGen ? frameGenLevel : 1);
     fgv2::setPacing(displayCeilingHz(), interval.load());
+    fgv2::setOutputCap(frameGenCap);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||

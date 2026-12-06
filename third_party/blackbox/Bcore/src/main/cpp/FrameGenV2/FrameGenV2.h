@@ -26,6 +26,11 @@ int multiplier();
 // (0 = none). The presenter derives the number of phases from these.
 void setPacing(float displayHz, int64_t sourceCapNs);
 
+// Most frames a second, real and generated together (0 = no cap; default
+// 120). The game's own rate is never limited: in-between frames fill what is
+// left under the cap.
+void setOutputCap(float fps);
+
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();

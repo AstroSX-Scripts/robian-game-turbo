@@ -78,6 +78,35 @@ struct PhaseBudget {
     }
 };
 
+// Phases per real frame that keep the game's frames plus the in-between
+// frames within capFps (0 = no cap): the game's own rate always comes first,
+// the in-between frames fill what is left. A game at 60 fps under a 120 cap
+// gets x2, at 32 fps x3, at 120 fps or more none. The count changes only once
+// the rate is past an integer boundary by 0.1 of a phase, so a game hovering
+// at a boundary does not switch cadence back and forth.
+inline int capPhases(int previous, float capFps, double periodNs) {
+    if (capFps <= 0.f || periodNs <= 0.0) return 0;
+    const double raw = double(capFps) * periodNs / 1e9;  // frames that fit per real frame
+    const int phases = std::max(1, int(std::floor(raw + 0.05)));
+    if (previous > 0 && phases != previous && std::fabs(raw - double(std::max(phases, previous))) < 0.1)
+        return previous;
+    return phases;
+}
+
+// The display refresh a present should land on: the vsync nearest |desired|
+// on the grid refNs + k * periodNs, and a later one than the previous
+// present's target, so two frames never land on one refresh (one of them
+// would be dropped). A previous target more than two refreshes ahead is not
+// chained to, so delays cannot pile up. Returns 0 without a grid. The caller
+// asks for half a refresh before the target so jitter cannot push it late.
+inline int64_t vsyncTarget(int64_t desired, int64_t refNs, int64_t periodNs, int64_t lastTarget) {
+    if (refNs <= 0 || periodNs <= 0) return 0;
+    const int64_t slots = int64_t(std::llround(double(desired - refNs) / double(periodNs)));
+    int64_t target = refNs + slots * periodNs;
+    if (lastTarget > 0 && target <= lastTarget && lastTarget - desired < 2 * periodNs) target = lastTarget + periodNs;
+    return target;
+}
+
 // First present time of a batch: continue the display timeline while its next
 // slot is still ahead, otherwise start now. Never schedules a catch-up burst.
 inline int64_t batchStart(int64_t lastPresentNs, int64_t stepNs, int64_t nowNs) {

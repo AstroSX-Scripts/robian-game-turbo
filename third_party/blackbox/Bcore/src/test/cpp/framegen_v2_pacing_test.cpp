@@ -83,6 +83,30 @@ int main() {
     PhaseBudget two;
     for (int i = 0; i < 100; ++i) assert(two.update(2, 1) == 2);
 
+    // Output cap: the game's rate first, in-between frames fill the rest.
+    const double fps60 = 1e9 / 60.0, fps32 = 1e9 / 32.0;
+    assert(capPhases(0, 0.f, fps60) == 0);            // no cap
+    assert(capPhases(0, 120.f, 0.0) == 0);            // no period yet
+    assert(capPhases(0, 120.f, fps60) == 2);          // 60 + 60
+    assert(capPhases(0, 120.f, fps32) == 3);          // 32 + 64
+    assert(capPhases(0, 120.f, 1e9 / 20.0) == 6);     // 20 + 100
+    assert(capPhases(0, 120.f, 1e9 / 130.0) == 1);    // already above the cap: none
+    assert(capPhases(0, 240.f, fps60) == 4);
+    // Hysteresis at a boundary (120 / 60 = 2 phases).
+    assert(capPhases(2, 120.f, 1e9 / 62.0) == 2);     // 1.94: stays at 2
+    assert(capPhases(2, 120.f, 1e9 / 66.0) == 1);     // 1.82: drops
+    assert(capPhases(1, 120.f, 1e9 / 60.0) == 1);     // 2.00: not yet back up
+    assert(capPhases(1, 120.f, 1e9 / 56.0) == 2);     // 2.14: back up
+
+    // Vsync targets: nearest refresh, each present on its own refresh.
+    const int64_t P = 8333333, ref = 1000000000;
+    assert(vsyncTarget(ref + 5 * P + 100, 0, P, 0) == 0);              // no grid
+    assert(vsyncTarget(ref + 5 * P + 100, ref, P, 0) == ref + 5 * P);  // nearest
+    assert(vsyncTarget(ref + 5 * P + P / 2 + 1, ref, P, 0) == ref + 6 * P);
+    assert(vsyncTarget(ref + 5 * P, ref, P, ref + 5 * P) == ref + 6 * P);  // not the same refresh
+    assert(vsyncTarget(ref + 5 * P, ref, P, ref + 9 * P) == ref + 5 * P);  // far ahead: no chaining
+    assert(vsyncTarget(ref - 3 * P, ref, P, 0) == ref - 3 * P);            // grid extends backwards
+
     // Batch start continues the timeline, otherwise starts now.
     const int64_t step = 8333333;
     assert(batchStart(0, step, 1000) == 1000);

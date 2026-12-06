@@ -10,6 +10,7 @@ namespace {
 std::atomic<int> gMultiplier{1};
 std::atomic<float> gDisplayHz{0.f};
 std::atomic<int64_t> gSourceCapNs{0};
+std::atomic<float> gOutputCapFps{120.f};
 std::atomic<void (*)()> gGenerated{nullptr};
 thread_local bool gPresenterThread = false;
 
@@ -51,7 +52,7 @@ const Ndk& ndk() {
 
 Pacing pacing() {
     return {gMultiplier.load(std::memory_order_relaxed), gDisplayHz.load(std::memory_order_relaxed),
-            gSourceCapNs.load(std::memory_order_relaxed)};
+            gSourceCapNs.load(std::memory_order_relaxed), gOutputCapFps.load(std::memory_order_relaxed)};
 }
 
 void notifyGenerated() {
@@ -79,6 +80,14 @@ int multiplier() { return gMultiplier.load(std::memory_order_relaxed); }
 void setPacing(float displayHz, int64_t sourceCapNs) {
     gDisplayHz.store(displayHz > 0.f && displayHz <= 1000.f ? displayHz : 0.f, std::memory_order_relaxed);
     gSourceCapNs.store(sourceCapNs > 0 ? sourceCapNs : 0, std::memory_order_relaxed);
+}
+
+void setOutputCap(float fps) {
+    const float value = fps > 0.f && fps <= 1000.f ? fps : 0.f;
+    if (gOutputCapFps.exchange(value) != value) {
+        if (value > 0.f) FGV2_LOG(ANDROID_LOG_INFO, "Output cap %.0f fps (real + generated)", value);
+        else FGV2_LOG(ANDROID_LOG_INFO, "Output cap off");
+    }
 }
 
 bool onPresenterThread() { return gPresenterThread; }

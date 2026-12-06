@@ -128,7 +128,11 @@
     <string name="frame_generation_enable">مولّد الإطارات</string>
     <string name="frame_generation_level">مستوى التوليد</string>
     <string name="frame_generation_virtual_x2">Balanced x2</string>
-    <string name="frame_generation_virtual_note">يدعم التطبيقات المتوافقة التي تستخدم Vulkan أو OpenGL ES. يحدّد شريط FPS سقف الإطارات الحقيقية. عند 30 إطارًا في الثانية يستهدف وضع x2 عرض 60 إطارًا. يحدّ تردّد الشاشة من عدد الإطارات المولّدة. فعّله قبل تشغيل اللعبة؛ تغيير المستوى يُطبَّق مباشرة. يتطلّب Android 8.0 أو أحدث.</string>
+    <string name="frame_generation_virtual_note">يدعم التطبيقات المتوافقة التي تستخدم Vulkan أو OpenGL ES. يحدّد شريط FPS سقف الإطارات الحقيقية. عند 30 إطارًا في الثانية يستهدف وضع x2 عرض 60 إطارًا. فعّله قبل تشغيل اللعبة؛ تغيير المستوى والحد يُطبَّق مباشرة. يتطلّب Android 8.0 أو أحدث.</string>
+    <string name="frame_generation_max_fps">أقصى فريمات مع المولّد</string>
+    <string name="frame_generation_max_fps_default">افتراضي (120)</string>
+    <string name="frame_generation_max_fps_unlimited">Max (بلا حد)</string>
+    <string name="frame_generation_max_fps_note">أقصى عدد فريمات في الثانية: فريمات اللعبة والمولّدة مع بعض. فريمات اللعبة نفسها ما تتحدد أبدًا، والمولّد يكمّل الباقي لين المستوى اللي فوق. لعبة على 60 فريم مع حد 120 تاخذ x2، وعلى 30 فريم x4. Max يشيل الحد.</string>
     <string name="frame_generation_nullfg_x2">NullFG x2</string>
     <string name="frame_generation_nullfg_note">يستخدم x2 نظام NullFG ويحتاج قيمة FPS رقمية. تستخدم x4 وx8 وx16 نظام LSFG وتحتاج ملف DLL. أعد تشغيل اللعبة.</string>
     <string name="motion_blur_strength">قوة التأثير (0–8)</string>

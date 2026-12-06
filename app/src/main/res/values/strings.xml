@@ -132,7 +132,11 @@
     <string name="frame_generation_enable">Frame generator</string>
     <string name="frame_generation_level">Generation level</string>
     <string name="frame_generation_virtual_x2">Balanced x2</string>
-    <string name="frame_generation_virtual_note">Supports compatible Vulkan and OpenGL ES surfaces. The FPS slider limits real frames. At 30 FPS, x2 targets 60 FPS. Generated frames are limited by the screen refresh rate. Enable it before starting the game; level changes apply live. Requires Android 8.0 or later.</string>
+    <string name="frame_generation_virtual_note">Supports compatible Vulkan and OpenGL ES surfaces. The FPS slider limits real frames. At 30 FPS, x2 targets 60 FPS. Enable it before starting the game; level and cap changes apply live. Requires Android 8.0 or later.</string>
+    <string name="frame_generation_max_fps">Max generated fps</string>
+    <string name="frame_generation_max_fps_default">Default (120)</string>
+    <string name="frame_generation_max_fps_unlimited">Max (no limit)</string>
+    <string name="frame_generation_max_fps_note">The most frames a second, the game\'s and the generated ones together. The game\'s own frames are never limited: generated frames fill what is left, up to the level above. A game at 60 FPS under 120 gets x2, at 30 FPS x4. Max removes the limit.</string>
     <string name="frame_generation_nullfg_x2">NullFG x2</string>
     <string name="frame_generation_nullfg_note">x2 uses NullFG and needs a numbered FPS target. x4/x8/x16 use LSFG and require its DLL. Restart the game.</string>
     <string name="motion_blur_strength">Strength (0–8)</string>

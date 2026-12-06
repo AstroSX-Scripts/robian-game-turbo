@@ -9,6 +9,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -59,6 +60,7 @@ struct Pacing {
     int multiplier;
     float displayHz;
     int64_t sourceCapNs;
+    float outputCapFps;  // real + generated frames a second, 0 = no cap
 };
 Pacing pacing();
 void notifyGenerated();
@@ -156,6 +158,12 @@ private:
     bool acquireLatest(AImage** image, int* fence, int* skipped);
     void processFrame(AImage* image, int fence);
     bool present(int64_t when);
+    // Presents at |when|, or with |aligned| on the display refresh nearest
+    // to it, never on the same refresh as the previous aligned present.
+    bool presentAt(int64_t when, bool aligned);
+    // Reads back when earlier presents reached the display: a refresh on the
+    // display's vsync grid (EGL_ANDROID_get_frame_timestamps).
+    void pollVsync();
     void hintFrameRate();
 
     ANativeWindow* window_;
@@ -188,6 +196,13 @@ private:
     PFNEGLCLIENTWAITSYNCKHRPROC clientWaitSync_ = nullptr;
     PFNEGLDUPNATIVEFENCEFDANDROIDPROC dupFence_ = nullptr;
     PFNEGLPRESENTATIONTIMEANDROIDPROC presentationTime_ = nullptr;
+    PFNEGLGETNEXTFRAMEIDANDROIDPROC nextFrameId_ = nullptr;
+    PFNEGLGETFRAMETIMESTAMPSANDROIDPROC frameTimestamps_ = nullptr;
+    bool timestamps_ = false;
+    std::deque<EGLuint64KHR> pendingFrames_;
+    int64_t vsyncRef_ = 0, lastTarget_ = 0;
+    int capPhases_ = 0;
+    uint64_t framesAligned_ = 0;
     std::vector<Import> imports_;
     uint64_t importClock_ = 0;
     Gpu gpu_;
