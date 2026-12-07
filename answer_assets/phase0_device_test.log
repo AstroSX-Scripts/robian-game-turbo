@@ -1,0 +1,8 @@
+GPU: Adreno (TM) 750
+GL: OpenGL ES 3.2 V@0762.41 (GIT@f6b5df5188, I29aebc4401, 1758283784) (Date:09/19/25)
+compile isolated
+compile resolve
+PASS asynchronous PBO ring: no in-flight slot reuse, zero-timeout polling
+Display clock: source=2 refresh=120.000 phase=107480124803495
+PASS device recovery: forced rejected metadata, all 15 phases
+PASS device boundary images: 5 positions x 15 phases; all five GLES programs compile

@@ -1,0 +1,6 @@
+create=0
+enumerate=0 count=1
+device=Adreno (TM) 750 vendor=5143 driver=802fa029 maxWorkgroup=1024,1024,1024 shared=32768 maxImage2D=16384 sampledStage=16777216 storageStage=16777216 sampledSet=16777216 storageSet=16777216
+format=83 optimal=0x8001fd83 linear=0x8001fd83 buffer=0xa0000058
+format=97 optimal=0x8001fd83 linear=0x8001fd83 buffer=0xa0000058
+format=37 optimal=0x800ffd83 linear=0x800ffd83 buffer=0x80000058

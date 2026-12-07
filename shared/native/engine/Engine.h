@@ -42,6 +42,13 @@ void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& option
 // Makes EGL/GLES callable. Call before anything else that may draw; returns
 // false when the graphics libraries cannot be used (then do not install hooks).
 bool loadGraphicsLibraries();
+
+// MSAA limit (VIRTUAL_MSAA): 1, 2 or 4 samples at most; anything else is no limit.
+// Read once at launch, before the game creates its surfaces.
+void setMsaa(int samples);
+// Texture quality (VIRTUAL_LOD_BIAS, VIRTUAL_TEXTURE_FILTERING, VIRTUAL_ANISOTROPY).
+// Read once at launch, before the game sets up its textures.
+void setTextureSettings(float lodBias, int filtering, int anisotropy);
 void installHooks();
 
 }  // namespace rgt::engine

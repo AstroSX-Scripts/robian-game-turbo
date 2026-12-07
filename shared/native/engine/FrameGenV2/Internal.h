@@ -64,6 +64,8 @@ struct Pacing {
 };
 Pacing pacing();
 void notifyGenerated();
+OutputEffect outputEffect();
+OutputEffectRelease outputEffectRelease();
 void markPresenterThread();
 int64_t nowNs();
 
@@ -125,6 +127,37 @@ private:
     // phase). blocks_: per 4x4-pixel block, motion and side (per phase).
     GLuint staticMask_ = 0, tiles_ = 0, blocks_ = 0;
     int blockWidth_ = 0, blockHeight_ = 0;
+    // In-between frames above kComposePixels are composed here, then scaled
+    // to the window.
+    GLuint composeTexture_ = 0, composeFbo_ = 0;
+    int composeWidth_ = 0, composeHeight_ = 0;
+    void freeCompose();
+};
+
+// GPU time of the presenter's passes (GL_EXT_disjoint_timer_query). Results
+// are read a few frames later and never waited on; a busy query slot drops
+// its sample.
+class GpuTimer {
+public:
+    enum Stage { Ingest, Analyze, Phase, Current, kStages };
+    void init();
+    void release();
+    void begin(Stage stage);
+    void end();
+    // Milliseconds per sample since the last call (-1 = none); resets.
+    void take(double out[kStages]);
+
+private:
+    static constexpr int kRing = 8;
+    void collect();
+    bool ok_ = false;
+    PFNGLGETQUERYOBJECTUI64VEXTPROC result64_ = nullptr;
+    GLuint queries_[kStages][kRing] = {};
+    bool pending_[kStages][kRing] = {};
+    int next_[kStages] = {};
+    bool active_ = false;
+    double sum_[kStages] = {};
+    uint32_t count_[kStages] = {};
 };
 
 class Session {
@@ -135,6 +168,8 @@ public:
     void stop();
     ANativeWindow* readerWindow() const { return readerWindow_; }
     void queued();
+    // Game thread: wall time its last present call and the acquire before it took.
+    void gameWaits(int64_t acquireNs, int64_t presentNs);
 
 private:
     enum class State { Starting, Running, Failed };
@@ -155,7 +190,7 @@ private:
     void releaseImage(AImage* image);
     void consumed(uint64_t count);
     void sizeWindow(int width, int height);
-    bool acquireLatest(AImage** image, int* fence, int* skipped);
+    int acquireAll();
     void processFrame(AImage* image, int fence);
     bool present(int64_t when);
     // Presents at |when|, or with |aligned| on the display refresh nearest
@@ -179,6 +214,13 @@ private:
     State state_ = State::Starting;
     uint64_t consumed_ = 0;
     std::atomic<uint64_t> queued_{0};
+    // The game's own frame period, from its presents (game thread writes).
+    // The frames the presenter takes cannot give it: while a batch is spread
+    // over the period, frames the game queues meanwhile are replaced, so a
+    // period measured from the frames taken matches the batch, whatever the
+    // game's rate (Minecraft through Starling: the game at 41 fps, x2 locked
+    // at 20 real frames a second).
+    std::atomic<int64_t> gameQueuedAt_{0}, gamePeriodNs_{0};
 
     // Presenter thread only.
     EGLDisplay display_ = EGL_NO_DISPLAY;
@@ -209,13 +251,26 @@ private:
     Gpu gpu_;
     int frameWidth_ = 0, frameHeight_ = 0;
     int64_t lastStamp_ = 0, lastPresent_ = 0;
+    // When the previous frame was due on the display, for the output effects.
+    int64_t lastShown_ = 0;
     double period_ = 0.0;
     float hintedHz_ = -1.f;
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;
     PhaseBudget budget_;
     LoadGuard loadGuard_;
     int skipped_ = 0;  // real frames skipped before the one being processed
+    struct InFlight {
+        AImage* image;
+        int fence;
+    };
+    std::deque<InFlight> inflight_;  // taken in, oldest first, rendering maybe unfinished
+    int pendingSkipped_ = 0;
     int64_t reportAt_ = 0;
+    GpuTimer timer_;
+    // Presenter wall time per real frame: busy in total, blocked in swaps.
+    int64_t busyNs_ = 0, swapNs_ = 0, fenceNs_ = 0;
+    // Game side, written by the game's thread.
+    std::atomic<int64_t> gameAcquireNs_{0}, gamePresentNs_{0}, gameFrames_{0}, gameLastNs_{0}, gameIntervalNs_{0};
 };
 
 }  // namespace fgv2

@@ -130,6 +130,36 @@
     <string name="virtual_crash_close">Close</string>
     <string name="virtual_session_log">Session log</string>
     <string name="settings_shizuku_title">Shizuku access</string>
+    <string name="settings_shizuku_toggle">Use Shizuku</string>
+    <string name="settings_shizuku_toggle_on">Shizuku captures the full logcat of every process. Path repatching has its own switch below.</string>
+    <string name="settings_shizuku_toggle_off">Off: Shizuku is not used or asked for. Only this app\'s own log is captured, and games keep Android/data and Android/obb inside the virtual space.</string>
+    <string name="settings_shizuku_repatch">Repatch paths</string>
+    <string name="settings_shizuku_repatch_on">Games use their real Android/data and Android/obb folders through Shizuku.</string>
+    <string name="settings_shizuku_repatch_off">Off: paths are not repatched. Games keep Android/data and Android/obb inside the virtual space; Shizuku is used only for the full logcat.</string>
+    <string name="settings_diagnostics_title">Diagnostics</string>
+    <string name="settings_disable_hooks">Disable all hooks</string>
+    <string name="settings_disable_hooks_off">Off: games run with every hook and their settings (screen, frame generation, upscaler, textures, MSAA, motion blur, GPU and device spoofing, path redirection).</string>
+    <string name="settings_disable_hooks_on">On (testing): games start with no native hooks and none of their settings, to find out whether a crash comes from the hooks. Takes effect from the next game launch.</string>
+    <string name="settings_trace_watch_break">Trace mode: + watch/break</string>
+    <string name="settings_trace_watch_break_off">Off: RGT Tracer does not attach to games.</string>
+    <string name="settings_trace_watch_break_on">On: RGT Tracer attaches to the game (root if present, otherwise as the same app user) and records hits in rgt-breakpoints.txt in the session zip. Takes effect from the next game launch.</string>
+    <string name="settings_trace_rules_label">Rules, one per line</string>
+    <string name="settings_trace_rules_help">break &lt;loc&gt; [log|dump|snapshot|count] [count=N]\nwatch &lt;loc|[loc]+off&gt; [w|rw] [len=1|2|4|8] [action] [count=N]\non &lt;loc&gt; watch [&lt;reg&gt;+&lt;off&gt;] [w|rw] [len=N] [action] [count=N]\n&lt;loc&gt;: 0xADDR, module+0xOFF or mapping+0xOFF</string>
+    <string name="settings_trace_rules_ok">%1$d valid rules</string>
+    <string name="settings_trace_rules_empty">No rules yet</string>
+    <string name="settings_trace_slots">Hardware slots on this device: %1$d breakpoints, %2$d watchpoints</string>
+    <string name="settings_trace_slots_unknown">Hardware slots: reported after the first traced launch</string>
+    <string name="trace_error_unknown_command">Line %1$d: unknown command \"%2$s\" (use break, watch or on)</string>
+    <string name="trace_error_missing_location">Line %1$d: \"%2$s\" needs a location</string>
+    <string name="trace_error_bad_location">Line %1$d: bad location \"%2$s\" (use 0xADDR or name+0xOFF)</string>
+    <string name="trace_error_bad_action">Line %1$d: unknown option \"%2$s\"</string>
+    <string name="trace_error_bad_length">Line %1$d: bad length \"%2$s\" (use len=1, 2, 4 or 8)</string>
+    <string name="trace_error_bad_count">Line %1$d: bad count \"%2$s\"</string>
+    <string name="trace_error_bad_register">Line %1$d: unknown register \"%2$s\" (use x0 to x30, fp, lr, sp or pc)</string>
+    <string name="trace_error_bad_expression">Line %1$d: bad expression \"%2$s\"</string>
+    <string name="trace_error_missing_watch">Line %1$d: expected \"watch\" after the location, found \"%2$s\"</string>
+    <string name="trace_error_unaligned">Line %1$d: \"%2$s\" crosses an 8-byte boundary for this length</string>
+    <string name="trace_error_duplicate_option">Line %1$d: \"%2$s\" is given twice</string>
     <string name="settings_shizuku_not_running">Start Shizuku first. Android/data access will stay unavailable until it is running.</string>
     <string name="settings_shizuku_permission_granted">Connected and authorized. Virtual apps can access their real Android/data and Android/obb folders.</string>
     <string name="settings_shizuku_permission_missing">Shizuku is running, but permission has not been granted.</string>

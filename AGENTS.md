@@ -51,3 +51,9 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
   launch button, session log and virtual-only items are hidden when virtual mode is off.
 - Module settings are read when the game process starts (restart the game after changing them).
 - Floating FPS counter reads `files/config/<pkg>.fps.<pid>` written by the module companion.
+
+## Git
+
+- Work on `dev`. Do not create new branches unless asked.
+- Commit messages must be generic: describe the change, never name a branch (no "Merge branch 'x' into dev" style titles).
+- Do not mention the session in commit messages: no `Claude-Session:` lines or session links.

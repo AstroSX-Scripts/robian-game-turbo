@@ -18,6 +18,16 @@ std::string text(JNIEnv* env, jstring value) {
 
 extern "C" {
 JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMsaa(JNIEnv*, jclass, jint samples) {
+    rgt::engine::setMsaa(samples);
+}
+
+JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualTextureSettings(JNIEnv*, jclass, jfloat bias, jint filter, jint maxAnisotropy) {
+    rgt::engine::setTextureSettings(bias, filter, maxAnisotropy);
+}
+
+JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualDisplayMaxRefreshRate(JNIEnv*, jclass, jfloat fps) {
     rgt::engine::setDisplayMaxRefreshRate(fps);
 }

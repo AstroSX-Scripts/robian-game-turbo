@@ -17,11 +17,13 @@
 #include "Utils/VirtualCrashCapture.h"
 #include "Utils/VirtualLogTee.h"
 #include "engine/VirtualScreen.h"
+#include "Utils/HookGate.h"
 #include "FsProxy/FsProxyClient.h"
 #include "hidden_api.h"
 
 #include <string>
 #include <vector>
+#include <sys/prctl.h>
 
 struct {
     JavaVM *vm;
@@ -203,6 +205,10 @@ static void setExternalDataProxy(JNIEnv* env, jclass, jstring socketName, jstrin
     env->ReleaseStringUTFChars(storageRoot, storage);
 }
 
+static void setHooksDisabled(JNIEnv*, jclass, jboolean disabled) {
+    setVirtualHooksDisabled(disabled == JNI_TRUE);
+}
+
 static void clearExternalDataProxy(JNIEnv*, jclass) {
     clearFsProxy();
 }
@@ -223,6 +229,12 @@ static void installLogTee(JNIEnv* env, jclass, jstring path) {
     env->ReleaseStringUTFChars(path, value);
 }
 
+static jboolean allowTracer(JNIEnv*, jclass) {
+    bool dumpable = prctl(PR_SET_DUMPABLE, 1, 0, 0, 0) == 0;
+    prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+    return dumpable ? JNI_TRUE : JNI_FALSE;
+}
+
 static JNINativeMethod gMethods[] = {
         {"disableHiddenApi",    "()Z",                               (void *) disableHiddenApi},
         {"disableResourceLoading", "()Z",                            (void *) disableResourceLoading},
@@ -236,6 +248,8 @@ static JNINativeMethod gMethods[] = {
         {"installVirtualLogTee", "(Ljava/lang/String;)V",             (void *) installLogTee},
         {"setExternalDataProxy", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V", (void *) setExternalDataProxy},
         {"clearExternalDataProxy", "()V",                            (void *) clearExternalDataProxy},
+        {"setHooksDisabled",    "(Z)V",                              (void *) setHooksDisabled},
+        {"allowTracer",         "()Z",                               (void *) allowTracer},
 };
 
 int registerNativeMethods(JNIEnv *env, const char *className,

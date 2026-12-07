@@ -66,6 +66,8 @@ import top.niunaijun.blackbox.core.CrashHandler;
 import top.niunaijun.blackbox.core.GuestDiagnostics;
 import top.niunaijun.blackbox.core.IBActivityThread;
 import top.niunaijun.blackbox.core.IOCore;
+import top.niunaijun.blackbox.core.HookSwitch;
+import top.niunaijun.blackbox.core.TracerSwitch;
 import top.niunaijun.blackbox.core.NativeCore;
 import top.niunaijun.blackbox.core.env.VirtualRuntime;
 import top.niunaijun.blackbox.core.system.user.BUserHandle;
@@ -466,10 +468,21 @@ public class BActivityThread extends IBActivityThread.Stub {
         if (BuildCompat.isS()) {
             BRCompatibility.get().setTargetSdkVersion(applicationInfo.targetSdkVersion);
         }
+        GuestCompatChanges.install(applicationInfo.targetSdkVersion);
 
-        GuestDiagnostics.event("NATIVE_INIT", "Starting native hooks", null);
+        final boolean hooksDisabled = HookSwitch.isDisabled();
+        if (hooksDisabled) {
+            // Before NativeCore.init and every hook after it.
+            NativeCore.setHooksDisabled(true);
+            GuestDiagnostics.event("HOOKS_DISABLED", "All native hooks are disabled in Settings", null);
+        }
+        if (TracerSwitch.isEnabled()) {
+            boolean allowed = NativeCore.allowTracer();
+            GuestDiagnostics.event("TRACER_ALLOWED", allowed ? "RGT Tracer may attach" : "PR_SET_DUMPABLE failed", null);
+        }
+        GuestDiagnostics.event("NATIVE_INIT", hooksDisabled ? "Starting without native hooks" : "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
-        String logPath = GuestDiagnostics.logCapturePath();
+        String logPath = hooksDisabled ? null : GuestDiagnostics.logCapturePath();
         if (logPath != null) {
             try {
                 NativeCore.installVirtualLogTee(logPath);
@@ -477,7 +490,7 @@ public class BActivityThread extends IBActivityThread.Stub {
                 GuestDiagnostics.event("LOG_COPY_FAILED", "Unable to copy the process log", error);
             }
         }
-        String capturePath = GuestDiagnostics.nativeCapturePath();
+        String capturePath = hooksDisabled ? null : GuestDiagnostics.nativeCapturePath();
         if (capturePath != null) {
             try {
                 NativeCore.installVirtualCrashCapture(capturePath);

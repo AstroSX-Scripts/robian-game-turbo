@@ -47,9 +47,11 @@ import com.yassernull.rootgameturbo.core.ShizukuFileProxy
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.colorCorrectionSettings
+import com.yassernull.rootgameturbo.ui.components.traceRulesSettings
 import com.yassernull.rootgameturbo.ui.dialogs.languagePickerDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
+import top.niunaijun.blackbox.core.HookSwitch
 
 @OptIn(ExperimentalMaterial3Api::class)
 class SettingsActivity : ComponentActivity() {
@@ -72,6 +74,9 @@ class SettingsActivity : ComponentActivity() {
                 var showLanguagePicker by remember { mutableStateOf(false) }
                 var showPathLog by remember { mutableStateOf(false) }
                 var shizukuStatus by remember { mutableStateOf(shizukuStatus()) }
+                var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
+                var repatchEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepatchEnabled(this)) }
+                var hooksDisabled by remember { mutableStateOf(HookSwitch.isDisabled()) }
                 var pathLog by remember { mutableStateOf("") }
                 LaunchedEffect(Unit) { refreshShizukuStatus = { shizukuStatus = shizukuStatus() } }
                 Scaffold(topBar = {
@@ -96,38 +101,80 @@ class SettingsActivity : ComponentActivity() {
                         )
                         Text(stringResource(R.string.settings_shizuku_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
-                            headlineContent = { Text(stringResource(R.string.settings_shizuku_title)) },
-                            supportingContent = { Text(shizukuStatus) },
-                            leadingContent = { Icon(Icons.Default.Security, null) },
+                            headlineContent = { Text(stringResource(R.string.settings_shizuku_toggle)) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(
+                                        if (shizukuEnabled) {
+                                            R.string.settings_shizuku_toggle_on
+                                        } else {
+                                            R.string.settings_shizuku_toggle_off
+                                        },
+                                    ),
+                                )
+                            },
                             trailingContent = {
-                                Button(onClick = {
-                                    if (!ShizukuFileProxy.isAvailable()) {
-                                        openShizukuManager()
-                                    } else if (ShizukuFileProxy.hasPermission()) {
-                                        shizukuStatus = shizukuStatus()
-                                    } else {
-                                        ShizukuFileProxy.requestPermission { granted ->
-                                            runOnUiThread {
-                                                shizukuStatus = shizukuStatus()
-                                                if (!granted) shizukuStatus = getString(R.string.settings_shizuku_denied)
-                                            }
-                                        }
-                                    }
-                                }) {
+                                Switch(checked = shizukuEnabled, onCheckedChange = { enabled ->
+                                    shizukuEnabled = enabled
+                                    ShizukuFileProxy.setEnabled(this@SettingsActivity, enabled)
+                                })
+                            },
+                        )
+                        if (shizukuEnabled) {
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.settings_shizuku_repatch)) },
+                                supportingContent = {
                                     Text(
                                         stringResource(
-                                            if (ShizukuFileProxy.hasPermission()) {
-                                                R.string.settings_shizuku_ready
-                                            } else if (ShizukuFileProxy.isAvailable()) {
-                                                R.string.settings_shizuku_grant
+                                            if (repatchEnabled) {
+                                                R.string.settings_shizuku_repatch_on
                                             } else {
-                                                R.string.settings_shizuku_open
+                                                R.string.settings_shizuku_repatch_off
                                             },
                                         ),
                                     )
-                                }
-                            },
-                        )
+                                },
+                                trailingContent = {
+                                    Switch(checked = repatchEnabled, onCheckedChange = { enabled ->
+                                        repatchEnabled = enabled
+                                        ShizukuFileProxy.setRepatchEnabled(this@SettingsActivity, enabled)
+                                    })
+                                },
+                            )
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.settings_shizuku_title)) },
+                                supportingContent = { Text(shizukuStatus) },
+                                leadingContent = { Icon(Icons.Default.Security, null) },
+                                trailingContent = {
+                                    Button(onClick = {
+                                        if (!ShizukuFileProxy.isAvailable()) {
+                                            openShizukuManager()
+                                        } else if (ShizukuFileProxy.hasPermission()) {
+                                            shizukuStatus = shizukuStatus()
+                                        } else {
+                                            ShizukuFileProxy.requestPermission { granted ->
+                                                runOnUiThread {
+                                                    shizukuStatus = shizukuStatus()
+                                                    if (!granted) shizukuStatus = getString(R.string.settings_shizuku_denied)
+                                                }
+                                            }
+                                        }
+                                    }) {
+                                        Text(
+                                            stringResource(
+                                                if (ShizukuFileProxy.hasPermission()) {
+                                                    R.string.settings_shizuku_ready
+                                                } else if (ShizukuFileProxy.isAvailable()) {
+                                                    R.string.settings_shizuku_grant
+                                                } else {
+                                                    R.string.settings_shizuku_open
+                                                },
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_path_log_title)) },
                             supportingContent = { Text(stringResource(R.string.settings_path_log_summary)) },
@@ -137,6 +184,27 @@ class SettingsActivity : ComponentActivity() {
                                 showPathLog = true
                             },
                         )
+                        Text(stringResource(R.string.settings_diagnostics_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_disable_hooks)) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(
+                                        if (hooksDisabled) {
+                                            R.string.settings_disable_hooks_on
+                                        } else {
+                                            R.string.settings_disable_hooks_off
+                                        },
+                                    ),
+                                )
+                            },
+                            trailingContent = {
+                                Switch(checked = hooksDisabled, onCheckedChange = { disabled ->
+                                    hooksDisabled = setHooksDisabled(disabled)
+                                })
+                            },
+                        )
+                        traceRulesSettings()
                         Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_language)) },
@@ -190,6 +258,20 @@ class SettingsActivity : ComponentActivity() {
 
     private fun openUrl(id: Int) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(id)))) }
+    }
+
+    /** Writes or removes the flag guests read at start; returns the state now on disk. */
+    private fun setHooksDisabled(disabled: Boolean): Boolean {
+        val flag = HookSwitch.flagFile(filesDir)
+        runCatching {
+            if (disabled) {
+                flag.parentFile?.mkdirs()
+                flag.writeText("1")
+            } else {
+                flag.delete()
+            }
+        }
+        return flag.isFile
     }
 
     private fun shizukuStatus(): String = when {

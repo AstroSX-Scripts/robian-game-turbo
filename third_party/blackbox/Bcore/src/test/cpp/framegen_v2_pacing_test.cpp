@@ -145,5 +145,13 @@ int main() {
     assert(updatePeriod(16000000.0, 1000, 1000 + 20000000, 250000000) == 17000000.0);
     assert(updatePeriod(16000000.0, 1000, 1000 + 500000000, 250000000) == 16000000.0);  // pause ignored
     assert(updatePeriod(16000000.0, 2000, 1000, 250000000) == 16000000.0);              // out of order
+
+    // Compose size: small windows untouched, large ones capped, same aspect.
+    assert(composeSize(1280, 720).width == 1280 && composeSize(1280, 720).height == 720);
+    const Size big = composeSize(2376, 1080);
+    assert(big.width < 2376 && big.height < 1080);
+    assert(double(big.width) * big.height <= kComposePixels * 1.01);
+    assert(std::abs(double(big.width) / big.height - 2376.0 / 1080.0) < 0.01);
+    assert(composeSize(0, 0).width == 0);
     return 0;
 }

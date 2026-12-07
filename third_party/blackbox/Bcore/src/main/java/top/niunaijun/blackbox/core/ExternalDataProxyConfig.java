@@ -1,5 +1,9 @@
 package top.niunaijun.blackbox.core;
 
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.util.ArrayList;
@@ -55,7 +59,18 @@ public final class ExternalDataProxyConfig {
     }
 
     public boolean isAlive() {
-        return pid > 0 && new File("/proc/" + pid).exists();
+        if (pid <= 0) return false;
+        if (new File("/proc/" + pid).exists()) return true;
+        // /proc can hide processes (hidepid, or a hook on the path); a null
+        // signal asks the kernel directly. EPERM still means the pid exists.
+        try {
+            Os.kill(pid, 0);
+            return true;
+        } catch (ErrnoException error) {
+            return error.errno == OsConstants.EPERM;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public boolean hasPackage(String packageName) {

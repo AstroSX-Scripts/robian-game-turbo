@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.os.Environment;
 import android.os.Process;
 import android.text.TextUtils;
+import android.util.Log;
 
 import java.io.File;
 import java.util.HashMap;
@@ -109,18 +110,35 @@ public class IOCore {
         String packageName = context.getPackageName();
         ExternalDataProxyConfig proxy = null;
         List<String> proxyRoots = null;
+        String proxyState;
+        Throwable proxyError = null;
         try {
             File configFile = new File(BlackBoxCore.getContext().getFilesDir(), EXTERNAL_DATA_PROXY_CONFIG);
             ExternalDataProxyConfig candidate = ExternalDataProxyConfig.read(configFile);
-            if (candidate != null && candidate.isAlive() && candidate.hasPackage(packageName)) {
+            if (candidate == null) {
+                proxyState = "no config at " + configFile + " (exists=" + configFile.exists() + ")";
+            } else if (!candidate.isAlive()) {
+                proxyState = "host pid " + candidate.pid + " is not running";
+            } else if (!candidate.hasPackage(packageName)) {
+                proxyState = "config has no entry for " + packageName + " " + candidate.packages;
+            } else {
                 List<String> roots = candidate.rootsFor(packageName);
-                if (!roots.isEmpty()) {
+                if (roots.isEmpty()) {
+                    proxyState = "config has no roots for " + packageName + " " + candidate.roots;
+                } else {
                     proxy = candidate;
                     proxyRoots = roots;
+                    proxyState = "active socket=" + candidate.socketName + " roots=" + roots;
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Throwable error) {
+            proxyState = "config could not be read";
+            proxyError = error;
         }
+        // The game's Android/data folder comes either from the Shizuku proxy or
+        // from an empty sandbox folder: say which one, and why.
+        Log.i(TAG, "External data proxy: " + proxyState, proxyError);
+        GuestDiagnostics.event("IO_PROXY", proxyState, proxyError);
 
         try {
             ApplicationInfo packageInfo = BlackBoxCore.getBPackageManager().getApplicationInfo(packageName, PackageManager.GET_META_DATA, BlackBoxCore.getUserId());

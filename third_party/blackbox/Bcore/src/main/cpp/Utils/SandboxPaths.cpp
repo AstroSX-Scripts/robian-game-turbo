@@ -13,6 +13,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -49,6 +50,41 @@ const char* mapped(const char* path, std::string& storage, const char* operation
     return storage.c_str();
 }
 
+// Failed file operations are what the sandbox changes most often for a game
+// (a redirect without the file, a folder the host cannot reach), and a game
+// rarely reports them. Each failed path is logged once, with its errno: every
+// failure on a redirected path, and permission errors on any path.
+std::mutex failureMutex;
+std::set<std::string> failedPaths;
+void reportFailure(const char* operation, const char* path, const char* resolved, int error) {
+    if (!path) return;
+    const bool redirected = resolved != path;
+    if (!redirected && error != EACCES && error != EPERM && error != EROFS) return;
+    // A missing file is the usual answer to an existence check.
+    if (error == ENOENT && (!std::strcmp(operation, "stat") || !std::strcmp(operation, "lstat") ||
+                            !std::strcmp(operation, "fstatat") || !std::strcmp(operation, "access"))) return;
+    {
+        std::lock_guard<std::mutex> lock(failureMutex);
+        if (failedPaths.size() >= 256 || !failedPaths.insert(std::string(operation) + path).second) return;
+    }
+    __android_log_print(ANDROID_LOG_WARN, "VirtualPathFailure", "%s %s%s%s failed: %s (errno %d)", operation, path,
+                        redirected ? " -> " : "", redirected ? resolved : "", strerror(error), error);
+}
+// Reports |result| when it is a failure (-1 or null) and passes it through
+// with errno unchanged.
+template<class Result>
+Result checked(const char* operation, const char* path, const char* resolved, Result result) {
+    bool failed;
+    if constexpr (std::is_pointer<Result>::value) failed = result == nullptr;
+    else failed = result == -1;
+    if (failed) {
+        const int error = errno;
+        reportFailure(operation, path, resolved, error);
+        errno = error;
+    }
+    return result;
+}
+
 int (*originalMkdir)(const char*, mode_t) = nullptr;
 int (*originalMkdirAt)(int, const char*, mode_t) = nullptr;
 int (*originalOpen)(const char*, int, ...) = nullptr;
@@ -68,11 +104,13 @@ int (*originalStatvfs)(const char*, struct statvfs*) = nullptr;
 
 int sandboxMkdir(const char* path, mode_t mode) {
     std::string storage;
-    return originalMkdir(mapped(path, storage, "mkdir"), mode);
+    const char* resolved = mapped(path, storage, "mkdir");
+    return checked("mkdir", path, resolved, originalMkdir(resolved, mode));
 }
 int sandboxMkdirAt(int dir, const char* path, mode_t mode) {
     std::string storage;
-    return originalMkdirAt(dir, mapped(path, storage, "mkdirat"), mode);
+    const char* resolved = mapped(path, storage, "mkdirat");
+    return checked("mkdirat", path, resolved, originalMkdirAt(dir, resolved, mode));
 }
 static bool needsMode(int flags) {
     if (flags & O_CREAT) return true;
@@ -85,62 +123,78 @@ static bool needsMode(int flags) {
 int sandboxOpen(const char* path, int flags, ...) {
     std::string storage;
     const char* resolved = mapped(path, storage, "open");
-    if (!needsMode(flags)) return originalOpen(resolved, flags);
+    if (!needsMode(flags)) return checked("open", path, resolved, originalOpen(resolved, flags));
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
-    return originalOpen(resolved, flags, mode);
+    return checked("open", path, resolved, originalOpen(resolved, flags, mode));
 }
 int sandboxOpen64(const char* path, int flags, ...) {
     std::string storage;
     const char* resolved = mapped(path, storage, "open64");
-    if (!needsMode(flags)) return originalOpen64(resolved, flags);
+    if (!needsMode(flags)) return checked("open64", path, resolved, originalOpen64(resolved, flags));
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
-    return originalOpen64(resolved, flags, mode);
+    return checked("open64", path, resolved, originalOpen64(resolved, flags, mode));
 }
 int sandboxOpenAt(int dir, const char* path, int flags, ...) {
     std::string storage;
     const char* resolved = mapped(path, storage, "openat");
-    if (!needsMode(flags)) return originalOpenAt(dir, resolved, flags);
+    if (!needsMode(flags)) return checked("openat", path, resolved, originalOpenAt(dir, resolved, flags));
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
-    return originalOpenAt(dir, resolved, flags, mode);
+    return checked("openat", path, resolved, originalOpenAt(dir, resolved, flags, mode));
 }
 int sandboxOpenAt64(int dir, const char* path, int flags, ...) {
     std::string storage;
     const char* resolved = mapped(path, storage, "openat64");
-    if (!needsMode(flags)) return originalOpenAt64(dir, resolved, flags);
+    if (!needsMode(flags)) return checked("openat64", path, resolved, originalOpenAt64(dir, resolved, flags));
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
-    return originalOpenAt64(dir, resolved, flags, mode);
+    return checked("openat64", path, resolved, originalOpenAt64(dir, resolved, flags, mode));
 }
 int sandboxStat(const char* path, struct stat* result) {
     std::string storage;
-    return originalStat(mapped(path, storage, "stat"), result);
+    const char* resolved = mapped(path, storage, "stat");
+    return checked("stat", path, resolved, originalStat(resolved, result));
 }
 int sandboxLstat(const char* path, struct stat* result) {
     std::string storage;
-    return originalLstat(mapped(path, storage, "lstat"), result);
+    const char* resolved = mapped(path, storage, "lstat");
+    return checked("lstat", path, resolved, originalLstat(resolved, result));
 }
 int sandboxFstatAt(int dir, const char* path, struct stat* result, int flags) {
     std::string storage;
-    return originalFstatAt(dir, mapped(path, storage, "fstatat"), result, flags);
+    const char* resolved = mapped(path, storage, "fstatat");
+    return checked("fstatat", path, resolved, originalFstatAt(dir, resolved, result, flags));
 }
 int sandboxAccess(const char* path, int mode) {
     std::string storage;
-    return originalAccess(mapped(path, storage, "access"), mode);
+    const char* resolved = mapped(path, storage, "access");
+    return checked("access", path, resolved, originalAccess(resolved, mode));
 }
 FILE* sandboxFopen(const char* path, const char* mode) {
     std::string storage;
-    return originalFopen(mapped(path, storage, "fopen"), mode);
+    const char* resolved = mapped(path, storage, "fopen");
+    return checked("fopen", path, resolved, originalFopen(resolved, mode));
 }
 DIR* sandboxOpendir(const char* path) {
     std::string storage;
-    return originalOpendir(mapped(path, storage, "opendir"));
+    const char* resolved = mapped(path, storage, "opendir");
+    return checked("opendir", path, resolved, originalOpendir(resolved));
 }
 int sandboxRename(const char* from, const char* to) {
     std::string source, destination;
-    return originalRename(mapped(from, source, "rename-from"), mapped(to, destination, "rename-to"));
+    const char* resolvedFrom = mapped(from, source, "rename-from");
+    const char* resolvedTo = mapped(to, destination, "rename-to");
+    const int result = originalRename(resolvedFrom, resolvedTo);
+    if (result != 0) {
+        const int error = errno;
+        reportFailure("rename-from", from, resolvedFrom, error);
+        reportFailure("rename-to", to, resolvedTo, error);
+        errno = error;
+    }
+    return result;
 }
 int sandboxUnlink(const char* path) {
     std::string storage;
-    return originalUnlink(mapped(path, storage, "unlink"));
+    const char* resolved = mapped(path, storage, "unlink");
+    return checked("unlink", path, resolved, originalUnlink(resolved));
 }
 
 // Free and total space of a redirected path must come from its destination:
@@ -151,7 +205,8 @@ thread_local bool inStatvfs = false;
 int sandboxStatfs(const char* path, struct statfs* result) {
     if (inStatvfs) return originalStatfs(path, result);
     std::string storage;
-    return originalStatfs(mapped(path, storage, "statfs"), result);
+    const char* resolved = mapped(path, storage, "statfs");
+    return checked("statfs", path, resolved, originalStatfs(resolved, result));
 }
 int sandboxStatvfs(const char* path, struct statvfs* result) {
     std::string storage;

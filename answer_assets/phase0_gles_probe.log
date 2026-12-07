@@ -1,0 +1,8 @@
+renderer=Adreno (TM) 750
+version=OpenGL ES 3.2 V@0762.41 (GIT@f6b5df5188, I29aebc4401, 1758283784) (Date:09/19/25)
+extension=GL_EXT_color_buffer_float
+extension=GL_EXT_color_buffer_half_float
+extension=GL_EXT_disjoint_timer_query
+computeInvocations=1024 error=0x0
+format=0x822f allocate=0x0 linearParameter=0x0 framebuffer=0x8cd5
+format=0x881a allocate=0x0 linearParameter=0x0 framebuffer=0x8cd5

@@ -1,5 +1,7 @@
 #include "VirtualScreen.h"
 #include "Engine.h"
+#include "VirtualTexture.h"
+#include "VirtualMsaa.h"
 #include "GlesRaster.h"
 #include "MotionBlur/MotionBlur.h"
 #include "MotionBlur/FrameRateLimits.h"
@@ -89,6 +91,17 @@ void recordFps(bool generated) {
     publishFpsIfDue();
 }
 void recordGeneratedFrame() { recordFps(true); }
+// Frame generation's output, real and generated frames alike: frame blending
+// first (the frames merged into each refresh), then motion blur, timed by
+// when each frame is shown. The presenter's surface is never multisampled.
+void presenterEffects(EGLDisplay display, EGLSurface surface, int64_t intervalNs) {
+    virtual_blur::drawFrameBlendGles(display, surface, false, intervalNs);
+    virtual_blur::drawGles(display, surface, intervalNs);
+}
+void presenterEffectsRelease(EGLDisplay display, EGLSurface surface, EGLContext context) {
+    virtual_blur::releaseSurface(display, surface);
+    virtual_blur::releaseContext(context);
+}
 void setDisplayedSourceActive(bool active) {
     if (active) {
         displayedMetricSources.fetch_add(1);
@@ -114,6 +127,10 @@ void applyConfig(std::istream& input) {
     // "max" = no cap.
     float frameGenCap = 120.f;
     auto options = virtual_blur::settings();
+    // VIRTUAL_ANTI_ALIASING wins; before it, VIRTUAL_FXAA=true meant FXAA.
+    int antiAliasing = -1; bool legacyFxaa = false; int smaaQuality = 2;
+    float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
+    bool frameBlend = false; float frameBlendShutter = 1.f;
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
         auto key = line.substr(0, split), value = line.substr(split + 1);
@@ -153,9 +170,25 @@ void applyConfig(std::istream& input) {
         else if (key == "VIRTUAL_COLOR_GREEN") options.colorGreen = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
         else if (key == "VIRTUAL_COLOR_BLUE") options.colorBlue = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
         else if (key == "VIRTUAL_COLOR_SATURATION") options.colorSaturation = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 2.f);
+        else if (key == "VIRTUAL_ANTI_ALIASING")
+            antiAliasing = value == "FXAA" ? virtual_blur::AntiAliasFxaa : value == "SMAA" ? virtual_blur::AntiAliasSmaa : virtual_blur::AntiAliasOff;
+        else if (key == "VIRTUAL_FXAA") legacyFxaa = value == "true";
+        else if (key == "VIRTUAL_SMAA_QUALITY")
+            smaaQuality = value == "Low" ? 0 : value == "Medium" ? 1 : value == "Ultra" ? 3 : 2;
+        else if (key == "VIRTUAL_FXAA_STRENGTH") fxaaStrength = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
+        else if (key == "VIRTUAL_FXAA_PRECISION") fxaaPrecision = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
+        else if (key == "VIRTUAL_FRAME_BLENDING") frameBlend = value == "true";
+        else if (key == "VIRTUAL_FRAME_BLENDING_SHUTTER")
+            frameBlendShutter = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.1f, 1.f);
     }
+    // Absent keys mean the defaults, not the last values seen.
+    options.antiAliasing = antiAliasing >= 0 ? antiAliasing : legacyFxaa ? virtual_blur::AntiAliasFxaa : virtual_blur::AntiAliasOff;
+    options.fxaaStrength = fxaaStrength; options.fxaaPrecision = fxaaPrecision; options.smaaQuality = smaaQuality;
     interval = int64_t(virtual_blur::frameRatePeriod(fps));
     configuredDisplayRate = screenHz;
+    // Frame blending merges frames down to the rate the display shows.
+    options.frameBlend = frameBlend ? frameBlendShutter : 0.f;
+    options.displayHz = displayCeilingHz();
     bypassVsync = maxFps || unlockFps;
     // Windows pick up a new upscaler mode at their next swap.
     upscalerMode = upscaler;
@@ -176,7 +209,11 @@ void applyConfig(std::istream& input) {
         previous.memoryMb != options.memoryMb || previous.debug != options.debug ||
         previous.log != options.log || previous.colorRed != options.colorRed ||
         previous.colorGreen != options.colorGreen || previous.colorBlue != options.colorBlue ||
-        previous.colorSaturation != options.colorSaturation) virtual_blur::configureSettings(options);
+        previous.colorSaturation != options.colorSaturation || previous.antiAliasing != options.antiAliasing ||
+        previous.fxaaStrength != options.fxaaStrength || previous.fxaaPrecision != options.fxaaPrecision ||
+        previous.smaaQuality != options.smaaQuality || previous.frameBlend != options.frameBlend ||
+        previous.displayHz != options.displayHz)
+        virtual_blur::configureSettings(options);
 }
 // Re-reads the profile file at most four times a second. Only the virtual
 // target has a readable file; the module applies text its companion sent.
@@ -241,6 +278,10 @@ PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR capsVk = nullptr;
 PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR caps2Vk = nullptr;
 PFN_vkCreateSwapchainKHR swapchainVk = nullptr;
 PFN_vkQueuePresentKHR presentVk = nullptr;
+PFN_vkAcquireNextImageKHR acquireVk = nullptr;
+// Wall time of the game thread's last vkAcquireNextImageKHR: with frame
+// generation it tells whether the game waits for the presenter.
+thread_local int64_t lastAcquireNs = 0;
 
 int64_t nowNs() {
     timespec time{};
@@ -572,6 +613,16 @@ struct Window {
     // size, as on Android, where they report the consumer's default size
     // whatever buffer size was set: Unity maps touches with it.
     std::atomic<int> gameWidth{0}, gameHeight{0};
+    // Pixel format of the redirect's buffers for a GLES game (0 = the
+    // driver's). A size set with format 0 resets a window to its default
+    // format, and the redirect's default is the reader's private one, which
+    // the driver may allocate as YUV: a GLES config without a native visual
+    // (wgpu's, Minecraft through Starling) then rendered into it and the
+    // screen showed solid green.
+    int32_t redirectFormat = 0;
+    int32_t targetGeometry(int32_t width, int32_t height, int32_t format) const {
+        return geometry ? geometry(target(), width, height, frameGen && format == 0 ? redirectFormat : format) : -1;
+    }
     Pacer pacer;
     std::deque<EGLuint64KHR> pendingDisplayFrames;
     bool displayTimestampSupportChecked = false;
@@ -735,7 +786,7 @@ struct Window {
     void apply() {
         if (width > 0 && height > 0 && geometry) {
             if (fullBuffers()) geometry(native, sourceWidth, sourceHeight, 0);
-            else geometry(target(), geometryWidth(), geometryHeight(), 0);
+            else targetGeometry(geometryWidth(), geometryHeight(), 0);
         }
         // A redirect that could not start leaves the game on its window, at
         // the size it set for the redirect.
@@ -1338,7 +1389,7 @@ EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
     if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&!fgv2::onPresenterThread()){
         // Post-processed frames replace the whole buffer, so no earlier
         // contents may be reused. The upscaler also overwrites the render region.
-        if(virtual_blur::enabled())*value=0;
+        if(virtual_blur::enabled()||virtual_blur::frameBlendEnabled())*value=0;
         else if(requestedWidth.load()>0){
             auto window=findEgl(d,s);
             if(window&&window->upscale.load())*value=0;
@@ -1373,8 +1424,8 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         // A redirected game resizes the buffers it renders into, never the
         // window the presenter owns.
         if (tracked->frameGen) {
-            result = geometry(tracked->target(), tracked->width > 0 ? tracked->windowBufferWidth() : width,
-                              tracked->width > 0 ? tracked->windowBufferHeight() : height, format);
+            result = tracked->targetGeometry(tracked->width > 0 ? tracked->windowBufferWidth() : width,
+                                             tracked->width > 0 ? tracked->windowBufferHeight() : height, format);
             if (tracked->width <= 0 && result == 0) {
                 const bool reset = width <= 0 || height <= 0;
                 tracked->gameWidth = reset ? 0 : width;
@@ -1408,7 +1459,7 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         for (const auto& entry : vkWindows)
             if (entry.second->frameGen && !entry.second->width) { only = entry.second; ++redirects; }
         if (redirects == 1 && result == 0) {
-            geometry(only->target(), width, height, format);
+            only->targetGeometry(width, height, format);
             const bool reset = width <= 0 || height <= 0;
             only->gameWidth = reset ? 0 : width;
             only->gameHeight = reset ? 0 : height;
@@ -1424,6 +1475,10 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
     refreshLiveConfig();
     auto tracked = std::make_shared<Window>(window, !onHwuiRenderThread());
     tracked->eglConfig = config;
+    EGLint visual = 0;
+    if (!eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &visual) || visual <= 0)
+        visual = WINDOW_FORMAT_RGBA_8888;
+    tracked->redirectFormat = visual;
     // Frame generation must be on when the surface is created; the level
     // and on/off then apply live.
     if (fgv2::multiplier() > 1) tracked->startFrameGen();
@@ -1456,13 +1511,16 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
     return surface;
 }
 EGLSurface createdEgl(EGLDisplay d, EGLConfig c, EGLNativeWindowType w, const EGLint* a) {
+    c = virtual_msaa::config(d, c);
     return created(d, c, w, [&](ANativeWindow* target) { return createEgl(d, c, target, a); });
 }
 EGLSurface createdPlatform(EGLDisplay d, EGLConfig c, void* w, const EGLAttrib* a) {
+    c = virtual_msaa::config(d, c);
     return created(d, c, static_cast<ANativeWindow*>(w),
                    [&](ANativeWindow* target) { return createPlatform(d, c, target ? target : w, a); });
 }
 EGLSurface createdPlatformExt(EGLDisplay d, EGLConfig c, void* w, const EGLint* a) {
+    c = virtual_msaa::config(d, c);
     return created(d, c, static_cast<ANativeWindow*>(w),
                    [&](ANativeWindow* target) { return createPlatformExt(d, c, target ? target : w, a); });
 }
@@ -1513,12 +1571,13 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     std::unique_lock<std::mutex> renderLock;
     if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
 
-    // Upscale first: color correction, motion blur and frame generation then
-    // work on the full-size image.
+    // Upscale first (anti-aliasing runs on its smaller input): color correction, motion
+    // blur and frame generation then work on the full-size image.
+    bool upscaled = false;
     if (window && window->upscale.load() && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentContext() != EGL_NO_CONTEXT) {
         internalRendering = true;
-        const bool upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load(),
+        upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load(),
                                                             rotatedWindow(window->native));
         internalRendering = false;
         if (!upscaled) window->stopUpscale("upscale pass unavailable");
@@ -1540,9 +1599,15 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         pacer = fallbackPacer.get();
     }
 
-    const bool blur = virtual_blur::enabled();
+    // With frame generation, motion blur and frame blending apply to what
+    // the presenter shows (presenterEffects): on the game's frames they
+    // would smear the images the motion is estimated from.
+    const bool outputEffects = !(window && window->frameGen);
+    const bool blur = outputEffects && virtual_blur::enabled();
+    const bool frameBlend = outputEffects && virtual_blur::frameBlendEnabled();
     const bool colorCorrection = virtual_blur::colorCorrectionEnabled();
-    const bool sameReadAndDraw = (blur || colorCorrection) && eglGetCurrentDisplay() == d &&
+    const bool antiAlias = !upscaled && virtual_blur::antiAliasing() != virtual_blur::AntiAliasOff;
+    const bool sameReadAndDraw = (blur || frameBlend || colorCorrection || antiAlias) && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentSurface(EGL_READ) == s;
     const EGLContext context = sameReadAndDraw ? eglGetCurrentContext() : EGL_NO_CONTEXT;
     const bool scaledWindow = window && window->width > 0 && window->height > 0;
@@ -1550,9 +1615,20 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     // The real-frame cap. Frame generation paces its own output.
     if (pacer) pacer->wait();
     applyEglSwapInterval(d, s);
+    if (antiAlias && context != EGL_NO_CONTEXT) {
+        internalRendering = true;
+        // Without a known window, assume it may be stored rotated.
+        virtual_blur::drawAntiAliasGles(d, s, window ? rotatedWindow(window->native) : true);
+        internalRendering = false;
+    }
     if (colorCorrection && context != EGL_NO_CONTEXT) {
         internalRendering = true;
         virtual_blur::drawColorCorrectionGles(d, s);
+        internalRendering = false;
+    }
+    if (frameBlend && context != EGL_NO_CONTEXT) {
+        internalRendering = true;
+        virtual_blur::drawFrameBlendGles(d, s, window ? rotatedWindow(window->native) : true);
         internalRendering = false;
     }
     if (blur && context != EGL_NO_CONTEXT) {
@@ -1566,12 +1642,16 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         // The frame goes to the presenter; the window's display metric does not apply.
         disableEglDisplayMetric(window, d, s);
         const auto session = window->frameGen;
-        result = call(blur || scaledWindow);
+        const int64_t swapStart = nowNs();
+        result = call(scaledWindow);
         renderLock.unlock();
-        if (result) fgv2::sourceQueued(session);
+        if (result) {
+            fgv2::sourceQueued(session);
+            fgv2::sourceWaits(session, 0, nowNs() - swapStart);
+        }
     } else {
         if (!enableEglDisplayMetric(window, d, s)) disableEglDisplayMetric(window, d, s);
-        result = swapWithDisplayMetric(window, d, s, [&] { return call(blur || scaledWindow); });
+        result = swapWithDisplayMetric(window, d, s, [&] { return call(blur || frameBlend || scaledWindow); });
     }
     if (result) recordFps(false);
     // The upscaler switched on or off, or the render size changed, with this frame.
@@ -1693,7 +1773,16 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
         upscaled ? upscaleTo.width : info->imageExtent.width, upscaled ? upscaleTo.height : info->imageExtent.height, result);
     return result;
 }
+VkResult acquiredVk(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout, VkSemaphore semaphore, VkFence fence,
+                    uint32_t* index) {
+    const int64_t start = nowNs();
+    const VkResult result = acquireVk(device, swapchain, timeout, semaphore, fence, index);
+    lastAcquireNs = nowNs() - start;
+    return result;
+}
+
 VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
+    const int64_t presentStart = nowNs();
     refreshLiveConfig();
     std::shared_ptr<Pacer> pacer;
     {
@@ -1705,7 +1794,18 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     pacer->wait();
     // A swapchain created full size keeps its pass when the upscaler is turned
     // off: Off then blits bilinearly, as the compositor would.
-    VkResult result = virtual_blur::present(queue, info, presentVk, upscalerMode.load());
+    // Frame generation shows these frames itself, with the output effects.
+    bool frameGenerated = false;
+    {
+        std::lock_guard<std::mutex> lock(registry);
+        for (uint32_t i = 0; info && i < info->swapchainCount; ++i) {
+            auto found = vkSwapchains.find(info->pSwapchains[i]);
+            if (found == vkSwapchains.end()) continue;
+            auto window = found->second.lock();
+            if (window && window->frameGen) frameGenerated = true;
+        }
+    }
+    VkResult result = virtual_blur::present(queue, info, presentVk, upscalerMode.load(), !frameGenerated);
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) return result;
     recordFps(false);
     // Follow the live upscaler setting. A swapchain whose size no longer
@@ -1741,7 +1841,12 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
             if (window && window->frameGen) sessions.push_back(window->frameGen);
         }
     }
-    for (const auto& session : sessions) fgv2::sourceQueued(session);
+    const int64_t presentNs = nowNs() - presentStart;
+    for (const auto& session : sessions) {
+        fgv2::sourceQueued(session);
+        fgv2::sourceWaits(session, lastAcquireNs, presentNs);
+    }
+    lastAcquireNs = 0;
     return result;
 }
 template<class Function> void hook(void* lib, const char* name, void* replacement, Function& original) {
@@ -1793,7 +1898,10 @@ void* virtualScreenProc(const char* name, void* resolved) {
     RESOLVE("vkGetPhysicalDeviceSurfaceCapabilities2KHR", caps2Vk, queried2Vk);
     RESOLVE("vkCreateSwapchainKHR", swapchainVk, swapchainCreated);
     RESOLVE("vkQueuePresentKHR", presentVk, presentedVk);
+    RESOLVE("vkAcquireNextImageKHR", acquireVk, acquiredVk);
 #undef RESOLVE
+    if (void* texture = virtual_texture::route(name, resolved)) return texture;
+    if (void* msaa = virtual_msaa::route(name, resolved)) return msaa;
     return virtual_blur::routeVulkan(name,resolved);
 }
 
@@ -1939,6 +2047,7 @@ void installVirtualPresentationHooks() {
     }
     setenv("RGT_ENGINE_HOOKED", "1", 1);
     fgv2::setGeneratedFrameCallback(recordGeneratedFrame);
+    fgv2::setOutputEffects(presenterEffects, presenterEffectsRelease);
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
     hook(android, "AInputQueue_getEvent", reinterpret_cast<void*>(gotInputEvent), inputQueueGetEvent);
@@ -1987,6 +2096,7 @@ void installVirtualPresentationHooks() {
     hook(vk, "vkGetPhysicalDeviceSurfaceCapabilities2KHR", reinterpret_cast<void*>(queried2Vk), caps2Vk);
     hook(vk, "vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainCreated), swapchainVk);
     hook(vk, "vkQueuePresentKHR", reinterpret_cast<void*>(presentedVk), presentVk);
+    hook(vk, "vkAcquireNextImageKHR", reinterpret_cast<void*>(acquiredVk), acquireVk);
     // Device, queue and swapchain tracking must precede the NativeActivity,
     // including sessions that enable frame generation after the game starts.
     virtual_blur::installVulkan();

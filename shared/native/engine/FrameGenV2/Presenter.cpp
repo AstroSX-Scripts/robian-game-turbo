@@ -20,7 +20,15 @@ namespace {
 constexpr int32_t kFormatPrivate = 0x22;                        // AIMAGE_FORMAT_PRIVATE
 constexpr uint64_t kUsageSampled = 1ULL << 8;                   // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
 constexpr uint64_t kUsageColorOutput = 1ULL << 9;               // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
-constexpr int32_t kReaderImages = 2;                            // the presenter holds at most one, briefly
+// The presenter holds up to kInFlight frames whose rendering may still be
+// running on the GPU and takes them in order as each finishes. The reader
+// keeps two images, as before: with four, the screen turned green with
+// frame generation on (Minecraft through Starling).
+constexpr int32_t kReaderImages = 2;
+constexpr size_t kInFlight = 2;
+// How long one wait for a frame's fence lasts before newly queued frames
+// are taken in.
+constexpr int kFencePollMs = 2;
 constexpr size_t kMaxImports = 8;
 constexpr int64_t kMaxSourcePeriodNs = 250000000LL;
 constexpr auto kIdleWait = std::chrono::milliseconds(100);
@@ -117,6 +125,81 @@ void Session::onImage(void* context, AImageReader*) {
 // not keep up with.
 void Session::queued() {
     queued_.fetch_add(1);
+    const int64_t now = nowNs();
+    const int64_t previous = gameQueuedAt_.exchange(now);
+    const double period = updatePeriod(double(gamePeriodNs_.load()), previous, now, kMaxSourcePeriodNs);
+    gamePeriodNs_.store(int64_t(period));
+}
+
+void Session::gameWaits(int64_t acquireNs, int64_t presentNs) {
+    const int64_t now = nowNs();
+    const int64_t last = gameLastNs_.exchange(now);
+    if (last > 0 && now - last < 1000000000LL) gameIntervalNs_.fetch_add(now - last);
+    gameAcquireNs_.fetch_add(acquireNs);
+    gamePresentNs_.fetch_add(presentNs);
+    gameFrames_.fetch_add(1);
+}
+
+void GpuTimer::init() {
+    const char* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    if (!extensions || !std::strstr(extensions, "GL_EXT_disjoint_timer_query")) {
+        FGV2_LOG(ANDROID_LOG_INFO, "GPU timing unavailable");
+        return;
+    }
+    result64_ = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+    if (!result64_) return;
+    glGenQueries(kStages * kRing, &queries_[0][0]);
+    ok_ = true;
+}
+
+void GpuTimer::release() {
+    if (ok_) glDeleteQueries(kStages * kRing, &queries_[0][0]);
+    ok_ = false;
+}
+
+void GpuTimer::begin(Stage stage) {
+    if (!ok_ || active_) return;
+    collect();
+    const int slot = next_[stage];
+    if (pending_[stage][slot]) return;  // still in flight: no sample this time
+    glBeginQuery(GL_TIME_ELAPSED_EXT, queries_[stage][slot]);
+    pending_[stage][slot] = true;
+    next_[stage] = (slot + 1) % kRing;
+    active_ = true;
+}
+
+void GpuTimer::end() {
+    if (!active_) return;
+    glEndQuery(GL_TIME_ELAPSED_EXT);
+    active_ = false;
+}
+
+void GpuTimer::collect() {
+    GLint disjoint = 0;
+    glGetIntegerv(GL_GPU_DISJOINT_EXT, &disjoint);
+    for (int stage = 0; stage < kStages; ++stage) {
+        for (int slot = 0; slot < kRing; ++slot) {
+            if (!pending_[stage][slot]) continue;
+            GLuint available = 0;
+            glGetQueryObjectuiv(queries_[stage][slot], GL_QUERY_RESULT_AVAILABLE, &available);
+            if (!available) continue;
+            GLuint64 elapsed = 0;
+            result64_(queries_[stage][slot], GL_QUERY_RESULT, &elapsed);
+            pending_[stage][slot] = false;
+            if (disjoint) continue;
+            sum_[stage] += double(elapsed) / 1e6;
+            ++count_[stage];
+        }
+    }
+}
+
+void GpuTimer::take(double out[kStages]) {
+    if (ok_ && !active_) collect();
+    for (int stage = 0; stage < kStages; ++stage) {
+        out[stage] = count_[stage] ? sum_[stage] / count_[stage] : -1.0;
+        sum_[stage] = 0.0;
+        count_[stage] = 0;
+    }
 }
 
 void Session::consumed(uint64_t count) {
@@ -179,10 +262,11 @@ bool Session::setupEgl() {
             break;
         }
     }
-    // A high-priority context lets the presenter's short passes run ahead of
-    // a game's long frame when the GPU is saturated, so in-between frames stay
-    // on time. It is a hint: the driver may grant less, or refuse it, and then
-    // the context is created without it.
+    // A high-priority context: the presenter's passes (under 1 ms) run
+    // between the game's draws instead of after its whole frame. At medium
+    // priority each swap waited for the game's frame in flight, about 22 ms
+    // for Minecraft through Starling, so at most one present per game frame
+    // went out and x2 halved the real frames.
     const bool priority = hasExtension(extensions, "EGL_IMG_context_priority");
     const EGLint context31[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1,
                                 EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
@@ -239,6 +323,8 @@ bool Session::setupEgl() {
 void Session::teardownEgl() {
     if (display_ == EGL_NO_DISPLAY) return;
     if (context_ != EGL_NO_CONTEXT && eglGetCurrentContext() == context_) {
+        if (auto release = outputEffectRelease()) release(display_, surface_, context_);
+        timer_.release();
         gpu_.release();
         dropImports();
     }
@@ -310,6 +396,18 @@ void Session::dropImports() {
 // The game's rendering of the buffer may still be in flight.
 void Session::waitFence(int fence) {
     if (fence < 0) return;
+    // The frame is needed whole before anything can be made from it. Waiting
+    // here, not on the GPU, keeps the presenter's queue free of the game's
+    // frame: a GPU-side wait held every later pass and swap behind it.
+    const int64_t start = nowNs();
+    pollfd ready{fence, POLLIN, 0};
+    int polled;
+    while ((polled = poll(&ready, 1, 1000)) < 0 && errno == EINTR) {}
+    fenceNs_ += nowNs() - start;
+    if (polled > 0) {
+        close(fence);
+        return;
+    }
     if (nativeFence_) {
         const EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence, EGL_NONE};
         EGLSyncKHR sync = createSync_(display_, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
@@ -360,6 +458,12 @@ void Session::hintFrameRate() {
 }
 
 bool Session::present(int64_t when) {
+    // Effects see the frames as the display does: |when| apart, not as
+    // close together as they were drawn.
+    const int64_t shown = when > 0 ? when : nowNs();
+    const int64_t interval = lastShown_ > 0 && shown > lastShown_ ? shown - lastShown_ : 0;
+    lastShown_ = shown;
+    if (auto effect = outputEffect()) effect(display_, surface_, interval);
     if (when > 0 && presentationTime_) presentationTime_(display_, surface_, when);
     if (timestamps_) {
         EGLuint64KHR id = 0;
@@ -368,7 +472,10 @@ bool Session::present(int64_t when) {
             while (pendingFrames_.size() > 16) pendingFrames_.pop_front();
         }
     }
-    if (eglSwapBuffers(display_, surface_) == EGL_TRUE) return true;
+    const int64_t swapStart = nowNs();
+    const EGLBoolean swapped = eglSwapBuffers(display_, surface_);
+    swapNs_ += nowNs() - swapStart;
+    if (swapped == EGL_TRUE) return true;
     const EGLint error = eglGetError();
     if (error == EGL_BAD_SURFACE || error == EGL_BAD_NATIVE_WINDOW || error == EGL_CONTEXT_LOST) {
         surfaceLost_ = true;
@@ -419,26 +526,40 @@ void Session::sizeWindow(int width, int height) {
              nativeHeight, fixed ? "fixed-size" : "default");
 }
 
-// The newest queued frame. Each older one goes back to the game with its own
-// acquire fence as the release fence (the fence's ownership goes with it).
-bool Session::acquireLatest(AImage** image, int* fence, int* skipped) {
+// Takes every queued frame in. A frame whose rendering has not finished
+// is kept until it has: a game frame finishes about 1.2 periods after its
+// present (Minecraft through Starling: 29 ms at 24 ms a frame), so waiting
+// for one frame at a time let the game's next one be replaced in the
+// reader, and x2 showed every other game frame. Beyond kInFlight the
+// oldest goes back with its acquire fence as the release fence; with the
+// reader full, newer frames wait in its queue.
+int Session::acquireAll() {
     const Ndk& api = ndk();
-    AImage* latest = nullptr;
-    int latestFence = -1;
-    if (api.acquireNext(reader_, &latest, &latestFence) != 0 || !latest) return false;
+    int dropped = 0;
     for (;;) {
-        AImage* next = nullptr;
-        int nextFence = -1;
-        if (api.acquireNext(reader_, &next, &nextFence) != 0 || !next) break;
-        api.imageDelete(latest, latestFence);
-        ++*skipped;
-        latest = next;
-        latestFence = nextFence;
+        AImage* image = nullptr;
+        int fence = -1;
+        if (api.acquireNext(reader_, &image, &fence) != 0 || !image) break;
+        inflight_.push_back({image, fence});
+        while (inflight_.size() > kInFlight) {
+            api.imageDelete(inflight_.front().image, inflight_.front().fence);
+            inflight_.pop_front();
+            ++dropped;
+        }
     }
-    *image = latest;
-    *fence = latestFence;
-    return true;
+    return dropped;
 }
+
+namespace {
+// 1 signaled, 0 not yet, -1 error (treated as done).
+int pollFence(int fence, int timeoutMs) {
+    if (fence < 0) return 1;
+    pollfd ready{fence, POLLIN, 0};
+    int polled;
+    while ((polled = poll(&ready, 1, timeoutMs)) < 0 && errno == EINTR) {}
+    return polled == 0 ? 0 : 1;
+}
+}  // namespace
 
 void Session::processFrame(AImage* image, int fence) {
     const Ndk& api = ndk();
@@ -465,7 +586,9 @@ void Session::processFrame(AImage* image, int fence) {
         api.imageDelete(image, -1);
         return;
     }
+    timer_.begin(GpuTimer::Ingest);
     const bool ingested = gpu_.ingest(texture, width, height);
+    timer_.end();
     releaseImage(image);
     if (!ingested || surfaceLost_) return;
     ++framesIn_;
@@ -477,6 +600,10 @@ void Session::processFrame(AImage* image, int fence) {
     if (stamp <= 0 || std::llabs(stamp - now) > 1000000000LL) stamp = now;
     period_ = updatePeriod(period_, lastStamp_, stamp, kMaxSourcePeriodNs);
     lastStamp_ = stamp;
+    // The game's own rate, while it is presenting: the batch fits between
+    // its frames, so the presenter is ready for the next one.
+    const int64_t gamePeriod = gamePeriodNs_.load();
+    if (gamePeriod > 0 && now - gameQueuedAt_.load() < kMaxSourcePeriodNs) period_ = double(gamePeriod);
     const PhasePlan plan = planPhases(settings.multiplier, period_, settings.sourceCapNs, gpu_.hasPair());
     // Only as many in-between frames as the presenter keeps up with: a
     // skipped real frame makes the next pair too far apart to interpolate.
@@ -506,7 +633,9 @@ void Session::processFrame(AImage* image, int fence) {
     }
 
     if (phases <= 1) {
+        timer_.begin(GpuTimer::Current);
         gpu_.drawCurrent(outputWidth, outputHeight);
+        timer_.end();
         present(0);
         lastPresent_ = 0;
         return;
@@ -521,14 +650,20 @@ void Session::processFrame(AImage* image, int fence) {
     const bool aligned = settings.displayHz > 0.f && period_ > 0.0 &&
                          double(phases) * 1e9 / period_ <= double(settings.displayHz) * kCapSlack;
     if (!aligned) lastTarget_ = 0;
+    timer_.begin(GpuTimer::Analyze);
     gpu_.analyze();
+    timer_.end();
     for (int phase = 1; phase < phases; ++phase) {
+        timer_.begin(GpuTimer::Phase);
         gpu_.drawPhase(float(phase) / float(phases), outputWidth, outputHeight);
+        timer_.end();
         if (!presentAt(base + step * (phase - 1), aligned)) return;
         ++framesGenerated_;
         notifyGenerated();
     }
+    timer_.begin(GpuTimer::Current);
     gpu_.drawCurrent(outputWidth, outputHeight);
+    timer_.end();
     lastPresent_ = base + step * (phases - 1);
     presentAt(lastPresent_, aligned);
 }
@@ -538,6 +673,7 @@ void Session::run() {
     pthread_setname_np(pthread_self(), "FrameGenV2");
     setpriority(PRIO_PROCESS, 0, -4);
     const bool ready = setupEgl() && gpu_.init(compute_);
+    if (ready) timer_.init();
     {
         std::lock_guard<std::mutex> lock(mutex_);
         state_ = ready ? State::Running : State::Failed;
@@ -555,21 +691,38 @@ void Session::run() {
     for (;;) {
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            wake_.wait_for(lock, kIdleWait, [&] { return pending_ || stopping_; });
+            if (inflight_.empty()) wake_.wait_for(lock, kIdleWait, [&] { return pending_ || stopping_; });
             if (stopping_) break;
             pending_ = false;
         }
         hintFrameRate();
         const uint64_t count = queued_.load();
-        AImage* image = nullptr;
-        int fence = -1;
-        int skipped = 0;
-        if (!acquireLatest(&image, &fence, &skipped)) continue;
-        skipped_ = skipped;
-        framesSkipped_ += uint64_t(skipped);
+        const int dropped = acquireAll();
+        pendingSkipped_ += dropped;
+        framesSkipped_ += uint64_t(dropped);
         consumed(count);
-        processFrame(image, fence);
+        if (inflight_.empty()) continue;
+        const int64_t waitStart = nowNs();
+        const int done = pollFence(inflight_.front().fence, kFencePollMs);
+        fenceNs_ += nowNs() - waitStart;
+        if (!done) continue;  // still rendering: take in new frames meanwhile
+        // Behind the game: when a later frame has finished too, go to it.
+        while (inflight_.size() >= 2 && pollFence(inflight_[1].fence, 0)) {
+            ndk().imageDelete(inflight_.front().image, inflight_.front().fence);
+            inflight_.pop_front();
+            ++pendingSkipped_;
+            ++framesSkipped_;
+        }
+        AImage* image = inflight_.front().image;
+        const int fence = inflight_.front().fence;
+        inflight_.pop_front();
+        if (fence >= 0) close(fence);
+        skipped_ = pendingSkipped_;
+        pendingSkipped_ = 0;
+        const int64_t busyStart = nowNs();
+        processFrame(image, -1);
         const int64_t now = nowNs();
+        busyNs_ += now - busyStart;
         if (now >= reportAt_) {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
@@ -582,10 +735,28 @@ void Session::run() {
                      framesCapped_ / seconds,
                      framesIn_ + framesGenerated_ > 0 ? 100.0 * double(framesAligned_) / double(framesIn_ + framesGenerated_) : 0.0,
                      current.displayHz);
+            double gpu[GpuTimer::kStages];
+            timer_.take(gpu);
+            const int64_t gameFrames = gameFrames_.exchange(0);
+            const double perGame = gameFrames > 0 ? 1e6 * double(gameFrames) : 0.0;
+            const double perReal = framesIn_ > 0 ? 1e6 * double(framesIn_) : 0.0;
+            FGV2_LOG(ANDROID_LOG_INFO,
+                     "timing ms: game frame %.1f, game waits acquire %.1f present %.1f; presenter busy %.1f "
+                     "(swaps %.1f, game frame done %.1f) per real frame; GPU ingest %.2f analyze %.2f per generated %.2f "
+                     "real blit %.2f",
+                     perGame > 0 ? double(gameIntervalNs_.exchange(0)) / perGame : 0.0,
+                     perGame > 0 ? double(gameAcquireNs_.exchange(0)) / perGame : 0.0,
+                     perGame > 0 ? double(gamePresentNs_.exchange(0)) / perGame : 0.0,
+                     perReal > 0 ? double(busyNs_) / perReal : 0.0, perReal > 0 ? double(swapNs_) / perReal : 0.0,
+                     perReal > 0 ? double(fenceNs_) / perReal : 0.0,
+                     gpu[GpuTimer::Ingest], gpu[GpuTimer::Analyze], gpu[GpuTimer::Phase], gpu[GpuTimer::Current]);
+            busyNs_ = swapNs_ = fenceNs_ = 0;
             framesIn_ = framesGenerated_ = framesSkipped_ = framesAligned_ = framesCapped_ = 0;
             reportAt_ = now + 5000000000LL;
         }
     }
+    for (const InFlight& frame : inflight_) ndk().imageDelete(frame.image, frame.fence);
+    inflight_.clear();
     teardownEgl();
 }
 

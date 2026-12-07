@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.util.Log
 import com.yassernull.rootgameturbo.service.VirtualOverlayService
 import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.core.HookSwitch
 import java.io.File
 
 internal object VirtualAppLauncher {
@@ -77,7 +78,10 @@ internal object VirtualAppLauncher {
             file.name.startsWith("$packageName.fps.")
         }?.forEach(File::delete)
         VirtualSessionLog.start(hostContext, packageName)
-        if (ShizukuFileProxy.ensureStarted(hostContext, packageName)) {
+        if (HookSwitch.isDisabled()) {
+            ShizukuFileProxy.stop(hostContext)
+            Log.w(TAG, "All hooks are disabled in Settings: no Shizuku data proxy for $packageName")
+        } else if (ShizukuFileProxy.ensureStarted(hostContext, packageName)) {
             Log.i(TAG, "Shizuku external-data proxy is active for $packageName")
         } else {
             Log.w(TAG, "Shizuku external-data proxy unavailable: ${ShizukuFileProxy.error()}")

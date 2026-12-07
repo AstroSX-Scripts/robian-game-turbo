@@ -42,6 +42,7 @@ Utils/VirtualCrashCapture.cpp \
 Utils/VirtualLogTee.cpp \
 FsProxy/FsProxyClient.cpp \
 Utils/HexDump.cpp \
+Utils/HookGate.cpp \
 Utils/AntiDetection.cpp \
 Hook/VMClassLoaderHook.cpp \
 Hook/UnixFileSystemHook.cpp \

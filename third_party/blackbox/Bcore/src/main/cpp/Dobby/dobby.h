@@ -187,4 +187,13 @@ void dobby_register_image_load_callback(linker_load_callback_t func);
 }
 #endif
 
+// Every hook goes through the "Disable all hooks" switch (Utils/HookGate.cpp).
+#ifndef VIRTUAL_HOOK_GATE_IMPL
+#ifdef __cplusplus
+extern "C"
+#endif
+int VirtualGatedDobbyHook(void *address, void *replace_call, void **origin_call);
+#define DobbyHook(address, replace_call, origin_call) VirtualGatedDobbyHook((address), (replace_call), (origin_call))
+#endif
+
 #endif
