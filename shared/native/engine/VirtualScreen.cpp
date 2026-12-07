@@ -1930,6 +1930,14 @@ void installVirtualPresentationHooks() {
     initializeVirtualShortHooks();
     if(installed)return;
     installed = true;
+    // One engine per process. A game that bundles its own copy of the engine
+    // would hook the same functions twice and redirect every surface twice.
+    // The marker is process-wide (shared by every copy of this code).
+    if (getenv("RGT_ENGINE_HOOKED")) {
+        __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "Presentation hooks already installed by another engine copy; skipping");
+        return;
+    }
+    setenv("RGT_ENGINE_HOOKED", "1", 1);
     fgv2::setGeneratedFrameCallback(recordGeneratedFrame);
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);

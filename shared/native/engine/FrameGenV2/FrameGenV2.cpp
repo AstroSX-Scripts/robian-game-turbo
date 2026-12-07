@@ -1,7 +1,9 @@
 // Frame Generation v2: settings, run-time NDK binding and session lifetime.
 #include "Internal.h"
 #include <algorithm>
+#include <cstring>
 #include <dlfcn.h>
+#include <sys/prctl.h>
 #include <time.h>
 
 namespace fgv2 {
@@ -13,6 +15,7 @@ std::atomic<int64_t> gSourceCapNs{0};
 std::atomic<float> gOutputCapFps{120.f};
 std::atomic<void (*)()> gGenerated{nullptr};
 thread_local bool gPresenterThread = false;
+std::atomic<int> gLiveSessions{0};
 
 template<class T> void bind(void* library, const char* name, T& target) {
     target = library ? reinterpret_cast<T>(dlsym(library, name)) : nullptr;
@@ -90,14 +93,38 @@ void setOutputCap(float fps) {
     }
 }
 
-bool onPresenterThread() { return gPresenterThread; }
+// A presenter thread is recognised by its flag and also by its name: a second
+// copy of the engine in the same process (a game that bundles its own build)
+// does not share this copy's flag, and would otherwise redirect the presenter's
+// own surfaces, each redirect starting a presenter that creates more surfaces.
+bool onPresenterThread() {
+    if (gPresenterThread) return true;
+    thread_local int named = -1;
+    if (named < 0) {
+        char name[16] = {};
+        prctl(PR_GET_NAME, name, 0, 0, 0);
+        named = std::strcmp(name, "FrameGenV2") == 0 ? 1 : 0;
+    }
+    return named == 1;
+}
 
 void setGeneratedFrameCallback(void (*callback)()) { gGenerated.store(callback); }
 
 std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int height) {
-    if (!window || width <= 0 || height <= 0 || width > 16384 || height > 16384 || gPresenterThread) return nullptr;
+    if (!window || width <= 0 || height <= 0 || width > 16384 || height > 16384 || onPresenterThread()) return nullptr;
     if (!ndk().ok) return nullptr;
-    auto session = std::make_shared<Session>(window, width, height);
+    // Each redirect owns a thread, a GL context and full-size buffers: a game
+    // has a handful of surfaces, so more live sessions than this means a loop.
+    constexpr int kMaxLiveSessions = 6;
+    if (gLiveSessions.fetch_add(1) >= kMaxLiveSessions) {
+        gLiveSessions.fetch_sub(1);
+        FGV2_LOG(ANDROID_LOG_WARN, "Too many redirects (%d); the game presents directly", kMaxLiveSessions);
+        return nullptr;
+    }
+    auto session = std::shared_ptr<Session>(new Session(window, width, height), [](Session* released) {
+        delete released;
+        gLiveSessions.fetch_sub(1);
+    });
     if (!session->start()) {
         FGV2_LOG(ANDROID_LOG_WARN, "Redirect unavailable for %dx%d; the game presents directly", width, height);
         return nullptr;
