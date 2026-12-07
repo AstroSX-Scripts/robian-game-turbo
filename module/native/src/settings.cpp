@@ -141,6 +141,9 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
     bool appCpuInfo = parsed.enabled && profileSetsSocModel(profile) &&
         cpu::readPath(directory + "cpuinfo_" + package, cpuContent);
     if (appCpuInfo) parsed.cpuFile = 1;
+    else if (parsed.enabled && !parsed.cpuFile && profileSetsSocModel(profile))
+        RTX_INFO("[CpuFile] %s sets ro.soc.model but %scpuinfo_%s is missing or empty; /proc/cpuinfo unchanged",
+            package.c_str(), directory.c_str(), package.c_str());
     reply.configured = 1; reply.value = parsed;
     if (parsed.enabled) {
         overrideContent = overrides::encode(rules);
