@@ -146,8 +146,11 @@
     <string name="virtual_session_log">سجل الجلسة</string>
     <string name="settings_shizuku_title">صلاحية شيزيكو</string>
     <string name="settings_shizuku_toggle">استخدام شيزيكو</string>
-    <string name="settings_shizuku_toggle_on">تقرأ الألعاب وتكتب مجلدات Android/data و Android/obb الحقيقية عبر شيزيكو.</string>
-    <string name="settings_shizuku_toggle_off">متوقف: لا يُستخدم شيزيكو ولا تُطلب صلاحيته. تحتفظ الألعاب بمجلدات Android/data و Android/obb داخل المساحة الافتراضية.</string>
+    <string name="settings_shizuku_toggle_on">يلتقط شيزيكو سجل logcat الكامل لكل العمليات. إعادة توجيه المسارات لها زر مستقل بالأسفل.</string>
+    <string name="settings_shizuku_toggle_off">متوقف: لا يُستخدم شيزيكو ولا تُطلب صلاحيته. يُلتقط سجل التطبيق فقط، وتبقى مجلدات Android/data و Android/obb داخل المساحة الافتراضية.</string>
+    <string name="settings_shizuku_repatch">إعادة توجيه المسارات (Repatch)</string>
+    <string name="settings_shizuku_repatch_on">تستخدم الألعاب مجلدات Android/data و Android/obb الحقيقية عبر شيزيكو.</string>
+    <string name="settings_shizuku_repatch_off">متوقف: لا يُعاد توجيه المسارات. تبقى مجلدات Android/data و Android/obb داخل المساحة الافتراضية، ويُستخدم شيزيكو فقط لسجل logcat الكامل.</string>
     <string name="settings_shizuku_not_running">شغّل شيزيكو أولًا. لن يتوفر الوصول إلى Android/data حتى تعمل الخدمة.</string>
     <string name="settings_shizuku_permission_granted">متصل ومصرح. يمكن للتطبيقات الافتراضية الوصول إلى مجلدات Android/data وAndroid/obb الحقيقية.</string>
     <string name="settings_shizuku_permission_missing">شيزيكو يعمل، لكن لم تُمنح الصلاحية بعد.</string>
