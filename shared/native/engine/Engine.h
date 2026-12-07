@@ -1,0 +1,44 @@
+#pragma once
+#include "../rgt_target.h"
+#include <string>
+#include <utility>
+#include <vector>
+
+// Control surface of the shared graphics engine (resolution/FPS/upscaler hooks,
+// motion blur, Frame Generation v2, GPU identity). Each target calls this from
+// its own host glue: JNI in the virtual environment, Zygisk in the module.
+namespace rgt::engine {
+
+// Receives native, generated and displayed frames per second once a second
+// (displayed is -1 when unknown). Without one the engine writes the counter
+// file beside the profile, which only the virtual target can do.
+using FpsPublisher = void (*)(int nativeFps, int generatedFps, int displayedFps);
+void setFpsPublisher(FpsPublisher publisher);
+
+void setDisplayMaxRefreshRate(float fps);
+// Reduced render size and the game's frame cap; 0 leaves each unchanged.
+void setScreen(int width, int height, float fps);
+// The real display size, so reduced windows can be shown at that size.
+void setWindowSize(int width, int height);
+long long presentedFrames();
+// {scaleX, scaleY} from window pixels into the game's drawing size.
+void touchScale(float out[2]);
+void setUpscaler(int mode);
+
+// Profile text (key=value lines) as written by the app. The virtual target also
+// re-reads a file; the module applies text it received from its companion.
+void applyConfigText(const std::string& text);
+#if RGT_HAS_LIVE_CONFIG_FILE
+void setLiveConfigPath(const std::string& path);
+#endif
+
+void setMotionBlur(bool enabled);
+void setMotionBlurSettings(float strength, float exposureMs, int scale, int timeoutMs, int memoryMb, bool debug, bool log);
+
+// GPU identity keys (GPU_NAME, GPU_VENDOR, ...). Applies once.
+void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& options);
+
+// Installs the EGL/Vulkan/native-window hooks. Safe to call repeatedly.
+void installHooks();
+
+}  // namespace rgt::engine

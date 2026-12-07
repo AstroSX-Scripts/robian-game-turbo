@@ -1,10 +1,10 @@
 #include "VirtualScreen.h"
+#include "Engine.h"
 #include "GlesRaster.h"
-#include "../MotionBlur/MotionBlur.h"
-#include "../MotionBlur/FrameRateLimits.h"
-#include "../FrameGenV2/FrameGenV2.h"
-#include "Dobby/dobby.h"
-#include <jni.h>
+#include "MotionBlur/MotionBlur.h"
+#include "MotionBlur/FrameRateLimits.h"
+#include "FrameGenV2/FrameGenV2.h"
+#include <dobby.h>
 #include <android/log.h>
 #include <android/native_window.h>
 #include <EGL/egl.h>
@@ -27,6 +27,7 @@
 #include <mutex>
 #include <time.h>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <cstdlib>
 #include <cstdio>
@@ -60,9 +61,10 @@ std::mutex displayTimestampMutex;
 std::deque<int64_t> recentDisplayTimestamps;
 std::unordered_set<int64_t> recentDisplayTimestampSet;
 std::atomic<int64_t> lastFpsPublishNs{0};
+rgt::engine::FpsPublisher fpsPublisher = nullptr;
 int64_t nowNs();
 void publishFpsIfDue() {
-    if (!fpsOverlayEnabled.load() || liveConfigPath.empty()) return;
+    if (!fpsOverlayEnabled.load() || (liveConfigPath.empty() && !fpsPublisher)) return;
     int64_t now = nowNs(), last = lastFpsPublishNs.load();
     if (!last) { lastFpsPublishNs.compare_exchange_strong(last, now); return; }
     if (now - last < 1000000000LL || !lastFpsPublishNs.compare_exchange_strong(last, now)) return;
@@ -72,16 +74,17 @@ void publishFpsIfDue() {
     const int displayed = displayedMetricSources.load() > 0
         ? int(std::lround(displayedPresents.exchange(0) / seconds)) : -1;
     if (displayed < 0) displayedPresents = 0;
+    if (fpsPublisher) { fpsPublisher(native, extra, displayed); return; }
     std::string path = liveConfigPath + ".fps." + std::to_string(getpid());
     std::string temporary = path + ".tmp";
     { std::ofstream output(temporary, std::ios::trunc); if (!output) return; output << native << ' ' << extra << " 0 " << displayed << '\n'; }
     std::rename(temporary.c_str(), path.c_str());
 }
 // Frames the game presented, for the diagnostics' frame watchdog.
-std::atomic<int64_t> presentedFrames{0};
+std::atomic<int64_t> presentedFrameCount{0};
 void recordFps(bool generated) {
-    if (!generated) presentedFrames.fetch_add(1, std::memory_order_relaxed);
-    if (!fpsOverlayEnabled.load() || liveConfigPath.empty()) return;
+    if (!generated) presentedFrameCount.fetch_add(1, std::memory_order_relaxed);
+    if (!fpsOverlayEnabled.load() || (liveConfigPath.empty() && !fpsPublisher)) return;
     (generated ? generatedPresents : nativePresents).fetch_add(1);
     publishFpsIfDue();
 }
@@ -105,13 +108,7 @@ int parseUpscalerMode(const std::string& value) {
     if (value == "Nearest") return virtual_blur::UpscaleNearest;
     return virtual_blur::UpscaleOff;
 }
-void refreshLiveConfig() {
-    if (liveConfigPath.empty()) return;
-    const int64_t now = nowNs();
-    int64_t next = nextLiveConfigCheckNs.load();
-    if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
-    std::ifstream input(liveConfigPath);
-    if (!input) return;
+void applyConfig(std::istream& input) {
     std::string line; int upscaler = virtual_blur::UpscaleOff; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
     // Real + generated frames a second: 0 (or absent) = the default 120,
     // "max" = no cap.
@@ -180,6 +177,19 @@ void refreshLiveConfig() {
         previous.log != options.log || previous.colorRed != options.colorRed ||
         previous.colorGreen != options.colorGreen || previous.colorBlue != options.colorBlue ||
         previous.colorSaturation != options.colorSaturation) virtual_blur::configureSettings(options);
+}
+// Re-reads the profile file at most four times a second. Only the virtual
+// target has a readable file; the module applies text its companion sent.
+void refreshLiveConfig() {
+#if RGT_HAS_LIVE_CONFIG_FILE
+    if (liveConfigPath.empty()) return;
+    const int64_t now = nowNs();
+    int64_t next = nextLiveConfigCheckNs.load();
+    if (now < next || !nextLiveConfigCheckNs.compare_exchange_strong(next, now + 250000000LL)) return;
+    std::ifstream input(liveConfigPath);
+    if (!input) return;
+    applyConfig(input);
+#endif
 }
 bool installed = false;
 thread_local bool internalRendering = false;
@@ -1787,15 +1797,16 @@ void* virtualScreenProc(const char* name, void* resolved) {
     return virtual_blur::routeVulkan(name,resolved);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualDisplayMaxRefreshRate(JNIEnv*, jclass, jfloat fps) {
+void installVirtualRasterHooks();
+
+namespace rgt::engine {
+void setFpsPublisher(FpsPublisher publisher) { fpsPublisher = publisher; }
+
+void setDisplayMaxRefreshRate(float fps) {
     physicalMaxRefreshRate = std::isfinite(fps) && fps > 0.f && fps <= 1000.f ? fps : 0.f;
 }
 
-void installVirtualRasterHooks();
-
-extern "C" JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, jint width, jint height, jfloat fps) {
+void setScreen(int width, int height, float fps) {
     requestedWidth = width > 0 && width <= 16384 && height > 0 && height <= 16384 ? width : 0;
     requestedHeight = requestedWidth ? height : 0;
     interval = std::isfinite(fps) && fps > 0 && fps <= 1000 ? int64_t(std::ceil(1000000000.0 / fps)) : 0;
@@ -1803,48 +1814,46 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
     configuredDisplayRate = 0.f;
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
-    if(requestedWidth||interval)installVirtualPresentationHooks();
+    if (requestedWidth || interval) installVirtualPresentationHooks();
     // The presentation hooks may already be in place from the live config,
     // installed before this resolution was known.
-    if(requestedWidth&&installed)installVirtualRasterHooks();
+    if (requestedWidth && installed) installVirtualRasterHooks();
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass, jint width, jint height) {
+void setWindowSize(int width, int height) {
     if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return;
     realDisplayWidth = width;
     realDisplayHeight = height;
     DIAG("Real display %dx%d; reduced windows are shown at this size", width, height);
 }
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_getVirtualPresentedFrames(JNIEnv*, jclass) {
-    return presentedFrames.load(std::memory_order_relaxed);
+long long presentedFrames() { return presentedFrameCount.load(std::memory_order_relaxed); }
+
+void touchScale(float out[2]) {
+    out[0] = touchScaleX.load();
+    out[1] = touchScaleY.load();
 }
 
-// {scaleX, scaleY} from window pixels into the game's drawing size, for Java touches.
-extern "C" JNIEXPORT jfloatArray JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_getVirtualTouchScale(JNIEnv* env, jclass) {
-    jfloat values[2] = {touchScaleX.load(), touchScaleY.load()};
-    jfloatArray result = env->NewFloatArray(2);
-    if (result) env->SetFloatArrayRegion(result, 0, 2, values);
-    return result;
+void setUpscaler(int mode) {
+    upscalerMode = mode > virtual_blur::UpscaleOff && mode <= virtual_blur::UpscaleNearest ? mode : int(virtual_blur::UpscaleOff);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualUpscaler(JNIEnv*, jclass, jint mode) {
-    upscalerMode = mode > virtual_blur::UpscaleOff && mode <= virtual_blur::UpscaleNearest ? int(mode) : int(virtual_blur::UpscaleOff);
+void applyConfigText(const std::string& text) {
+    std::istringstream input(text);
+    applyConfig(input);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualLiveConfig(JNIEnv* env, jclass, jstring path) {
-    const char* value = env->GetStringUTFChars(path, nullptr);
-    liveConfigPath = value ? value : "";
-    if (value) env->ReleaseStringUTFChars(path, value);
+#if RGT_HAS_LIVE_CONFIG_FILE
+void setLiveConfigPath(const std::string& path) {
+    liveConfigPath = path;
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
     installVirtualPresentationHooks();
 }
+#endif
+
+void installHooks() { installVirtualPresentationHooks(); }
+}  // namespace rgt::engine
 
 void initializeVirtualShortHooks() {
 #if defined(__aarch64__)

@@ -1,0 +1,27 @@
+#pragma once
+// Build target selection. Exactly one of RGT_TARGET_VIRTUAL (the BlackBox
+// virtual environment inside the app) or RGT_TARGET_MAGISK (the Zygisk module)
+// is defined by the build; see module/build.py and Bcore's Android.mk.
+//
+// Shared code must not test the target names directly. It tests a capability
+// below, so each difference between the two environments is named once here.
+#if defined(RGT_TARGET_VIRTUAL) == defined(RGT_TARGET_MAGISK)
+#error "Define exactly one of RGT_TARGET_VIRTUAL or RGT_TARGET_MAGISK"
+#endif
+
+#ifdef RGT_TARGET_VIRTUAL
+#define RGT_TARGET_NAME "virtual"
+// The guest process can open the app's profile file and re-read it while the
+// game runs, so settings changed in the app apply immediately.
+#define RGT_HAS_LIVE_CONFIG_FILE 1
+// Frame counters are published by writing a file beside the profile.
+#define RGT_HAS_FPS_FILE 1
+#endif
+
+#ifdef RGT_TARGET_MAGISK
+#define RGT_TARGET_NAME "magisk"
+// The game runs as its own app and cannot read the profile directly. The Zygisk
+// companion (root) reads it and hands the text to the process at start-up.
+#define RGT_HAS_LIVE_CONFIG_FILE 0
+#define RGT_HAS_FPS_FILE 0
+#endif

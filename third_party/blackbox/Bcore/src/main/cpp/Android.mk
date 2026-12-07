@@ -36,17 +36,11 @@ Utils/elf_util.cpp \
 Hook/DexFileHook.cpp \
 Hook/FileSystemHook.cpp \
 Utils/VirtualSpoof.cpp \
-Utils/VirtualGpu.cpp \
-Utils/VirtualScreen.cpp \
+Utils/VirtualEngineJni.cpp \
 Utils/SandboxPaths.cpp \
 Utils/VirtualCrashCapture.cpp \
 Utils/VirtualLogTee.cpp \
 FsProxy/FsProxyClient.cpp \
-MotionBlur/Gles.cpp \
-MotionBlur/Vulkan.cpp \
-FrameGenV2/FrameGenV2.cpp \
-FrameGenV2/Presenter.cpp \
-FrameGenV2/Interpolator.cpp \
 Utils/HexDump.cpp \
 Utils/AntiDetection.cpp \
 Hook/VMClassLoaderHook.cpp \
@@ -55,8 +49,15 @@ Hook/BinderHook.cpp \
 Hook/BaseHook.cpp \
 JniHook/JniHook.cpp
 
+# Shared graphics engine (also built into the Magisk module). One source list,
+# one engine; this build selects the virtual-environment target.
+RGT_SHARED := $(LOCAL_PATH)/../../../../../../shared/native
+RGT_ENGINE_SOURCES := $(addprefix $(RGT_SHARED)/engine/,$(shell cat $(RGT_SHARED)/engine/SOURCES.txt))
+LOCAL_SRC_FILES += $(RGT_ENGINE_SOURCES)
+LOCAL_CFLAGS += -DRGT_TARGET_VIRTUAL=1
 LOCAL_C_INCLUDES += $(LOCAL_PATH)
-LOCAL_C_INCLUDES += $(LOCAL_PATH)/../../../../../../shared/native
+LOCAL_C_INCLUDES += $(LOCAL_PATH)/Dobby
+LOCAL_C_INCLUDES += $(RGT_SHARED)
 LOCAL_CFLAGS += -Wno-error=format-security -fvisibility=hidden -ffunction-sections -fdata-sections -w -std=c++17
 LOCAL_CPPFLAGS += -Wno-error=format-security -fvisibility=hidden -ffunction-sections -fdata-sections -w -Werror -fms-extensions
 LOCAL_LDFLAGS += -Wl,--gc-sections,--strip-all,-z,max-page-size=16384

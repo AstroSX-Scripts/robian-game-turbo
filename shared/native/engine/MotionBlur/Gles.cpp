@@ -1,7 +1,8 @@
 #include "MotionBlur.h"
 #include "shaders.h"
 #include "UpscaleShaders.h"
-#include "../Utils/VirtualScreen.h"
+#include "../VirtualScreen.h"
+#include "../Engine.h"
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
 #include <EGL/eglext.h>
@@ -682,11 +683,12 @@ void releaseContext(EGLContext context){
     auto pending=retired.equal_range(context);for(auto it=pending.first;it!=pending.second;++it)if(eglGetCurrentContext()==context)it->second->release();retired.erase(pending.first,pending.second);
 }
 }
-extern "C" JNIEXPORT void JNICALL Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMotionBlur(JNIEnv*,jclass,jboolean value){
+namespace rgt::engine {
+void setMotionBlur(bool value){
     virtual_blur::configure(value);
     if(value){installVirtualPresentationHooks();virtual_blur::installVulkan();}
 }
-extern "C" JNIEXPORT void JNICALL Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMotionBlurSettings(JNIEnv*,jclass,jfloat strength,jfloat exposure,jint scale,jint timeout,jint memory,jboolean debug,jboolean log){
+void setMotionBlurSettings(float strength,float exposure,int scale,int timeout,int memory,bool debug,bool log){
     virtual_blur::Settings options=virtual_blur::settings();
     options.strength=std::isfinite(strength)?std::clamp(strength,0.f,8.f):4.f;
     options.exposureMs=std::isfinite(exposure)?std::clamp(exposure,1.f,50.f):16.667f;
@@ -694,4 +696,4 @@ extern "C" JNIEXPORT void JNICALL Java_top_niunaijun_blackbox_core_NativeCore_se
     options.debug=debug;options.log=log;
     virtual_blur::configureSettings(options);
 }
-
+}

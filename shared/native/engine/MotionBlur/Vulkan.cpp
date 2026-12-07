@@ -1,8 +1,8 @@
 #include "MotionBlur.h"
 #include "shaders.h"
 #include "upscale_spirv.h"
-#include "../Dobby/dobby.h"
-#include "../Utils/VirtualScreen.h"
+#include <dobby.h>
+#include "../VirtualScreen.h"
 #include <android/log.h>
 #include <dlfcn.h>
 #include <algorithm>

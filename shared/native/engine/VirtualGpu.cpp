@@ -1,4 +1,3 @@
-#include <jni.h>
 #include <GLES2/gl2.h>
 #include <EGL/egl.h>
 #include <vulkan/vulkan.h>
@@ -7,11 +6,14 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <vector>
+#include <utility>
 #include <cstdlib>
 #include <cstdio>
 #include <cerrno>
-#include "Dobby/dobby.h"
+#include <dobby.h>
 #include "VirtualScreen.h"
+#include "Engine.h"
 
 namespace {
 // Configured once before guest code starts. Never change storage returned to a driver caller.
@@ -232,25 +234,10 @@ void installVirtualGraphicsResolvers() {
     hook(vk, "vkGetDeviceProcAddr", reinterpret_cast<void*>(vkDeviceProc), &originalVkDeviceProc);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualGpuConfig(JNIEnv* env, jclass, jobjectArray keys, jobjectArray values) {
-    if (configured || !keys || !values) return;
-    jsize count = env->GetArrayLength(keys);
-    if (count != env->GetArrayLength(values)) return;
-    for (jsize i = 0; i < count; ++i) {
-        auto key = static_cast<jstring>(env->GetObjectArrayElement(keys, i));
-        auto value = static_cast<jstring>(env->GetObjectArrayElement(values, i));
-        if (key && value) {
-            const char* k = env->GetStringUTFChars(key, nullptr);
-            const char* v = env->GetStringUTFChars(value, nullptr);
-            if (k && v) options[k] = v;
-            if (k) env->ReleaseStringUTFChars(key, k);
-            if (v) env->ReleaseStringUTFChars(value, v);
-        }
-        if (key) env->DeleteLocalRef(key);
-        if (value) env->DeleteLocalRef(value);
-        if (env->ExceptionCheck()) return;
-    }
+namespace rgt::engine {
+void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& values) {
+    if (configured) return;
+    for (const auto& [key, value] : values) options[key] = value;
     configured = true;
     bool enabled = false;
     for (const auto& option : options) if (!setting(option.first.c_str()).empty()) enabled = true;
@@ -289,3 +276,4 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualGpuConfig(JNIEnv* env, jcl
     hook(vk, "vkEnumerateInstanceVersion", reinterpret_cast<void*>(vkVersion), &originalVkVersion);
     __android_log_print(ANDROID_LOG_INFO, "VirtualGpu", "Guest GPU name configured: %s", gpuName.c_str());
 }
+}  // namespace rgt::engine

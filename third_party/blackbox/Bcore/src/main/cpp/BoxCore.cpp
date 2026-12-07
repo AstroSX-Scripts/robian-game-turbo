@@ -16,7 +16,7 @@
 #include "Utils/HexDump.h"
 #include "Utils/VirtualCrashCapture.h"
 #include "Utils/VirtualLogTee.h"
-#include "Utils/VirtualScreen.h"
+#include "engine/VirtualScreen.h"
 #include "FsProxy/FsProxyClient.h"
 #include "hidden_api.h"
 
