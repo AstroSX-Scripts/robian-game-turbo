@@ -231,6 +231,10 @@ PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR capsVk = nullptr;
 PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR caps2Vk = nullptr;
 PFN_vkCreateSwapchainKHR swapchainVk = nullptr;
 PFN_vkQueuePresentKHR presentVk = nullptr;
+PFN_vkAcquireNextImageKHR acquireVk = nullptr;
+// Wall time of the game thread's last vkAcquireNextImageKHR: with frame
+// generation it tells whether the game waits for the presenter.
+thread_local int64_t lastAcquireNs = 0;
 
 int64_t nowNs() {
     timespec time{};
@@ -562,6 +566,16 @@ struct Window {
     // size, as on Android, where they report the consumer's default size
     // whatever buffer size was set: Unity maps touches with it.
     std::atomic<int> gameWidth{0}, gameHeight{0};
+    // Pixel format of the redirect's buffers for a GLES game (0 = the
+    // driver's). A size set with format 0 resets a window to its default
+    // format, and the redirect's default is the reader's private one, which
+    // the driver may allocate as YUV: a GLES config without a native visual
+    // (wgpu's, Minecraft through Starling) then rendered into it and the
+    // screen showed solid green.
+    int32_t redirectFormat = 0;
+    int32_t targetGeometry(int32_t width, int32_t height, int32_t format) const {
+        return geometry ? geometry(target(), width, height, frameGen && format == 0 ? redirectFormat : format) : -1;
+    }
     Pacer pacer;
     std::deque<EGLuint64KHR> pendingDisplayFrames;
     bool displayTimestampSupportChecked = false;
@@ -725,7 +739,7 @@ struct Window {
     void apply() {
         if (width > 0 && height > 0 && geometry) {
             if (fullBuffers()) geometry(native, sourceWidth, sourceHeight, 0);
-            else geometry(target(), geometryWidth(), geometryHeight(), 0);
+            else targetGeometry(geometryWidth(), geometryHeight(), 0);
         }
         // A redirect that could not start leaves the game on its window, at
         // the size it set for the redirect.
@@ -1363,8 +1377,8 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         // A redirected game resizes the buffers it renders into, never the
         // window the presenter owns.
         if (tracked->frameGen) {
-            result = geometry(tracked->target(), tracked->width > 0 ? tracked->windowBufferWidth() : width,
-                              tracked->width > 0 ? tracked->windowBufferHeight() : height, format);
+            result = tracked->targetGeometry(tracked->width > 0 ? tracked->windowBufferWidth() : width,
+                                             tracked->width > 0 ? tracked->windowBufferHeight() : height, format);
             if (tracked->width <= 0 && result == 0) {
                 const bool reset = width <= 0 || height <= 0;
                 tracked->gameWidth = reset ? 0 : width;
@@ -1398,7 +1412,7 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         for (const auto& entry : vkWindows)
             if (entry.second->frameGen && !entry.second->width) { only = entry.second; ++redirects; }
         if (redirects == 1 && result == 0) {
-            geometry(only->target(), width, height, format);
+            only->targetGeometry(width, height, format);
             const bool reset = width <= 0 || height <= 0;
             only->gameWidth = reset ? 0 : width;
             only->gameHeight = reset ? 0 : height;
@@ -1414,6 +1428,10 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
     refreshLiveConfig();
     auto tracked = std::make_shared<Window>(window, !onHwuiRenderThread());
     tracked->eglConfig = config;
+    EGLint visual = 0;
+    if (!eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &visual) || visual <= 0)
+        visual = WINDOW_FORMAT_RGBA_8888;
+    tracked->redirectFormat = visual;
     // Frame generation must be on when the surface is created; the level
     // and on/off then apply live.
     if (fgv2::multiplier() > 1) tracked->startFrameGen();
@@ -1556,9 +1574,13 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         // The frame goes to the presenter; the window's display metric does not apply.
         disableEglDisplayMetric(window, d, s);
         const auto session = window->frameGen;
+        const int64_t swapStart = nowNs();
         result = call(blur || scaledWindow);
         renderLock.unlock();
-        if (result) fgv2::sourceQueued(session);
+        if (result) {
+            fgv2::sourceQueued(session);
+            fgv2::sourceWaits(session, 0, nowNs() - swapStart);
+        }
     } else {
         if (!enableEglDisplayMetric(window, d, s)) disableEglDisplayMetric(window, d, s);
         result = swapWithDisplayMetric(window, d, s, [&] { return call(blur || scaledWindow); });
@@ -1683,7 +1705,16 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
         upscaled ? upscaleTo.width : info->imageExtent.width, upscaled ? upscaleTo.height : info->imageExtent.height, result);
     return result;
 }
+VkResult acquiredVk(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout, VkSemaphore semaphore, VkFence fence,
+                    uint32_t* index) {
+    const int64_t start = nowNs();
+    const VkResult result = acquireVk(device, swapchain, timeout, semaphore, fence, index);
+    lastAcquireNs = nowNs() - start;
+    return result;
+}
+
 VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
+    const int64_t presentStart = nowNs();
     refreshLiveConfig();
     std::shared_ptr<Pacer> pacer;
     {
@@ -1731,7 +1762,12 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
             if (window && window->frameGen) sessions.push_back(window->frameGen);
         }
     }
-    for (const auto& session : sessions) fgv2::sourceQueued(session);
+    const int64_t presentNs = nowNs() - presentStart;
+    for (const auto& session : sessions) {
+        fgv2::sourceQueued(session);
+        fgv2::sourceWaits(session, lastAcquireNs, presentNs);
+    }
+    lastAcquireNs = 0;
     return result;
 }
 template<class Function> void hook(void* lib, const char* name, void* replacement, Function& original) {
@@ -1783,6 +1819,7 @@ void* virtualScreenProc(const char* name, void* resolved) {
     RESOLVE("vkGetPhysicalDeviceSurfaceCapabilities2KHR", caps2Vk, queried2Vk);
     RESOLVE("vkCreateSwapchainKHR", swapchainVk, swapchainCreated);
     RESOLVE("vkQueuePresentKHR", presentVk, presentedVk);
+    RESOLVE("vkAcquireNextImageKHR", acquireVk, acquiredVk);
 #undef RESOLVE
     return virtual_blur::routeVulkan(name,resolved);
 }
@@ -1970,6 +2007,7 @@ void installVirtualPresentationHooks() {
     hook(vk, "vkGetPhysicalDeviceSurfaceCapabilities2KHR", reinterpret_cast<void*>(queried2Vk), caps2Vk);
     hook(vk, "vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainCreated), swapchainVk);
     hook(vk, "vkQueuePresentKHR", reinterpret_cast<void*>(presentedVk), presentVk);
+    hook(vk, "vkAcquireNextImageKHR", reinterpret_cast<void*>(acquiredVk), acquireVk);
     // Device, queue and swapchain tracking must precede the NativeActivity,
     // including sessions that enable frame generation after the game starts.
     virtual_blur::installVulkan();

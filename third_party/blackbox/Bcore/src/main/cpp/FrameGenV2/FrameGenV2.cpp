@@ -113,6 +113,10 @@ void sourceQueued(const std::shared_ptr<Session>& session) {
     if (session) session->queued();
 }
 
+void sourceWaits(const std::shared_ptr<Session>& session, int64_t acquireNs, int64_t presentNs) {
+    if (session) session->gameWaits(acquireNs, presentNs);
+}
+
 void destroySession(std::shared_ptr<Session>& session) {
     if (session) session->stop();
     session.reset();
