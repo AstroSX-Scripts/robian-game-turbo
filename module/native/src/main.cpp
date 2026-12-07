@@ -3,6 +3,7 @@
 #include "hooks.h"
 #include "cpu_file.h"
 #include "overrides/config.h"
+#include "overrides/java_hooks.h"
 #include "settings.h"
 #include "fps_limiter.h"
 #include "profile_config.h"
@@ -43,6 +44,8 @@ public:
         rtx::overrides::registerPropertyHooks();
         rtx::cpu::registerHooks();
         rtx::installHooks();
+        // android.os.Build was filled in zygote, before the property hooks.
+        (void)rtx::overrides::applyBuildFields(env_);
         if (rtx::settings().screen.fields || rtx::frameIntervalNs() || !rtx::overrides::config().empty() || rtx::host::wantsDisplayInfo()) {
             (void)rtx::screen::installJavaHooks(env_);
         }
