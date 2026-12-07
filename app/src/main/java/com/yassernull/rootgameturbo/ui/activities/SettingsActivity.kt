@@ -44,13 +44,14 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.Preferences
 import com.yassernull.rootgameturbo.core.ShizukuFileProxy
-import top.niunaijun.blackbox.core.HookSwitch
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.colorCorrectionSettings
+import com.yassernull.rootgameturbo.ui.components.traceRulesSettings
 import com.yassernull.rootgameturbo.ui.dialogs.languagePickerDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
+import top.niunaijun.blackbox.core.HookSwitch
 
 @OptIn(ExperimentalMaterial3Api::class)
 class SettingsActivity : ComponentActivity() {
@@ -203,6 +204,7 @@ class SettingsActivity : ComponentActivity() {
                                 })
                             },
                         )
+                        traceRulesSettings()
                         Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_language)) },

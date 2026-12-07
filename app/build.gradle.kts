@@ -5,6 +5,7 @@ plugins {
 
 android {
     namespace = "com.yassernull.rootgameturbo"
+    ndkVersion = "29.0.14206865"
     compileSdk {
         version = release(36) {
             minorApiLevel = 1
@@ -47,6 +48,7 @@ android {
         }
     }
     sourceSets["androidTest"].jniLibs.srcDir("build/virtual-blur-test-jni")
+    sourceSets["main"].jniLibs.srcDir("build/rgt-tracer-jni")
 }
 
 dependencies {
@@ -81,6 +83,17 @@ val virtualBlurTestLibrary by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("virtual-blur-test-jni"))
     commandLine("python", file("src/androidTest/cpp/build.py"), "--output", layout.buildDirectory.dir("virtual-blur-test-jni").get().asFile)
 }
+val rgtTracerExecutable by tasks.registering(Exec::class) {
+    inputs.dir("src/main/cpp/tracer")
+    outputs.dir(layout.buildDirectory.dir("rgt-tracer-jni"))
+    commandLine("python", file("src/main/cpp/tracer/build.py"), "--output", layout.buildDirectory.dir("rgt-tracer-jni").get().asFile)
+}
+val rgtTracerNativeTest by tasks.registering(Exec::class) {
+    inputs.dir("src/main/cpp/tracer")
+    inputs.file("src/test/cpp/tracer_test.cpp")
+    commandLine("python", file("src/main/cpp/tracer/build.py"), "--test")
+}
 tasks.configureEach {
     if (name.startsWith("merge") && name.endsWith("AndroidTestJniLibFolders")) dependsOn(virtualBlurTestLibrary)
+    if (name.startsWith("merge") && name.endsWith("JniLibFolders") && !name.endsWith("AndroidTestJniLibFolders")) dependsOn(rgtTracerExecutable)
 }

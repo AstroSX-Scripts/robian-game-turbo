@@ -122,6 +122,9 @@ public class NativeCore {
     /** Settings > Disable all hooks: every native hook installed from now on is skipped. */
     public static native void setHooksDisabled(boolean disabled);
 
+    /** Settings > Trace mode: lets RGT Tracer, running as the same app user, ptrace this process. */
+    public static native boolean allowTracer();
+
     public static native void hideXposed();
 
     public static native boolean disableHiddenApi();

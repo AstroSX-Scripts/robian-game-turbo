@@ -111,8 +111,7 @@ internal object ShizukuFileProxy {
      * real folders through Shizuku; on by default. Off keeps Shizuku for the
      * full logcat only.
      */
-    fun isRepatchEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(REPATCH_KEY, true)
+    fun isRepatchEnabled(context: Context): Boolean = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(REPATCH_KEY, true)
 
     fun setRepatchEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
