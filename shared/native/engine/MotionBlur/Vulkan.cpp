@@ -1,7 +1,7 @@
 #include "MotionBlur.h"
 #include "shaders.h"
 #include "upscale_spirv.h"
-#include <dobby.h>
+#include "../Hook.h"
 #include "../VirtualScreen.h"
 #include <android/log.h>
 #include <dlfcn.h>
@@ -532,7 +532,7 @@ VkResult upscaleFrame(UpscaleChain& u,VkQueue queue,const VkPresentInfoKHR& info
 }
 template<class Function>void hook(void* lib,const char* name,void* callback,Function& original){
     void* target=lib?dlsym(lib,name):nullptr;
-    const int result=target?DobbyHook(target,callback,reinterpret_cast<void**>(&original)):-1;
+    const int result=target?rgt::engine::hookFunction(target,callback,reinterpret_cast<void**>(&original)):-1;
     if(result)original=nullptr;
     __android_log_print(result?ANDROID_LOG_WARN:ANDROID_LOG_INFO,"VirtualMotionBlurHooks",
         "api=%s target=%p replacement=%p trampoline=%p result=%d",name,target,callback,

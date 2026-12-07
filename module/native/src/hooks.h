@@ -30,6 +30,4 @@ void initializeDobby();
 size_t installHooks();
 void *findSymbol(const char *library, const char *symbol);
 void *findOriginalSymbol(const char *library, const char *symbol);
-// Preserve nullptr/unsupported queries and never store a replacement as its own original.
-void *routeProc(const char *symbol, void *real);
 }

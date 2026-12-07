@@ -4,7 +4,7 @@
 #include "MotionBlur/MotionBlur.h"
 #include "MotionBlur/FrameRateLimits.h"
 #include "FrameGenV2/FrameGenV2.h"
-#include <dobby.h>
+#include "Hook.h"
 #include <android/log.h>
 #include <android/native_window.h>
 #include <EGL/egl.h>
@@ -1747,7 +1747,7 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
 template<class Function> void hook(void* lib, const char* name, void* replacement, Function& original) {
     void* symbol = lib ? dlsym(lib, name) : nullptr;
     if (!symbol) return;
-    int result = DobbyHook(symbol, replacement, reinterpret_cast<void**>(&original));
+    int result = rgt::engine::hookFunction(symbol, replacement, reinterpret_cast<void**>(&original));
     if (result) original = nullptr;
     __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualRender",
                         "Hook %s target=%p replacement=%p original=%p result=%d",

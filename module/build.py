@@ -11,7 +11,7 @@ from argparse import ArgumentParser
 
 MODULE_ID = "zygisk-next-module-test"
 MODULE_NAME = "Root Game Turbo"
-VER_NAME = "41"
+VER_NAME = "42"
 
 def initialize(args):
     global ANDROID_HOME, ANDROID_NDK_HOME, PLATFORM, CMAKE_TOOLCHAIN_FILE, ROOT_DIR, \
@@ -116,6 +116,7 @@ def config(abi, plat, build_type):
             f'-DDEBUG_SYMBOLS_PATH={unstripped_output_dir}',
             f"-DCMAKE_BUILD_TYPE={bin_build_type}",
             f"-DMODULE_NAME={MODULE_ID}",
+            '-DRGT_TARGET=MAGISK',
             '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
             '-G', 'Ninja'
         ]
@@ -271,11 +272,6 @@ def build_zip(args):
                 licenses_path / 'Dobby-LICENSE')
     shutil.copy(ROOT_DIR / 'native/third_party/zygisk-LICENSE',
                 licenses_path / 'Zygisk-LICENSE')
-    shutil.copy(ROOT_DIR / 'native/third_party/lsfg/LICENSE.md', licenses_path / 'LSFG-MIT-LICENSE')
-    shutil.copy(ROOT_DIR / 'native/third_party/lsfg/UPSTREAM.md', licenses_path / 'LSFG-UPSTREAM.md')
-    shutil.copy(ROOT_DIR / 'native/third_party/dxbc/LICENSE.md', licenses_path / 'DXBC-LICENSE')
-    shutil.copy(ROOT_DIR / 'native/third_party/dxbc/SPIRV-LICENSE', licenses_path / 'SPIRV-Headers-LICENSE')
-    shutil.copy(ROOT_DIR / 'native/third_party/dxbc/UPSTREAM.md', licenses_path / 'DXBC-UPSTREAM.md')
     lsplant_path = ROOT_DIR / 'native/third_party/lsplant'
     shutil.copy(lsplant_path / 'LICENSE', licenses_path / 'LSPlant-LICENSE')
     dex_path = lsplant_path / 'lsplant/src/main/jni/external/dex_builder'

@@ -16,6 +16,8 @@
 #define RGT_HAS_LIVE_CONFIG_FILE 1
 // Frame counters are published by writing a file beside the profile.
 #define RGT_HAS_FPS_FILE 1
+// Bcore links a prebuilt Dobby whose DobbyHook takes plain void pointers.
+#define RGT_DOBBY_TYPED_HOOK 0
 #endif
 
 #ifdef RGT_TARGET_MAGISK
@@ -24,4 +26,6 @@
 // companion (root) reads it and hands the text to the process at start-up.
 #define RGT_HAS_LIVE_CONFIG_FILE 0
 #define RGT_HAS_FPS_FILE 0
+// The module builds Dobby from source; its DobbyHook takes dobby_dummy_func_t.
+#define RGT_DOBBY_TYPED_HOOK 1
 #endif

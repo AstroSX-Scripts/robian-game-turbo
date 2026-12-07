@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cerrno>
-#include <dobby.h>
+#include "Hook.h"
 #include "VirtualScreen.h"
 #include "Engine.h"
 
@@ -214,7 +214,7 @@ template <typename Function>
 bool hook(void* library, const char* symbol, void* replacement, Function* original) {
     void* target = library ? dlsym(library, symbol) : nullptr;
     if (!target) return false;
-    int result = DobbyHook(target, replacement, reinterpret_cast<void**>(original));
+    int result = rgt::engine::hookFunction(target, replacement, reinterpret_cast<void**>(original));
     __android_log_print(result == 0 ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR,
                        "VirtualGpu", "Hook %s: %d", symbol, result);
     if (result != 0) *original = nullptr;

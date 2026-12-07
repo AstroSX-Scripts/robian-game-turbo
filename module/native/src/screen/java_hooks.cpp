@@ -3,6 +3,7 @@
 #include "../log.h"
 #include "../elf_symbols.h"
 #include "../fps_limiter.h"
+#include "../engine_host.h"
 #include "../overrides/config.h"
 #include "../overrides/java_hooks.h"
 #include "screen_hooks_dex.h"
@@ -38,6 +39,7 @@ jobject hook(JNIEnv *env, jclass, jobject target, jobject owner, jobject callbac
     return lsplant::Hook(env, target, owner, callback);
 }
 jboolean deoptimize(JNIEnv *env, jclass, jobject method) { return lsplant::Deoptimize(env, method); }
+void reportDisplay(JNIEnv *, jclass, jint width, jint height, jfloat maxRefreshRate) { host::reportDisplay(width, height, maxRefreshRate); }
 bool trustPayload(JNIEnv *env, jobject loader) {
     jclass base = env->FindClass("dalvik/system/BaseDexClassLoader");
     if (!checked(env, base, "BaseDexClassLoader")) return false;
@@ -105,8 +107,11 @@ bool setup(JNIEnv *env) {
         {const_cast<char *>("deoptimize"), const_cast<char *>("(Ljava/lang/reflect/Method;)Z"), reinterpret_cast<void *>(deoptimize)}
     };
     int overrideCount = overrides::installJavaHooks(env, loader, load, natives);
-    if (!settings().screen.fields && !frameIntervalNs()) return overrideCount > 0;
-    if (!checked(env, env->RegisterNatives(helper, natives, 2) == JNI_OK, "screen native bridge")) return false;
+    if (!settings().screen.fields && !frameIntervalNs() && !host::wantsDisplayInfo()) return overrideCount > 0;
+    JNINativeMethod display[] = {
+        {const_cast<char *>("reportDisplay"), const_cast<char *>("(IIF)V"), reinterpret_cast<void *>(reportDisplay)}
+    };
+    if (!checked(env, env->RegisterNatives(helper, natives, 2) == JNI_OK && env->RegisterNatives(helper, display, 1) == JNI_OK, "screen native bridge")) return false;
     jmethodID install = env->GetStaticMethodID(helper, "install", "(IIFI[I[I[FJ)I");
     if (!checked(env, install, "screen installer")) return false;
     const auto &s = settings().screen;
@@ -127,7 +132,7 @@ bool setup(JNIEnv *env) {
 }
 }
 bool installJavaHooks(JNIEnv *env) {
-    if (!settings().screen.fields && !frameIntervalNs() && overrides::config().empty()) return false;
+    if (!settings().screen.fields && !frameIntervalNs() && overrides::config().empty() && !host::wantsDisplayInfo()) return false;
     if (!checked(env, env->PushLocalFrame(192) == JNI_OK, "screen local frame")) return false;
     bool result = setup(env);
     env->PopLocalFrame(nullptr);

@@ -26,6 +26,9 @@ public final class ScreenHooks {
     private static volatile boolean rotated;
     private static native Method hook(Method target, Object owner, Method callback);
     private static native boolean deoptimize(Method method);
+    // Tells the shared graphics engine the real display, as the virtual environment does.
+    private static native void reportDisplay(int width, int height, float maxRefreshRate);
+    private static final AtomicBoolean displayReported = new AtomicBoolean();
 
     public static int install(int width, int height, float fps, int dpi, int[] widths, int[] heights, float[] rates, long frameInterval) {
         profile = new ScreenProfile(width, height, fps, dpi, widths, heights, rates);
@@ -35,7 +38,8 @@ public final class ScreenHooks {
             try { modes = new ScreenModes(profile); }
             catch (ReflectiveOperationException | RuntimeException failure) { ScreenProfile.failed("mode constructor unavailable", failure); }
         }
-        if (profile.resolution() || fps > 0 || dpi > 0 || rates.length > 0) {
+        // Always observe the display: the graphics engine needs its size and refresh rate.
+        {
             try { add(Class.forName("android.hardware.display.DisplayManagerGlobal"), "getDisplayInfo", 0, int.class); }
             catch (ClassNotFoundException failure) { ScreenProfile.failed("DisplayManagerGlobal unavailable", failure); }
         }
@@ -124,6 +128,17 @@ public final class ScreenHooks {
         } catch (ReflectiveOperationException | RuntimeException failure) { ScreenProfile.failed("UI frame limiter setup", failure); }
     }
 
+    private static void observeDisplay(Object info) {
+        if (displayReported.get()) return;
+        try {
+            int width = ScreenProfile.integer(info, "logicalWidth", 0), height = ScreenProfile.integer(info, "logicalHeight", 0);
+            float maxRate = 0;
+            Object modes = ScreenProfile.get(info, "supportedModes");
+            if (modes instanceof Display.Mode[]) for (Display.Mode mode : (Display.Mode[]) modes) maxRate = Math.max(maxRate, mode.getRefreshRate());
+            if (width > 0 && height > 0 && displayReported.compareAndSet(false, true)) reportDisplay(width, height, maxRate);
+        } catch (IllegalAccessException | RuntimeException | UnsatisfiedLinkError failure) { ScreenProfile.failed("display report", failure); }
+    }
+
     private static void deoptimizeDisplayCallers() {
         int count = 0;
         try {
@@ -168,6 +183,7 @@ public final class ScreenHooks {
                     case 0:
                         if (result != null && ((Integer) args[1]) == Display.DEFAULT_DISPLAY) {
                             rotated = (ScreenProfile.integer(result, "rotation", 0) & 1) != 0;
+                            observeDisplay(result);
                             Object copy = metrics.displayInfo(result);
                             if (modes != null) modes.apply(copy);
                             result = copy;

@@ -3,5 +3,5 @@ name=${moduleName}
 version=${versionName}
 versionCode=${versionCode}
 author=5ec1cff
-description=Per-app GPU/screen profiles, property/settings spoofing, custom cpuinfo, FPS caps, LSFG x1-x8, NullFG x2 with optional 50/50 frame blending, a required FPS target, sparse deficit capture, fresh native deficit rechecks, optional presentation feedback, native regression guards, a submission overlay and experimental directional Motion Blur with a diagnostic motion map for Vulkan/GLES. Requires Magisk built-in Zygisk. LSFG uses a user-supplied DLL; NullFG and Motion Blur run independently.
+description=Per-app profiles for games: GPU/device/CPU spoofing, screen resolution, DPI and FPS, upscaler, FPS counter, Frame Generation v2 and Motion Blur. Runs the same graphics engine as the virtual environment in the app. Requires Magisk built-in Zygisk.
 #updateJson=

@@ -47,16 +47,7 @@ extract "$ZIPFILE" 'module.prop'     "$MODPATH"
 extract "$ZIPFILE" 'post-fs-data.sh' "$MODPATH"
 extract "$ZIPFILE" 'service.sh'      "$MODPATH"
 extract "$ZIPFILE" 'settings.prop'   "$MODPATH"
-extract "$ZIPFILE" 'lsfg-assets.sh' "$MODPATH"
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
-
-. "$MODPATH/lsfg-assets.sh"
-if stage_lsfg_dll "$MODPATH" /data/media/0/lossless.dll /sdcard/lossless.dll \
-    /storage/emulated/0/lossless.dll "/data/adb/modules/$SONAME/lossless.dll"; then
-  ui_print "- Staged your LSFG DLL from $RGT_LSFG_SOURCE"
-else
-  ui_print "- LSFG DLL not found; place your lossless.dll in shared storage before reboot"
-fi
 
 ui_print "- Installing Zygisk libraries for configured applications"
 mkdir -p "$MODPATH/zygisk"

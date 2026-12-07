@@ -2,27 +2,30 @@
 #include <cmath>
 #include "profile_config.h"
 #include "cpu_file.h"
-#ifdef RTX_FRAME_GENERATION
-#include "lsfg/shaders.h"
-#endif
 #include <sys/types.h>
 #include "zygisk.hpp"
 #include "log.h"
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
+#include <fcntl.h>
+#include <mutex>
 #include <string>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/xattr.h>
 #include <type_traits>
 #include <utility>
 #include <unistd.h>
 
 namespace rtx {
 namespace {
-constexpr uint32_t wireMagic = 0x52475419, protocol = 15;
+constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 16;
 Settings current;
 std::string currentPackage;
+std::string currentProfile;
 struct Request {
     uint32_t magic = wireMagic, version = protocol, user = 0;
     char package[256]{};
@@ -31,10 +34,21 @@ struct Reply {
     uint32_t magic = wireMagic, version = protocol, configured = 0;
     uint32_t cpuInfoReady = 0, cpuInfoBytes = 0;
     uint32_t overrideBytes = 0;
-    uint32_t shaderBytes = 0;
+    uint32_t profileBytes = 0;
+    // 1: the companion keeps this connection open to publish frame counters.
+    uint32_t keepOpen = 0;
     Settings value;
 };
+struct FpsMessage {
+    uint32_t magic = fpsMagic;
+    int32_t nativeFps = 0, generatedFps = 0, displayedFps = -1;
+    uint32_t pid = 0;
+};
 static_assert(std::is_trivially_copyable<Reply>::value && sizeof(Reply) <= 4096);
+static_assert(std::is_trivially_copyable<FpsMessage>::value);
+constexpr uint32_t maxProfileBytes = 8192;
+int fpsSocket = -1;
+std::mutex fpsMutex;
 bool receive(int socket, void *buffer, size_t bytes, const char *phase) {
     auto *data = static_cast<char *>(buffer);
     size_t done = 0;
@@ -78,13 +92,15 @@ void timeout(int socket) {
         RTX_WARN("[SettingsIPC] send timeout setup errno=%d (%s)", error, std::strerror(error));
     }
 }
-Reply readProfile(const Request &request, std::string &cpuContent, std::string &overrideContent, std::string &shaderContent) {
+std::string profileDirectory(const Request &request) {
+    std::string directory = request.user == 0 ? "/data/data/" : "/data/user/" + std::to_string(request.user) + "/";
+    return directory + "com.yassernull.rootgameturbo/files/config/";
+}
+Reply readProfile(const Request &request, std::string &cpuContent, std::string &overrideContent, std::string &profile) {
     Reply reply;
     std::string package(request.package);
     if (request.user > 21474 || !validPackage(package)) return reply;
-    std::string directory = request.user == 0 ? "/data/data/" : "/data/user/" + std::to_string(request.user) + "/";
-    directory += "com.yassernull.rootgameturbo/files/config/";
-    std::string profile;
+    std::string directory = profileDirectory(request);
     int error = 0;
     if (!readProperties(directory + package, profile, &error)) {
         if (error != ENOENT && error != ENOTDIR)
@@ -97,32 +113,72 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
     std::string global;
     bool found = request.user == 0 && readProperties("/sdcard/settings.prop", global);
     if (!found) found = readProperties("/data/media/" + std::to_string(request.user) + "/settings.prop", global);
-    if (found) parseProperties(global, parsed, false, &rules);
+    if (found) parseProperties(global, parsed, &rules);
     uint32_t master = parsed.enabled;
     parsed.enabled = 0;
-    parseProperties(profile, parsed, true, &rules);
+    parseProperties(profile, parsed, &rules);
     parsed.enabled = master && parsed.enabled;
     reply.configured = 1; reply.value = parsed;
     if (parsed.enabled) {
         overrideContent = overrides::encode(rules);
         reply.overrideBytes = uint32_t(overrideContent.size());
-    }
+        reply.profileBytes = uint32_t(profile.size());
+        // Only a profile with the counter on needs the connection afterwards.
+        reply.keepOpen = profile.find("VIRTUAL_FPS_OVERLAY=true") != std::string::npos;
+    } else profile.clear();
     if (parsed.enabled && parsed.cpuFile && cpu::readContent(request.user, cpuContent)) {
         reply.cpuInfoReady = 1;
         reply.cpuInfoBytes = uint32_t(cpuContent.size());
     }
-#ifdef RTX_FRAME_GENERATION
-    if (parsed.enabled && !parsed.nullFg && parsed.multiplier > 1 && parsed.lsfg.engine == lsfg::Lossless &&
-        lsfg::loadShaderBundle(parsed.lsfg, request.user, shaderContent)) reply.shaderBytes = uint32_t(shaderContent.size());
-#endif
     return reply;
+}
+// Writes <profile>.fps.<pid> where the app's floating counter looks for it. The
+// companion is root, so the file is handed to the app's user and label.
+void writeFps(const std::string &directory, const std::string &package, const FpsMessage &message) {
+    const std::string path = directory + package + ".fps." + std::to_string(message.pid), temporary = path + ".tmp";
+    int file = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (file < 0) return;
+    char text[96];
+    int length = std::snprintf(text, sizeof(text), "%d %d 0 %d\n", message.nativeFps, message.generatedFps, message.displayedFps);
+    struct stat info{};
+    char label[256];
+    ssize_t labelBytes = getxattr(directory.c_str(), "security.selinux", label, sizeof(label));
+    bool ok = length > 0 && write(file, text, size_t(length)) == length;
+    if (ok && stat(directory.c_str(), &info) == 0) ok = fchown(file, info.st_uid, info.st_gid) == 0;
+    if (ok && labelBytes > 0) fsetxattr(file, "security.selinux", label, size_t(labelBytes), 0);
+    close(file);
+    if (ok) rename(temporary.c_str(), path.c_str()); else unlink(temporary.c_str());
+}
+void servePublisher(int socket, const Request &request) {
+    timeval value{120, 0};
+    setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &value, sizeof(value));
+    const std::string directory = profileDirectory(request), package(request.package);
+    uint32_t lastPid = 0;
+    FpsMessage message;
+    auto next = [&] {
+        char *data = reinterpret_cast<char *>(&message);
+        size_t done = 0;
+        while (done < sizeof(message)) {
+            ssize_t n = read(socket, data + done, sizeof(message) - done);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) return false;  // The game exited or went quiet.
+            done += size_t(n);
+        }
+        return message.magic == fpsMagic;
+    };
+    while (next()) {
+        lastPid = message.pid;
+        writeFps(directory, package, message);
+    }
+    if (lastPid) unlink((directory + package + ".fps." + std::to_string(lastPid)).c_str());
 }
 }
 const Settings &settings() { return current; }
+const std::string &profileText() { return currentProfile; }
 const char *packageName() { return currentPackage.c_str(); }
 void settingsCompanion(int socket) {
     static std::atomic<bool> announced{false};
-    if (!announced.exchange(true)) RTX_INFO("[SettingsCompanion] online build=40 protocol=%u requestBytes=%zu replyBytes=%zu", protocol, sizeof(Request), sizeof(Reply));
+    if (!announced.exchange(true)) RTX_INFO("[SettingsCompanion] online protocol=%u requestBytes=%zu replyBytes=%zu", protocol, sizeof(Request), sizeof(Reply));
     timeout(socket);
     Request request;
     if (!receive(socket, &request, sizeof(request), "companion request")) return;
@@ -130,20 +186,26 @@ void settingsCompanion(int socket) {
         RTX_WARN("[SettingsIPC] invalid request magic=0x%x protocol=%u; reboot after updating the module", request.magic, request.version);
         return;
     }
-    std::string cpuContent, overrideContent, shaderContent;
-    Reply reply = readProfile(request, cpuContent, overrideContent, shaderContent);
+    std::string cpuContent, overrideContent, profile;
+    Reply reply = readProfile(request, cpuContent, overrideContent, profile);
     if (!sendAll(socket, &reply, sizeof(reply), "companion reply")) return;
     if (reply.cpuInfoBytes && !sendAll(socket, cpuContent.data(), cpuContent.size(), "companion cpuinfo")) return;
     if (reply.overrideBytes && !sendAll(socket, overrideContent.data(), overrideContent.size(), "companion overrides")) return;
-    if (reply.shaderBytes) sendAll(socket, shaderContent.data(), shaderContent.size(), "companion LSFG shaders");
+    if (reply.profileBytes && !sendAll(socket, profile.data(), profile.size(), "companion profile")) return;
+    if (reply.keepOpen) servePublisher(socket, request);
+}
+void publishFps(int nativeFps, int generatedFps, int displayedFps) {
+    std::lock_guard<std::mutex> lock(fpsMutex);
+    if (fpsSocket < 0) return;
+    FpsMessage message;
+    message.nativeFps = nativeFps; message.generatedFps = generatedFps; message.displayedFps = displayedFps;
+    message.pid = uint32_t(getpid());
+    if (!sendAll(fpsSocket, &message, sizeof(message), "app fps")) { close(fpsSocket); fpsSocket = -1; }
 }
 bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
-    current = {}; currentPackage = package ? package : "";
+    current = {}; currentPackage = package ? package : ""; currentProfile.clear();
     cpu::setContent({});
     overrides::setConfig({});
-#ifdef RTX_FRAME_GENERATION
-    lsfg::clearShaders();
-#endif
     if (!validPackage(currentPackage)) return false;
     Request request;
     request.user = uid / 100000;
@@ -152,9 +214,9 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     int socket = api->connectCompanion();
     int connectionError = errno;
     Reply reply;
-    std::string cpuContent, overrideContent, shaderContent;
+    std::string cpuContent, overrideContent, profile;
     overrides::Config rules;
-    bool valid = false;
+    bool valid = false, keep = false;
     if (socket >= 0) {
         timeout(socket);
         valid = sendAll(socket, &request, sizeof(request), "app request") &&
@@ -166,15 +228,14 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
         }
         if (valid) valid = receive(socket, reinterpret_cast<char *>(&reply) + sizeof(uint32_t) * 2,
             sizeof(reply) - sizeof(uint32_t) * 2, "app reply body");
-        if (valid && (reply.cpuInfoReady > 1 || reply.cpuInfoBytes > cpu::maxContentBytes ||
-            reply.shaderBytes > 32 * 1024 * 1024 ||
-            (reply.shaderBytes && (reply.configured != 1 || reply.value.enabled != 1 || reply.value.lsfg.engine != lsfg::Lossless)) ||
+        if (valid && (reply.keepOpen > 1 || reply.cpuInfoReady > 1 || reply.cpuInfoBytes > cpu::maxContentBytes ||
+            reply.profileBytes > maxProfileBytes || (reply.profileBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
             reply.overrideBytes > overrides::maxWireBytes ||
             (reply.overrideBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
             (!reply.cpuInfoReady && reply.cpuInfoBytes) ||
             (reply.cpuInfoReady && (reply.configured != 1 || reply.value.enabled != 1 || reply.value.cpuFile != 1)))) {
-            RTX_WARN("[SettingsIPC] invalid payload cpuReady=%u cpuBytes=%u overrideBytes=%u",
-                reply.cpuInfoReady, reply.cpuInfoBytes, reply.overrideBytes);
+            RTX_WARN("[SettingsIPC] invalid payload cpuReady=%u cpuBytes=%u overrideBytes=%u profileBytes=%u",
+                reply.cpuInfoReady, reply.cpuInfoBytes, reply.overrideBytes, reply.profileBytes);
             valid = false;
         }
         if (valid && reply.cpuInfoBytes) {
@@ -187,27 +248,26 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
                 overrides::decode(overrideContent, rules);
             if (!valid) RTX_WARN("[SettingsIPC] override payload unavailable or invalid");
         }
-#ifdef RTX_FRAME_GENERATION
-        if (valid && reply.shaderBytes) {
-            shaderContent.resize(reply.shaderBytes);
-            bool loaded = receive(socket, shaderContent.data(), shaderContent.size(), "app LSFG shaders") &&
-                lsfg::acceptShaderBundle(shaderContent);
-            if (!loaded) RTX_WARN("[LSFG] shader payload unavailable or invalid; native presentation retained");
+        if (valid && reply.profileBytes) {
+            profile.resize(reply.profileBytes);
+            valid = receive(socket, profile.data(), profile.size(), "app profile");
         }
-#endif
-        close(socket);
+        keep = valid && reply.configured && reply.value.enabled && reply.keepOpen == 1;
+        if (keep) {
+            // The socket outlives specialization so the engine can publish counters.
+            timeval send{0, 50000};
+            setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &send, sizeof(send));
+            keep = api->exemptFd(socket);
+        }
+        if (keep) { std::lock_guard<std::mutex> lock(fpsMutex); fpsSocket = socket; }
+        else close(socket);
     } else {
         RTX_WARN("[SettingsIPC] connectCompanion failed package=%s errno=%d (%s)", currentPackage.c_str(), connectionError,
             connectionError ? std::strerror(connectionError) : "API returned no descriptor; inspect Zygisk companion startup logs");
     }
-    if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1 || reply.value.nullFg > 1 || reply.value.fpsOverlay > 1 || reply.value.motionBlur > 1 || reply.value.motionBlurDebug > 1 || reply.value.nullFgPresentLog > 1 || reply.value.nullFgPresentPacing > 1 ||
-        !std::isfinite(reply.value.motionBlurStrength) || reply.value.motionBlurStrength < 0 || reply.value.motionBlurStrength > 1 ||
-        reply.value.fpsLimit > 10000 || reply.value.multiplier < 1 || reply.value.multiplier > 16 || reply.value.screen.modeCount > screen::maxModes ||
-        reply.value.lsfg.engine > lsfg::Off || reply.value.lsfg.performance > 1 || reply.value.lsfg.fp16 > 1 || reply.value.lsfg.hdr > 1 ||
-        reply.value.lsfg.adaptive > 1 || reply.value.lsfg.stats > 1 || !std::isfinite(reply.value.lsfg.flowScale) || reply.value.lsfg.flowScale < .25f || reply.value.lsfg.flowScale > 1.f ||
-        reply.value.lsfg.memoryMiB < 64 || reply.value.lsfg.memoryMiB > 1024 || !std::memchr(reply.value.lsfg.dllPath, 0, sizeof(reply.value.lsfg.dllPath)))) {
-        RTX_WARN("[SettingsIPC] invalid reply configured=%u enabled=%u fpsLimit=%u multiplier=%u", reply.configured,
-            reply.value.enabled, reply.value.fpsLimit, reply.value.multiplier);
+    if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1 ||
+        reply.value.screen.modeCount > screen::maxModes)) {
+        RTX_WARN("[SettingsIPC] invalid reply configured=%u enabled=%u", reply.configured, reply.value.enabled);
         valid = false;
     }
     if (!valid) {
@@ -216,17 +276,11 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     }
     if (!reply.configured) return false;
     current = reply.value;
+    currentProfile = std::move(profile);
     cpu::setContent(std::move(cpuContent), reply.cpuInfoReady == 1);
     overrides::setConfig(std::move(rules));
-    current.gpuName[255] = current.gpuVendor[255] = current.driverVersion[255] = current.driverName[255] = current.driverInfo[255] = 0;
-    if (current.fpsOverlay) RTX_INFO("[FPSOverlay] enabled; SUBMIT/S shows successful native plus generated submissions, not displayed FPS; restart required");
-    if (motionBlurEnabled()) RTX_INFO("[MotionBlur] selected strength=%.2f debug=%u; experimental directional screen effect; Vulkan/GLES surface checks pending; no FPS increase", current.motionBlurStrength, current.motionBlurDebug);
-    if (motionBlurEnabled() && current.motionBlurDebug) RTX_INFO("[MotionBlur.Debug] left half shows estimated motion: red=X green=Y blue=confidence; right half shows blur; static/invalid flow is neutral yellow; diagnostic colors are not blur");
-    if (current.nullFg) RTX_INFO("[NullFG] selected x2 target=%.3f generationAllowed=%d; positive FPS_LIMIT or SCREEN_FPS required; DLL not required; changes apply after app restart", frameLimitHz(), int(framegenPolicyAllowsGeneration()));
-    if (current.nullFg) RTX_INFO("[NullFG] method=bidirectional-motion; adjacent source frames are motion-estimated before midpoint reconstruction");
-    if (current.nullFg) RTX_INFO("[NullFG.Display] selected verbose=%u legacyPacingRequested=%u blockingOutputWait=0; platform feedback optional; composition latch and physical display confirmation are separate; accepted submissions do not prove unique displayed content", current.nullFgPresentLog, current.nullFgPresentPacing);
-    RTX_INFO("[Settings] package=%s ENABLED=%s FPS_LIMIT=%u FRAMEGEN_LEVEL=x%u NULL_FG=%s effectiveFrameGen=x%u CPU_FILE=%s profileFields=0x%x; changes apply after app restart",
-        packageName(), current.enabled ? "true" : "false", current.fpsLimit, current.multiplier, current.nullFg ? "true" : "false", framegenMultiplier(), current.cpuFile ? "true" : "false", current.fields);
+    RTX_INFO("[Settings] package=%s ENABLED=%s GAME_FPS=%d CPU_FILE=%s profileBytes=%zu; changes apply after app restart",
+        packageName(), current.enabled ? "true" : "false", current.gameFps, current.cpuFile ? "true" : "false", currentProfile.size());
     if (!overrides::config().empty()) RTX_INFO("[Overrides] loaded prop=%zu system=%zu global=%zu secure=%zu",
         overrides::count(overrides::Kind::Property), overrides::count(overrides::Kind::System),
         overrides::count(overrides::Kind::Global), overrides::count(overrides::Kind::Secure));

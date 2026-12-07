@@ -51,6 +51,26 @@ subprojects {
     }
 }
 
+// Native build of the Magisk/Zygisk module. It compiles the same shared graphics
+// engine (shared/native/engine) as the virtual environment, with the build flag
+// RGT_TARGET=MAGISK (the app's own build uses RGT_TARGET_VIRTUAL).
+//   ./gradlew buildModule                         release zip, arm64-v8a
+//   ./gradlew buildModule -PmoduleAbi=armeabi-v7a
+//   ./gradlew buildModuleDebug
+fun registerModuleTask(taskName: String, buildType: String) = tasks.register<Exec>(taskName) {
+    group = "build"
+    description = "Builds the Magisk module zip ($buildType) from the shared native engine"
+    workingDir = layout.projectDirectory.dir("module").asFile
+    val abi = providers.gradleProperty("moduleAbi").orElse("arm64-v8a").get()
+    val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+        ?: file("local.properties").takeIf { it.isFile }?.readLines()
+            ?.firstOrNull { it.startsWith("sdk.dir=") }?.removePrefix("sdk.dir=")
+    if (sdk != null) environment("ANDROID_HOME", sdk)
+    commandLine("python3", "build.py", "-t", buildType, "zip", "-a", abi)
+}
+registerModuleTask("buildModule", "release")
+registerModuleTask("buildModuleDebug", "debug")
+
 tasks.named<Delete>("clean") {
     delete(layout.buildDirectory)
 

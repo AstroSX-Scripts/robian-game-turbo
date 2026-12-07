@@ -1,7 +1,5 @@
 #include "hooks.h"
 #include "log.h"
-#include <EGL/egl.h>
-#include <vulkan/vulkan.h>
 #include <dlfcn.h>
 #include <dobby.h>
 #include <cstring>
@@ -19,24 +17,6 @@ struct Installed { void *replacement; void *backup; };
 std::map<void *, Installed> installed;
 std::set<void *> blocked;
 std::mutex routingMutex;
-Original<decltype(&eglGetProcAddress)> originalEglProc;
-Original<PFN_vkGetInstanceProcAddr> originalInstanceProc;
-Original<PFN_vkGetDeviceProcAddr> originalDeviceProc;
-__eglMustCastToProperFunctionPointerType eglProc(const char *name) {
-    auto original = originalEglProc.get();
-    auto real = original ? original(name) : nullptr;
-    return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(routeProc(name, reinterpret_cast<void *>(real)));
-}
-PFN_vkVoidFunction instanceProc(VkInstance instance, const char *name) {
-    auto original = originalInstanceProc.get();
-    auto real = original ? original(instance, name) : nullptr;
-    return reinterpret_cast<PFN_vkVoidFunction>(routeProc(name, reinterpret_cast<void *>(real)));
-}
-PFN_vkVoidFunction deviceProc(VkDevice device, const char *name) {
-    auto original = originalDeviceProc.get();
-    auto real = original ? original(device, name) : nullptr;
-    return reinterpret_cast<PFN_vkVoidFunction>(routeProc(name, reinterpret_cast<void *>(real)));
-}
 }
 void addHook(HookSpec spec) {
     for (const auto &existing : hook_detail::specs) {
@@ -63,24 +43,10 @@ void *findOriginalSymbol(const char *library, const char *symbol) {
     auto found = hook_detail::installed.find(address);
     return found == hook_detail::installed.end() ? address : found->second.backup;
 }
-void *routeProc(const char *symbol, void *real) {
-    if (!symbol || !real) return real;
-    std::lock_guard<std::mutex> lock(hook_detail::routingMutex);
-    if (hook_detail::blocked.count(real)) return real;
-    for (const auto &spec : hook_detail::specs) {
-        if (strcmp(spec.symbol, symbol)) continue;
-        if (real == spec.replacement) return real;
-        if (!spec.load(spec.slot)) spec.save(spec.slot, real);
-        return spec.replacement;
-    }
-    return real;
-}
 size_t installHooks() {
     using namespace hook_detail;
-    // Install one shared router per API; features never hook each other's routers.
-    addHook(hook("libEGL.so", "eglGetProcAddress", eglProc, originalEglProc));
-    addHook(hook("libvulkan.so", "vkGetInstanceProcAddr", instanceProc, originalInstanceProc));
-    addHook(hook("libvulkan.so", "vkGetDeviceProcAddr", deviceProc, originalDeviceProc));
+    // EGL and Vulkan are hooked by the shared graphics engine, which also owns the
+    // *GetProcAddress resolvers; the module only hooks libc here.
     // Detect unrelated API names aliased to one stub before patching any of
     // them. One replacement cannot safely implement different entry contracts.
     std::vector<void *> addresses;
