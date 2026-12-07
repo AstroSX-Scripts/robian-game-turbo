@@ -24,6 +24,8 @@ internal object ShizukuFileProxy {
     private const val CONFIG_NAME = "external_data_proxy.conf"
     private const val TAG = "ShizukuFileProxy"
     private const val CONNECT_TIMEOUT_SECONDS = 5L
+    private const val PREFERENCES = "null_game_turbo"
+    private const val ENABLED_KEY = "shizuku_enabled"
 
     private val lock = Any()
     private var appContext: Context? = null
@@ -94,9 +96,41 @@ internal object ShizukuFileProxy {
 
     fun error(): String? = lastError
 
+    /** The user's choice in Settings; on by default. */
+    fun isEnabled(context: Context): Boolean = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(ENABLED_KEY, true)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit().putBoolean(ENABLED_KEY, enabled).apply()
+        if (!enabled) stop(context)
+    }
+
+    /**
+     * Stops the user service and removes its config, so guests started
+     * from now on keep their Android/data folders inside the virtual space.
+     */
+    fun stop(context: Context) {
+        val ctx = context.applicationContext
+        synchronized(lock) {
+            val proxy = service
+            val serviceArgs = args
+            val serviceConnection = connection
+            clearStateLocked()
+            deleteConfig(ctx)
+            runCatching { proxy?.stopServer() }
+            if (serviceArgs != null && serviceConnection != null) unbind(serviceArgs, serviceConnection)
+        }
+        lastError = null
+    }
+
     fun ensureStarted(context: Context, packageName: String): Boolean {
         val ctx = context.applicationContext
         appContext = ctx
+        if (!isEnabled(ctx)) {
+            stop(ctx)
+            lastError = "Shizuku is turned off in Settings"
+            return false
+        }
         if (!isAvailable()) {
             lastError = "Shizuku is not running"
             return false

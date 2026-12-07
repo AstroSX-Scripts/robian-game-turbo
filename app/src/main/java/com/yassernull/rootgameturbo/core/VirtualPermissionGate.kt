@@ -131,7 +131,7 @@ internal class VirtualPermissionGate(private val activity: ComponentActivity) {
             }
             return
         }
-        if (!shizukuAsked && ShizukuFileProxy.isAvailable() && !ShizukuFileProxy.hasPermission()) {
+        if (!shizukuAsked && ShizukuFileProxy.isEnabled(activity) && ShizukuFileProxy.isAvailable() && !ShizukuFileProxy.hasPermission()) {
             shizukuAsked = true
             ShizukuFileProxy.requestPermission { granted ->
                 activity.runOnUiThread {

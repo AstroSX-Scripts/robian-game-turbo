@@ -323,6 +323,7 @@ bool Session::setupEgl() {
 void Session::teardownEgl() {
     if (display_ == EGL_NO_DISPLAY) return;
     if (context_ != EGL_NO_CONTEXT && eglGetCurrentContext() == context_) {
+        if (auto release = outputEffectRelease()) release(display_, surface_, context_);
         timer_.release();
         gpu_.release();
         dropImports();
@@ -457,6 +458,12 @@ void Session::hintFrameRate() {
 }
 
 bool Session::present(int64_t when) {
+    // Effects see the frames as the display does: |when| apart, not as
+    // close together as they were drawn.
+    const int64_t shown = when > 0 ? when : nowNs();
+    const int64_t interval = lastShown_ > 0 && shown > lastShown_ ? shown - lastShown_ : 0;
+    lastShown_ = shown;
+    if (auto effect = outputEffect()) effect(display_, surface_, interval);
     if (when > 0 && presentationTime_) presentationTime_(display_, surface_, when);
     if (timestamps_) {
         EGLuint64KHR id = 0;

@@ -97,6 +97,13 @@ public class NativeCore {
     public static native void setVirtualWindowSize(int width, int height);
     /** 0 = off (system scaling), 1 = SGSR, 2 = SGSR quality, 3 = nearest. */
     public static native void setVirtualUpscaler(int mode);
+    /**
+     * Texture quality, read once at launch. lodBias -4..4 (0 = the game's); filtering 0 = quality,
+     * 1 = balanced, 2 = performance; anisotropy 0 = the game's, else 1, 2, 4, 8 or 16.
+     */
+    public static native void setVirtualTextureSettings(float lodBias, int filtering, int anisotropy);
+    /** Most MSAA samples for OpenGL ES and Vulkan rendering, read once at launch: 0 = the game's, 1 = off, 2 or 4. */
+    public static native void setVirtualMsaa(int maxSamples);
     public static native void setVirtualDisplayMaxRefreshRate(float fps);
     public static native void setVirtualLiveConfig(String path);
     public static native void setVirtualMotionBlur(boolean enabled);

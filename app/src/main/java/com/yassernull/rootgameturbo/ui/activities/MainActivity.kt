@@ -99,12 +99,14 @@ import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.core.shareVirtualDiagnostics
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.fpsCounterSettings
+import com.yassernull.rootgameturbo.ui.components.frameBlendingSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.rootgameturbo.ui.components.gameFpsSlider
 import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
 import com.yassernull.rootgameturbo.ui.components.resolutionReduced
 import com.yassernull.rootgameturbo.ui.components.resolutionSlider
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
+import com.yassernull.rootgameturbo.ui.components.textureQualitySettings
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.rootgameturbo.ui.components.upscalerSettings
 import com.yassernull.rootgameturbo.ui.components.virtualCrashDialog
@@ -557,6 +559,11 @@ private fun mainScreen(
                         unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
                         onUnlockValueChange = { saveSetting("VIRTUAL_UNLOCK_FPS", it) },
                     ) { saveSetting("GAME_FPS", it) }
+                    textureQualitySettings(
+                        values = settingValues,
+                        enabled = activeApp != null,
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
 
                     Spacer(Modifier.size(20.dp))
                     Text("Screen", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
@@ -577,6 +584,11 @@ private fun mainScreen(
                     screenFpsSlider(
                         storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                     ) { saveSetting("SCREEN_FPS", it) }
+                    frameBlendingSettings(
+                        values = settingValues,
+                        enabled = activeApp != null,
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
                     fpsCounterSettings(settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(), enabled = activeApp != null) {
                         saveSetting("VIRTUAL_FPS_OVERLAY", it)
                     }

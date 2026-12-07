@@ -59,6 +59,15 @@ void notifyGenerated() {
     if (auto callback = gGenerated.load(std::memory_order_relaxed)) callback();
 }
 
+std::atomic<OutputEffect> gOutputEffect{nullptr};
+std::atomic<OutputEffectRelease> gOutputEffectRelease{nullptr};
+OutputEffect outputEffect() { return gOutputEffect.load(std::memory_order_relaxed); }
+OutputEffectRelease outputEffectRelease() { return gOutputEffectRelease.load(std::memory_order_relaxed); }
+void setOutputEffects(OutputEffect draw, OutputEffectRelease release) {
+    gOutputEffectRelease.store(release);
+    gOutputEffect.store(draw);
+}
+
 void markPresenterThread() { gPresenterThread = true; }
 
 int64_t nowNs() {
@@ -68,8 +77,7 @@ int64_t nowNs() {
 }
 
 void configure(int multiplier) {
-    // Above x8 in-between frames cost more than they show: a saved higher
-    // level runs at x8.
+    // A saved level above the highest runs at the highest.
     const int value = multiplier >= 1 ? std::min(multiplier, kMaxMultiplier) : 1;
     if (gMultiplier.exchange(value) != value)
         FGV2_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);

@@ -72,6 +72,7 @@ class SettingsActivity : ComponentActivity() {
                 var showLanguagePicker by remember { mutableStateOf(false) }
                 var showPathLog by remember { mutableStateOf(false) }
                 var shizukuStatus by remember { mutableStateOf(shizukuStatus()) }
+                var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
                 LaunchedEffect(Unit) { refreshShizukuStatus = { shizukuStatus = shizukuStatus() } }
                 Scaffold(topBar = {
@@ -96,38 +97,60 @@ class SettingsActivity : ComponentActivity() {
                         )
                         Text(stringResource(R.string.settings_shizuku_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
-                            headlineContent = { Text(stringResource(R.string.settings_shizuku_title)) },
-                            supportingContent = { Text(shizukuStatus) },
-                            leadingContent = { Icon(Icons.Default.Security, null) },
+                            headlineContent = { Text(stringResource(R.string.settings_shizuku_toggle)) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(
+                                        if (shizukuEnabled) {
+                                            R.string.settings_shizuku_toggle_on
+                                        } else {
+                                            R.string.settings_shizuku_toggle_off
+                                        },
+                                    ),
+                                )
+                            },
                             trailingContent = {
-                                Button(onClick = {
-                                    if (!ShizukuFileProxy.isAvailable()) {
-                                        openShizukuManager()
-                                    } else if (ShizukuFileProxy.hasPermission()) {
-                                        shizukuStatus = shizukuStatus()
-                                    } else {
-                                        ShizukuFileProxy.requestPermission { granted ->
-                                            runOnUiThread {
-                                                shizukuStatus = shizukuStatus()
-                                                if (!granted) shizukuStatus = getString(R.string.settings_shizuku_denied)
-                                            }
-                                        }
-                                    }
-                                }) {
-                                    Text(
-                                        stringResource(
-                                            if (ShizukuFileProxy.hasPermission()) {
-                                                R.string.settings_shizuku_ready
-                                            } else if (ShizukuFileProxy.isAvailable()) {
-                                                R.string.settings_shizuku_grant
-                                            } else {
-                                                R.string.settings_shizuku_open
-                                            },
-                                        ),
-                                    )
-                                }
+                                Switch(checked = shizukuEnabled, onCheckedChange = { enabled ->
+                                    shizukuEnabled = enabled
+                                    ShizukuFileProxy.setEnabled(this@SettingsActivity, enabled)
+                                })
                             },
                         )
+                        if (shizukuEnabled) {
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.settings_shizuku_title)) },
+                                supportingContent = { Text(shizukuStatus) },
+                                leadingContent = { Icon(Icons.Default.Security, null) },
+                                trailingContent = {
+                                    Button(onClick = {
+                                        if (!ShizukuFileProxy.isAvailable()) {
+                                            openShizukuManager()
+                                        } else if (ShizukuFileProxy.hasPermission()) {
+                                            shizukuStatus = shizukuStatus()
+                                        } else {
+                                            ShizukuFileProxy.requestPermission { granted ->
+                                                runOnUiThread {
+                                                    shizukuStatus = shizukuStatus()
+                                                    if (!granted) shizukuStatus = getString(R.string.settings_shizuku_denied)
+                                                }
+                                            }
+                                        }
+                                    }) {
+                                        Text(
+                                            stringResource(
+                                                if (ShizukuFileProxy.hasPermission()) {
+                                                    R.string.settings_shizuku_ready
+                                                } else if (ShizukuFileProxy.isAvailable()) {
+                                                    R.string.settings_shizuku_grant
+                                                } else {
+                                                    R.string.settings_shizuku_open
+                                                },
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_path_log_title)) },
                             supportingContent = { Text(stringResource(R.string.settings_path_log_summary)) },
