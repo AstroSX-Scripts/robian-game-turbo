@@ -399,6 +399,10 @@ class VirtualOverlayService : Service() {
                             storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                             onValueChange = { updateConfig("SCREEN_FPS", it) },
                         )
+                        com.yassernull.rootgameturbo.ui.components.frameBlendingSettings(
+                            values = settingValues,
+                            onSettingChange = { key, value -> updateConfig(key, value) },
+                        )
                         com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(
                             storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
                             onValueChange = { updateConfig("VIRTUAL_FPS_OVERLAY", it) },

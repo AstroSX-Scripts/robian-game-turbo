@@ -9,6 +9,7 @@
 // spread over the game's frame period with eglPresentationTimeANDROID. The
 // game thread only queues its frame and never waits for the presenter. See
 // README.md in this directory.
+#include <EGL/egl.h>
 #include <android/native_window.h>
 #include <cstdint>
 #include <memory>
@@ -37,6 +38,15 @@ bool onPresenterThread();
 
 // Counts frames the presenter generated (for the FPS overlay).
 void setGeneratedFrameCallback(void (*callback)());
+
+// Post-processing of every frame the presenter shows, real and generated
+// (motion blur, frame blending), on the presenter thread with its context
+// current, just before the frame is queued. |intervalNs| is the time from the
+// previous frame shown to this one, 0 for the first. |release| frees what
+// |draw| made for the surface, before the presenter's context is destroyed.
+using OutputEffect = void (*)(EGLDisplay display, EGLSurface surface, int64_t intervalNs);
+using OutputEffectRelease = void (*)(EGLDisplay display, EGLSurface surface, EGLContext context);
+void setOutputEffects(OutputEffect draw, OutputEffectRelease release);
 
 // Creates a redirect for |window| at the given buffer size. Returns nullptr
 // when the device lacks the required APIs (Android 8.0+, GLES 3 and

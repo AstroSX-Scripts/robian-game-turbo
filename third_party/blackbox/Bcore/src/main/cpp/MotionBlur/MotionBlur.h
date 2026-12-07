@@ -18,6 +18,9 @@ struct Settings {
     float fxaaStrength=0.75f,fxaaPrecision=0.5f;
     // SMAA preset: 0 low, 1 medium, 2 high, 3 ultra.
     int smaaQuality=2;
+    // Frame blending (VIRTUAL_FRAME_BLENDING): the shutter as a share of one
+    // display refresh, 0 (off) to 1. displayHz is the refresh it blends to.
+    float frameBlend=0.f,displayHz=0.f;
 };
 Settings settings();
 bool enabled();
@@ -35,10 +38,22 @@ void smaaParameters(const Settings& options, float out[4]);
 // upscaled: the upscaler filters its smaller input itself).
 // |rotated|: the window may be stored pre-rotated.
 void drawAntiAliasGles(EGLDisplay display, EGLSurface surface, bool rotated);
+// Frame blending: frames that arrive faster than the display refreshes are
+// merged into the one it shows. The weight of a frame that follows the
+// previous one by |intervalNs|: its share of the shutter, 1 when it fills
+// the shutter alone (no blending) or when there is no usable interval.
+bool frameBlendEnabled();
+float frameBlendWeight(const Settings& options, int64_t intervalNs);
+// Blends the window back buffer into the surface's history and draws the
+// result back. |intervalNs|: time since the previous frame of this surface,
+// 0 to measure it here. |rotated|: the window may be stored pre-rotated.
+void drawFrameBlendGles(EGLDisplay display, EGLSurface surface, bool rotated, int64_t intervalNs = 0);
 unsigned configGeneration();
 void configure(bool value);
 void configureSettings(const Settings& value);
-void drawGles(EGLDisplay display, EGLSurface surface);
+// Motion blur of the window back buffer. |intervalNs|: time since the
+// previous frame of this surface, 0 to measure it here.
+void drawGles(EGLDisplay display, EGLSurface surface, int64_t intervalNs = 0);
 void drawColorCorrectionGles(EGLDisplay display, EGLSurface surface);
 // Spatial upscaler modes, stored as VIRTUAL_UPSCALER in the app config.
 enum UpscaleMode { UpscaleOff = 0, UpscaleSgsr = 1, UpscaleSgsrQuality = 2, UpscaleNearest = 3 };
@@ -78,6 +93,8 @@ VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                         bool* upscaled = nullptr);
 // upscaleMode applies to upscaled swapchains: Off and Nearest blit the corner
 // (bilinear, as the compositor would, or nearest), the SGSR modes run SGSR.
+// |outputEffects|: motion blur and frame blending apply. Off for a
+// swapchain that frame generation presents from: they apply to its output.
 VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original,
-                 int upscaleMode = UpscaleOff);
+                 int upscaleMode = UpscaleOff, bool outputEffects = true);
 }

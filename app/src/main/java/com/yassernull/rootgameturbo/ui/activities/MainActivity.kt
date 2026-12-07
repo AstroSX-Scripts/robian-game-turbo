@@ -99,6 +99,7 @@ import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.core.shareVirtualDiagnostics
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.fpsCounterSettings
+import com.yassernull.rootgameturbo.ui.components.frameBlendingSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.rootgameturbo.ui.components.gameFpsSlider
 import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
@@ -583,6 +584,11 @@ private fun mainScreen(
                     screenFpsSlider(
                         storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                     ) { saveSetting("SCREEN_FPS", it) }
+                    frameBlendingSettings(
+                        values = settingValues,
+                        enabled = activeApp != null,
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
                     fpsCounterSettings(settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(), enabled = activeApp != null) {
                         saveSetting("VIRTUAL_FPS_OVERLAY", it)
                     }

@@ -93,6 +93,14 @@ These open-source frame generators were compared for use on Android:
      doubles the wait before the next one (up to 160 frames), so the level
      settles instead of swinging; 300 frames without a drop reset the wait.
    - Frames are never queued as a catch-up burst.
+9. **Output effects.** Motion blur and frame blending (`../MotionBlur`) run on
+   every frame the presenter shows, real and generated, just before it is
+   queued (`setOutputEffects`). They are timed by when each frame is due on
+   the display, not by when it was drawn. They do not run on the game's
+   frames while a session is active: a blurred or blended source would
+   smear the images the motion is estimated from. Frame blending merges
+   frames that come faster than the display into the one it shows; it
+   never changes the number of in-between frames.
 
 ## Changes from the reference
 

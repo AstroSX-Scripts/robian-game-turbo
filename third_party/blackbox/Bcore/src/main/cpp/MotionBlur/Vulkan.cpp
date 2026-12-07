@@ -3,6 +3,7 @@
 #include "upscale_spirv.h"
 #include "fxaa_spirv.h"
 #include "smaa_spirv.h"
+#include "frame_blend_spirv.h"
 #include "SmaaTextures.h"
 #include "../Dobby/dobby.h"
 #include "../Utils/VirtualScreen.h"
@@ -119,6 +120,9 @@ std::map<VkSwapchainKHR,std::shared_ptr<UpscaleChain>> upscaleChains;
 struct AntiAliasChain;
 std::map<VkSwapchainKHR,std::shared_ptr<AntiAliasChain>> antiAliasChains;
 VkDevice antiAliasDevice(const AntiAliasChain& chain);
+struct BlendChain;
+std::map<VkSwapchainKHR,std::shared_ptr<BlendChain>> blendChains;
+VkDevice blendDevice(const BlendChain& chain);
 VkDevice upscaleDevice(const UpscaleChain& chain);
 std::shared_ptr<Device> findDevice(VkDevice device){std::lock_guard<std::mutex> lock(registry);auto i=devices.find(device);return i==devices.end()?nullptr:i->second;}
 std::shared_ptr<Chain> findChain(VkSwapchainKHR chain) {
@@ -154,21 +158,24 @@ void gotQueue2(VkDevice device,const VkDeviceQueueInfo2* info,VkQueue* queue){
 }
 void destroyedChain(VkDevice device,VkSwapchainKHR handle,const VkAllocationCallbacks* allocator){
     std::shared_ptr<Chain> retired;std::shared_ptr<UpscaleChain> retiredUpscale;std::shared_ptr<AntiAliasChain> retiredAntiAlias;
+    std::shared_ptr<BlendChain> retiredBlend;
     {std::lock_guard<std::mutex> lock(registry);auto i=chains.find(handle);if(i!=chains.end()){retired=std::move(i->second);chains.erase(i);}
+        auto b=blendChains.find(handle);if(b!=blendChains.end()){retiredBlend=std::move(b->second);blendChains.erase(b);}
         auto u=upscaleChains.find(handle);if(u!=upscaleChains.end()){retiredUpscale=std::move(u->second);upscaleChains.erase(u);}
         auto f=antiAliasChains.find(handle);if(f!=antiAliasChains.end()){retiredAntiAlias=std::move(f->second);antiAliasChains.erase(f);}}
-    retired.reset();retiredUpscale.reset();retiredAntiAlias.reset();originalDestroySwapchain(device,handle,allocator);
+    retired.reset();retiredUpscale.reset();retiredAntiAlias.reset();retiredBlend.reset();originalDestroySwapchain(device,handle,allocator);
 }
 void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
     std::vector<std::shared_ptr<Chain>> retired;std::vector<std::shared_ptr<UpscaleChain>> retiredUpscale;
-    std::vector<std::shared_ptr<AntiAliasChain>> retiredAntiAlias;
+    std::vector<std::shared_ptr<AntiAliasChain>> retiredAntiAlias;std::vector<std::shared_ptr<BlendChain>> retiredBlend;
     {std::lock_guard<std::mutex> lock(registry);
+        for(auto i=blendChains.begin();i!=blendChains.end();)if(blendDevice(*i->second)==device){retiredBlend.push_back(std::move(i->second));i=blendChains.erase(i);}else ++i;
         for(auto i=antiAliasChains.begin();i!=antiAliasChains.end();)if(antiAliasDevice(*i->second)==device){retiredAntiAlias.push_back(std::move(i->second));i=antiAliasChains.erase(i);}else ++i;
         for(auto i=chains.begin();i!=chains.end();)if(i->second->device->handle==device){retired.push_back(std::move(i->second));i=chains.erase(i);}else ++i;
         for(auto i=upscaleChains.begin();i!=upscaleChains.end();)if(upscaleDevice(*i->second)==device){retiredUpscale.push_back(std::move(i->second));i=upscaleChains.erase(i);}else ++i;
         for(auto i=queues.begin();i!=queues.end();)if(i->second.device->handle==device)i=queues.erase(i);else ++i;
         devices.erase(device);}
-    retired.clear();retiredUpscale.clear();retiredAntiAlias.clear();virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
+    retired.clear();retiredUpscale.clear();retiredAntiAlias.clear();retiredBlend.clear();virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
 }
 bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageFlags usage,
               VkFormat format=VK_FORMAT_R8G8B8A8_UNORM){
@@ -533,32 +540,32 @@ bool attachUpscale(UpscaleChain& u){
 }
 const char* antiAliasName(int mode){return mode==AntiAliasSmaa?"SMAA":"FXAA";}
 // A descriptor set layout of |count| compute bindings: combined image
-// samplers, but for a storage image at |storage|; its pipeline layout with
+// samplers, but for storage images from |storage| on; its pipeline layout with
 // |constants| bytes of push constants; and a pool for |sets| sets.
 bool descriptorLayout(const Device& device,unsigned count,unsigned storage,uint32_t constants,uint32_t sets,
                       VkDescriptorSetLayout& descriptors,VkPipelineLayout& layout,VkDescriptorPool& pool){
     auto& a=device.api;auto d=device.handle;
     VkDescriptorSetLayoutBinding bindings[6]{};
     for(unsigned i=0;i<count;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;
-        bindings[i].descriptorType=i==storage?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;}
+        bindings[i].descriptorType=i>=storage?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;}
     VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};setLayout.bindingCount=count;setLayout.pBindings=bindings;
     if(a.CreateDescriptorSetLayout(d,&setLayout,nullptr,&descriptors)!=VK_SUCCESS)return false;
     VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT,0,constants};
     VkPipelineLayoutCreateInfo pipelineLayout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};pipelineLayout.setLayoutCount=1;pipelineLayout.pSetLayouts=&descriptors;
     pipelineLayout.pushConstantRangeCount=1;pipelineLayout.pPushConstantRanges=&range;
     if(a.CreatePipelineLayout(d,&pipelineLayout,nullptr,&layout)!=VK_SUCCESS)return false;
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,(count-1)*sets},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,sets}};
+    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,storage*sets},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,(count-storage)*sets}};
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};poolInfo.maxSets=sets;poolInfo.poolSizeCount=2;poolInfo.pPoolSizes=sizes;
     return a.CreateDescriptorPool(d,&poolInfo,nullptr,&pool)==VK_SUCCESS;
 }
-// Writes |count| bindings of |set|: |images[i]| with |samplers[i]|, or as the
-// storage image at |storage|.
+// Writes |count| bindings of |set|: |images[i]| with |samplers[i]|, or as
+// storage images from |storage| on.
 void writeSet(const Device& device,VkDescriptorSet set,unsigned count,unsigned storage,const VkImageView* images,const VkSampler* samplers){
     VkDescriptorImageInfo infos[6]{};VkWriteDescriptorSet writes[6]{};
     for(unsigned i=0;i<count;++i){
-        infos[i]={i==storage?VK_NULL_HANDLE:samplers[i],images[i],VK_IMAGE_LAYOUT_GENERAL};
+        infos[i]={i>=storage?VK_NULL_HANDLE:samplers[i],images[i],VK_IMAGE_LAYOUT_GENERAL};
         writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};writes[i].dstSet=set;writes[i].dstBinding=i;writes[i].descriptorCount=1;
-        writes[i].descriptorType=i==storage?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;writes[i].pImageInfo=&infos[i];
+        writes[i].descriptorType=i>=storage?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;writes[i].pImageInfo=&infos[i];
     }
     device.api.UpdateDescriptorSets(device.handle,count,writes,0,nullptr);
 }
@@ -811,28 +818,46 @@ struct AntiAliasChain {
     }
 };
 VkDevice antiAliasDevice(const AntiAliasChain& chain){return chain.device?chain.device->handle:VK_NULL_HANDLE;}
-bool prepareAntiAliasChain(AntiAliasChain& f){
-    auto& a=f.device->api;auto d=f.device->handle;
-    if(f.device->protectedQueues||f.family>=f.device->families.size()||
-       !(f.device->families[f.family].queueFlags&VK_QUEUE_COMPUTE_BIT))return false;
+// The images of swapchain |handle|, and for each a command buffer, a fence
+// (signaled) and a semaphore, from a new pool on |family|.
+bool prepareSlots(const Device& device,VkSwapchainKHR handle,uint32_t family,std::vector<VkImage>& images,
+                  std::vector<Slot>& slots,VkCommandPool& commands){
+    auto& a=device.api;auto d=device.handle;
     uint32_t count=0;
-    if(a.GetSwapchainImagesKHR(d,f.handle,&count,nullptr)!=VK_SUCCESS||!count)return false;
-    f.images.resize(count);if(a.GetSwapchainImagesKHR(d,f.handle,&count,f.images.data())!=VK_SUCCESS)return false;
-    if(!allocateDeviceImage(*f.device,f.source,f.extent,f.format,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,VK_FORMAT_R8G8B8A8_UNORM))return false;
-    f.unit.extent=f.extent;f.unit.input=f.source.view;
-    VkCommandPoolCreateInfo commandPool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};commandPool.queueFamilyIndex=f.family;
+    if(a.GetSwapchainImagesKHR(d,handle,&count,nullptr)!=VK_SUCCESS||!count)return false;
+    images.resize(count);if(a.GetSwapchainImagesKHR(d,handle,&count,images.data())!=VK_SUCCESS)return false;
+    VkCommandPoolCreateInfo commandPool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};commandPool.queueFamilyIndex=family;
     commandPool.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    if(a.CreateCommandPool(d,&commandPool,nullptr,&f.commands)!=VK_SUCCESS)return false;
-    f.slots.resize(count);
-    for(auto& slot:f.slots){
-        VkCommandBufferAllocateInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};command.commandPool=f.commands;
+    if(a.CreateCommandPool(d,&commandPool,nullptr,&commands)!=VK_SUCCESS)return false;
+    slots.resize(count);
+    for(auto& slot:slots){
+        VkCommandBufferAllocateInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};command.commandPool=commands;
         command.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;command.commandBufferCount=1;
         VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fence.flags=VK_FENCE_CREATE_SIGNALED_BIT;
         VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         if(a.AllocateCommandBuffers(d,&command,&slot.command)!=VK_SUCCESS||a.CreateFence(d,&fence,nullptr,&slot.fence)!=VK_SUCCESS||
            a.CreateSemaphore(d,&semaphore,nullptr,&slot.ready)!=VK_SUCCESS)return false;
     }
+    return true;
+}
+// Submits |slot|'s commands on |queue| in place of the present's own wait:
+// the app's wait semaphores of |info| are consumed exactly once, here, and
+// slot.ready is signaled when the pass is done.
+VkResult submitSlot(const Device& device,VkQueue queue,const VkPresentInfoKHR& info,Slot& slot){
+    std::vector<VkPipelineStageFlags> stages(info.waitSemaphoreCount,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.waitSemaphoreCount=info.waitSemaphoreCount;submit.pWaitSemaphores=info.pWaitSemaphores;submit.pWaitDstStageMask=stages.data();
+    submit.commandBufferCount=1;submit.pCommandBuffers=&slot.command;
+    submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&slot.ready;
+    return device.api.QueueSubmit(queue,1,&submit,slot.fence);
+}
+bool prepareAntiAliasChain(AntiAliasChain& f){
+    if(f.device->protectedQueues||f.family>=f.device->families.size()||
+       !(f.device->families[f.family].queueFlags&VK_QUEUE_COMPUTE_BIT))return false;
+    if(!prepareSlots(*f.device,f.handle,f.family,f.images,f.slots,f.commands))return false;
+    if(!allocateDeviceImage(*f.device,f.source,f.extent,f.format,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,VK_FORMAT_R8G8B8A8_UNORM))return false;
+    f.unit.extent=f.extent;f.unit.input=f.source.view;
     return true;
 }
 bool recordAntiAliasChain(AntiAliasChain& f,Slot& slot,VkImage image,int mode){
@@ -909,18 +934,189 @@ VkResult antiAliasFrame(VkQueue queue,const VkPresentInfoKHR& info,int mode,VkSe
         __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","Vulkan anti-aliasing pass could not be recorded");
         return VK_SUCCESS;
     }
-    // The app's wait semaphores are consumed exactly once, by this submission.
-    std::vector<VkPipelineStageFlags> stages(info.waitSemaphoreCount,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.waitSemaphoreCount=info.waitSemaphoreCount;submit.pWaitSemaphores=info.pWaitSemaphores;submit.pWaitDstStageMask=stages.data();
-    submit.commandBufferCount=1;submit.pCommandBuffers=&slot.command;
-    submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&slot.ready;
-    const VkResult status=a.QueueSubmit(queue,1,&submit,slot.fence);
+    const VkResult status=submitSlot(*f->device,queue,info,slot);
     if(status!=VK_SUCCESS){f->failed=true;return status;}
     ready=slot.ready;
     if(f->unit.announced!=mode){
         f->unit.announced=mode;
         __android_log_print(ANDROID_LOG_INFO,"VirtualAntiAlias","Vulkan %s active %ux%u",antiAliasName(mode),f->extent.width,f->extent.height);
+    }
+    return VK_SUCCESS;
+}
+// Frame blending of a swapchain: the presented image is copied out, blended
+// into the history (half float) and, unless it starts the history over,
+// copied back over the image. Made the first time it is on, for swapchains
+// the blur pass could use (transfer usage, 8-bit RGBA/BGRA).
+struct BlendChain {
+    std::shared_ptr<Device> device;
+    VkSwapchainKHR handle=VK_NULL_HANDLE;
+    VkExtent2D extent{};VkFormat format=VK_FORMAT_UNDEFINED;
+    uint32_t family=UINT32_MAX;
+    std::vector<VkImage> images;std::vector<Slot> slots;
+    // source: the image in the swapchain format viewed as RGBA8; output is
+    // copied bit for bit into the swapchain image.
+    Image source,history,output;
+    VkSampler sampler=VK_NULL_HANDLE;
+    VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;VkPipelineLayout layout=VK_NULL_HANDLE;
+    VkDescriptorPool pool=VK_NULL_HANDLE;VkDescriptorSet set=VK_NULL_HANDLE;VkPipeline pipeline=VK_NULL_HANDLE;
+    VkCommandPool commands=VK_NULL_HANDLE;
+    uint64_t last=0;unsigned version=0;
+    bool prepared=false,initialized=false,valid=false,failed=false,announced=false;
+    std::mutex mutex;
+    ~BlendChain(){release();}
+    void release(){
+        if(!device)return;
+        auto& a=device->api;auto d=device->handle;
+        if(commands||!slots.empty())a.DeviceWaitIdle(d);
+        for(auto& s:slots){
+            if(s.fence)a.DestroyFence(d,s.fence,nullptr);
+            if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
+        }
+        slots.clear();
+        if(commands)a.DestroyCommandPool(d,commands,nullptr);
+        if(pipeline)a.DestroyPipeline(d,pipeline,nullptr);
+        if(pool)a.DestroyDescriptorPool(d,pool,nullptr);
+        if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
+        if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
+        if(sampler)a.DestroySampler(d,sampler,nullptr);
+        commands=VK_NULL_HANDLE;pipeline=VK_NULL_HANDLE;pool=VK_NULL_HANDLE;layout=VK_NULL_HANDLE;
+        descriptors=VK_NULL_HANDLE;sampler=VK_NULL_HANDLE;set=VK_NULL_HANDLE;
+        for(Image* i:{&source,&history,&output}){
+            if(i->view)a.DestroyImageView(d,i->view,nullptr);
+            if(i->handle)a.DestroyImage(d,i->handle,nullptr);
+            if(i->memory)a.FreeMemory(d,i->memory,nullptr);
+            *i=Image{};
+        }
+        initialized=valid=false;
+    }
+};
+VkDevice blendDevice(const BlendChain& chain){return chain.device?chain.device->handle:VK_NULL_HANDLE;}
+bool prepareBlendChain(BlendChain& b){
+    auto& a=b.device->api;auto d=b.device->handle;
+    if(b.device->protectedQueues||b.family>=b.device->families.size()||
+       !(b.device->families[b.family].queueFlags&VK_QUEUE_COMPUTE_BIT))return false;
+    if(!prepareSlots(*b.device,b.handle,b.family,b.images,b.slots,b.commands))return false;
+    // Half-float storage images are required of every Vulkan device.
+    if(!allocateDeviceImage(*b.device,b.source,b.extent,b.format,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,VK_FORMAT_R8G8B8A8_UNORM)||
+       !allocateDeviceImage(*b.device,b.history,b.extent,VK_FORMAT_R16G16B16A16_SFLOAT,VK_IMAGE_USAGE_STORAGE_BIT,0,
+           VK_FORMAT_R16G16B16A16_SFLOAT)||
+       !allocateDeviceImage(*b.device,b.output,b.extent,VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,0,
+           VK_FORMAT_R8G8B8A8_UNORM))return false;
+    VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    sample.minFilter=sample.magFilter=VK_FILTER_NEAREST;
+    sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    if(a.CreateSampler(d,&sample,nullptr,&b.sampler)!=VK_SUCCESS){b.sampler=VK_NULL_HANDLE;return false;}
+    if(!descriptorLayout(*b.device,3,1,16,1,b.descriptors,b.layout,b.pool)||
+       !allocateSets(*b.device,b.pool,b.descriptors,1,&b.set)||
+       !computePipeline(*b.device,b.layout,frameBlendShader,sizeof(frameBlendShader),b.pipeline))return false;
+    const VkImageView views[3]={b.source.view,b.history.view,b.output.view};
+    const VkSampler samplers[3]={b.sampler,VK_NULL_HANDLE,VK_NULL_HANDLE};
+    writeSet(*b.device,b.set,3,1,views,samplers);
+    return true;
+}
+bool recordBlendChain(BlendChain& b,Slot& slot,VkImage image,float weight){
+    auto& a=b.device->api;auto cmd=slot.command;
+    if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if(a.BeginCommandBuffer(cmd,&begin)!=VK_SUCCESS)return false;
+    const auto readWrite=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
+    if(!b.initialized){
+        for(VkImage i:{b.source.handle,b.history.handle,b.output.handle})
+            barrier(a,cmd,i,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);
+        b.initialized=true;
+    }
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
+    barrier(a,cmd,b.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkImageCopy whole{};whole.srcSubresource=whole.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+    whole.extent={b.extent.width,b.extent.height,1};
+    a.CmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,b.source.handle,VK_IMAGE_LAYOUT_GENERAL,1,&whole);
+    barrier(a,cmd,b.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+    // The previous frame's blend is read here; its output copy must be done.
+    barrier(a,cmd,b.history.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
+    barrier(a,cmd,b.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+    const float constants[4]={weight,float(b.extent.width),float(b.extent.height),0.f};
+    a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,b.pipeline);
+    a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,b.layout,0,1,&b.set,0,nullptr);
+    a.CmdPushConstants(cmd,b.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
+    a.CmdDispatch(cmd,(b.extent.width+7)/8,(b.extent.height+7)/8,1);
+    if(weight<1.f){
+        barrier(a,cmd,b.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
+        barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+        a.CmdCopyImage(cmd,b.output.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&whole);
+        barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
+    }else{
+        // Starting over: the frame is shown as it is.
+        barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
+    }
+    return a.EndCommandBuffer(cmd)==VK_SUCCESS;
+}
+// The blend chain of |handle| presented on |queue|, made on first use; null
+// when the swapchain cannot take the pass.
+std::shared_ptr<BlendChain> findBlend(VkQueue queue,VkSwapchainKHR handle){
+    std::lock_guard<std::mutex> lock(registry);
+    auto found=blendChains.find(handle);
+    if(found!=blendChains.end())return found->second;
+    auto chain=chains.find(handle);
+    auto presenting=queues.find(queue);
+    if(chain==chains.end()||presenting==queues.end()||presenting->second.device!=chain->second->device)return nullptr;
+    const Chain& c=*chain->second;
+    auto b=std::make_shared<BlendChain>();
+    b->device=c.device;b->handle=handle;b->extent=c.extent;b->format=c.format;b->family=presenting->second.family;
+    // As for anti-aliasing: no ownership transfers between queue families.
+    if((c.sharing.empty()&&c.device->createdFamilies!=1)||
+       (!c.sharing.empty()&&std::find(c.sharing.begin(),c.sharing.end(),b->family)==c.sharing.end()))b->failed=true;
+    blendChains[handle]=b;
+    return b;
+}
+// Blends the presented image into the swapchain's history. |ready| is
+// signaled when it is done; it stays null when the frame is presented as it is.
+VkResult blendFrame(VkQueue queue,const VkPresentInfoKHR& info,VkSemaphore& ready){
+    ready=VK_NULL_HANDLE;
+    const Settings options=settings();
+    if(options.frameBlend<=0.f||options.displayHz<=0.f)return VK_SUCCESS;
+    auto b=findBlend(queue,info.pSwapchains[0]);
+    if(!b)return VK_SUCCESS;
+    std::lock_guard<std::mutex> lock(b->mutex);
+    if(b->failed)return VK_SUCCESS;
+    {
+        std::lock_guard<std::mutex> registryLock(registry);
+        auto presenting=queues.find(queue);
+        if(presenting==queues.end()||presenting->second.family!=b->family)return VK_SUCCESS;
+    }
+    if(!b->prepared){
+        b->prepared=prepareBlendChain(*b);
+        if(!b->prepared){
+            b->failed=true;
+            b->release();
+            __android_log_print(ANDROID_LOG_WARN,"VirtualFrameBlend","Vulkan frame blending unavailable for swapchain %ux%u",b->extent.width,b->extent.height);
+            return VK_SUCCESS;
+        }
+    }
+    const uint32_t index=info.pImageIndices[0];
+    if(index>=b->slots.size())return VK_SUCCESS;
+    auto& a=b->device->api;const VkDevice device=b->device->handle;
+    auto& slot=b->slots[index];
+    const VkResult waited=a.WaitForFences(device,1,&slot.fence,VK_TRUE,1000000000ULL);
+    if(waited==VK_ERROR_DEVICE_LOST)return waited;
+    if(waited!=VK_SUCCESS){b->valid=false;return VK_SUCCESS;}
+    const uint64_t now=nowNs();
+    float weight=frameBlendWeight(options,b->last?int64_t(now-b->last):0);
+    // A settings change starts over.
+    if(!b->valid||b->version!=configGeneration())weight=1.f;
+    if(!recordBlendChain(*b,slot,b->images[index],weight)||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
+        b->failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFrameBlend","Vulkan frame blending pass could not be recorded");
+        return VK_SUCCESS;
+    }
+    const VkResult status=submitSlot(*b->device,queue,info,slot);
+    if(status!=VK_SUCCESS){b->failed=true;return status;}
+    ready=slot.ready;
+    b->last=now;b->version=configGeneration();b->valid=true;
+    if(!b->announced&&weight<1.f){
+        b->announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFrameBlend","Vulkan active %ux%u to %.0f Hz, shutter %.0f%%",
+                            b->extent.width,b->extent.height,options.displayHz,options.frameBlend*100.f);
     }
     return VK_SUCCESS;
 }
@@ -1112,8 +1308,8 @@ VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,co
                         info->imageExtent.width,info->imageExtent.height,upscaleTo.width,upscaleTo.height);
     return result;
 }
-VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original,int upscaleMode){
-    VkPresentInfoKHR upscaledInfo{};
+VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original,int upscaleMode,bool outputEffects){
+    VkPresentInfoKHR upscaledInfo{},blendedInfo{};
     if(info&&info->swapchainCount==1&&info->pSwapchains&&info->pImageIndices){
         if(auto u=findUpscale(info->pSwapchains[0])){
             VkSemaphore ready=VK_NULL_HANDLE;
@@ -1148,6 +1344,24 @@ VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKH
                 if(head&&head->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)upscaledInfo.pNext=head->pNext;
                 info=&upscaledInfo;
             }
+        }
+    }
+    if(!outputEffects)return original(queue,info);
+    if(info&&info->swapchainCount==1&&info->pSwapchains&&info->pImageIndices){
+        VkSemaphore ready=VK_NULL_HANDLE;
+        const VkResult status=blendFrame(queue,*info,ready);
+        if(status!=VK_SUCCESS){
+            if(info->pResults)info->pResults[0]=status;
+            return status;
+        }
+        if(ready){
+            blendedInfo=*info;
+            blendedInfo.waitSemaphoreCount=1;
+            blendedInfo.pWaitSemaphores=&ready;
+            // The blend replaces the whole image: drop leading damage regions.
+            auto head=static_cast<const VkBaseInStructure*>(blendedInfo.pNext);
+            if(head&&head->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)blendedInfo.pNext=head->pNext;
+            info=&blendedInfo;
         }
     }
     return presentBlur(queue,info,original);

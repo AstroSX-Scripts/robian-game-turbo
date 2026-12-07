@@ -64,6 +64,8 @@ struct Pacing {
 };
 Pacing pacing();
 void notifyGenerated();
+OutputEffect outputEffect();
+OutputEffectRelease outputEffectRelease();
 void markPresenterThread();
 int64_t nowNs();
 
@@ -209,6 +211,8 @@ private:
     Gpu gpu_;
     int frameWidth_ = 0, frameHeight_ = 0;
     int64_t lastStamp_ = 0, lastPresent_ = 0;
+    // When the previous frame was due on the display, for the output effects.
+    int64_t lastShown_ = 0;
     double period_ = 0.0;
     float hintedHz_ = -1.f;
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;

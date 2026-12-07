@@ -59,6 +59,15 @@ void notifyGenerated() {
     if (auto callback = gGenerated.load(std::memory_order_relaxed)) callback();
 }
 
+std::atomic<OutputEffect> gOutputEffect{nullptr};
+std::atomic<OutputEffectRelease> gOutputEffectRelease{nullptr};
+OutputEffect outputEffect() { return gOutputEffect.load(std::memory_order_relaxed); }
+OutputEffectRelease outputEffectRelease() { return gOutputEffectRelease.load(std::memory_order_relaxed); }
+void setOutputEffects(OutputEffect draw, OutputEffectRelease release) {
+    gOutputEffectRelease.store(release);
+    gOutputEffect.store(draw);
+}
+
 void markPresenterThread() { gPresenterThread = true; }
 
 int64_t nowNs() {

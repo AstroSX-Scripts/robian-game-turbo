@@ -3,6 +3,7 @@
 #include "UpscaleShaders.h"
 #include "FxaaShaders.h"
 #include "SmaaShaders.h"
+#include "FrameBlendShaders.h"
 #include "SmaaTextures.h"
 #include "../Utils/VirtualScreen.h"
 #include <GLES3/gl3.h>
@@ -156,6 +157,30 @@ struct AntiAliasState {
         pass.release();
     }
 };
+// Frame blending of a window: the back buffer is copied to source and blended
+// into the history, which ping-pongs between two textures.
+struct BlendState {
+    int width=0,height=0;
+    ColorFormat color;
+    GLuint source=0,copyFbo=0,vao=0,program=0;
+    GLuint history[2]{},historyFbo[2]{};
+    GLint weight=-1;
+    // The history texture holding the latest blend.
+    int current=0;
+    uint64_t last=0;
+    unsigned version=0;
+    bool blit=false,valid=false,failed=false,announced=false;
+    void release(){
+        if(source)glDeleteTextures(1,&source);
+        if(copyFbo)glDeleteFramebuffers(1,&copyFbo);
+        if(vao)glDeleteVertexArrays(1,&vao);
+        if(program)glDeleteProgram(program);
+        glDeleteTextures(2,history);glDeleteFramebuffers(2,historyFbo);
+        source=copyFbo=vao=program=0;
+        history[0]=history[1]=historyFbo[0]=historyFbo[1]=0;
+        valid=false;
+    }
+};
 using Key=std::pair<EGLContext,EGLSurface>;
 std::mutex registry;
 // Copying the window framebuffer also resolves its implicit MSAA without
@@ -189,6 +214,8 @@ std::map<Key,std::unique_ptr<UpscaleState>> upscaleStates;
 std::multimap<EGLContext,std::unique_ptr<UpscaleState>> retiredUpscaleStates;
 std::map<Key,std::unique_ptr<AntiAliasState>> antiAliasStates;
 std::multimap<EGLContext,std::unique_ptr<AntiAliasState>> retiredAntiAliasStates;
+std::map<Key,std::unique_ptr<BlendState>> blendStates;
+std::multimap<EGLContext,std::unique_ptr<BlendState>> retiredBlendStates;
 GLuint shader(GLenum kind,const char* source) {
     GLuint s=glCreateShader(kind); glShaderSource(s,1,&source,nullptr); glCompileShader(s);
     GLint okay=0; glGetShaderiv(s,GL_COMPILE_STATUS,&okay);
@@ -719,6 +746,141 @@ void drawAntiAliasGles(EGLDisplay display,EGLSurface surface,bool rotated) {
                             state.blit?" (multisampled window)":"");
     }
 }
+bool frameBlendEnabled(){return settings().frameBlend>0.f;}
+float frameBlendWeight(const Settings& options,int64_t intervalNs){
+    // Longer than a quarter second apart: a pause, not motion to blend.
+    if(options.frameBlend<=0.f||options.displayHz<=0.f||intervalNs<=0||intervalNs>250000000)return 1.f;
+    const double shutter=1e9/double(options.displayHz)*double(options.frameBlend);
+    return float(std::min(1.0,double(intervalNs)/shutter));
+}
+namespace {
+bool initializeBlendState(BlendState& s,int width,int height,bool rotated){
+    s.width=width;s.height=height;
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+    const WindowFormat f=windowFormat();
+    s.color=colorFormat(f);s.blit=f.samples>0;
+    s.source=sourceTexture(s.color,width,height);
+    glGenVertexArrays(1,&s.vao);
+    if(s.blit){
+        glGenFramebuffers(1,&s.copyFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.copyFbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0);
+        if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)return false;
+    }
+    // A multisampled window copies only with a blit, which reads a
+    // pre-rotated window in its stored orientation.
+    if(!s.source||!s.vao||(s.blit&&rotated))return false;
+    // Half floats keep a running average of many frames from drifting by
+    // rounding; without them, 8 bits (sRGB-encoded for an sRGB window).
+    glGenFramebuffers(2,s.historyFbo);glGenTextures(2,s.history);
+    ColorFormat history;history.internal=GL_RGBA16F;history.type=GL_HALF_FLOAT;
+    for(int attempt=0;attempt<2;++attempt){
+        bool complete=true;
+        for(int i=0;i<2;++i){
+            glBindTexture(GL_TEXTURE_2D,s.history[i]);
+            glTexImage2D(GL_TEXTURE_2D,0,GLint(history.internal),width,height,0,history.format,history.type,nullptr);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,s.historyFbo[i]);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.history[i],0);
+            complete=complete&&glGetError()==GL_NO_ERROR&&glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        }
+        if(complete)break;
+        if(attempt==1)return false;
+        for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+        history=ColorFormat{};
+        if(s.color.srgb)history.internal=GL_SRGB8_ALPHA8;
+    }
+    const std::string fragment=std::string(frameBlendFragmentHeader)+frameBlendFragmentBody;
+    s.program=program(fragment.c_str());
+    if(!s.program)return false;
+    s.weight=glGetUniformLocation(s.program,"blendWeight");
+    __android_log_print(ANDROID_LOG_INFO,"VirtualFrameBlend","GLES history %dx%d %s",width,height,
+                        history.internal==GL_RGBA16F?"half float":"8-bit");
+    return glGetError()==GL_NO_ERROR;
+}
+}
+void drawFrameBlendGles(EGLDisplay display,EGLSurface surface,bool rotated,int64_t intervalNs) {
+    const Settings options=settings();
+    if(options.frameBlend<=0.f||options.displayHz<=0.f)return;
+    EGLContext context=eglGetCurrentContext();EGLint width=0,height=0;
+    if(context==EGL_NO_CONTEXT||eglGetCurrentSurface(EGL_DRAW)!=surface||eglGetCurrentSurface(EGL_READ)!=surface||
+       !currentContextSupportsGles3(display)||
+       !eglQuerySurface(display,surface,EGL_WIDTH,&width)||!eglQuerySurface(display,surface,EGL_HEIGHT,&height)||
+       width<=0||height<=0||uint64_t(width)*height>16777216)return;
+    // A query or transform feedback still active at swap is game state that a
+    // draw would corrupt: skip this frame.
+    GLint query=0;glGetQueryiv(GL_ANY_SAMPLES_PASSED,GL_CURRENT_QUERY,&query);if(query)return;
+    glGetQueryiv(GL_ANY_SAMPLES_PASSED_CONSERVATIVE,GL_CURRENT_QUERY,&query);if(query)return;
+    GLboolean feedback=GL_FALSE;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);if(feedback)return;
+    for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
+    std::lock_guard<std::mutex> lock(registry);
+    auto pending=retiredBlendStates.equal_range(context);
+    for(auto it=pending.first;it!=pending.second;++it)it->second->release();
+    retiredBlendStates.erase(pending.first,pending.second);
+    Saved saved;
+    auto& pointer=blendStates[{context,surface}];
+    if(pointer&&(pointer->width!=width||pointer->height!=height)){pointer->release();pointer.reset();}
+    if(!pointer){
+        pointer=std::make_unique<BlendState>();
+        pointer->failed=!initializeBlendState(*pointer,width,height,rotated);
+        if(pointer->failed)__android_log_print(ANDROID_LOG_WARN,"VirtualFrameBlend","GLES frame blending unavailable for this window %dx%d",width,height);
+    }
+    BlendState& state=*pointer;
+    if(state.failed)return;
+    const uint64_t now=nowNs();
+    const int64_t interval=intervalNs>0?intervalNs:state.last?int64_t(now-state.last):0;
+    state.last=now;
+    // A settings change starts over: the history may be from before a pause.
+    float weight=frameBlendWeight(options,interval);
+    if(!state.valid||state.version!=generation.load())weight=1.f;
+    state.version=generation.load();
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+    GLint readBuffer=GL_BACK;glGetIntegerv(GL_READ_BUFFER,&readBuffer);
+    if(readBuffer!=GL_BACK)glReadBuffer(GL_BACK);
+    if(state.blit){
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,state.copyFbo);
+        glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    }else{
+        glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);
+        glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,width,height);
+    }
+    if(readBuffer!=GL_BACK)glReadBuffer(GLenum(readBuffer));
+    if(const GLenum copied=glGetError();copied!=GL_NO_ERROR){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFrameBlend","GLES back buffer copy failed %dx%d (0x%x)",width,height,copied);
+        return;
+    }
+    const int next=1-state.current;
+    glUseProgram(state.program);glBindVertexArray(state.vao);glViewport(0,0,width,height);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,state.history[state.current]);
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,state.historyFbo[next]);
+    glUniform1f(state.weight,weight);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    if(weight<1.f){
+        // The blend replaces the frame: drawn from the history at weight 1.
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+        GLint defaultDrawBuffer=GL_BACK;glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
+        const GLenum back=GL_BACK;glDrawBuffers(1,&back);
+        glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.history[next]);
+        glUniform1f(state.weight,1.f);
+        glDrawArrays(GL_TRIANGLES,0,3);
+        const GLenum restore=GLenum(defaultDrawBuffer);glDrawBuffers(1,&restore);
+    }
+    if(glGetError()!=GL_NO_ERROR){
+        state.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualFrameBlend","GLES frame blending failed; disabling it for this window");
+        return;
+    }
+    state.current=next;state.valid=true;
+    if(!state.announced&&weight<1.f){
+        state.announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualFrameBlend","GLES active %dx%d to %.0f Hz, shutter %.0f%%",
+                            width,height,options.displayHz,options.frameBlend*100.f);
+    }
+}
 bool currentContextSupportsGles3(EGLDisplay display) {
     EGLContext context=eglGetCurrentContext();EGLint major=0;
     if(context==EGL_NO_CONTEXT||!eglQueryContext(display,context,EGL_CONTEXT_CLIENT_VERSION,&major))return false;
@@ -923,7 +1085,7 @@ bool drawUpscaleGles(EGLDisplay display,EGLSurface surface,int inputWidth,int in
     }
     return presentUpscaled(state,width,height);
 }
-void drawGles(EGLDisplay display,EGLSurface surface) {
+void drawGles(EGLDisplay display,EGLSurface surface,int64_t intervalNs) {
     if(!enabled())return;
     EGLContext context=eglGetCurrentContext();EGLint major=0,w=0,h=0;
     if(context==EGL_NO_CONTEXT||!eglQueryContext(display,context,EGL_CONTEXT_CLIENT_VERSION,&major)||major<3)return;
@@ -942,7 +1104,7 @@ void drawGles(EGLDisplay display,EGLSurface surface) {
     if(!pointer){pointer=std::make_unique<State>(context,w,h,options);pointer->failed=!initialize(*pointer);}
     State& s=*pointer;if(s.failed)return;
     s.options=options;
-    uint64_t now=nowNs(),delta=now-s.last;
+    uint64_t now=nowNs(),delta=intervalNs>0?uint64_t(intervalNs):now-s.last;
     bool valid=s.history&&s.version==generation.load()&&delta>0&&delta<=uint64_t(options.timeoutMs)*1000000;
     s.last=now;s.version=generation.load();
     glBindFramebuffer(GL_READ_FRAMEBUFFER,0);GLint readBuffer=0;glGetIntegerv(GL_READ_BUFFER,&readBuffer);glReadBuffer(GL_BACK);
@@ -985,6 +1147,12 @@ void releaseSurface(EGLDisplay,EGLSurface surface){
         else retiredAntiAliasStates.emplace(it->first.first,std::move(it->second));
         it=antiAliasStates.erase(it);
     }
+    for(auto it=blendStates.begin();it!=blendStates.end();){
+        if(it->first.second!=surface){++it;continue;}
+        if(it->first.first==eglGetCurrentContext())it->second->release();
+        else retiredBlendStates.emplace(it->first.first,std::move(it->second));
+        it=blendStates.erase(it);
+    }
     for(auto it=states.begin();it!=states.end();){
         if(it->first.second!=surface){++it;continue;}
         if(it->first.first==eglGetCurrentContext())it->second->release();
@@ -1000,6 +1168,8 @@ void releaseContext(EGLContext context){
     for(auto it=antiAliasStates.begin();it!=antiAliasStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=antiAliasStates.erase(it);}else ++it;
     auto pendingAntiAlias=retiredAntiAliasStates.equal_range(context);for(auto it=pendingAntiAlias.first;it!=pendingAntiAlias.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredAntiAliasStates.erase(pendingAntiAlias.first,pendingAntiAlias.second);
     auto pendingColor=retiredColorStates.equal_range(context);for(auto it=pendingColor.first;it!=pendingColor.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredColorStates.erase(pendingColor.first,pendingColor.second);
+    for(auto it=blendStates.begin();it!=blendStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=blendStates.erase(it);}else ++it;
+    auto pendingBlend=retiredBlendStates.equal_range(context);for(auto it=pendingBlend.first;it!=pendingBlend.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredBlendStates.erase(pendingBlend.first,pendingBlend.second);
     for(auto it=states.begin();it!=states.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=states.erase(it);}else ++it;
     auto pending=retired.equal_range(context);for(auto it=pending.first;it!=pending.second;++it)if(eglGetCurrentContext()==context)it->second->release();retired.erase(pending.first,pending.second);
 }
