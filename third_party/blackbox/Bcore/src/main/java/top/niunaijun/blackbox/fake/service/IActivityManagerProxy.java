@@ -338,19 +338,27 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
+    private static final java.util.Set<String> UNANSWERED_GOOGLE_SERVICES = new java.util.HashSet<>(java.util.Arrays.asList(
+            "com.google.android.gms.ads.identifier.service.START",
+            "com.android.vending.licensing.ILicensingService",
+            "com.google.android.c2dm.intent.REGISTER",
+            "com.google.android.gms.games.internal.connect.service.START",
+            "com.android.vending.billing.InAppBillingService.BIND"));
+
     public static Object BindServiceCommon(Object who, Method method, Object[] args,int callingPackageIndex) throws Throwable {
         try {
             Intent intent = (Intent) args[2];
             String resolvedType = (String) args[3];
             IServiceConnection connection = (IServiceConnection) args[4];
 
-            // The advertising ID service of Google Play services, inside the virtual
-            // environment, accepts the bind but never connects. Ad SDKs wait for it,
-            // some without a timeout (Anzu, Facebook): Drift Max 2's engine waited on
-            // Anzu and froze after its splash screen. Unavailable instead: bindService
-            // returns false and they go on without an advertising ID at once.
-            if (intent != null && "com.google.android.gms.ads.identifier.service.START".equals(intent.getAction())) {
-                Slog.d(TAG, "BindServiceCommon: advertising ID service unavailable in the virtual environment");
+            // The virtual Play services and Play Store never check in (Android ID 0),
+            // so these services accept a bind and then never answer. Apps wait on
+            // them: Drift Max 2 froze on the advertising ID, Minecraft at its loading
+            // screen on licensing, Firebase tokens, Play Games sign-in and billing.
+            // Unavailable instead, as on a device without them: bindService returns
+            // false and the app goes on at once.
+            if (intent != null && UNANSWERED_GOOGLE_SERVICES.contains(intent.getAction())) {
+                top.niunaijun.blackbox.core.GuestDiagnostics.event("GOOGLE_BIND_BLOCKED", intent.toString(), null);
                 return 0;
             }
             if (intent != null) {
@@ -359,6 +367,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 if ("com.google.android.gms".equals(targetPackage)
                         || "com.android.vending".equals(targetPackage)
                         || "com.google.android.gsf".equals(targetPackage)) {
+                    top.niunaijun.blackbox.core.GuestDiagnostics.event("GOOGLE_BIND", intent.toString(), null);
                     top.niunaijun.blackbox.core.system.pm.IBPackageManagerService service =
                             BlackBoxCore.getBPackageManager().getService();
                     if (service == null || !service.isInstalled(targetPackage, BActivityThread.getUserId())) {
