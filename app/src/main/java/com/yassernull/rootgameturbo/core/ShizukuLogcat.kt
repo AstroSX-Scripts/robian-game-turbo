@@ -33,6 +33,10 @@ internal object ShizukuLogcat {
     /** Starts logcat with [args] in Shizuku's shell process, or returns null to use the app's own. */
     fun open(context: Context, args: List<String>): Capture? {
         lastFailure = ""
+        if (!ShizukuFileProxy.isEnabled(context)) {
+            lastFailure = "Shizuku is turned off in Settings"
+            return null
+        }
         if (!ShizukuFileProxy.hasPermission()) {
             lastFailure = "Shizuku is not running or not granted"
             return null

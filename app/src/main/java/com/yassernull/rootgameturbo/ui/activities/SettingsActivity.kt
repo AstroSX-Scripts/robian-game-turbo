@@ -73,6 +73,7 @@ class SettingsActivity : ComponentActivity() {
                 var showPathLog by remember { mutableStateOf(false) }
                 var shizukuStatus by remember { mutableStateOf(shizukuStatus()) }
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
+                var repatchEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepatchEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
                 LaunchedEffect(Unit) { refreshShizukuStatus = { shizukuStatus = shizukuStatus() } }
                 Scaffold(topBar = {
@@ -117,6 +118,26 @@ class SettingsActivity : ComponentActivity() {
                             },
                         )
                         if (shizukuEnabled) {
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.settings_shizuku_repatch)) },
+                                supportingContent = {
+                                    Text(
+                                        stringResource(
+                                            if (repatchEnabled) {
+                                                R.string.settings_shizuku_repatch_on
+                                            } else {
+                                                R.string.settings_shizuku_repatch_off
+                                            },
+                                        ),
+                                    )
+                                },
+                                trailingContent = {
+                                    Switch(checked = repatchEnabled, onCheckedChange = { enabled ->
+                                        repatchEnabled = enabled
+                                        ShizukuFileProxy.setRepatchEnabled(this@SettingsActivity, enabled)
+                                    })
+                                },
+                            )
                             ListItem(
                                 headlineContent = { Text(stringResource(R.string.settings_shizuku_title)) },
                                 supportingContent = { Text(shizukuStatus) },

@@ -26,6 +26,7 @@ internal object ShizukuFileProxy {
     private const val CONNECT_TIMEOUT_SECONDS = 5L
     private const val PREFERENCES = "null_game_turbo"
     private const val ENABLED_KEY = "shizuku_enabled"
+    private const val REPATCH_KEY = "shizuku_repatch_enabled"
 
     private val lock = Any()
     private var appContext: Context? = null
@@ -106,6 +107,20 @@ internal object ShizukuFileProxy {
     }
 
     /**
+     * Whether games' Android/data and Android/obb paths are repatched to the
+     * real folders through Shizuku; on by default. Off keeps Shizuku for the
+     * full logcat only.
+     */
+    fun isRepatchEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(REPATCH_KEY, true)
+
+    fun setRepatchEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit().putBoolean(REPATCH_KEY, enabled).apply()
+        if (!enabled) stop(context)
+    }
+
+    /**
      * Stops the user service and removes its config, so guests started
      * from now on keep their Android/data folders inside the virtual space.
      */
@@ -129,6 +144,11 @@ internal object ShizukuFileProxy {
         if (!isEnabled(ctx)) {
             stop(ctx)
             lastError = "Shizuku is turned off in Settings"
+            return false
+        }
+        if (!isRepatchEnabled(ctx)) {
+            stop(ctx)
+            lastError = "Path repatch is turned off in Settings (Shizuku is used for logcat only)"
             return false
         }
         if (!isAvailable()) {

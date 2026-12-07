@@ -150,8 +150,11 @@
     <string name="virtual_session_log">Session log</string>
     <string name="settings_shizuku_title">Shizuku access</string>
     <string name="settings_shizuku_toggle">Use Shizuku</string>
-    <string name="settings_shizuku_toggle_on">Games read and write their real Android/data and Android/obb folders through Shizuku.</string>
-    <string name="settings_shizuku_toggle_off">Off: Shizuku is not used or asked for. Games keep their Android/data and Android/obb folders inside the virtual space.</string>
+    <string name="settings_shizuku_toggle_on">Shizuku captures the full logcat of every process. Path repatching has its own switch below.</string>
+    <string name="settings_shizuku_toggle_off">Off: Shizuku is not used or asked for. Only this app\'s own log is captured, and games keep Android/data and Android/obb inside the virtual space.</string>
+    <string name="settings_shizuku_repatch">Repatch paths</string>
+    <string name="settings_shizuku_repatch_on">Games use their real Android/data and Android/obb folders through Shizuku.</string>
+    <string name="settings_shizuku_repatch_off">Off: paths are not repatched. Games keep Android/data and Android/obb inside the virtual space; Shizuku is used only for the full logcat.</string>
     <string name="settings_shizuku_not_running">Start Shizuku first. Android/data access will stay unavailable until it is running.</string>
     <string name="settings_shizuku_permission_granted">Connected and authorized. Virtual apps can access their real Android/data and Android/obb folders.</string>
     <string name="settings_shizuku_permission_missing">Shizuku is running, but permission has not been granted.</string>
