@@ -159,6 +159,9 @@
     <string name="settings_disable_hooks">Disable all hooks</string>
     <string name="settings_disable_hooks_off">Off: games run with every hook and their settings (screen, frame generation, upscaler, textures, MSAA, motion blur, GPU and device spoofing, path redirection).</string>
     <string name="settings_disable_hooks_on">On (testing): games start with no native hooks and none of their settings, to find out whether a crash comes from the hooks. Takes effect from the next game launch.</string>
+    <string name="settings_logs">Logs</string>
+    <string name="settings_logs_on">On: the session log and per-game event journal are recorded.</string>
+    <string name="settings_logs_off">Off: nothing is recorded. Takes effect now; running games stop recording.</string>
     <string name="settings_trace_watch_break">Trace mode: + watch/break</string>
     <string name="settings_trace_watch_break_off">Off: RGT Tracer does not attach to games.</string>
     <string name="settings_trace_watch_break_on">On: RGT Tracer attaches to the game (root if present, otherwise as the same app user) and records hits in rgt-breakpoints.txt in the session zip. Takes effect from the next game launch.</string>

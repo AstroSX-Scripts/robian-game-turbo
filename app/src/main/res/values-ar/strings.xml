@@ -155,6 +155,9 @@
     <string name="settings_disable_hooks">تعطيل كل الحقن (Disable all hooks)</string>
     <string name="settings_disable_hooks_off">متوقف: تعمل الألعاب بكل الحقن وإعداداتها (الشاشة، توليد الإطارات، الرفع، الخامات، MSAA، ضبابية الحركة، انتحال GPU والجهاز، تحويل المسارات).</string>
     <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الكراش من الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
+    <string name="settings_logs">السجلات</string>
+    <string name="settings_logs_on">مفعّل: يتم تسجيل سجل الجلسة وأحداث كل لعبة.</string>
+    <string name="settings_logs_off">متوقف: لا يتم تسجيل شيء. يطبَّق فورًا، والألعاب الشغالة تتوقف عن التسجيل.</string>
     <string name="settings_shizuku_not_running">شغّل شيزيكو أولًا. لن يتوفر الوصول إلى Android/data حتى تعمل الخدمة.</string>
     <string name="settings_shizuku_permission_granted">متصل ومصرح. يمكن للتطبيقات الافتراضية الوصول إلى مجلدات Android/data وAndroid/obb الحقيقية.</string>
     <string name="settings_shizuku_permission_missing">شيزيكو يعمل، لكن لم تُمنح الصلاحية بعد.</string>

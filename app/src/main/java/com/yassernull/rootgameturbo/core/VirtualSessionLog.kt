@@ -15,6 +15,8 @@ import java.util.zip.ZipOutputStream
 /** Diagnostics for the last virtual launch. The host reads process exits after a guest dies. */
 object VirtualSessionLog {
     private const val PREFS = "virtual_session_diagnostics"
+    private const val LOGS_KEY = "logs_enabled"
+    private const val MARKER = "virtual-diagnostic-session"
     private const val TAG = "VirtualSessionLog"
     private const val MAX_LOG_BYTES = 2L * 1024 * 1024
 
@@ -29,9 +31,24 @@ object VirtualSessionLog {
 
     @Volatile private var shizukuCapture: java.io.Closeable? = null
 
+    fun isLogsEnabled(context: Context): Boolean = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(LOGS_KEY, true)
+
+    @Synchronized fun setLogsEnabled(context: Context, enabled: Boolean) {
+        val app = context.applicationContext
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(LOGS_KEY, enabled).commit()
+        if (!enabled) {
+            stop()
+            File(app.filesDir, MARKER).delete()
+        }
+    }
+
     @Synchronized fun start(context: Context, packageName: String) {
         stop()
         val app = context.applicationContext
+        if (!isLogsEnabled(app)) {
+            File(app.filesDir, MARKER).delete()
+            return
+        }
         val startedAt = System.currentTimeMillis()
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("package", packageName)
@@ -41,7 +58,7 @@ object VirtualSessionLog {
             .putLong("shown_at", 0L)
             .commit()
         // Atomic file, not SharedPreferences: guest processes read this before IO hooks.
-        val marker = AtomicFile(File(app.filesDir, "virtual-diagnostic-session"))
+        val marker = AtomicFile(File(app.filesDir, MARKER))
         val stream = marker.startWrite()
         try {
             stream.write("$startedAt\n$packageName\n".toByteArray(Charsets.UTF_8))
