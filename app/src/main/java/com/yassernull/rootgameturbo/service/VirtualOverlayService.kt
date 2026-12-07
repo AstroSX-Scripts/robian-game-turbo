@@ -405,7 +405,6 @@ class VirtualOverlayService : Service() {
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         com.yassernull.rootgameturbo.ui.components.frameGenerationSettings(
                             values = settingValues,
-                            virtualMode = true,
                             onSettingChange = { key, value -> updateConfig(key, value) },
                         )
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))

@@ -32,23 +32,6 @@
     <string name="action_ok">موافق</string>
     <string name="module_missing_title">تنبيه</string>
     <string name="module_missing_message">الوحدة غير مثبتة، لن تعمل معك أي ميزة</string>
-    <string name="lsfg_settings_title">إعدادات LSFG</string>
-    <string name="lsfg_settings_restart_note">أعد تشغيل التطبيق المحدد لتطبيق التغييرات.</string>
-    <string name="lsfg_backend">محرك توليد الإطارات</string>
-    <string name="lsfg_generation_level">مستوى توليد الإطارات</string>
-    <string name="lsfg_fps_limit">حد الإطارات (0 = بلا حد)</string>
-    <string name="lsfg_dll_path">مسار ملف LSFG DLL</string>
-    <string name="lsfg_dll_upload">استيراد ملف LSFG DLL</string>
-    <string name="lsfg_dll_uploading">جارٍ استيراد الملف…</string>
-    <string name="lsfg_dll_uploaded">تم استيراد ملف DLL وتحديده لهذا التطبيق.</string>
-    <string name="lsfg_dll_upload_failed">فشل الاستيراد. اختر ملف DLL صالحًا حجمه بين 128 بايت و32 MiB.</string>
-    <string name="lsfg_flow_scale">دقة تحليل الحركة (0.25–1.0)</string>
-    <string name="lsfg_performance">وضع الأداء</string>
-    <string name="lsfg_fp16">دقة FP16</string>
-    <string name="lsfg_hdr">إخراج HDR</string>
-    <string name="lsfg_adaptive">التوليد التكيفي</string>
-    <string name="lsfg_log_stats">تسجيل الإحصائيات</string>
-    <string name="lsfg_memory_mib">حد الذاكرة (MiB، 64–1024)</string>
     <string name="action_reset">إعادة ضبط</string>
     <string name="action_clear_image">مسح الصورة</string>
     <string name="action_clear_video">مسح الفيديو</string>
@@ -128,8 +111,6 @@
     <string name="frame_generation_max_fps_default">افتراضي (120)</string>
     <string name="frame_generation_max_fps_unlimited">Max (بلا حد)</string>
     <string name="frame_generation_max_fps_note">أقصى عدد فريمات في الثانية: فريمات اللعبة والمولّدة مع بعض. فريمات اللعبة نفسها ما تتحدد أبدًا، والمولّد يكمّل الباقي لين المستوى اللي فوق. لعبة على 60 فريم مع حد 120 تاخذ x2، وعلى 30 فريم x4. Max يشيل الحد.</string>
-    <string name="frame_generation_nullfg_x2">NullFG x2</string>
-    <string name="frame_generation_nullfg_note">يستخدم x2 نظام NullFG ويحتاج قيمة FPS رقمية. تستخدم x4 وx8 وx16 نظام LSFG وتحتاج ملف DLL. أعد تشغيل اللعبة.</string>
     <string name="motion_blur_strength">قوة التأثير (0–8)</string>
     <string name="motion_blur_exposure">التعريض (1–50 مللي ثانية)</string>
     <string name="motion_blur_quality">مقياس صور الحركة</string>

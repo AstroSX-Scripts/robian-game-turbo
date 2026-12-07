@@ -36,23 +36,6 @@
     <string name="action_ok">OK</string>
     <string name="module_missing_title">Warning</string>
     <string name="module_missing_message">The module is not installed. No features will work.</string>
-    <string name="lsfg_settings_title">LSFG Settings</string>
-    <string name="lsfg_settings_restart_note">Restart the selected app for changes to take effect.</string>
-    <string name="lsfg_backend">Frame generation backend</string>
-    <string name="lsfg_generation_level">Generation level</string>
-    <string name="lsfg_fps_limit">FPS limit (0 = unlimited)</string>
-    <string name="lsfg_dll_path">LSFG DLL path</string>
-    <string name="lsfg_dll_upload">Import LSFG DLL</string>
-    <string name="lsfg_dll_uploading">Importing DLL…</string>
-    <string name="lsfg_dll_uploaded">DLL imported and selected for this app.</string>
-    <string name="lsfg_dll_upload_failed">Import failed. Choose a valid DLL between 128 bytes and 32 MiB.</string>
-    <string name="lsfg_flow_scale">Motion analysis scale (0.25–1.0)</string>
-    <string name="lsfg_performance">Performance mode</string>
-    <string name="lsfg_fp16">FP16 precision</string>
-    <string name="lsfg_hdr">HDR output</string>
-    <string name="lsfg_adaptive">Adaptive generation</string>
-    <string name="lsfg_log_stats">Log statistics</string>
-    <string name="lsfg_memory_mib">Memory budget (MiB, 64–1024)</string>
     <string name="action_reset">Reset</string>
     <string name="action_clear_image">Clear image</string>
     <string name="action_clear_video">Clear video</string>
@@ -132,8 +115,6 @@
     <string name="frame_generation_max_fps_default">Default (120)</string>
     <string name="frame_generation_max_fps_unlimited">Max (no limit)</string>
     <string name="frame_generation_max_fps_note">The most frames a second, the game\'s and the generated ones together. The game\'s own frames are never limited: generated frames fill what is left, up to the level above. A game at 60 FPS under 120 gets x2, at 30 FPS x4. Max removes the limit.</string>
-    <string name="frame_generation_nullfg_x2">NullFG x2</string>
-    <string name="frame_generation_nullfg_note">x2 uses NullFG and needs a numbered FPS target. x4/x8/x16 use LSFG and require its DLL. Restart the game.</string>
     <string name="motion_blur_strength">Strength (0–8)</string>
     <string name="motion_blur_exposure">Exposure (1–50 ms)</string>
     <string name="motion_blur_quality">History scale</string>

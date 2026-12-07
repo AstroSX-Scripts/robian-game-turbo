@@ -8,13 +8,10 @@ import android.graphics.Point
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
-import android.system.Os
 import android.view.Display
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -121,7 +118,6 @@ import java.util.Properties
 
 private data class InstalledApp(val packageName: String, val label: String, val icon: Drawable)
 
-private const val MAX_LSFG_DLL_BYTES = 32 * 1024 * 1024L
 
 class MainActivity : ComponentActivity() {
     private lateinit var virtualPermissionGate: VirtualPermissionGate
@@ -305,33 +301,6 @@ private fun mainScreen(
     var showScreenModesDialog by remember { mutableStateOf(false) }
     var screenModesDraft by remember { mutableStateOf(emptyList<ScreenModeParts>()) }
     var screenModeToDelete by remember { mutableStateOf<Int?>(null) }
-    var importingDll by remember { mutableStateOf(false) }
-    var dllImportResult by remember { mutableStateOf<Boolean?>(null) }
-    val dllPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val targetPackage = activePackage
-        if (uri != null && targetPackage != null) {
-            val targetEnabled = enabled
-            importingDll = true
-            dllImportResult = null
-            scope.launch {
-                val importedPath = runCatching {
-                    withContext(Dispatchers.IO) { importLsfgDll(context, uri, targetPackage) }
-                }.getOrNull()
-                if (importedPath != null) {
-                    if (activePackage == targetPackage) {
-                        saveSetting("LSFG_DLL_PATH", importedPath)
-                    } else {
-                        writeAppConfig(context, targetPackage, targetEnabled, mapOf("LSFG_DLL_PATH" to importedPath))
-                    }
-                    dllImportResult = true
-                } else {
-                    dllImportResult = false
-                }
-                importingDll = false
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
         onCheckModule { installed -> showModuleMissingDialog = !installed && !virtualMode }
     }
@@ -438,7 +407,7 @@ private fun mainScreen(
             )
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
-                if (virtualMode) {
+                if (virtualMode || activeApp != null) {
                     if (activeApp != null) {
                         Text("Device", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                         configDropdownRow(
@@ -490,6 +459,29 @@ private fun mainScreen(
                                 }
                             },
                         )
+                    if (!virtualMode) {
+                        configDropdownRow(
+                            label = "Cpu Governor",
+                            value = settingValues["CPU_GOVERNOR"].orEmpty().ifBlank { "Default" },
+                            options = listOf("Default") + cpuTuningOptions.governors,
+                            dividerAfterFirst = true,
+                            onSelect = { saveSetting("CPU_GOVERNOR", it) },
+                        )
+                        configDropdownRow(
+                            label = "Cpu Min Frequency",
+                            value = settingValues["CPU_MIN_FREQUENCY"].orEmpty().ifBlank { "Default" },
+                            options = listOf("Default") + cpuTuningOptions.frequencies,
+                            dividerAfterFirst = true,
+                            onSelect = { saveSetting("CPU_MIN_FREQUENCY", it) },
+                        )
+                        configDropdownRow(
+                            label = "Cpu Max Frequency",
+                            value = settingValues["CPU_MAX_FREQUENCY"].orEmpty().ifBlank { "Default" },
+                            options = listOf("Default") + cpuTuningOptions.frequencies,
+                            dividerAfterFirst = true,
+                            onSelect = { saveSetting("CPU_MAX_FREQUENCY", it) },
+                        )
+                    }
                     }
                     Text("Gpu Settings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     configDropdownRow(
@@ -623,7 +615,6 @@ private fun mainScreen(
 
                     frameGenerationSettings(
                         values = settingValues,
-                        virtualMode = true,
                         enabled = activeApp != null,
                         onSettingChange = { key, value -> saveSetting(key, value) },
                     )
@@ -635,330 +626,39 @@ private fun mainScreen(
                         onSettingChange = { key, value -> saveSetting(key, value) },
                     )
 
-                    Button(
-                        enabled = activeApp != null && !virtualAppStarting,
-                        onClick = {
-                            val packageName = activeApp?.packageName ?: return@Button
-                            virtualAppStarting = true
-                            virtualAppError = null
-                            onLaunchVirtualApp(packageName, {
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching { VirtualAppLauncher.launch(packageName) }
+                    if (virtualMode) {
+                        Button(
+                            enabled = activeApp != null && !virtualAppStarting,
+                            onClick = {
+                                val packageName = activeApp?.packageName ?: return@Button
+                                virtualAppStarting = true
+                                virtualAppError = null
+                                onLaunchVirtualApp(packageName, {
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { VirtualAppLauncher.launch(packageName) }
+                                        }
+                                        virtualAppStarting = false
+                                        virtualAppError = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
                                     }
+                                }, { message ->
                                     virtualAppStarting = false
-                                    virtualAppError = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
-                                }
-                            }, { message ->
-                                virtualAppStarting = false
-                                virtualAppError = message
-                            })
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(if (virtualAppStarting) R.string.virtual_app_starting else R.string.virtual_app_launch))
-                    }
-                    TextButton(onClick = {
-                        scope.launch {
-                            sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
+                                    virtualAppError = message
+                                })
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(if (virtualAppStarting) R.string.virtual_app_starting else R.string.virtual_app_launch))
                         }
-                    }) { Text(stringResource(R.string.virtual_session_log)) }
-                    virtualAppError?.let { error ->
-                        Text(stringResource(R.string.virtual_app_error, error), color = MaterialTheme.colorScheme.error)
-                    }
-                } else if (activeApp != null) {
-                    Text("Device", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    configDropdownRow(
-                        label = "Device Module",
-                        value = selectedDeviceModule(settingValues, gpuConfigOptions.deviceModules),
-                        options = listOf("Default", "Custom") + gpuConfigOptions.deviceModules.map { it.name },
-                        dividerAfterFirst = true,
-                        onCustomOptionClick = {
-                            val currentProps = readDeviceModuleProps(context, activeApp.packageName)
-                            customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
-                            showCustomDeviceDialog = true
-                        },
-                        onSelect = { moduleName ->
-                            if (moduleName == "Default") {
-                                saveDeviceModule(emptyMap())
-                            } else {
-                                gpuConfigOptions.deviceModules.firstOrNull { it.name == moduleName }?.let { module ->
-                                    saveDeviceModule(module.props)
-                                }
+                        TextButton(onClick = {
+                            scope.launch {
+                                sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
                             }
-                        },
-                    )
-                    Text("Cpu", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
-                    val storedSocModel = settingValues["prop>ro.soc.model"].orEmpty()
-                    val selectedCpuModel = when {
-                        storedSocModel.isBlank() -> "Default"
-                        gpuConfigOptions.cpuModels.any { it.socModel == storedSocModel } -> gpuConfigOptions.cpuModels.first { it.socModel == storedSocModel }.name
-                        else -> "Custom"
-                    }
-                    configDropdownRow(
-                        label = "Cpu Model",
-                        value = selectedCpuModel,
-                        options = listOf("Default", "Custom") + gpuConfigOptions.cpuModels.map { it.name },
-                        dividerAfterFirst = true,
-                        onCustomOptionClick = {
-                            val knownModel = gpuConfigOptions.cpuModels.firstOrNull { it.socModel == storedSocModel }
-                            customCpuModel = storedSocModel.takeUnless { it.isBlank() || knownModel != null }.orEmpty()
-                            customCpuManufacturer = settingValues["prop>ro.soc.manufacturer"].orEmpty().ifBlank { knownModel?.socManufacturer.orEmpty() }
-                            customCpuInfo = readCpuInfo(context)
-                            showCustomCpuDialog = true
-                        },
-                        onSelect = { modelName ->
-                            if (modelName == "Default") {
-                                saveCpuModel(null, null, "")
-                            } else {
-                                gpuConfigOptions.cpuModels.firstOrNull { it.name == modelName }?.let { model ->
-                                    saveCpuModel(model.socModel, model.socManufacturer, model.cpuInfo)
-                                }
-                            }
-                        },
-                    )
-                    configDropdownRow(
-                        label = "Cpu Governor",
-                        value = settingValues["CPU_GOVERNOR"].orEmpty().ifBlank { "Default" },
-                        options = listOf("Default") + cpuTuningOptions.governors,
-                        dividerAfterFirst = true,
-                        onSelect = { saveSetting("CPU_GOVERNOR", it) },
-                    )
-                    configDropdownRow(
-                        label = "Cpu Min Frequency",
-                        value = settingValues["CPU_MIN_FREQUENCY"].orEmpty().ifBlank { "Default" },
-                        options = listOf("Default") + cpuTuningOptions.frequencies,
-                        dividerAfterFirst = true,
-                        onSelect = { saveSetting("CPU_MIN_FREQUENCY", it) },
-                    )
-                    configDropdownRow(
-                        label = "Cpu Max Frequency",
-                        value = settingValues["CPU_MAX_FREQUENCY"].orEmpty().ifBlank { "Default" },
-                        options = listOf("Default") + cpuTuningOptions.frequencies,
-                        dividerAfterFirst = true,
-                        onSelect = { saveSetting("CPU_MAX_FREQUENCY", it) },
-                    )
-                    Text("Gpu Settings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Gpu Name", style = MaterialTheme.typography.titleMedium)
-                            val chosenGpu = gpuName
-                            if (!chosenGpu.isNullOrBlank()) {
-                                Text(chosenGpu, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
-                            IconButton(onClick = {
-                                if (gpuOptions.isEmpty()) gpuOptions = gpuConfigOptions.gpuNames
-                                gpuMenuOpen = true
-                            }) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Gpu")
-                            }
-                            DropdownMenu(expanded = gpuMenuOpen, onDismissRequest = { gpuMenuOpen = false }) {
-                                DropdownMenuItem(
-                                    modifier = if (gpuName == "Default") Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
-                                    text = { Text("Default", color = if (gpuName == "Default") MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) },
-                                    onClick = {
-                                        gpuName = "Default"
-                                        saveSetting("GPU_NAME", gpuName)
-                                        gpuMenuOpen = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    modifier = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
-                                    text = { Text("Custom", color = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) },
-                                    trailingIcon = { Icon(Icons.Default.Edit, contentDescription = "Edit custom Gpu") },
-                                    onClick = {
-                                        previousGpuName = gpuName ?: "Default"
-                                        customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
-                                        gpuMenuOpen = false
-                                        showCustomDialog = true
-                                    },
-                                )
-                                HorizontalDivider()
-                                Column(
-                                    Modifier.heightIn(max = 360.dp)
-                                        .verticalScroll(rememberScrollState()),
-                                ) {
-                                    gpuOptions.forEach { option ->
-                                        DropdownMenuItem(
-                                            modifier = if (gpuName == option) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
-                                            text = { Text(option, color = if (gpuName == option) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) },
-                                            onClick = {
-                                                gpuName = option
-                                                saveSetting("GPU_NAME", option)
-                                                gpuMenuOpen = false
-                                            },
-                                        )
-                                    }
-                                }
-                            }
+                        }) { Text(stringResource(R.string.virtual_session_log)) }
+                        virtualAppError?.let { error ->
+                            Text(stringResource(R.string.virtual_app_error, error), color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    configDropdownRow(
-                        label = "Gpu Vendor",
-                        value = settingValues["GPU_VENDOR"].orEmpty(),
-                        options = gpuConfigOptions.gpuVendors,
-                        dividerAfterFirst = true,
-                        selectedDisplay = settingValues["GPU_VENDOR_CUSTOM"].orEmpty(),
-                        onCustomOptionClick = {
-                            val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
-                            customVendorDraft = if (currentVendor == "Custom") {
-                                settingValues["GPU_VENDOR_CUSTOM"].orEmpty()
-                            } else if (currentVendor !in gpuConfigOptions.gpuVendors) {
-                                currentVendor
-                            } else {
-                                ""
-                            }
-                            showCustomVendorDialog = true
-                        },
-                        onSelect = { saveSetting("GPU_VENDOR", it) },
-                    )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Advanced Gpu Settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Switch(checked = advancedGpuSettings, onCheckedChange = { advancedGpuSettings = it })
-                    }
-                    AnimatedVisibility(
-                        visible = advancedGpuSettings,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Column {
-                            configDropdownRow("Gpu Type", settingValues["GPU_TYPE"].orEmpty(), gpuConfigOptions.gpuTypes, dividerAfterFirst = true) { saveSetting("GPU_TYPE", it) }
-                            configTextRow("Vendor ID", settingValues["VENDOR_ID"].orEmpty(), "") { saveSetting("VENDOR_ID", it) }
-                            configTextRow("Device ID", settingValues["DEVICE_ID"].orEmpty(), "") { saveSetting("DEVICE_ID", it) }
-                            configDropdownRow("OpenGL ES Version", settingValues["OPENGL_ES_VERSION"].orEmpty(), gpuConfigOptions.openGlEsVersions, dividerAfterFirst = true) { saveSetting("OPENGL_ES_VERSION", it) }
-                            configDropdownRow("Vulkan Version", settingValues["VULKAN_VERSION"].orEmpty(), gpuConfigOptions.vulkanVersions, dividerAfterFirst = true) { saveSetting("VULKAN_VERSION", it) }
-                            configDropdownRow("GLSL Version", settingValues["GLSL_VERSION"].orEmpty(), gpuConfigOptions.glslVersions, dividerAfterFirst = true) { saveSetting("GLSL_VERSION", it) }
-                            configDropdownRow("EGL Version", settingValues["EGL_VERSION"].orEmpty(), gpuConfigOptions.eglVersions, dividerAfterFirst = true) { saveSetting("EGL_VERSION", it) }
-                            configTextRow("Driver Version", settingValues["DRIVER_VERSION"].orEmpty(), "") { saveSetting("DRIVER_VERSION", it) }
-                            configTextRow("Driver Name", settingValues["DRIVER_NAME"].orEmpty(), "") { saveSetting("DRIVER_NAME", it) }
-                            configTextRow("Driver Info", settingValues["DRIVER_INFO"].orEmpty(), "") { saveSetting("DRIVER_INFO", it) }
-                        }
-                    }
-
-                    Spacer(Modifier.size(20.dp))
-                    Text("Graphics", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    gameFpsSlider(
-                        storedValue = settingValues["GAME_FPS"].orEmpty(),
-                        enabled = activeApp != null,
-                    ) { saveSetting("GAME_FPS", it) }
-
-                    Spacer(Modifier.size(20.dp))
-                    Text("Screen", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    resolutionSlider(
-                        storedValue = settingValues["SCREEN_RESOLUTION"].orEmpty(),
-                        nativeWidth = screenOptions.nativeWidth,
-                        nativeHeight = screenOptions.nativeHeight,
-                        onCustomClick = {
-                            screenCustomField = "SCREEN_RESOLUTION"
-                            screenCustomDraft = (settingValues["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_RESOLUTION_CUSTOM"].orEmpty())
-                        },
-                    ) { saveSetting("SCREEN_RESOLUTION", it) }
-                    screenFpsSlider(settingValues["SCREEN_FPS"].orEmpty()) { saveSetting("SCREEN_FPS", it) }
-                    configDropdownRow(
-                        "Dots Per Inch (DPI)",
-                        settingValues["SCREEN_DPI"].orEmpty(),
-                        listOf("Default", "Custom", "120", "160", "213", "240", "320", "400", "420", "440", "480", "560", "640"),
-                        dividerAfterFirst = true,
-                        onCustomOptionClick = {
-                            screenCustomField = "SCREEN_DPI"
-                            screenCustomDraft = (settingValues["SCREEN_DPI"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_DPI_CUSTOM"].orEmpty())
-                        },
-                        onSelect = { saveSetting("SCREEN_DPI", it) },
-                    )
-                    val storedScreenModes = settingValues["SCREEN_MODES"].orEmpty()
-                    val availableScreenModes = (if (storedScreenModes.isBlank()) screenOptions.modes else storedScreenModes.split(',', '\n')).filter { it.isNotBlank() }
-                    val firstScreenMode = availableScreenModes.firstOrNull()?.let { parseScreenMode(it).toConfigString() }.orEmpty()
-                    val openScreenModes = {
-                        screenModesDraft = availableScreenModes.map(::parseScreenMode)
-                        showScreenModesDialog = true
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { openScreenModes() }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Screen Modes", style = MaterialTheme.typography.titleMedium)
-                            if (firstScreenMode.isNotBlank()) {
-                                Text(firstScreenMode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        IconButton(onClick = openScreenModes) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit Screen Modes")
-                        }
-                    }
-
-                    frameGenerationSettings(
-                        values = settingValues,
-                        virtualMode = false,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-
-                    Spacer(Modifier.size(20.dp))
-                    Text(stringResource(R.string.lsfg_settings_title), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    Text(stringResource(R.string.lsfg_settings_restart_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
-                    configDropdownRow(
-                        label = stringResource(R.string.lsfg_backend),
-                        value = settingValues["FRAMEGEN_BACKEND"].orEmpty().ifBlank { "Default" }.let { if (it.equals("lsfg", true)) "LSFG" else it.replaceFirstChar(Char::uppercase) },
-                        options = listOf("Default", "LSFG", "Legacy", "Off"),
-                        dividerAfterFirst = true,
-                        onSelect = { saveSetting("FRAMEGEN_BACKEND", it) },
-                    )
-                    configDropdownRow(
-                        label = stringResource(R.string.lsfg_generation_level),
-                        value = settingValues["FRAMEGEN_LEVEL"].orEmpty().ifBlank { "Default" }.let {
-                            when {
-                                it.equals("Default", true) -> "Default"
-                                it.startsWith("x", true) -> it.lowercase()
-                                else -> "x$it"
-                            }
-                        },
-                        options = listOf("Default") + (1..16).map { "x$it" },
-                        dividerAfterFirst = true,
-                        onSelect = { saveSetting("FRAMEGEN_LEVEL", it) },
-                    )
-                    configTextRow(
-                        label = stringResource(R.string.lsfg_fps_limit),
-                        value = settingValues["FPS_LIMIT"].orEmpty(),
-                        defaultValue = "",
-                        isUint32 = true,
-                        onValueChange = { saveSetting("FPS_LIMIT", it) },
-                    )
-                    configTextRow(
-                        label = stringResource(R.string.lsfg_dll_path),
-                        value = settingValues["LSFG_DLL_PATH"].orEmpty(),
-                        defaultValue = "",
-                        onValueChange = { saveSetting("LSFG_DLL_PATH", it) },
-                    )
-                    Button(onClick = { dllPicker.launch(arrayOf("*/*")) }, enabled = !importingDll) {
-                        Text(stringResource(if (importingDll) R.string.lsfg_dll_uploading else R.string.lsfg_dll_upload))
-                    }
-                    dllImportResult?.let { imported ->
-                        Text(
-                            stringResource(if (imported) R.string.lsfg_dll_uploaded else R.string.lsfg_dll_upload_failed),
-                            color = if (imported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    configTextRow(
-                        label = stringResource(R.string.lsfg_flow_scale),
-                        value = settingValues["LSFG_FLOW_SCALE"].orEmpty(),
-                        defaultValue = "",
-                        onValueChange = { saveSetting("LSFG_FLOW_SCALE", it) },
-                    )
-                    configBooleanOverrideRow(stringResource(R.string.lsfg_performance), settingValues["LSFG_PERFORMANCE"].orEmpty()) { saveBooleanOverride("LSFG_PERFORMANCE", it) }
-                    configBooleanOverrideRow(stringResource(R.string.lsfg_fp16), settingValues["LSFG_FP16"].orEmpty()) { saveBooleanOverride("LSFG_FP16", it) }
-                    configBooleanOverrideRow(stringResource(R.string.lsfg_hdr), settingValues["LSFG_HDR"].orEmpty()) { saveBooleanOverride("LSFG_HDR", it) }
-                    configBooleanOverrideRow(stringResource(R.string.lsfg_adaptive), settingValues["LSFG_ADAPTIVE"].orEmpty()) { saveBooleanOverride("LSFG_ADAPTIVE", it) }
-                    configBooleanOverrideRow(stringResource(R.string.lsfg_log_stats), settingValues["LSFG_LOG_STATS"].orEmpty()) { saveBooleanOverride("LSFG_LOG_STATS", it) }
-                    configTextRow(
-                        label = stringResource(R.string.lsfg_memory_mib),
-                        value = settingValues["LSFG_MEMORY_MIB"].orEmpty(),
-                        defaultValue = "",
-                        isUint32 = true,
-                        onValueChange = { saveSetting("LSFG_MEMORY_MIB", it) },
-                    )
                 }
             }
         }
@@ -1588,37 +1288,4 @@ private fun appIcon(app: InstalledApp, size: Dp = 40.dp) {
 
 private fun openUrl(context: Context, id: Int) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(id)))) }
-}
-
-private fun importLsfgDll(context: Context, uri: Uri, packageName: String): String {
-    val directory = requireNotNull(context.getExternalFilesDir("lsfg/$packageName")) { "External app storage is unavailable" }
-    check(directory.exists() || directory.mkdirs()) { "Could not create LSFG storage directory" }
-    val temporaryFile = File(directory, "lossless.dll.uploading")
-    val destination = File(directory, "lossless.dll")
-    try {
-        val input = requireNotNull(context.contentResolver.openInputStream(uri)) { "Could not open selected file" }
-        input.use { source ->
-            temporaryFile.outputStream().buffered().use { output ->
-                val first = source.read()
-                val second = source.read()
-                require(first == 0x4D && second == 0x5A) { "Selected file is not a Windows DLL" }
-                output.write(first)
-                output.write(second)
-                var totalBytes = 2L
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    totalBytes += count
-                    require(totalBytes <= MAX_LSFG_DLL_BYTES) { "DLL exceeds 32 MiB" }
-                    output.write(buffer, 0, count)
-                }
-                require(totalBytes >= 128) { "DLL is too small" }
-            }
-        }
-        Os.rename(temporaryFile.absolutePath, destination.absolutePath)
-        return destination.absolutePath
-    } finally {
-        temporaryFile.delete()
-    }
 }
