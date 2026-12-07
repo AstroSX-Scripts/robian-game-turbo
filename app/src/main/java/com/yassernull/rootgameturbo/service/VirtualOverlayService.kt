@@ -2,8 +2,12 @@ package com.yassernull.rootgameturbo.service
 
 import android.app.ActivityManager
 import android.app.Dialog
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -63,6 +67,9 @@ class VirtualOverlayService : Service() {
     private var pendingColorSettings: ColorCorrectionValues? = null
     private val colorConfigWriter = Runnable { persistPendingColorSettings() }
     private var serviceStartedAt = 0L
+    private var overlayAllowed = true
+    // Set when the Magisk module's companion opened the controls for a game.
+    private var gamePackage: String? = null
     private var lastGuestForegroundAt: Long? = null
 
     private val guestVisibilityMonitor = object : Runnable {
@@ -93,7 +100,8 @@ class VirtualOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
-            stopSelf()
+            // Stopped from onStartCommand, after startForeground when it was required.
+            overlayAllowed = false
             return
         }
         serviceStartedAt = SystemClock.elapsedRealtime()
@@ -136,9 +144,51 @@ class VirtualOverlayService : Service() {
         handler.post(guestVisibilityMonitor)
     }
 
-    override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
+        intent?.getStringExtra(EXTRA_GAME)?.takeIf { PACKAGE_NAME.matches(it) }?.let { game ->
+            // Started by the module's companion with startForegroundService.
+            startAsForeground()
+            if (gamePackage != game) {
+                gamePackage = game
+                lastGuestForegroundAt = null
+                serviceStartedAt = SystemClock.elapsedRealtime()
+            }
+        }
+        if (!overlayAllowed) stopSelf()
+        return START_NOT_STICKY
+    }
+
+    private fun startAsForeground() {
+        if (Build.VERSION.SDK_INT < 26) return
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(NOTIFICATION_CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_MIN),
+            )
+            val notification = Notification.Builder(this, NOTIFICATION_CHANNEL)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(getString(R.string.app_name))
+                .setOngoing(true)
+                .build()
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure {
+            android.util.Log.e(TAG, "Could not start the floating controls in the foreground", it)
+            stopSelf()
+        }
+    }
 
     private fun hasVisibleGuestProcess(): Boolean {
+        gamePackage?.let { game ->
+            // Written every second by the module's companion while the game runs.
+            val now = System.currentTimeMillis()
+            return File(filesDir, "config").listFiles { file -> file.name.startsWith("$game.visible.") && !file.name.endsWith(".tmp") }
+                .orEmpty()
+                .any { now - it.lastModified() in 0..VISIBILITY_STALE_MS && runCatching { it.readText().trim() == "1" }.getOrDefault(false) }
+        }
         val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val guestProcessPrefix = "$packageName:p"
         return activityManager.runningAppProcesses.orEmpty().any { process ->
@@ -464,8 +514,10 @@ class VirtualOverlayService : Service() {
             }
     }
 
-    // Virtual mode: the package launched in the virtual environment. Module mode: the app selected in the settings screen.
+    // The game the module opened the controls for; otherwise the package launched in the
+    // virtual environment, or the app selected in the settings screen.
     private fun configFile(): File? {
+        gamePackage?.let { return File(File(filesDir, "config"), it) }
         val virtual = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null)
         val selected = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getString("active_package", null)
         val virtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
@@ -529,5 +581,10 @@ class VirtualOverlayService : Service() {
         const val METRICS_STALE_MS = 2_500L
         const val MAX_PANEL_HEIGHT_DP = 560
         const val COLOR_CONFIG_DEBOUNCE_MS = 100L
+        const val VISIBILITY_STALE_MS = 3_500L
+        const val EXTRA_GAME = "rgt_game"
+        const val NOTIFICATION_CHANNEL = "floating_controls"
+        const val NOTIFICATION_ID = 0x5247
+        val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
     }
 }

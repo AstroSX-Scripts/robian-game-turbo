@@ -15,6 +15,10 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <cstdlib>
+#include <ctime>
+#include <sys/system_properties.h>
+#include <sys/wait.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/xattr.h>
@@ -149,8 +153,10 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
         overrideContent = overrides::encode(rules);
         reply.overrideBytes = uint32_t(overrideContent.size());
         reply.profileBytes = uint32_t(profile.size());
-        // Only a profile with the counter on needs the connection afterwards.
-        reply.keepOpen = profile.find("VIRTUAL_FPS_OVERLAY=true") != std::string::npos;
+        // The companion keeps the connection while the game runs: it opens the
+        // app's floating controls, follows the game's visibility and relays the
+        // frame counters.
+        reply.keepOpen = 1;
     } else profile.clear();
     if (parsed.enabled && parsed.cpuFile && (appCpuInfo || cpu::readContent(request.user, cpuContent))) {
         reply.cpuInfoReady = 1;
@@ -158,22 +164,61 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
     }
     return reply;
 }
-// Writes <profile>.fps.<pid> where the app's floating counter looks for it. The
-// companion is root, so the file is handed to the app's user and label.
-void writeFps(const std::string &directory, const std::string &package, const FpsMessage &message) {
-    const std::string path = directory + package + ".fps." + std::to_string(message.pid), temporary = path + ".tmp";
+// Writes a small file into the app's config directory. The companion is root,
+// so the file is handed to the app's user and SELinux label.
+void writeAppFile(const std::string &directory, const std::string &name, const char *text, size_t length) {
+    const std::string path = directory + name, temporary = path + ".tmp";
     int file = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (file < 0) return;
-    char text[96];
-    int length = std::snprintf(text, sizeof(text), "%d %d 0 %d\n", message.nativeFps, message.generatedFps, message.displayedFps);
     struct stat info{};
     char label[256];
     ssize_t labelBytes = getxattr(directory.c_str(), "security.selinux", label, sizeof(label));
-    bool ok = length > 0 && write(file, text, size_t(length)) == length;
+    bool ok = write(file, text, length) == ssize_t(length);
     if (ok && stat(directory.c_str(), &info) == 0) ok = fchown(file, info.st_uid, info.st_gid) == 0;
     if (ok && labelBytes > 0) fsetxattr(file, "security.selinux", label, size_t(labelBytes), 0);
     close(file);
     if (ok) rename(temporary.c_str(), path.c_str()); else unlink(temporary.c_str());
+}
+// <profile>.fps.<pid>, read by the app's floating counter.
+void writeFps(const std::string &directory, const std::string &package, const FpsMessage &message) {
+    char text[96];
+    int length = std::snprintf(text, sizeof(text), "%d %d 0 %d\n", message.nativeFps, message.generatedFps, message.displayedFps);
+    if (length > 0) writeAppFile(directory, package + ".fps." + std::to_string(message.pid), text, size_t(length));
+}
+// The game is on screen when Android ranks it foreground or visible
+// (oom_score_adj 0..100). Only root can read another app's /proc entry.
+bool gameVisible(uint32_t pid) {
+    char path[48], text[16]{};
+    std::snprintf(path, sizeof(path), "/proc/%u/oom_score_adj", pid);
+    int file = open(path, O_RDONLY | O_CLOEXEC);
+    if (file < 0) return false;
+    ssize_t n = read(file, text, sizeof(text) - 1);
+    close(file);
+    int adjust = 1000;
+    return n > 0 && std::sscanf(text, "%d", &adjust) == 1 && adjust <= 100;
+}
+// Opens the app's floating controls for this game, even when the app is not
+// running: root may start its overlay service as a foreground service.
+void startOverlay(const Request &request) {
+    char sdkText[PROP_VALUE_MAX]{};
+    __system_property_get("ro.build.version.sdk", sdkText);
+    const char *command = std::atoi(sdkText) >= 26 ? "start-foreground-service" : "startservice";
+    const std::string user = std::to_string(request.user);
+    const char *component = "com.yassernull.rootgameturbo/.service.VirtualOverlayService";
+    pid_t child = fork();
+    if (child == 0) {
+        if (fork() == 0) {
+            setsid();
+            int null = open("/dev/null", O_RDWR);
+            if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
+            execl("/system/bin/am", "am", command, "--user", user.c_str(), "-n", component,
+                  "--es", "rgt_game", request.package, static_cast<char *>(nullptr));
+            _exit(127);
+        }
+        _exit(0);
+    }
+    if (child > 0) waitpid(child, nullptr, 0);
+    else RTX_WARN("[Overlay] cannot start the floating controls for %s errno=%d", request.package, errno);
 }
 // Path where a game writes its counters when SELinux does not let it write to
 // this socket. The game owns its data directory; the companion is root.
@@ -196,7 +241,18 @@ void servePublisher(int socket, const Request &request) {
     const std::string gameFile = gamePid ? gameFpsPath(request.user, package, gamePid) : std::string();
     uint32_t lastPid = 0;
     FpsMessage message;
+    const std::string visibleName = package + ".visible." + std::to_string(gamePid);
+    int64_t visibilityAt = 0;
+    if (gamePid) startOverlay(request);
     for (;;) {
+        timespec clock{};
+        clock_gettime(CLOCK_MONOTONIC, &clock);
+        const int64_t now = int64_t(clock.tv_sec) * 1000 + clock.tv_nsec / 1000000;
+        if (gamePid && now - visibilityAt >= 1000) {
+            visibilityAt = now;
+            const char *state = gameVisible(gamePid) ? "1\n" : "0\n";
+            writeAppFile(directory, visibleName, state, 2);
+        }
         pollfd descriptor{socket, POLLIN, 0};
         int ready = poll(&descriptor, 1, 1000);
         if (ready < 0 && errno == EINTR) continue;
@@ -222,6 +278,7 @@ void servePublisher(int socket, const Request &request) {
     }
     if (lastPid) unlink((directory + package + ".fps." + std::to_string(lastPid)).c_str());
     if (!gameFile.empty()) unlink(gameFile.c_str());
+    if (gamePid) unlink((directory + visibleName).c_str());
 }
 }
 const Settings &settings() { return current; }
