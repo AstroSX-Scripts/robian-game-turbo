@@ -25,9 +25,9 @@ import com.yassernull.rootgameturbo.core.TextureQuality
 import kotlin.math.roundToInt
 
 /**
- * Mipmap LOD bias, texture filtering, MSAA, FXAA and anisotropic filtering for
- * a virtual app. The game reads all but FXAA when it sets up its textures, so
- * they apply from its next start; FXAA applies live.
+ * Mipmap LOD bias, texture filtering, MSAA, anti-aliasing and anisotropic filtering for
+ * a virtual app. The game reads all but FXAA and SMAA when it sets up its textures, so
+ * they apply from its next start; FXAA and SMAA apply live.
  */
 @Composable
 fun textureQualitySettings(
@@ -105,7 +105,7 @@ fun textureQualitySettings(
         )
     }
 
-    fxaaSettings(values, enabled, onSettingChange)
+    antiAliasingSettings(values, enabled, onSettingChange)
 
     stepSlider(
         title = "Anisotropic Filtering",
@@ -116,7 +116,7 @@ fun textureQualitySettings(
     ) { onSettingChange(TextureQuality.ANISOTROPY_KEY, it) }
 
     Text(
-        "FXAA changes right away; the other settings apply when the game starts.",
+        "Anti-aliasing changes right away; the other settings apply when the game starts.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

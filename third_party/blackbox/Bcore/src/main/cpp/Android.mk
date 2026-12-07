@@ -47,6 +47,7 @@ Utils/VirtualLogTee.cpp \
 FsProxy/FsProxyClient.cpp \
 MotionBlur/Gles.cpp \
 MotionBlur/Vulkan.cpp \
+MotionBlur/SmaaTextures.cpp \
 FrameGenV2/FrameGenV2.cpp \
 FrameGenV2/Presenter.cpp \
 FrameGenV2/Interpolator.cpp \

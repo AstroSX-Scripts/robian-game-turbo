@@ -390,7 +390,7 @@ class VirtualOverlayService : Service() {
                             onUnlockValueChange = { updateConfig("VIRTUAL_UNLOCK_FPS", it) },
                             onValueChange = { updateConfig("GAME_FPS", it) },
                         )
-                        com.yassernull.rootgameturbo.ui.components.fxaaSettings(
+                        com.yassernull.rootgameturbo.ui.components.antiAliasingSettings(
                             values = settingValues,
                             onSettingChange = { key, value -> updateConfig(key, value) },
                         )

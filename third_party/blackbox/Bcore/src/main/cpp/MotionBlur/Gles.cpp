@@ -2,6 +2,8 @@
 #include "shaders.h"
 #include "UpscaleShaders.h"
 #include "FxaaShaders.h"
+#include "SmaaShaders.h"
+#include "SmaaTextures.h"
 #include "../Utils/VirtualScreen.h"
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
@@ -80,17 +82,30 @@ struct ColorState {
         if(program)glDeleteProgram(program);
     }
 };
-// An FXAA program and, for passes into a texture, its target.
-struct FxaaPass {
-    GLuint program=0,texture=0,fbo=0;
-    GLint params=-1,size=-1,decode=-1;
+// Anti-aliasing programs and textures, and for passes into a texture its
+// target. FXAA is one pass; SMAA writes edges, then blending weights, then
+// blends the neighborhood into the target.
+struct AntiAliasPass {
+    GLuint texture=0,fbo=0;
     int width=0,height=0;
-    bool failed=false,announced=false;
+    // The target texture cannot be made: nothing works.
+    bool failed=false;
+    GLuint fxaaProgram=0;GLint fxaaParams=-1,fxaaSize=-1,fxaaDecode=-1;
+    bool fxaaFailed=false;
+    GLuint smaaPrograms[3]{};GLint smaaMetrics[3]{-1,-1,-1},smaaParams[3]{-1,-1,-1};
+    GLuint edges=0,blend=0,edgesFbo=0,blendFbo=0,area=0,search=0;
+    int smaaWidth=0,smaaHeight=0;
+    bool smaaFailed=false;
+    // The mode last logged as active.
+    int announced=AntiAliasOff;
     void release(){
-        if(program)glDeleteProgram(program);
         if(texture)glDeleteTextures(1,&texture);
         if(fbo)glDeleteFramebuffers(1,&fbo);
-        program=texture=fbo=0;width=height=0;
+        if(fxaaProgram)glDeleteProgram(fxaaProgram);
+        for(GLuint& program:smaaPrograms)if(program){glDeleteProgram(program);program=0;}
+        for(GLuint* t:{&edges,&blend,&area,&search})if(*t){glDeleteTextures(1,t);*t=0;}
+        for(GLuint* f:{&edgesFbo,&blendFbo})if(*f){glDeleteFramebuffers(1,f);*f=0;}
+        texture=fbo=fxaaProgram=0;width=height=smaaWidth=smaaHeight=0;
     }
 };
 // The window's color format, kept to make textures it can be copied into.
@@ -101,8 +116,8 @@ struct ColorFormat {
 struct UpscaleState {
     int inputWidth=0,inputHeight=0,mode=UpscaleOff;
     ColorFormat color;
-    // FXAA of the input before it is upscaled.
-    FxaaPass fxaa;
+    // Anti-aliasing of the input before it is upscaled.
+    AntiAliasPass antiAlias;
     // source has the window's color format; fbo holds it for blit copies.
     GLuint source=0,fbo=0,vao=0,program=0;
     // Depth and stencil of a redirect.
@@ -123,16 +138,16 @@ struct UpscaleState {
         if(vao)glDeleteVertexArrays(1,&vao);
         if(program)glDeleteProgram(program);
         source=fbo=depth=vao=program=0;
-        fxaa.release();
+        antiAlias.release();
     }
 };
-// FXAA over a window that is not upscaled: the back buffer is copied to source.
-struct FxaaState {
+// Anti-aliasing of a window that is not upscaled: the back buffer is copied to source.
+struct AntiAliasState {
     int width=0,height=0;
     ColorFormat color;
     GLuint source=0,copyFbo=0,vao=0;
     bool blit=false,failed=false,announced=false;
-    FxaaPass pass;
+    AntiAliasPass pass;
     void release(){
         if(source)glDeleteTextures(1,&source);
         if(copyFbo)glDeleteFramebuffers(1,&copyFbo);
@@ -172,8 +187,8 @@ std::map<Key,std::unique_ptr<ColorState>> colorStates;
 std::multimap<EGLContext,std::unique_ptr<ColorState>> retiredColorStates;
 std::map<Key,std::unique_ptr<UpscaleState>> upscaleStates;
 std::multimap<EGLContext,std::unique_ptr<UpscaleState>> retiredUpscaleStates;
-std::map<Key,std::unique_ptr<FxaaState>> fxaaStates;
-std::multimap<EGLContext,std::unique_ptr<FxaaState>> retiredFxaaStates;
+std::map<Key,std::unique_ptr<AntiAliasState>> antiAliasStates;
+std::multimap<EGLContext,std::unique_ptr<AntiAliasState>> retiredAntiAliasStates;
 GLuint shader(GLenum kind,const char* source) {
     GLuint s=glCreateShader(kind); glShaderSource(s,1,&source,nullptr); glCompileShader(s);
     GLint okay=0; glGetShaderiv(s,GL_COMPILE_STATUS,&okay);
@@ -370,35 +385,136 @@ bool initializeUpscaleRedirect(UpscaleState& s,int inputWidth,int inputHeight,in
                         f.samples>0&&samples==0?" (window multisampling unavailable)":"");
     return s.source&&glGetError()==GL_NO_ERROR;
 }
-bool initializeFxaaProgram(FxaaPass& f) {
+bool initializeFxaaProgram(AntiAliasPass& f) {
     const std::string fragment=std::string(fxaaFragmentHeader)+fxaaFragmentBody;
-    f.program=program(fragment.c_str());
-    if(!f.program)return false;
-    f.params=glGetUniformLocation(f.program,"fxaaParams");
-    f.size=glGetUniformLocation(f.program,"fxaaSize");
-    f.decode=glGetUniformLocation(f.program,"fxaaDecode");
-    return f.params>=0&&f.size>=0;
+    f.fxaaProgram=program(fragment.c_str());
+    if(!f.fxaaProgram)return false;
+    f.fxaaParams=glGetUniformLocation(f.fxaaProgram,"fxaaParams");
+    f.fxaaSize=glGetUniformLocation(f.fxaaProgram,"fxaaSize");
+    f.fxaaDecode=glGetUniformLocation(f.fxaaProgram,"fxaaDecode");
+    return f.fxaaParams>=0&&f.fxaaSize>=0;
 }
-// Draws FXAA of |source| (width x height) over the bound draw framebuffer.
-// Saved owns the state this changes.
-bool drawFxaa(FxaaPass& f,GLuint vao,GLuint source,int width,int height,bool srgb,int viewportWidth,int viewportHeight) {
-    if(!f.program&&!initializeFxaaProgram(f))return false;
-    float parameters[4];
-    fxaaParameters(settings(),parameters);
-    glViewport(0,0,viewportWidth,viewportHeight);
+// Texture units of the SMAA passes: colorTex 1, edgesTex and blendTex 2,
+// areaTex 3, searchTex 4 (Saved restores units 0 to 4).
+bool initializeSmaaPrograms(AntiAliasPass& f) {
+    const char* passes[]={"#define SMAA_PASS_EDGES\n","#define SMAA_PASS_WEIGHTS\n","#define SMAA_PASS_BLEND\n"};
+    for(int i=0;i<3;++i){
+        const std::string fragment=std::string(smaaFragmentHeader)+passes[i]+smaaPrelude+smaaLibrary+smaaMain;
+        f.smaaPrograms[i]=program(fragment.c_str());
+        if(!f.smaaPrograms[i])return false;
+        const GLuint p=f.smaaPrograms[i];
+        glUniform1i(glGetUniformLocation(p,"colorTex"),1);
+        glUniform1i(glGetUniformLocation(p,"edgesTex"),2);
+        glUniform1i(glGetUniformLocation(p,"blendTex"),2);
+        glUniform1i(glGetUniformLocation(p,"areaTex"),3);
+        glUniform1i(glGetUniformLocation(p,"searchTex"),4);
+        f.smaaMetrics[i]=glGetUniformLocation(p,"smaaMetrics");
+        f.smaaParams[i]=glGetUniformLocation(p,"smaaParams");
+        if(f.smaaMetrics[i]<0)return false;
+    }
+    return true;
+}
+GLuint lookupTexture(GLenum internal,GLenum format,int width,int height,const void* data,GLenum filter) {
+    GLint alignment=4,rowLength=0,skipRows=0,skipPixels=0;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT,&alignment);glGetIntegerv(GL_UNPACK_ROW_LENGTH,&rowLength);
+    glGetIntegerv(GL_UNPACK_SKIP_ROWS,&skipRows);glGetIntegerv(GL_UNPACK_SKIP_PIXELS,&skipPixels);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS,0);glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
+    GLuint texture=0;
+    glGenTextures(1,&texture);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GLint(internal),width,height,0,format,GL_UNSIGNED_BYTE,data);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GLint(filter));
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GLint(filter));
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,alignment);glPixelStorei(GL_UNPACK_ROW_LENGTH,rowLength);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS,skipRows);glPixelStorei(GL_UNPACK_SKIP_PIXELS,skipPixels);
+    return texture;
+}
+// An RGBA8 texture of width x height in its own framebuffer.
+bool renderTexture(GLuint& texture,GLuint& framebuffer,int width,int height) {
+    if(texture)glDeleteTextures(1,&texture);
+    const ColorFormat rgba;
+    texture=sourceTexture(rgba,width,height);
+    if(!framebuffer)glGenFramebuffers(1,&framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,framebuffer);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+    return texture&&glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+}
+bool prepareSmaa(AntiAliasPass& f,int width,int height) {
+    if(!f.smaaPrograms[0]&&!initializeSmaaPrograms(f))return false;
+    if(!f.area)f.area=lookupTexture(GL_RG8,GL_RG,smaaAreaWidth,smaaAreaHeight,smaaAreaTexture,GL_LINEAR);
+    if(!f.search)f.search=lookupTexture(GL_R8,GL_RED,smaaSearchWidth,smaaSearchHeight,smaaSearchTexture,GL_NEAREST);
+    if(!f.area||!f.search)return false;
+    if(f.smaaWidth!=width||f.smaaHeight!=height){
+        f.smaaWidth=width;f.smaaHeight=height;
+        if(!renderTexture(f.edges,f.edgesFbo,width,height)||!renderTexture(f.blend,f.blendFbo,width,height))return false;
+    }
+    return glGetError()==GL_NO_ERROR;
+}
+// Binds |framebuffer| for drawing into its color attachment (the back
+// buffer for the window's framebuffer 0).
+void drawInto(GLuint framebuffer) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,framebuffer);
+    const GLenum buffer=framebuffer?GL_COLOR_ATTACHMENT0:GL_BACK;
+    glDrawBuffers(1,&buffer);
+}
+// Draws |mode|'s anti-aliasing of |source| (width x height) into |target|
+// (0: the window). Saved owns the state this changes; the caller restores the
+// window's draw buffer.
+bool drawAntiAlias(AntiAliasPass& f,int mode,GLuint vao,GLuint source,int width,int height,bool srgb,GLuint target) {
+    const Settings options=settings();
+    glViewport(0,0,width,height);
     glBindVertexArray(vao);
+    if(mode==AntiAliasSmaa){
+        if(f.smaaFailed)return false;
+        if(!prepareSmaa(f,width,height)){
+            f.smaaFailed=true;
+            __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","GLES SMAA setup failed");
+            return false;
+        }
+        float parameters[4];
+        smaaParameters(options,parameters);
+        const float metrics[4]={1.f/float(width),1.f/float(height),float(width),float(height)};
+        const GLuint targets[3]={f.edgesFbo,f.blendFbo,target};
+        for(int i=0;i<3;++i){
+            drawInto(targets[i]);
+            glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,source);glBindSampler(1,0);
+            glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,i==2?f.blend:f.edges);glBindSampler(2,0);
+            glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,f.area);glBindSampler(3,0);
+            glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,f.search);glBindSampler(4,0);
+            glUseProgram(f.smaaPrograms[i]);
+            glUniform4fv(f.smaaMetrics[i],1,metrics);
+            if(f.smaaParams[i]>=0)glUniform4fv(f.smaaParams[i],1,parameters);
+            glDrawArrays(GL_TRIANGLES,0,3);
+        }
+        return true;
+    }
+    if(f.fxaaFailed)return false;
+    if(!f.fxaaProgram&&!initializeFxaaProgram(f)){
+        f.fxaaFailed=true;
+        __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","GLES FXAA setup failed");
+        return false;
+    }
+    float parameters[4];
+    fxaaParameters(options,parameters);
+    drawInto(target);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,source);glBindSampler(1,0);
-    glUseProgram(f.program);
-    glUniform4f(f.params,parameters[0],parameters[1],parameters[2],parameters[3]);
-    glUniform2f(f.size,float(width),float(height));
-    if(f.decode>=0)glUniform1f(f.decode,srgb?1.f:0.f);
+    glUseProgram(f.fxaaProgram);
+    glUniform4fv(f.fxaaParams,1,parameters);
+    glUniform2f(f.fxaaSize,float(width),float(height));
+    if(f.fxaaDecode>=0)glUniform1f(f.fxaaDecode,srgb?1.f:0.f);
     glDrawArrays(GL_TRIANGLES,0,3);
     return true;
 }
-// FXAA of the upscaler's input into a texture of the same size and format,
-// or 0 when it cannot be done (the input is then upscaled as it is).
-GLuint fxaaUpscaleInput(UpscaleState& s) {
-    FxaaPass& f=s.fxaa;
+const char* antiAliasName(int mode){return mode==AntiAliasSmaa?"SMAA":"FXAA";}
+// Marks |mode| failed after a GL error in its pass.
+void antiAliasFailed(AntiAliasPass& f,int mode){if(mode==AntiAliasSmaa)f.smaaFailed=true;else f.fxaaFailed=true;}
+// Anti-aliasing of the upscaler's input into a texture of the same size and
+// format, or 0 when it cannot be done (the input is then upscaled as it is).
+GLuint antiAliasUpscaleInput(UpscaleState& s,int mode) {
+    AntiAliasPass& f=s.antiAlias;
     if(f.failed)return 0;
     if(!f.texture||f.width!=s.inputWidth||f.height!=s.inputHeight){
         if(f.texture){glDeleteTextures(1,&f.texture);f.texture=0;}
@@ -409,21 +525,20 @@ GLuint fxaaUpscaleInput(UpscaleState& s) {
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,f.texture,0);
         if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
             f.failed=true;
-            __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA target unavailable; upscaling without FXAA");
+            __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","GLES anti-aliasing target unavailable; upscaling without it");
             return 0;
         }
     }
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,f.fbo);
-    const GLenum attachment=GL_COLOR_ATTACHMENT0;
-    glDrawBuffers(1,&attachment);
-    if(!drawFxaa(f,s.vao,s.source,s.inputWidth,s.inputHeight,s.color.srgb,s.inputWidth,s.inputHeight)||glGetError()!=GL_NO_ERROR){
-        f.failed=true;
-        __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA pass failed; upscaling without FXAA");
+    if(!drawAntiAlias(f,mode,s.vao,s.source,s.inputWidth,s.inputHeight,s.color.srgb,f.fbo))return 0;
+    if(glGetError()!=GL_NO_ERROR){
+        antiAliasFailed(f,mode);
+        __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","GLES %s pass failed; upscaling without it",antiAliasName(mode));
         return 0;
     }
-    if(!f.announced){
-        f.announced=true;
-        __android_log_print(ANDROID_LOG_INFO,"VirtualFxaa","GLES FXAA active on the upscaler input %dx%d",s.inputWidth,s.inputHeight);
+    if(f.announced!=mode){
+        f.announced=mode;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualAntiAlias","GLES %s active on the upscaler input %dx%d",
+                            antiAliasName(mode),s.inputWidth,s.inputHeight);
     }
     return f.texture;
 }
@@ -451,7 +566,14 @@ void use(State& s,int stage,int w,int h,float strength) {
 Settings settings(){std::lock_guard<std::mutex> lock(configMutex);return config;}
 bool enabled(){return active.load()&&settings().strength>0;}
 bool colorCorrectionEnabled(){const auto options=settings();return options.colorRed!=1.f||options.colorGreen!=1.f||options.colorBlue!=1.f||options.colorSaturation!=1.f;}
-bool fxaaEnabled(){return settings().fxaa;}
+int antiAliasing(){return settings().antiAliasing;}
+void smaaParameters(const Settings& options,float out[4]){
+    // SMAA.hlsl's presets. Corner rounding 100 rounds nothing: corner
+    // detection off, as the low and medium presets have it.
+    static constexpr float presets[4][4]={{0.15f,4.f,0.f,100.f},{0.1f,8.f,0.f,100.f},{0.1f,16.f,8.f,25.f},{0.05f,32.f,16.f,25.f}};
+    const int quality=std::clamp(options.smaaQuality,0,3);
+    for(int i=0;i<4;++i)out[i]=presets[quality][i];
+}
 void fxaaParameters(const Settings& options,float out[4]){
     const float precision=std::clamp(options.fxaaPrecision,0.f,1.f);
     out[0]=std::clamp(options.fxaaStrength,0.f,1.f);
@@ -517,8 +639,9 @@ void drawColorCorrectionGles(EGLDisplay display,EGLSurface surface) {
         __android_log_print(ANDROID_LOG_INFO,"VirtualColor","GLES color correction active %dx%d",width,height);
     }
 }
-void drawFxaaGles(EGLDisplay display,EGLSurface surface,bool rotated) {
-    if(!fxaaEnabled())return;
+void drawAntiAliasGles(EGLDisplay display,EGLSurface surface,bool rotated) {
+    const int mode=antiAliasing();
+    if(mode==AntiAliasOff)return;
     EGLContext context=eglGetCurrentContext();EGLint width=0,height=0;
     if(context==EGL_NO_CONTEXT||eglGetCurrentSurface(EGL_DRAW)!=surface||eglGetCurrentSurface(EGL_READ)!=surface||
        !currentContextSupportsGles3(display)||
@@ -531,15 +654,15 @@ void drawFxaaGles(EGLDisplay display,EGLSurface surface,bool rotated) {
     GLboolean feedback=GL_FALSE;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);if(feedback)return;
     for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
     std::lock_guard<std::mutex> lock(registry);
-    auto pending=retiredFxaaStates.equal_range(context);
+    auto pending=retiredAntiAliasStates.equal_range(context);
     for(auto it=pending.first;it!=pending.second;++it)it->second->release();
-    retiredFxaaStates.erase(pending.first,pending.second);
+    retiredAntiAliasStates.erase(pending.first,pending.second);
     Saved saved;
-    auto& pointer=fxaaStates[{context,surface}];
+    auto& pointer=antiAliasStates[{context,surface}];
     if(pointer&&(pointer->width!=width||pointer->height!=height)){pointer->release();pointer.reset();}
     if(!pointer){
-        pointer=std::make_unique<FxaaState>();
-        FxaaState& s=*pointer;
+        pointer=std::make_unique<AntiAliasState>();
+        AntiAliasState& s=*pointer;
         s.width=width;s.height=height;
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         const WindowFormat f=windowFormat();
@@ -552,14 +675,14 @@ void drawFxaaGles(EGLDisplay display,EGLSurface surface,bool rotated) {
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,s.source,0);
             s.failed=glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE;
         }
-        s.failed=s.failed||!s.source||!s.vao||!initializeFxaaProgram(s.pass)||glGetError()!=GL_NO_ERROR;
+        s.failed=s.failed||!s.source||!s.vao||glGetError()!=GL_NO_ERROR;
         // A multisampled window copies only with a blit (a resolve), which
         // reads a pre-rotated window in its stored orientation.
         if(s.blit&&rotated)s.failed=true;
-        if(s.failed)__android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA unavailable for this window %dx%d%s",
+        if(s.failed)__android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","GLES anti-aliasing unavailable for this window %dx%d%s",
                                         width,height,s.blit&&rotated?" (multisampled, may be stored pre-rotated)":"");
     }
-    FxaaState& state=*pointer;
+    AntiAliasState& state=*pointer;
     if(state.failed)return;
     glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
     GLint readBuffer=GL_BACK;glGetIntegerv(GL_READ_BUFFER,&readBuffer);
@@ -574,25 +697,26 @@ void drawFxaaGles(EGLDisplay display,EGLSurface surface,bool rotated) {
     if(readBuffer!=GL_BACK)glReadBuffer(GLenum(readBuffer));
     if(const GLenum copied=glGetError();copied!=GL_NO_ERROR){
         state.failed=true;
-        __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA back buffer copy failed %dx%d (0x%x)",width,height,copied);
+        __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","GLES anti-aliasing back buffer copy failed %dx%d (0x%x)",width,height,copied);
         return;
     }
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
     GLint defaultDrawBuffer=GL_BACK;
     glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
-    const GLenum back=GL_BACK;
-    glDrawBuffers(1,&back);
-    const bool drawn=drawFxaa(state.pass,state.vao,state.source,width,height,state.color.srgb,width,height);
+    const bool drawn=drawAntiAlias(state.pass,mode,state.vao,state.source,width,height,state.color.srgb,0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
     const GLenum restore=GLenum(defaultDrawBuffer);
     glDrawBuffers(1,&restore);
-    if(!drawn||glGetError()!=GL_NO_ERROR){
-        state.failed=true;
-        __android_log_print(ANDROID_LOG_WARN,"VirtualFxaa","GLES FXAA pass failed; disabling for this window");
+    if(!drawn)return;
+    if(glGetError()!=GL_NO_ERROR){
+        antiAliasFailed(state.pass,mode);
+        __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","GLES %s pass failed; disabling it for this window",antiAliasName(mode));
         return;
     }
-    if(!state.announced){
-        state.announced=true;
-        __android_log_print(ANDROID_LOG_INFO,"VirtualFxaa","GLES FXAA active %dx%d%s",width,height,state.blit?" (multisampled window)":"");
+    if(state.pass.announced!=mode){
+        state.pass.announced=mode;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualAntiAlias","GLES %s active %dx%d%s",antiAliasName(mode),width,height,
+                            state.blit?" (multisampled window)":"");
     }
 }
 bool currentContextSupportsGles3(EGLDisplay display) {
@@ -632,7 +756,7 @@ std::atomic<bool> anyRedirect{false};
 // Covers the whole window with the upscaled state.source.
 bool presentUpscaled(UpscaleState& state,int width,int height) {
     GLuint input=state.source;
-    if(fxaaEnabled())if(GLuint filtered=fxaaUpscaleInput(state))input=filtered;
+    if(const int mode=antiAliasing();mode!=AntiAliasOff)if(GLuint filtered=antiAliasUpscaleInput(state,mode))input=filtered;
     glBindFramebuffer(GL_FRAMEBUFFER,0);
     GLint defaultDrawBuffer=GL_BACK;
     glGetIntegerv(GL_DRAW_BUFFER0,&defaultDrawBuffer);
@@ -855,11 +979,11 @@ void releaseSurface(EGLDisplay,EGLSurface surface){
         else retiredColorStates.emplace(it->first.first,std::move(it->second));
         it=colorStates.erase(it);
     }
-    for(auto it=fxaaStates.begin();it!=fxaaStates.end();){
+    for(auto it=antiAliasStates.begin();it!=antiAliasStates.end();){
         if(it->first.second!=surface){++it;continue;}
         if(it->first.first==eglGetCurrentContext())it->second->release();
-        else retiredFxaaStates.emplace(it->first.first,std::move(it->second));
-        it=fxaaStates.erase(it);
+        else retiredAntiAliasStates.emplace(it->first.first,std::move(it->second));
+        it=antiAliasStates.erase(it);
     }
     for(auto it=states.begin();it!=states.end();){
         if(it->first.second!=surface){++it;continue;}
@@ -873,8 +997,8 @@ void releaseContext(EGLContext context){
     for(auto it=colorStates.begin();it!=colorStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=colorStates.erase(it);}else ++it;
     for(auto it=upscaleStates.begin();it!=upscaleStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=upscaleStates.erase(it);}else ++it;
     auto pendingUpscale=retiredUpscaleStates.equal_range(context);for(auto it=pendingUpscale.first;it!=pendingUpscale.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredUpscaleStates.erase(pendingUpscale.first,pendingUpscale.second);
-    for(auto it=fxaaStates.begin();it!=fxaaStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=fxaaStates.erase(it);}else ++it;
-    auto pendingFxaa=retiredFxaaStates.equal_range(context);for(auto it=pendingFxaa.first;it!=pendingFxaa.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredFxaaStates.erase(pendingFxaa.first,pendingFxaa.second);
+    for(auto it=antiAliasStates.begin();it!=antiAliasStates.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=antiAliasStates.erase(it);}else ++it;
+    auto pendingAntiAlias=retiredAntiAliasStates.equal_range(context);for(auto it=pendingAntiAlias.first;it!=pendingAntiAlias.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredAntiAliasStates.erase(pendingAntiAlias.first,pendingAntiAlias.second);
     auto pendingColor=retiredColorStates.equal_range(context);for(auto it=pendingColor.first;it!=pendingColor.second;++it)if(eglGetCurrentContext()==context)it->second->release();retiredColorStates.erase(pendingColor.first,pendingColor.second);
     for(auto it=states.begin();it!=states.end();)if(it->first.first==context){if(eglGetCurrentContext()==context)it->second->release();it=states.erase(it);}else ++it;
     auto pending=retired.equal_range(context);for(auto it=pending.first;it!=pending.second;++it)if(eglGetCurrentContext()==context)it->second->release();retired.erase(pending.first,pending.second);

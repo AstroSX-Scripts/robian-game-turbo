@@ -1,20 +1,9 @@
 package com.yassernull.rootgameturbo.core
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FxaaTest {
-    @Test
-    fun enabledOnlyForTrue() {
-        assertTrue(Fxaa.enabled("true"))
-        assertTrue(Fxaa.enabled(" true "))
-        assertFalse(Fxaa.enabled("false"))
-        assertFalse(Fxaa.enabled(null))
-        assertFalse(Fxaa.enabled("yes"))
-    }
-
     @Test
     fun missingOrInvalidValuesUseTheDefaults() {
         assertEquals(75, Fxaa.strength(null))

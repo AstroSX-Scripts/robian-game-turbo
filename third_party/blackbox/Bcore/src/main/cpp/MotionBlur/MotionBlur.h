@@ -11,22 +11,30 @@ struct Settings {
     float colorRed=1.f,colorGreen=1.f,colorBlue=1.f,colorSaturation=1.f;
     int scale=1,timeoutMs=150,memoryMb=128;
     bool debug=false,log=false;
-    // FXAA (VIRTUAL_FXAA*): strength is the sub-pixel amount, precision sets
-    // the edge thresholds and the edge-end search; both 0..1.
-    bool fxaa=false;
+    // Post-process anti-aliasing (VIRTUAL_ANTI_ALIASING): an AntiAliasing value.
+    int antiAliasing=0;
+    // FXAA: strength is the sub-pixel amount, precision sets the edge
+    // thresholds and the edge-end search; both 0..1.
     float fxaaStrength=0.75f,fxaaPrecision=0.5f;
+    // SMAA preset: 0 low, 1 medium, 2 high, 3 ultra.
+    int smaaQuality=2;
 };
 Settings settings();
 bool enabled();
 bool colorCorrectionEnabled();
-bool fxaaEnabled();
+enum AntiAliasing { AntiAliasOff = 0, AntiAliasFxaa = 1, AntiAliasSmaa = 2 };
+// The anti-aliasing in use now, an AntiAliasing value.
+int antiAliasing();
 // FXAA shader parameters for |options|: sub-pixel amount, edge threshold,
 // edge threshold minimum, edge-end search steps.
 void fxaaParameters(const Settings& options, float out[4]);
-// FXAA over the whole window back buffer (when the window is not upscaled:
-// the upscaler runs FXAA on its smaller input itself).
+// SMAA preset values for |options|: edge threshold, search steps, diagonal
+// search steps, corner rounding.
+void smaaParameters(const Settings& options, float out[4]);
+// Anti-aliasing over the whole window back buffer (when the window is not
+// upscaled: the upscaler filters its smaller input itself).
 // |rotated|: the window may be stored pre-rotated.
-void drawFxaaGles(EGLDisplay display, EGLSurface surface, bool rotated);
+void drawAntiAliasGles(EGLDisplay display, EGLSurface surface, bool rotated);
 unsigned configGeneration();
 void configure(bool value);
 void configureSettings(const Settings& value);
