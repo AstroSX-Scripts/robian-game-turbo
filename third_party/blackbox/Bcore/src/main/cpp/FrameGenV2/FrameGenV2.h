@@ -19,7 +19,7 @@ namespace fgv2 {
 class Session;
 
 // Frames per real frame: 1 (off) to kMaxMultiplier. Applies live to running sessions.
-constexpr int kMaxMultiplier = 8;
+constexpr int kMaxMultiplier = 16;
 void configure(int multiplier);
 int multiplier();
 

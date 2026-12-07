@@ -23,9 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.R
 import kotlin.math.roundToInt
 
-// Frame Generation v2 takes any multiplier from 1 (off) to 8; beyond that the
-// in-between frames cost more than they show.
-private const val VIRTUAL_MAX_LEVEL = 8
+// Frame Generation v2 takes any multiplier from 1 (off) to 16.
+private const val VIRTUAL_MAX_LEVEL = 16
 
 // Max generated fps: the most frames a second, real and generated together.
 // Slider positions: 0 = Default (120), 1..22 = 30..240 in steps of 10, 23 = Max

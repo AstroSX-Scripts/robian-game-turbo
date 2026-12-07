@@ -77,8 +77,7 @@ int64_t nowNs() {
 }
 
 void configure(int multiplier) {
-    // Above x8 in-between frames cost more than they show: a saved higher
-    // level runs at x8.
+    // A saved level above the highest runs at the highest.
     const int value = multiplier >= 1 ? std::min(multiplier, kMaxMultiplier) : 1;
     if (gMultiplier.exchange(value) != value)
         FGV2_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);

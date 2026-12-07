@@ -89,7 +89,7 @@ These open-source frame generators were compared for use on Android:
      several game frames has too much motion to interpolate cleanly. A lone
      skip is uneven game timing and changes nothing. The budget never goes
      below x2 and rises by one after 20 real frames without a skip, up to
-     the multiplier (x1 to x8). A raise that is undone within 60 frames
+     the multiplier (x1 to x16). A raise that is undone within 60 frames
      doubles the wait before the next one (up to 160 frames), so the level
      settles instead of swinging; 300 frames without a drop reset the wait.
    - Frames are never queued as a catch-up burst.
