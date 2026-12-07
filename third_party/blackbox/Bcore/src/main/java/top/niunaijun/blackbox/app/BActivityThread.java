@@ -467,6 +467,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         if (BuildCompat.isS()) {
             BRCompatibility.get().setTargetSdkVersion(applicationInfo.targetSdkVersion);
         }
+        GuestCompatChanges.install(applicationInfo.targetSdkVersion);
 
         final boolean hooksDisabled = HookSwitch.isDisabled();
         if (hooksDisabled) {
