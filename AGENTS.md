@@ -47,3 +47,9 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
 - `Engine.onCreate()` in API 36 takes a `SurfaceHolder` parameter — `override fun onCreate(holder: SurfaceHolder)`.
 - `READ_LOGS` must be granted via ADB on non-rooted devices: `adb shell pm grant com.yassernull.rootgameturbo android.permission.READ_LOGS`
 - MainActivity is a stub — not needed for wallpaper functionality; the wallpaper is set via the system wallpaper picker.
+
+## Git
+
+- Work on `dev`. Do not create new branches unless asked.
+- Commit messages must be generic: describe the change, never name a branch (no "Merge branch 'x' into dev" style titles).
+- Do not mention the session in commit messages: no `Claude-Session:` lines or session links.
