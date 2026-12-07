@@ -3,21 +3,32 @@
 ## Build & Run
 
 ```bash
-./gradlew assembleDebug              # full debug build
-./gradlew test                       # unit tests only
-./gradlew connectedCheck             # instrumented tests (device/emulator required)
-./gradlew :app:tasks --group=build   # list all build tasks
+./gradlew assembleDebug              # app (includes the virtual environment native libs)
+./gradlew buildModule                # Magisk/Zygisk module zip (release, arm64-v8a)
+./gradlew buildModule -PmoduleAbi=armeabi-v7a
+./gradlew buildModuleDebug           # module zip, debug
+./gradlew test                       # unit tests (JVM)
 ```
 
-No codegen, lint, or typecheck steps are configured. The project has only placeholders for `test` and `androidTest`.
+`buildModule` runs `module/build.py` (needs Python 3, Android SDK/NDK, cmake, ninja; SDK from
+`ANDROID_HOME` or `local.properties`).
 
 ## Architecture
 
-- **Single module**: `:app`
-- **Entrypoints**: `MainActivity.kt` (launcher/settings) + `LogCatWallpaperService.kt` (wallpaper engine)
-- **Theme**: forced dark — dynamic dark (Android 12+) or static purple/pink fallback (`app/src/main/java/com/yassernull/logcatlivewallpaper/ui/theme/`)
-- **Namespace / applicationId**: `com.yassernull.rootgameturbo` (namespace in `app/build.gradle.kts`, not in `AndroidManifest.xml`)
-- **Wallpaper**: `LogCatWallpaperService` — reads `logcat -v brief *:*` on a background thread, renders scrolling green-on-black text via Canvas at ~20fps
+- **App**: module `:app` (Compose UI). Settings are written to `files/config/<package>` as Java `Properties`.
+- **Virtual environment**: `third_party/blackbox/Bcore` (ndk-build, `Android.mk`), defines `RGT_TARGET_VIRTUAL=1`.
+- **Magisk module**: `module/` (CMake, Zygisk API v4), defines `RGT_TARGET_MAGISK=1` (`-DRGT_TARGET=MAGISK`).
+- **Shared graphics engine**: `shared/native/engine/` — ONE code base for both targets
+  (GPU identity, reduced resolution, FPS caps, upscaler, FPS counter, motion blur, Frame Generation v2).
+  - Never copy engine files per target. Both builds read the file list from `shared/native/engine/SOURCES.txt`.
+  - `shared/native/rgt_target.h` selects the target and exposes **capability macros**
+    (`RGT_HAS_LIVE_CONFIG_FILE`, `RGT_HAS_FPS_FILE`, `RGT_DOBBY_TYPED_HOOK`). Branch on capabilities, not on target names.
+  - Control API is `rgt::engine` (`Engine.h`); hooks go through `Hook.h` (hides the two Dobby `DobbyHook` signatures).
+  - No JNI in the engine. The JNI bridge lives in `Bcore/.../Utils/VirtualEngineJni.cpp`; the module host is
+    `module/native/src/engine_host.cpp` (companion process reads the profile and sends it to the app process).
+- Target-specific host services stay in their target (module: property/cpuinfo spoof, Java display hooks via lsplant;
+  virtual: BlackBox hooks).
+- No LSFG / NullFG anywhere; do not reintroduce them.
 
 ## Key Config
 
@@ -26,24 +37,17 @@ No codegen, lint, or typecheck steps are configured. The project has only placeh
 | Gradle | 9.4.1 |
 | AGP | 9.2.1 |
 | Kotlin | 2.2.10 |
-| Compose BOM | 2026.02.01 |
-| minSdk | 23 (Android 6.0) |
-| targetSdk / compileSdk | 36 (Android 16) |
+| minSdk | 23 |
+| targetSdk / compileSdk | 36 |
 | Java | 17 |
-| Kotlin code style | official |
 
 ## Dependencies
 
 Version catalog at `gradle/libs.versions.toml` — always add new deps there.
 
-## Tests
+## Notes
 
-- `test/` — JUnit 4 (runs on host JVM)
-- `androidTest/` — Espresso + Compose UI test (`androidx.test.ext.junit4` runner)
-- Both are placeholder stubs.
-
-## Implementation Notes
-
-- `Engine.onCreate()` in API 36 takes a `SurfaceHolder` parameter — `override fun onCreate(holder: SurfaceHolder)`.
-- `READ_LOGS` must be granted via ADB on non-rooted devices: `adb shell pm grant com.yassernull.rootgameturbo android.permission.READ_LOGS`
-- MainActivity is a stub — not needed for wallpaper functionality; the wallpaper is set via the system wallpaper picker.
+- UI: non-virtual mode shows the same frame-generation/motion-blur/screen/GPU controls as virtual mode; only the
+  launch button, session log and virtual-only items are hidden when virtual mode is off.
+- Module settings are read when the game process starts (restart the game after changing them).
+- Floating FPS counter reads `files/config/<pkg>.fps.<pid>` written by the module companion.

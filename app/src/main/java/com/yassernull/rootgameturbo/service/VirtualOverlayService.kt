@@ -464,7 +464,13 @@ class VirtualOverlayService : Service() {
             }
     }
 
-    private fun configFile(): File? = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null)?.let { File(File(filesDir, "config"), it) }
+    // Virtual mode: the package launched in the virtual environment. Module mode: the app selected in the settings screen.
+    private fun configFile(): File? {
+        val virtual = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null)
+        val selected = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getString("active_package", null)
+        val virtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
+        return (if (virtualMode) virtual ?: selected else selected ?: virtual)?.let { File(File(filesDir, "config"), it) }
+    }
     private fun readGameColorSettings(): ColorCorrectionValues {
         val config = readConfig()
         return ColorCorrectionValues(
