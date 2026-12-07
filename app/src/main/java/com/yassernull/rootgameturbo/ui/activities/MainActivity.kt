@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.rootgameturbo.R
+import com.yassernull.rootgameturbo.core.VirtualCpuInfo
 import com.yassernull.rootgameturbo.core.Preferences
 import com.yassernull.rootgameturbo.core.Upscaler
 import com.yassernull.rootgameturbo.core.VirtualAppLauncher
@@ -226,6 +227,11 @@ private fun mainScreen(
     var appSearch by remember { mutableStateOf("") }
     val apps = remember { loadApps(context) }
     val gpuConfigOptions = remember { loadGpuConfigOptions(context) }
+    // Profiles saved by older versions have a CPU model but no cpuinfo_<package>.
+    LaunchedEffect(selected) {
+        val packages = selected.toList()
+        Thread { packages.forEach { ensureCpuInfoFile(context, it, gpuConfigOptions.cpuModels) } }.start()
+    }
     var gpuOptions by remember { mutableStateOf(emptyList<String>()) }
     val activeApp = apps.firstOrNull { it.packageName == activePackage && it.packageName in selected }
     var gpuMenuOpen by remember { mutableStateOf(false) }
@@ -1112,8 +1118,31 @@ private fun writeCpuModelConfig(context: Context, packageName: String, enabled: 
     // companion both read cpuinfo_<package> when the profile sets a SoC model.
     val cpuInfoFile = File(File(context.filesDir, "config"), "cpuinfo_$packageName")
     cpuInfoFile.parentFile?.mkdirs()
-    if (socModel.isNullOrBlank() || cpuInfo.isBlank()) cpuInfoFile.delete() else cpuInfoFile.writeText(cpuInfo)
+    if (socModel.isNullOrBlank() || cpuInfo.isBlank()) cpuInfoFile.delete() else cpuInfoFile.writeText(normalizedCpuInfo(cpuInfo))
 }
+
+// The virtual environment and the module's companion read cpuinfo_<package>
+// whenever the profile sets prop>ro.soc.model. Recreate it when it is missing:
+// from the bundled model with that SoC, or from the shared file older versions
+// wrote in non-virtual mode.
+private fun ensureCpuInfoFile(context: Context, packageName: String, models: List<CpuModel>) {
+    runCatching {
+        val config = File(context.filesDir, "config")
+        val target = File(config, "cpuinfo_$packageName")
+        if (target.isFile && target.length() > 0) return
+        val socModel = readAppConfig(context, packageName).getProperty("prop>ro.soc.model").orEmpty().trim()
+        if (socModel.isEmpty()) return
+        val text = models.firstOrNull { it.socModel == socModel }?.cpuInfo?.takeIf(String::isNotBlank)
+            ?: File(config, "cpuinfo").takeIf(File::isFile)?.readText()?.takeIf(String::isNotBlank)
+            ?: return
+        config.mkdirs()
+        target.writeText(normalizedCpuInfo(text))
+    }
+}
+
+// The module serves this text as /proc/cpuinfo as is, so store the kernel layout
+// the virtual environment would produce; keep the text when it cannot be parsed.
+private fun normalizedCpuInfo(text: String): String = runCatching { VirtualCpuInfo.normalize(text) }.getOrDefault(text)
 
 private fun readCpuInfo(context: Context, packageName: String? = null): String = runCatching {
     val config = File(context.filesDir, "config")
