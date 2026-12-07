@@ -172,6 +172,15 @@ bool pathAllowed(const std::string& path) {
     return false;
 }
 
+int rawFstatAt(int dirfd, const char* path, struct stat* target, int flags) {
+#ifdef SYS_newfstatat
+    return static_cast<int>(syscall(SYS_newfstatat, dirfd, path, target, flags));
+#else
+    // 32-bit ABIs: bionic's struct stat has the stat64 layout.
+    return static_cast<int>(syscall(SYS_fstatat64, dirfd, path, target, flags));
+#endif
+}
+
 ssize_t rawReadlink(const char* path, char* buffer, size_t size) {
     if (origReadlink) return origReadlink(path, buffer, size);
     return static_cast<ssize_t>(syscall(SYS_readlinkat, AT_FDCWD, path, buffer, size));
@@ -412,38 +421,20 @@ void fillStat(struct stat& target, const fsproxy::StatData& source) {
     target.st_ctim.tv_nsec = static_cast<long>(source.ctime_nsec);
 }
 
-template <typename StatType>
-int proxyStat(const char* path, int dirfd, StatType* target, uint32_t op) {
-    if (target == nullptr) {
-        if (op == fsproxy::OP_LSTAT && origLstat) return origLstat(path, reinterpret_cast<struct stat*>(target));
-        if (origStat) return origStat(path, reinterpret_cast<struct stat*>(target));
-        errno = EFAULT;
-        return -1;
-    }
+// |fallback| is the original of the function the guest called. Bionic's
+// stat and lstat are themselves built on fstatat, so falling back to
+// stat/lstat from the fstatat hook re-entered that hook without end and
+// overflowed the stack. Each wrapper therefore falls back to its own original.
+template <typename StatType, typename Fallback>
+int proxyStat(const char* path, int dirfd, StatType* target, uint32_t op, Fallback fallback) {
     std::string mapped;
-    if (!mapPath(path, dirfd, mapped)) {
-        if (op == fsproxy::OP_LSTAT) {
-            if (origLstat) return origLstat(path, reinterpret_cast<struct stat*>(target));
-        } else if (origStat) {
-            return origStat(path, reinterpret_cast<struct stat*>(target));
-        }
-        errno = ENOSYS;
-        return -1;
-    }
+    if (target == nullptr || !mapPath(path, dirfd, mapped)) return fallback();
     fsproxy::Request request{};
     request.op = op;
     request.dirfd = dirfd;
     setPath(request.path, mapped);
     fsproxy::Reply reply{};
-    if (!transact(request, reply, nullptr)) {
-        if (op == fsproxy::OP_LSTAT) {
-            if (origLstat) return origLstat(path, reinterpret_cast<struct stat*>(target));
-        } else if (origStat) {
-            return origStat(path, reinterpret_cast<struct stat*>(target));
-        }
-        errno = EIO;
-        return -1;
-    }
+    if (!transact(request, reply, nullptr)) return fallback();
     if (reply.result < 0) {
         errno = reply.err;
         return -1;
@@ -453,39 +444,51 @@ int proxyStat(const char* path, int dirfd, StatType* target, uint32_t op) {
 }
 
 int fsStat(const char* path, struct stat* target) {
-    return proxyStat(path, AT_FDCWD, target, fsproxy::OP_STAT);
+    return proxyStat(path, AT_FDCWD, target, fsproxy::OP_STAT, [&] {
+        return origStat ? origStat(path, target) : rawFstatAt(AT_FDCWD, path, target, 0);
+    });
 }
 
 int fsStat64(const char* path, struct stat64* target) {
-    return proxyStat(path, AT_FDCWD, target, fsproxy::OP_STAT);
+    return proxyStat(path, AT_FDCWD, target, fsproxy::OP_STAT, [&] {
+        return origStat64 ? origStat64(path, target)
+                          : rawFstatAt(AT_FDCWD, path, reinterpret_cast<struct stat*>(target), 0);
+    });
 }
 
 int fsLstat(const char* path, struct stat* target) {
-    return proxyStat(path, AT_FDCWD, target, fsproxy::OP_LSTAT);
+    return proxyStat(path, AT_FDCWD, target, fsproxy::OP_LSTAT, [&] {
+        return origLstat ? origLstat(path, target)
+                         : rawFstatAt(AT_FDCWD, path, target, AT_SYMLINK_NOFOLLOW);
+    });
 }
 
 int fsLstat64(const char* path, struct stat64* target) {
-    return proxyStat(path, AT_FDCWD, target, fsproxy::OP_LSTAT);
+    return proxyStat(path, AT_FDCWD, target, fsproxy::OP_LSTAT, [&] {
+        return origLstat64 ? origLstat64(path, target)
+                           : rawFstatAt(AT_FDCWD, path, reinterpret_cast<struct stat*>(target),
+                                        AT_SYMLINK_NOFOLLOW);
+    });
 }
 
 int fsFstatAt(int dirfd, const char* path, struct stat* target, int flags) {
-    if (path == nullptr || path[0] == '\0') {
-        if (origFstatAt) return origFstatAt(dirfd, path, target, flags);
-        errno = ENOSYS;
-        return -1;
-    }
+    auto fallback = [&] {
+        return origFstatAt ? origFstatAt(dirfd, path, target, flags) : rawFstatAt(dirfd, path, target, flags);
+    };
+    // AT_EMPTY_PATH and the like describe the descriptor, not a path.
+    if (path == nullptr || path[0] == '\0' || (flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT)) != 0) return fallback();
     const uint32_t op = (flags & AT_SYMLINK_NOFOLLOW) ? fsproxy::OP_LSTAT : fsproxy::OP_STAT;
-    return proxyStat(path, dirfd, target, op);
+    return proxyStat(path, dirfd, target, op, fallback);
 }
 
 int fsFstatAt64(int dirfd, const char* path, struct stat64* target, int flags) {
-    if (path == nullptr || path[0] == '\0') {
-        if (origFstatAt64) return origFstatAt64(dirfd, path, target, flags);
-        errno = ENOSYS;
-        return -1;
-    }
+    auto fallback = [&] {
+        return origFstatAt64 ? origFstatAt64(dirfd, path, target, flags)
+                             : rawFstatAt(dirfd, path, reinterpret_cast<struct stat*>(target), flags);
+    };
+    if (path == nullptr || path[0] == '\0' || (flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT)) != 0) return fallback();
     const uint32_t op = (flags & AT_SYMLINK_NOFOLLOW) ? fsproxy::OP_LSTAT : fsproxy::OP_STAT;
-    return proxyStat(path, dirfd, target, op);
+    return proxyStat(path, dirfd, target, op, fallback);
 }
 
 int fsAccess(const char* path, int mode) {

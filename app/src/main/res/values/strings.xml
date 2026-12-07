@@ -149,6 +149,9 @@
     <string name="virtual_crash_close">Close</string>
     <string name="virtual_session_log">Session log</string>
     <string name="settings_shizuku_title">Shizuku access</string>
+    <string name="settings_shizuku_toggle">Use Shizuku</string>
+    <string name="settings_shizuku_toggle_on">Games read and write their real Android/data and Android/obb folders through Shizuku.</string>
+    <string name="settings_shizuku_toggle_off">Off: Shizuku is not used or asked for. Games keep their Android/data and Android/obb folders inside the virtual space.</string>
     <string name="settings_shizuku_not_running">Start Shizuku first. Android/data access will stay unavailable until it is running.</string>
     <string name="settings_shizuku_permission_granted">Connected and authorized. Virtual apps can access their real Android/data and Android/obb folders.</string>
     <string name="settings_shizuku_permission_missing">Shizuku is running, but permission has not been granted.</string>
