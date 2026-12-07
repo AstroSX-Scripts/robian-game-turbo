@@ -22,5 +22,8 @@ const char *packageName();
 // Sends the engine's frame counters to the companion, which publishes them for
 // the app's floating counter. A no-op unless the profile asked for the counter.
 void publishFps(int nativeFps, int generatedFps, int displayedFps);
+// Applies profile text the companion pushes while the game runs (settings changed
+// in the app). `apply` is called from a background thread.
+void watchLiveProfile(void (*apply)(const std::string &text));
 void settingsCompanion(int socket);
 }

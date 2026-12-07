@@ -76,6 +76,7 @@ void startEngine() {
     rgt::engine::setScreen(resolution ? int(config.width) : 0, resolution ? int(config.height) : 0, rate);
     rgt::engine::applyConfigText(profile);
     rgt::engine::installHooks();
+    watchLiveProfile([](const std::string &text) { rgt::engine::applyConfigText(text); });
     RTX_INFO("[Engine] target=%s resolution=%dx%d screenHz=%.2f profileBytes=%zu", RGT_TARGET_NAME,
         resolution ? int(config.width) : 0, resolution ? int(config.height) : 0, rate, profile.size());
 }

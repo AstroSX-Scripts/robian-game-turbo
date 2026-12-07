@@ -76,16 +76,21 @@ int openSnapshot(int flags) {
     }
     if (!error && fcntl(file, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL) < 0)
         error = errno;
-    int result = -1;
-    if (!error) {
-        char path[64];
-        std::snprintf(path, sizeof(path), "/proc/self/fd/%d", file);
-        result = int(syscall(SYS_openat, AT_FDCWD, path, flags & ~O_NOFOLLOW, 0));
-        if (result < 0) error = errno;
+    // Hand out the memfd itself. Re-opening it through /proc/self/fd/<n> is what
+    // SELinux refuses for app domains (EACCES), and a descriptor we already own
+    // needs no open check. Writes are sealed off, and the offset starts at 0.
+    if (!error && lseek(file, 0, SEEK_SET) < 0) error = errno;
+    if (error) {
+        close(file);
+        errno = error;
+        return -1;
     }
-    close(file);
-    if (error) errno = error;
-    return result;
+    // The caller's own close-on-exec choice.
+    if (!(flags & O_CLOEXEC)) {
+        int descriptorFlags = fcntl(file, F_GETFD);
+        if (descriptorFlags >= 0) fcntl(file, F_SETFD, descriptorFlags & ~FD_CLOEXEC);
+    }
+    return file;
 }
 int redirected(int directory, const char *path, int flags) {
     int saved = errno;

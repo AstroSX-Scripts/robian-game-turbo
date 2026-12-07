@@ -11,6 +11,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <mutex>
+#include <thread>
 #include <string>
 #include <poll.h>
 #include <signal.h>
@@ -225,6 +226,33 @@ void startOverlay(const Request &request) {
 std::string gameFpsPath(uint32_t user, const std::string &package, uint32_t pid) {
     return "/data/user/" + std::to_string(user) + "/" + package + "/.rgt_fps." + std::to_string(pid);
 }
+// The game's own data directory: the companion drops live profile updates here,
+// where the game (an ordinary app) can read them. Includes the trailing slash.
+std::string gameDataDirectory(uint32_t user, const std::string &package) {
+    return "/data/user/" + std::to_string(user) + "/" + package + "/";
+}
+constexpr char liveProfileName[] = ".rgt_profile";
+struct FileStamp {
+    int64_t seconds = 0, nanoseconds = 0, size = -1, inode = 0;
+    bool operator==(const FileStamp &other) const {
+        return seconds == other.seconds && nanoseconds == other.nanoseconds && size == other.size && inode == other.inode;
+    }
+    bool operator!=(const FileStamp &other) const { return !(*this == other); }
+};
+bool stampOf(const std::string &path, FileStamp &stamp) {
+    struct stat info{};
+    if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return false;
+    stamp = {int64_t(info.st_mtim.tv_sec), int64_t(info.st_mtim.tv_nsec), int64_t(info.st_size), int64_t(info.st_ino)};
+    return true;
+}
+// True when the file was last written long enough ago that a writer that
+// truncates and rewrites it (the app does) has finished.
+bool settled(const FileStamp &stamp) {
+    timespec now{};
+    clock_gettime(CLOCK_REALTIME, &now);
+    const int64_t ageNs = (int64_t(now.tv_sec) - stamp.seconds) * 1000000000LL + (int64_t(now.tv_nsec) - stamp.nanoseconds);
+    return ageNs >= 80000000LL;
+}
 bool readGameFps(const std::string &path, FpsMessage &message) {
     int file = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (file < 0) return false;
@@ -242,6 +270,9 @@ void servePublisher(int socket, const Request &request) {
     uint32_t lastPid = 0;
     FpsMessage message;
     const std::string visibleName = package + ".visible." + std::to_string(gamePid);
+    const std::string profilePath = directory + package, gameDirectory = gameDataDirectory(request.user, package);
+    FileStamp profileStamp;
+    const bool watching = stampOf(profilePath, profileStamp);
     int64_t visibilityAt = 0;
     if (gamePid) startOverlay(request);
     for (;;) {
@@ -253,8 +284,19 @@ void servePublisher(int socket, const Request &request) {
             const char *state = gameVisible(gamePid) ? "1\n" : "0\n";
             writeAppFile(directory, visibleName, state, 2);
         }
+        // Settings changed in the app reach the running game within a fraction of
+        // a second: the new profile text goes to a file in the game's data directory.
+        FileStamp changed;
+        if (gamePid && watching && stampOf(profilePath, changed) && changed != profileStamp && settled(changed)) {
+            std::string text;
+            if (readProperties(profilePath, text) && !text.empty() && text.size() <= maxProfileBytes) {
+                writeAppFile(gameDirectory, liveProfileName, text.data(), text.size());
+                RTX_INFO("[Settings] live update for %s pid=%u bytes=%zu", package.c_str(), gamePid, text.size());
+            }
+            profileStamp = changed;
+        }
         pollfd descriptor{socket, POLLIN, 0};
-        int ready = poll(&descriptor, 1, 1000);
+        int ready = poll(&descriptor, 1, 250);
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0) break;
         if (ready > 0) {
@@ -278,7 +320,10 @@ void servePublisher(int socket, const Request &request) {
     }
     if (lastPid) unlink((directory + package + ".fps." + std::to_string(lastPid)).c_str());
     if (!gameFile.empty()) unlink(gameFile.c_str());
-    if (gamePid) unlink((directory + visibleName).c_str());
+    if (gamePid) {
+        unlink((directory + visibleName).c_str());
+        unlink((gameDirectory + liveProfileName).c_str());
+    }
 }
 }
 const Settings &settings() { return current; }
@@ -296,6 +341,8 @@ void settingsCompanion(int socket) {
     }
     std::string cpuContent, overrideContent, profile;
     Reply reply = readProfile(request, cpuContent, overrideContent, profile);
+    // A live update left by an earlier run must not be applied to this one.
+    if (reply.configured) unlink((gameDataDirectory(request.user, request.package) + liveProfileName).c_str());
     if (!sendAll(socket, &reply, sizeof(reply), "companion reply")) return;
     if (reply.cpuInfoBytes && !sendAll(socket, cpuContent.data(), cpuContent.size(), "companion cpuinfo")) return;
     if (reply.overrideBytes && !sendAll(socket, overrideContent.data(), overrideContent.size(), "companion overrides")) return;
@@ -331,6 +378,32 @@ void publishFps(int nativeFps, int generatedFps, int displayedFps) {
     bool ok = length > 0 && write(file, text, size_t(length)) == length;
     close(file);
     if (ok) rename(temporary.c_str(), path.c_str()); else unlink(temporary.c_str());
+}
+void watchLiveProfile(void (*apply)(const std::string &text)) {
+    if (!apply || currentPackage.empty()) return;
+    const std::string path = gameDataDirectory(currentUser, currentPackage) + liveProfileName;
+    std::thread([apply, path] {
+        FileStamp last;
+        stampOf(path, last);
+        for (;;) {
+            timespec pause{0, 250000000};
+            nanosleep(&pause, nullptr);
+            FileStamp now;
+            if (!stampOf(path, now) || now == last) continue;
+            std::string text;
+            int file = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+            if (file >= 0) {
+                char buffer[4096];
+                ssize_t n;
+                while ((n = read(file, buffer, sizeof(buffer))) > 0 && text.size() <= maxProfileBytes) text.append(buffer, size_t(n));
+                close(file);
+            }
+            last = now;
+            if (text.empty() || text.size() > maxProfileBytes) continue;
+            apply(text);
+            RTX_INFO("[Settings] live update applied bytes=%zu", text.size());
+        }
+    }).detach();
 }
 bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     current = {}; currentPackage = package ? package : ""; currentProfile.clear();
