@@ -103,6 +103,7 @@ import com.yassernull.rootgameturbo.ui.components.frameBlendingSettings
 import com.yassernull.rootgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.rootgameturbo.ui.components.gameFpsSlider
 import com.yassernull.rootgameturbo.ui.components.motionBlurSettings
+import com.yassernull.rootgameturbo.ui.components.msCounterSettings
 import com.yassernull.rootgameturbo.ui.components.resolutionReduced
 import com.yassernull.rootgameturbo.ui.components.resolutionSlider
 import com.yassernull.rootgameturbo.ui.components.screenFpsSlider
@@ -592,6 +593,10 @@ private fun mainScreen(
                     fpsCounterSettings(settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(), enabled = activeApp != null) {
                         saveSetting("VIRTUAL_FPS_OVERLAY", it)
                     }
+                    msCounterSettings(
+                        settingValues["VIRTUAL_MS_COUNTER"].orEmpty(),
+                        enabled = activeApp != null && settingValues["VIRTUAL_FPS_OVERLAY"] == "true",
+                    ) { saveSetting("VIRTUAL_MS_COUNTER", it) }
                     configDropdownRow(
                         "Dots Per Inch (DPI)",
                         settingValues["SCREEN_DPI"].orEmpty(),

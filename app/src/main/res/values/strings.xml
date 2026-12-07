@@ -114,6 +114,8 @@
     <string name="frame_generation_title">Frame Generation</string>
     <string name="fps_counter_title">Floating FPS counter</string>
     <string name="fps_counter_note">Shows the frames the game renders each second; with frame generation on, the total shown and how many of them are generated.</string>
+    <string name="ms_counter_title">Ms counter</string>
+    <string name="ms_counter_note">Adds the average time between the game\'s frames, in milliseconds, under the frame counter. Needs the frame counter on.</string>
     <string name="screen_fps_physical_max">Physical screen maximum: %1$d Hz</string>
     <string name="screen_fps_default">Default</string>
     <string name="screen_fps_max">Max ∞</string>

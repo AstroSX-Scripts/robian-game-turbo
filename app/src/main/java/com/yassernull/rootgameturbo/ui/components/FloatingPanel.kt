@@ -59,8 +59,11 @@ internal fun floatingPanel(
 }
 
 /** "fps : 60", or with frame generation the frames shown in total: "fps : 120 (generated 60)". */
-internal fun floatingFpsText(context: Context, native: Int, generated: Int?): String = if (generated == null) {
-    context.getString(R.string.floating_fps, native)
-} else {
-    context.getString(R.string.floating_fps_generated, native + generated, generated)
+internal fun floatingFpsText(context: Context, native: Int, generated: Int?, frameMs: Double? = null): String {
+    val fps = if (generated == null) {
+        context.getString(R.string.floating_fps, native)
+    } else {
+        context.getString(R.string.floating_fps_generated, native + generated, generated)
+    }
+    return if (frameMs == null) fps else fps + "\n" + context.getString(R.string.floating_ms, frameMs)
 }

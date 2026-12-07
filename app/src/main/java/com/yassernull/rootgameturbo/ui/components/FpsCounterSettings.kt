@@ -23,11 +23,27 @@ fun fpsCounterSettings(
     storedValue: String,
     enabled: Boolean = true,
     onValueChange: (String) -> Unit,
+) = counterSwitch(R.string.fps_counter_title, R.string.fps_counter_note, storedValue, enabled, onValueChange)
+
+@Composable
+fun msCounterSettings(
+    storedValue: String,
+    enabled: Boolean = true,
+    onValueChange: (String) -> Unit,
+) = counterSwitch(R.string.ms_counter_title, R.string.ms_counter_note, storedValue, enabled, onValueChange)
+
+@Composable
+private fun counterSwitch(
+    title: Int,
+    note: Int,
+    storedValue: String,
+    enabled: Boolean,
+    onValueChange: (String) -> Unit,
 ) {
     var checked by remember(storedValue) { mutableStateOf(storedValue.toBoolean()) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.fps_counter_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Switch(
                 checked = checked,
                 enabled = enabled,
@@ -38,7 +54,7 @@ fun fpsCounterSettings(
             )
         }
         Text(
-            stringResource(R.string.fps_counter_note),
+            stringResource(note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

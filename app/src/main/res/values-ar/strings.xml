@@ -110,6 +110,8 @@
     <string name="frame_generation_title">توليد الإطارات</string>
     <string name="fps_counter_title">عداد إطارات عائم</string>
     <string name="fps_counter_note">يعرض عدد الإطارات التي ترسمها اللعبة كل ثانية؛ ومع توليد الإطارات يعرض المجموع وكم منها مولّد.</string>
+    <string name="ms_counter_title">عداد الاستجابة (Ms)</string>
+    <string name="ms_counter_note">يضيف تحت عداد الإطارات متوسط الوقت بين إطارات اللعبة بالمللي ثانية. يحتاج عداد الإطارات مفعّل.</string>
     <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d هرتز</string>
     <string name="screen_fps_default">افتراضي</string>
     <string name="screen_fps_max">الأقصى ∞</string>
