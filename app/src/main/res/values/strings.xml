@@ -155,6 +155,10 @@
     <string name="settings_shizuku_repatch">Repatch paths</string>
     <string name="settings_shizuku_repatch_on">Games use their real Android/data and Android/obb folders through Shizuku.</string>
     <string name="settings_shizuku_repatch_off">Off: paths are not repatched. Games keep Android/data and Android/obb inside the virtual space; Shizuku is used only for the full logcat.</string>
+    <string name="settings_diagnostics_title">Diagnostics</string>
+    <string name="settings_disable_hooks">Disable all hooks</string>
+    <string name="settings_disable_hooks_off">Off: games run with every hook and their settings (screen, frame generation, upscaler, textures, MSAA, motion blur, GPU and device spoofing, path redirection).</string>
+    <string name="settings_disable_hooks_on">On (testing): games start with no native hooks and none of their settings, to find out whether a crash comes from the hooks. Takes effect from the next game launch.</string>
     <string name="settings_shizuku_not_running">Start Shizuku first. Android/data access will stay unavailable until it is running.</string>
     <string name="settings_shizuku_permission_granted">Connected and authorized. Virtual apps can access their real Android/data and Android/obb folders.</string>
     <string name="settings_shizuku_permission_missing">Shizuku is running, but permission has not been granted.</string>

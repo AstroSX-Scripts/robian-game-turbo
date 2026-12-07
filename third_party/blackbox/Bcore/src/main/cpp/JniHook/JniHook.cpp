@@ -6,6 +6,7 @@
 #include "JniHook.h"
 #include "Log.h"
 #include "ArtMethod.h"
+#include "Utils/HookGate.h"
 
 static struct {
     int api_level;
@@ -143,7 +144,9 @@ void JniHook::HookJniFun(JNIEnv *env, jobject java_method, void *new_fun,
 void
 JniHook::HookJniFun(JNIEnv *env, const char *class_name, const char *method_name, const char *sign,
                     void *new_fun, void **orig_fun, bool is_static) {
-    if (!artReady || !class_name || !method_name || !sign || !new_fun || !orig_fun || env->ExceptionCheck()) {
+    // Settings > Disable all hooks: Java natives keep their own code, as when ART calibration fails.
+    if (!artReady || virtualHooksDisabled() || !class_name || !method_name || !sign || !new_fun || !orig_fun ||
+        env->ExceptionCheck()) {
         return;
     }
     jclass clazz = env->FindClass(class_name);

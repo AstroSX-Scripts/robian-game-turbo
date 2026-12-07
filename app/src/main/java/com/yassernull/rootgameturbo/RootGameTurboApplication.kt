@@ -16,6 +16,7 @@ import com.yassernull.rootgameturbo.core.VirtualCpuInfo
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration
+import top.niunaijun.blackbox.core.HookSwitch
 import top.niunaijun.blackbox.core.IOCore
 import top.niunaijun.blackbox.core.NativeCore
 import top.niunaijun.blackbox.core.VirtualScreen
@@ -32,6 +33,14 @@ class RootGameTurboApplication : Application() {
             val configDirectory = File(base.filesDir, "config")
             core.addAppLifecycleCallback(object : AppLifecycleCallback() {
                 override fun beforeCreateApplication(packageName: String, processName: String, context: Context, userId: Int) {
+                    if (HookSwitch.isDisabled()) {
+                        // Settings > Disable all hooks: none of the game's settings (screen, frame
+                        // generation, upscaler, textures, MSAA, motion blur, GPU and device spoofing,
+                        // cpuinfo) is applied. ARM32 translation stays: without it a 32-bit game cannot run.
+                        Log.w(TAG, "All hooks are disabled in Settings: $packageName starts without game settings")
+                        top.niunaijun.blackbox.core.Arm32Bridge.activate(packageName, context)
+                        return
+                    }
                     val config = Properties()
                     val file = File(configDirectory, packageName)
                     NativeCore.setVirtualLiveConfig(file.absolutePath)
@@ -83,6 +92,7 @@ class RootGameTurboApplication : Application() {
                 }
 
                 override fun beforeApplicationOnCreate(packageName: String, processName: String, application: Application, userId: Int) {
+                    if (HookSwitch.isDisabled()) return
                     application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
                         override fun onActivityPreCreated(activity: Activity, state: Bundle?) {
                             VirtualScreen.applyResources(activity)

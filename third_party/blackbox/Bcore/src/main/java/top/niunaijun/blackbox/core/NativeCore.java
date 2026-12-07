@@ -119,6 +119,9 @@ public class NativeCore {
 
     public static native void clearExternalDataProxy();
 
+    /** Settings > Disable all hooks: every native hook installed from now on is skipped. */
+    public static native void setHooksDisabled(boolean disabled);
+
     public static native void hideXposed();
 
     public static native boolean disableHiddenApi();

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.Preferences
 import com.yassernull.rootgameturbo.core.ShizukuFileProxy
+import top.niunaijun.blackbox.core.HookSwitch
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.colorCorrectionSettings
@@ -74,6 +75,7 @@ class SettingsActivity : ComponentActivity() {
                 var shizukuStatus by remember { mutableStateOf(shizukuStatus()) }
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
                 var repatchEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepatchEnabled(this)) }
+                var hooksDisabled by remember { mutableStateOf(HookSwitch.isDisabled()) }
                 var pathLog by remember { mutableStateOf("") }
                 LaunchedEffect(Unit) { refreshShizukuStatus = { shizukuStatus = shizukuStatus() } }
                 Scaffold(topBar = {
@@ -181,6 +183,26 @@ class SettingsActivity : ComponentActivity() {
                                 showPathLog = true
                             },
                         )
+                        Text(stringResource(R.string.settings_diagnostics_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_disable_hooks)) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(
+                                        if (hooksDisabled) {
+                                            R.string.settings_disable_hooks_on
+                                        } else {
+                                            R.string.settings_disable_hooks_off
+                                        },
+                                    ),
+                                )
+                            },
+                            trailingContent = {
+                                Switch(checked = hooksDisabled, onCheckedChange = { disabled ->
+                                    hooksDisabled = setHooksDisabled(disabled)
+                                })
+                            },
+                        )
                         Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_language)) },
@@ -234,6 +256,20 @@ class SettingsActivity : ComponentActivity() {
 
     private fun openUrl(id: Int) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(id)))) }
+    }
+
+    /** Writes or removes the flag guests read at start; returns the state now on disk. */
+    private fun setHooksDisabled(disabled: Boolean): Boolean {
+        val flag = HookSwitch.flagFile(filesDir)
+        runCatching {
+            if (disabled) {
+                flag.parentFile?.mkdirs()
+                flag.writeText("1")
+            } else {
+                flag.delete()
+            }
+        }
+        return flag.isFile
     }
 
     private fun shizukuStatus(): String = when {

@@ -151,6 +151,10 @@
     <string name="settings_shizuku_repatch">إعادة توجيه المسارات (Repatch)</string>
     <string name="settings_shizuku_repatch_on">تستخدم الألعاب مجلدات Android/data و Android/obb الحقيقية عبر شيزيكو.</string>
     <string name="settings_shizuku_repatch_off">متوقف: لا يُعاد توجيه المسارات. تبقى مجلدات Android/data و Android/obb داخل المساحة الافتراضية، ويُستخدم شيزيكو فقط لسجل logcat الكامل.</string>
+    <string name="settings_diagnostics_title">التشخيص</string>
+    <string name="settings_disable_hooks">تعطيل كل الحقن (Disable all hooks)</string>
+    <string name="settings_disable_hooks_off">متوقف: تعمل الألعاب بكل الحقن وإعداداتها (الشاشة، توليد الإطارات، الرفع، الخامات، MSAA، ضبابية الحركة، انتحال GPU والجهاز، تحويل المسارات).</string>
+    <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الكراش من الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
     <string name="settings_shizuku_not_running">شغّل شيزيكو أولًا. لن يتوفر الوصول إلى Android/data حتى تعمل الخدمة.</string>
     <string name="settings_shizuku_permission_granted">متصل ومصرح. يمكن للتطبيقات الافتراضية الوصول إلى مجلدات Android/data وAndroid/obb الحقيقية.</string>
     <string name="settings_shizuku_permission_missing">شيزيكو يعمل، لكن لم تُمنح الصلاحية بعد.</string>

@@ -52,6 +52,7 @@ FrameGenV2/FrameGenV2.cpp \
 FrameGenV2/Presenter.cpp \
 FrameGenV2/Interpolator.cpp \
 Utils/HexDump.cpp \
+Utils/HookGate.cpp \
 Utils/AntiDetection.cpp \
 Hook/VMClassLoaderHook.cpp \
 Hook/UnixFileSystemHook.cpp \

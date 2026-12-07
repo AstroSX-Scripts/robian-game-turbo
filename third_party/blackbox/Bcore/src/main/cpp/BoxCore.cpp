@@ -17,6 +17,7 @@
 #include "Utils/VirtualCrashCapture.h"
 #include "Utils/VirtualLogTee.h"
 #include "Utils/VirtualScreen.h"
+#include "Utils/HookGate.h"
 #include "FsProxy/FsProxyClient.h"
 #include "hidden_api.h"
 
@@ -203,6 +204,10 @@ static void setExternalDataProxy(JNIEnv* env, jclass, jstring socketName, jstrin
     env->ReleaseStringUTFChars(storageRoot, storage);
 }
 
+static void setHooksDisabled(JNIEnv*, jclass, jboolean disabled) {
+    setVirtualHooksDisabled(disabled == JNI_TRUE);
+}
+
 static void clearExternalDataProxy(JNIEnv*, jclass) {
     clearFsProxy();
 }
@@ -236,6 +241,7 @@ static JNINativeMethod gMethods[] = {
         {"installVirtualLogTee", "(Ljava/lang/String;)V",             (void *) installLogTee},
         {"setExternalDataProxy", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V", (void *) setExternalDataProxy},
         {"clearExternalDataProxy", "()V",                            (void *) clearExternalDataProxy},
+        {"setHooksDisabled",    "(Z)V",                              (void *) setHooksDisabled},
 };
 
 int registerNativeMethods(JNIEnv *env, const char *className,
