@@ -96,16 +96,15 @@ target_include_directories(${MODULE_NAME} PRIVATE
 
 find_library(LOG_LIB log)
 find_library(DL_LIB dl)
-find_library(ANDROID_LIB android)
 
 target_link_libraries(${MODULE_NAME}
     dobby
     ${LOG_LIB}
     ${DL_LIB}
-    ${ANDROID_LIB}
 )
-# No libEGL/libGLESv3 here: the Zygisk companion loads this library as well.
-# GlRuntime.h sends the engine's EGL/GLES calls through pointers resolved in
+# No libEGL/libGLESv3/libandroid here: the Zygisk companion (a root process
+# outside any app) loads this library as well and cannot resolve them.
+# GlRuntime.h sends the engine's EGL/GLES/libandroid calls through pointers resolved in
 # the game process (RGT_RUNTIME_GL in rgt_target.h).
 target_compile_options(${MODULE_NAME} PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RGT_SHARED}/engine/GlRuntime.h>")

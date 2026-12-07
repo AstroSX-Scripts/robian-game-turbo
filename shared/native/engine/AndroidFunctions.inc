@@ -1,0 +1,13 @@
+// libandroid functions the engine calls; resolved like GlFunctions.inc.
+
+RGT_ANDROID_FUNCTION(AInputEvent_getType)
+RGT_ANDROID_FUNCTION(AMotionEvent_getAction)
+RGT_ANDROID_FUNCTION(AMotionEvent_getRawX)
+RGT_ANDROID_FUNCTION(AMotionEvent_getRawY)
+RGT_ANDROID_FUNCTION(AMotionEvent_getX)
+RGT_ANDROID_FUNCTION(AMotionEvent_getY)
+RGT_ANDROID_FUNCTION(ANativeWindow_acquire)
+RGT_ANDROID_FUNCTION(ANativeWindow_getHeight)
+RGT_ANDROID_FUNCTION(ANativeWindow_getWidth)
+RGT_ANDROID_FUNCTION(ANativeWindow_release)
+RGT_ANDROID_FUNCTION(ANativeWindow_setBuffersGeometry)

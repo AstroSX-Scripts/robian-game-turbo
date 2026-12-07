@@ -2,7 +2,7 @@
 #include "Engine.h"
 
 #if RGT_RUNTIME_GL
-// Resolves the pointers GlRuntime.h routes EGL/GLES calls through. Compiled
+// Resolves the pointers GlRuntime.h routes EGL/GLES/libandroid calls through. Compiled
 // with RGT_GL_RUNTIME_IMPL, so the names below are the real functions.
 #include "GlRuntime.h"
 #include <android/log.h>
@@ -13,6 +13,9 @@ namespace rgt::gl {
 #define RGT_GL_FUNCTION(name) decltype(&::name) name = nullptr;
 #include "GlFunctions.inc"
 #undef RGT_GL_FUNCTION
+#define RGT_ANDROID_FUNCTION(name) decltype(&::name) name = nullptr;
+#include "AndroidFunctions.inc"
+#undef RGT_ANDROID_FUNCTION
 }  // namespace rgt::gl
 
 namespace rgt::engine {
@@ -22,9 +25,10 @@ bool loadGraphicsLibraries() {
     void* egl = dlopen("libEGL.so", RTLD_NOW);
     void* gles = dlopen("libGLESv3.so", RTLD_NOW);
     if (!gles) gles = dlopen("libGLESv2.so", RTLD_NOW);
-    if (!egl || !gles) {
-        __android_log_print(ANDROID_LOG_ERROR, "VirtualRender", "Graphics libraries unavailable: EGL=%p GLES=%p (%s)",
-                            egl, gles, dlerror());
+    void* android = dlopen("libandroid.so", RTLD_NOW);
+    if (!egl || !gles || !android) {
+        __android_log_print(ANDROID_LOG_ERROR, "VirtualRender", "Graphics libraries unavailable: EGL=%p GLES=%p android=%p (%s)",
+                            egl, gles, android, dlerror());
         state = -1;
         return false;
     }
@@ -47,6 +51,15 @@ bool loadGraphicsLibraries() {
     }
 #include "GlFunctions.inc"
 #undef RGT_GL_FUNCTION
+#define RGT_ANDROID_FUNCTION(name)                                                           \
+    gl::name = reinterpret_cast<decltype(gl::name)>(dlsym(android, #name));                  \
+    if (!gl::name) {                                                                         \
+        ++missing;                                                                           \
+        essential = false;                                                                   \
+        __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "libandroid function %s unavailable", #name); \
+    }
+#include "AndroidFunctions.inc"
+#undef RGT_ANDROID_FUNCTION
     state = essential ? 1 : -1;
     __android_log_print(essential ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, "VirtualRender",
                         "Graphics libraries %s (%d functions missing)", essential ? "loaded" : "incomplete", missing);

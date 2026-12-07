@@ -1,9 +1,9 @@
 #pragma once
 // Force-included into the Magisk build (RGT_RUNTIME_GL). The module library
-// must not depend on libEGL/libGLESv3 at load time: the Zygisk companion, a
+// must not depend on libEGL, libGLESv3 or libandroid at load time: the Zygisk companion, a
 // root process without graphics, loads the same library and fails to start
 // when those dependencies cannot be resolved there. Every EGL/GLES call the
-// engine makes goes through a pointer that GlRuntime.cpp fills in the game
+// (and libandroid) call the engine makes goes through a pointer that GlRuntime.cpp fills in the game
 // process (rgt::engine::loadGraphicsLibraries). `name` expands to `(*pointer)`,
 // so calls, casts and decltype(&name) keep working unchanged.
 #ifdef __cplusplus
@@ -13,11 +13,16 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 #include <GLES3/gl31.h>
+#include <android/input.h>
+#include <android/native_window.h>
 
 namespace rgt::gl {
 #define RGT_GL_FUNCTION(name) extern decltype(&::name) name;
 #include "GlFunctions.inc"
 #undef RGT_GL_FUNCTION
+#define RGT_ANDROID_FUNCTION(name) extern decltype(&::name) name;
+#include "AndroidFunctions.inc"
+#undef RGT_ANDROID_FUNCTION
 }  // namespace rgt::gl
 
 #ifndef RGT_GL_RUNTIME_IMPL
@@ -122,5 +127,16 @@ namespace rgt::gl {
 #define glUseProgram (*rgt::gl::glUseProgram)
 #define glVertexAttribPointer (*rgt::gl::glVertexAttribPointer)
 #define glViewport (*rgt::gl::glViewport)
+#define AInputEvent_getType (*rgt::gl::AInputEvent_getType)
+#define AMotionEvent_getAction (*rgt::gl::AMotionEvent_getAction)
+#define AMotionEvent_getRawX (*rgt::gl::AMotionEvent_getRawX)
+#define AMotionEvent_getRawY (*rgt::gl::AMotionEvent_getRawY)
+#define AMotionEvent_getX (*rgt::gl::AMotionEvent_getX)
+#define AMotionEvent_getY (*rgt::gl::AMotionEvent_getY)
+#define ANativeWindow_acquire (*rgt::gl::ANativeWindow_acquire)
+#define ANativeWindow_getHeight (*rgt::gl::ANativeWindow_getHeight)
+#define ANativeWindow_getWidth (*rgt::gl::ANativeWindow_getWidth)
+#define ANativeWindow_release (*rgt::gl::ANativeWindow_release)
+#define ANativeWindow_setBuffersGeometry (*rgt::gl::ANativeWindow_setBuffersGeometry)
 #endif  // RGT_GL_RUNTIME_IMPL
 #endif  // __cplusplus

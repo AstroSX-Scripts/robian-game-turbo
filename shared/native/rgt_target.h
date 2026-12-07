@@ -30,7 +30,7 @@
 #define RGT_HAS_FPS_FILE 0
 // The module builds Dobby from source; its DobbyHook takes dobby_dummy_func_t.
 #define RGT_DOBBY_TYPED_HOOK 1
-// EGL/GLES resolved at engine start (GlRuntime.h): the Zygisk companion loads
-// this library too and must not need libEGL/libGLESv3.
+// EGL/GLES/libandroid resolved at engine start (GlRuntime.h): the Zygisk companion loads
+// this library too and must not need libEGL, libGLESv3 or libandroid.
 #define RGT_RUNTIME_GL 1
 #endif
