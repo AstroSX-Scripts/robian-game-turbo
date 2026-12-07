@@ -229,7 +229,13 @@ int getClientFd() {
     memcpy(address.sun_path + 1, socketName.data(), socketName.size());
     const socklen_t length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + 1 + socketName.size());
     if (connect(fd, reinterpret_cast<sockaddr*>(&address), length) != 0) {
+        const int error = errno;
+        static std::atomic<int> failures{0};
+        if (failures.fetch_add(1, std::memory_order_relaxed) < 8)
+            __android_log_print(ANDROID_LOG_WARN, kTag, "connect %s failed: %s (errno %d)",
+                                socketName.c_str(), strerror(error), error);
         close(fd);
+        errno = error;
         return -1;
     }
     gClientFd = fd;
