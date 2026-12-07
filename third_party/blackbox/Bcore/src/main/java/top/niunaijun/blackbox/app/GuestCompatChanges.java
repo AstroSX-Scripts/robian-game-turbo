@@ -6,6 +6,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.Set;
@@ -51,8 +52,7 @@ final class GuestCompatChanges {
         try {
             Class<?> compat = Class.forName("android.compat.Compatibility");
             Class<?> delegateType = Class.forName("android.compat.Compatibility$BehaviorChangeDelegate");
-            Field field = compat.getDeclaredField("sBehaviorChangeDelegate");
-            field.setAccessible(true);
+            Field field = delegateField(compat, delegateType);
             Object current = field.get(null);
             if (current != null && Proxy.isProxyClass(current.getClass())) {
                 InvocationHandler existing = Proxy.getInvocationHandler(current);
@@ -69,6 +69,22 @@ final class GuestCompatChanges {
         } catch (Throwable t) {
             Slog.w(TAG, "Unable to install guest compat changes: " + t);
         }
+    }
+
+    /**
+     * The delegate field is sCallback in current libcore and was
+     * sBehaviorChangeDelegate in some releases: find it by type, skipping the
+     * final DEFAULT_CALLBACK.
+     */
+    private static Field delegateField(Class<?> compat, Class<?> delegateType) throws NoSuchFieldException {
+        for (Field field : compat.getDeclaredFields()) {
+            int modifiers = field.getModifiers();
+            if (field.getType() == delegateType && Modifier.isStatic(modifiers) && !Modifier.isFinal(modifiers)) {
+                field.setAccessible(true);
+                return field;
+            }
+        }
+        throw new NoSuchFieldException("No " + delegateType.getName() + " field in " + compat.getName());
     }
 
     private static final class Handler implements InvocationHandler {
