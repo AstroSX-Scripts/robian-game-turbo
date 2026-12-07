@@ -8,4 +8,5 @@
     <string name="floating_hide">Hide floating window</string>
     <string name="floating_fps">fps : %1$d</string>
     <string name="floating_fps_generated">fps : %1$d (generated %2$d)</string>
+    <string name="floating_ms">MS : %1$.1f</string>
 </resources>

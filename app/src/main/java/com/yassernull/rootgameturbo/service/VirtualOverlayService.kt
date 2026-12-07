@@ -50,7 +50,7 @@ import java.util.function.Consumer
 import kotlin.math.abs
 
 class VirtualOverlayService : Service() {
-    private data class FpsMetrics(val native: Int, val generated: Int)
+    private data class FpsMetrics(val native: Int, val generated: Int, val frameMs: Double?)
 
     private lateinit var window: WindowManager
     private var bubble: ImageView? = null
@@ -217,7 +217,8 @@ class VirtualOverlayService : Service() {
         val view = fpsCounter ?: return
         val metrics = readFpsMetrics()
         val generated = if (config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()) metrics.generated else null
-        val text = floatingFpsText(this, metrics.native, generated)
+        val frameMs = if (config.getProperty("VIRTUAL_MS_COUNTER", "false").toBoolean()) metrics.frameMs else null
+        val text = floatingFpsText(this, metrics.native, generated, frameMs)
         if (view.text.toString() == text && fpsCounterAttached) return
         view.text = text
         view.measure(
@@ -239,20 +240,26 @@ class VirtualOverlayService : Service() {
     }
 
     private fun readFpsMetrics(): FpsMetrics {
-        val config = configFile() ?: return FpsMetrics(0, 0)
+        val config = configFile() ?: return FpsMetrics(0, 0, null)
         val now = System.currentTimeMillis()
         var native = 0
         var generated = 0
+        var frameTenths = 0
+        var frameSources = 0
         config.parentFile?.listFiles { file ->
             file.name.startsWith("${config.name}.fps.") && !file.name.endsWith(".tmp")
         }?.forEach { file ->
             if (now - file.lastModified() !in 0..METRICS_STALE_MS) return@forEach
             val parts = runCatching { file.readText().trim().split(' ') }.getOrNull() ?: return@forEach
-            if (parts.size < 2) return@forEach
+            if (parts.size < 3) return@forEach
             native += parts[0].toIntOrNull()?.coerceAtLeast(0) ?: 0
             generated += parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val tenths = parts[2].toIntOrNull()?.takeIf { it > 0 } ?: return@forEach
+            frameTenths += tenths
+            frameSources++
         }
-        return FpsMetrics(native, generated)
+        val frameMs = if (frameSources > 0) frameTenths.toDouble() / frameSources / 10.0 else null
+        return FpsMetrics(native, generated, frameMs)
     }
 
     private fun hideFpsCounter() {
@@ -456,6 +463,11 @@ class VirtualOverlayService : Service() {
                         com.yassernull.rootgameturbo.ui.components.fpsCounterSettings(
                             storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
                             onValueChange = { updateConfig("VIRTUAL_FPS_OVERLAY", it) },
+                        )
+                        com.yassernull.rootgameturbo.ui.components.msCounterSettings(
+                            storedValue = settingValues["VIRTUAL_MS_COUNTER"].orEmpty(),
+                            enabled = settingValues["VIRTUAL_FPS_OVERLAY"] == "true",
+                            onValueChange = { updateConfig("VIRTUAL_MS_COUNTER", it) },
                         )
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         androidx.compose.material3.Text("Touch", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)

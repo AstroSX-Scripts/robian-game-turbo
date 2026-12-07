@@ -12,7 +12,8 @@ namespace rgt::engine {
 // Receives native, generated and displayed frames per second once a second
 // (displayed is -1 when unknown). Without one the engine writes the counter
 // file beside the profile, which only the virtual target can do.
-using FpsPublisher = void (*)(int nativeFps, int generatedFps, int displayedFps);
+// frameTenths: average time between the game's frames, in tenths of a millisecond (0 = unknown).
+using FpsPublisher = void (*)(int nativeFps, int generatedFps, int displayedFps, int frameTenths);
 void setFpsPublisher(FpsPublisher publisher);
 
 void setDisplayMaxRefreshRate(float fps);

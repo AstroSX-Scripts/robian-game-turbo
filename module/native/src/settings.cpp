@@ -48,7 +48,7 @@ struct Reply {
 };
 struct FpsMessage {
     uint32_t magic = fpsMagic;
-    int32_t nativeFps = 0, generatedFps = 0, displayedFps = -1;
+    int32_t nativeFps = 0, generatedFps = 0, displayedFps = -1, frameTenths = 0;
     uint32_t pid = 0;
 };
 static_assert(std::is_trivially_copyable<Reply>::value && sizeof(Reply) <= 4096);
@@ -183,7 +183,7 @@ void writeAppFile(const std::string &directory, const std::string &name, const c
 // <profile>.fps.<pid>, read by the app's floating counter.
 void writeFps(const std::string &directory, const std::string &package, const FpsMessage &message) {
     char text[96];
-    int length = std::snprintf(text, sizeof(text), "%d %d 0 %d\n", message.nativeFps, message.generatedFps, message.displayedFps);
+    int length = std::snprintf(text, sizeof(text), "%d %d %d %d\n", message.nativeFps, message.generatedFps, message.frameTenths, message.displayedFps);
     if (length > 0) writeAppFile(directory, package + ".fps." + std::to_string(message.pid), text, size_t(length));
 }
 // The game is on screen when Android ranks it foreground or visible
@@ -259,7 +259,9 @@ bool readGameFps(const std::string &path, FpsMessage &message) {
     char text[96]{};
     ssize_t n = read(file, text, sizeof(text) - 1);
     close(file);
-    return n > 0 && std::sscanf(text, "%d %d %d", &message.nativeFps, &message.generatedFps, &message.displayedFps) == 3;
+    message.frameTenths = 0;
+    // native generated displayed [frameTenths]
+    return n > 0 && std::sscanf(text, "%d %d %d %d", &message.nativeFps, &message.generatedFps, &message.displayedFps, &message.frameTenths) >= 3;
 }
 void servePublisher(int socket, const Request &request) {
     const std::string directory = profileDirectory(request), package(request.package);
@@ -349,12 +351,12 @@ void settingsCompanion(int socket) {
     if (reply.profileBytes && !sendAll(socket, profile.data(), profile.size(), "companion profile")) return;
     if (reply.keepOpen) servePublisher(socket, request);
 }
-void publishFps(int nativeFps, int generatedFps, int displayedFps) {
+void publishFps(int nativeFps, int generatedFps, int displayedFps, int frameTenths) {
     std::lock_guard<std::mutex> lock(fpsMutex);
     if (fpsSocket < 0) return;
     if (!fpsViaFile) {
         FpsMessage message;
-        message.nativeFps = nativeFps; message.generatedFps = generatedFps; message.displayedFps = displayedFps;
+        message.nativeFps = nativeFps; message.generatedFps = generatedFps; message.displayedFps = displayedFps; message.frameTenths = frameTenths;
         message.pid = uint32_t(getpid());
         ssize_t sent = send(fpsSocket, &message, sizeof(message), MSG_NOSIGNAL | MSG_DONTWAIT);
         if (sent == ssize_t(sizeof(message))) return;
@@ -371,8 +373,8 @@ void publishFps(int nativeFps, int generatedFps, int displayedFps) {
         fpsViaFile = true;
     }
     const std::string path = gameFpsPath(currentUser, currentPackage, uint32_t(getpid())), temporary = path + ".tmp";
-    char text[64];
-    int length = std::snprintf(text, sizeof(text), "%d %d %d\n", nativeFps, generatedFps, displayedFps);
+    char text[96];
+    int length = std::snprintf(text, sizeof(text), "%d %d %d %d\n", nativeFps, generatedFps, displayedFps, frameTenths);
     int file = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (file < 0) return;
     bool ok = length > 0 && write(file, text, size_t(length)) == length;

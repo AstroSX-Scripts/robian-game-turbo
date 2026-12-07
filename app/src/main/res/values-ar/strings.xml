@@ -93,6 +93,8 @@
     <string name="frame_generation_title">توليد الإطارات</string>
     <string name="fps_counter_title">عداد إطارات عائم</string>
     <string name="fps_counter_note">يعرض عدد الإطارات التي ترسمها اللعبة كل ثانية؛ ومع توليد الإطارات يعرض المجموع وكم منها مولّد.</string>
+    <string name="ms_counter_title">عداد الاستجابة (Ms)</string>
+    <string name="ms_counter_note">يضيف تحت عداد الإطارات متوسط الوقت بين إطارات اللعبة بالمللي ثانية. يحتاج عداد الإطارات مفعّل.</string>
     <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d هرتز</string>
     <string name="screen_fps_default">افتراضي</string>
     <string name="screen_fps_max">الأقصى ∞</string>
@@ -136,6 +138,9 @@
     <string name="settings_disable_hooks">تعطيل كل الحقن (Disable all hooks)</string>
     <string name="settings_disable_hooks_off">متوقف: تعمل الألعاب بكل الحقن وإعداداتها (الشاشة، توليد الإطارات، الرفع، الخامات، MSAA، ضبابية الحركة، انتحال GPU والجهاز، تحويل المسارات).</string>
     <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الكراش من الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
+    <string name="settings_logs">السجلات</string>
+    <string name="settings_logs_on">مفعّل: يتم تسجيل سجل الجلسة وأحداث كل لعبة.</string>
+    <string name="settings_logs_off">متوقف: لا يتم تسجيل شيء. يطبَّق فورًا، والألعاب الشغالة تتوقف عن التسجيل.</string>
     <string name="settings_shizuku_not_running">شغّل شيزيكو أولًا. لن يتوفر الوصول إلى Android/data حتى تعمل الخدمة.</string>
     <string name="settings_shizuku_permission_granted">متصل ومصرح. يمكن للتطبيقات الافتراضية الوصول إلى مجلدات Android/data وAndroid/obb الحقيقية.</string>
     <string name="settings_shizuku_permission_missing">شيزيكو يعمل، لكن لم تُمنح الصلاحية بعد.</string>

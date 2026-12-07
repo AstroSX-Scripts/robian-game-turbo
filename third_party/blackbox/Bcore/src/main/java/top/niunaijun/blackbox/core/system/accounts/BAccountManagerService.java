@@ -56,6 +56,7 @@ import java.util.Objects;
 
 import black.com.android.internal.BRRstyleable;
 import black.com.android.internal.RstyleableStatic;
+import top.niunaijun.blackbox.core.system.am.BActivityManagerService;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.core.env.BEnvironment;
 import top.niunaijun.blackbox.core.system.BProcessManagerService;
@@ -1431,6 +1432,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         private int mNumErrors = 0;
 
         IAccountAuthenticator mAuthenticator = null;
+        private boolean mBound = false;
 
         private final boolean mStripAuthTokenFromResult;
         protected final BUserAccounts mAccounts;
@@ -1552,9 +1554,14 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         }
 
         private void unbind() {
-            if (mAuthenticator != null) {
-                mAuthenticator = null;
+            mAuthenticator = null;
+            if (mBound) {
+                mBound = false;
                 mContext.unbindService(this);
+                try {
+                    BActivityManagerService.get().unbindService(this, mAccounts.userId);
+                } catch (RemoteException ignored) {
+                }
             }
         }
 
@@ -1759,15 +1766,24 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
             }
             int flags = Context.BIND_AUTO_CREATE;
 
-
-
-            if (!mContext.bindService(intent, this, flags)) {
-                if (Log.isLoggable(TAG, Log.VERBOSE)) {
-                    Log.v(TAG, "bindService to " + componentName + " failed");
+            // This process has no bindService hook: a plain bind would reach the
+            // authenticator installed on the device (Google's refuses outside
+            // callers), not the guest's. Bind the guest's through its proxy service.
+            try {
+                Intent proxyIntent = BActivityManagerService.get().bindService(intent, this, null, mAccounts.userId);
+                if (proxyIntent == null || proxyIntent == intent) {
+                    Log.w(TAG, "no virtual service for authenticator " + componentName);
+                    return false;
                 }
+                if (!mContext.bindService(proxyIntent, this, flags)) {
+                    Log.w(TAG, "bindService to " + componentName + " failed");
+                    return false;
+                }
+            } catch (RemoteException | RuntimeException e) {
+                Log.w(TAG, "bindService to " + componentName + " failed", e);
                 return false;
             }
-
+            mBound = true;
             return true;
         }
     }

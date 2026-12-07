@@ -71,15 +71,17 @@ void publishFpsIfDue() {
     if (!last) { lastFpsPublishNs.compare_exchange_strong(last, now); return; }
     if (now - last < 1000000000LL || !lastFpsPublishNs.compare_exchange_strong(last, now)) return;
     double seconds = double(now - last) / 1000000000.0;
-    int native = int(std::lround(nativePresents.exchange(0) / seconds));
+    const uint64_t nativeCount = nativePresents.exchange(0);
+    int native = int(std::lround(nativeCount / seconds));
+    const int frameTenths = nativeCount > 0 ? int(std::lround(seconds * 10000.0 / double(nativeCount))) : 0;
     int extra = int(std::lround(generatedPresents.exchange(0) / seconds));
     const int displayed = displayedMetricSources.load() > 0
         ? int(std::lround(displayedPresents.exchange(0) / seconds)) : -1;
     if (displayed < 0) displayedPresents = 0;
-    if (fpsPublisher) { fpsPublisher(native, extra, displayed); return; }
+    if (fpsPublisher) { fpsPublisher(native, extra, displayed, frameTenths); return; }
     std::string path = liveConfigPath + ".fps." + std::to_string(getpid());
     std::string temporary = path + ".tmp";
-    { std::ofstream output(temporary, std::ios::trunc); if (!output) return; output << native << ' ' << extra << " 0 " << displayed << '\n'; }
+    { std::ofstream output(temporary, std::ios::trunc); if (!output) return; output << native << ' ' << extra << ' ' << frameTenths << ' ' << displayed << '\n'; }
     std::rename(temporary.c_str(), path.c_str());
 }
 // Frames the game presented, for the diagnostics' frame watchdog.

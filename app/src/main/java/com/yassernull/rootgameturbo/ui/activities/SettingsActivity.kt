@@ -77,6 +77,7 @@ class SettingsActivity : ComponentActivity() {
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
                 var repatchEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepatchEnabled(this)) }
                 var hooksDisabled by remember { mutableStateOf(HookSwitch.isDisabled()) }
+                var logsEnabled by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
                 LaunchedEffect(Unit) { refreshShizukuStatus = { shizukuStatus = shizukuStatus() } }
                 Scaffold(topBar = {
@@ -201,6 +202,18 @@ class SettingsActivity : ComponentActivity() {
                             trailingContent = {
                                 Switch(checked = hooksDisabled, onCheckedChange = { disabled ->
                                     hooksDisabled = setHooksDisabled(disabled)
+                                })
+                            },
+                        )
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_logs)) },
+                            supportingContent = {
+                                Text(stringResource(if (logsEnabled) R.string.settings_logs_on else R.string.settings_logs_off))
+                            },
+                            trailingContent = {
+                                Switch(checked = logsEnabled, onCheckedChange = { enabled ->
+                                    VirtualSessionLog.setLogsEnabled(this@SettingsActivity, enabled)
+                                    logsEnabled = enabled
                                 })
                             },
                         )
