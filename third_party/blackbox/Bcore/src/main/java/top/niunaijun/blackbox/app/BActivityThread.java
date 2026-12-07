@@ -466,6 +466,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         if (BuildCompat.isS()) {
             BRCompatibility.get().setTargetSdkVersion(applicationInfo.targetSdkVersion);
         }
+        GuestCompatChanges.install(applicationInfo.targetSdkVersion);
 
         GuestDiagnostics.event("NATIVE_INIT", "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
