@@ -1108,15 +1108,16 @@ private fun writeCpuModelConfig(context: Context, packageName: String, enabled: 
     properties.setProperty("ENABLED", enabled.toString())
     file.outputStream().use { properties.store(it, null) }
 
-    val virtual = context.getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
-    val cpuInfoFile = File(File(context.filesDir, "config"), if (virtual) "cpuinfo_$packageName" else "cpuinfo")
+    // Per package in both modes: the virtual environment and the Magisk module
+    // companion both read cpuinfo_<package> when the profile sets a SoC model.
+    val cpuInfoFile = File(File(context.filesDir, "config"), "cpuinfo_$packageName")
     cpuInfoFile.parentFile?.mkdirs()
-    cpuInfoFile.writeText(cpuInfo)
+    if (socModel.isNullOrBlank() || cpuInfo.isBlank()) cpuInfoFile.delete() else cpuInfoFile.writeText(cpuInfo)
 }
 
 private fun readCpuInfo(context: Context, packageName: String? = null): String = runCatching {
-    val virtual = context.getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
-    File(File(context.filesDir, "config"), if (virtual && packageName != null) "cpuinfo_$packageName" else "cpuinfo").takeIf(File::isFile)?.readText().orEmpty()
+    val config = File(context.filesDir, "config")
+    (packageName?.let { File(config, "cpuinfo_$it") }?.takeIf(File::isFile) ?: File(config, "cpuinfo").takeIf(File::isFile))?.readText().orEmpty()
 }.getOrDefault("")
 
 private fun readAppConfig(context: Context, packageName: String): Properties = Properties().apply {

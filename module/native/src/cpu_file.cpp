@@ -163,6 +163,14 @@ bool readContent(uint32_t user, std::string &content) {
         user, error, std::strerror(error));
     return false;
 }
+bool readPath(const std::string &path, std::string &content) {
+    content.clear();
+    int error = 0;
+    if (readFile(path, content, error) && !content.empty()) return true;
+    if (error && error != ENOENT) RTX_WARN("[CpuFile] cannot read %s errno=%d (%s)", path.c_str(), error, std::strerror(error));
+    content.clear();
+    return false;
+}
 void setContent(std::string content, bool ready) {
     snapshot = std::move(content);
     snapshotReady = ready;

@@ -12,6 +12,8 @@
 #include <fcntl.h>
 #include <mutex>
 #include <string>
+#include <poll.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -48,6 +50,8 @@ static_assert(std::is_trivially_copyable<Reply>::value && sizeof(Reply) <= 4096)
 static_assert(std::is_trivially_copyable<FpsMessage>::value);
 constexpr uint32_t maxProfileBytes = 8192;
 int fpsSocket = -1;
+bool fpsViaFile = false;
+uint32_t currentUser = 0;
 std::mutex fpsMutex;
 bool receive(int socket, void *buffer, size_t bytes, const char *phase) {
     auto *data = static_cast<char *>(buffer);
@@ -96,6 +100,20 @@ std::string profileDirectory(const Request &request) {
     std::string directory = request.user == 0 ? "/data/data/" : "/data/user/" + std::to_string(request.user) + "/";
     return directory + "com.yassernull.rootgameturbo/files/config/";
 }
+bool profileSetsSocModel(const std::string &profile) {
+    static constexpr char key[] = "prop>ro.soc.model=";
+    for (size_t line = 0; line < profile.size();) {
+        size_t end = profile.find('\n', line);
+        if (end == std::string::npos) end = profile.size();
+        if (profile.compare(line, sizeof(key) - 1, key) == 0) {
+            for (size_t i = line + sizeof(key) - 1; i < end; ++i)
+                if (profile[i] != ' ' && profile[i] != '\t' && profile[i] != '\r') return true;
+            return false;
+        }
+        line = end + 1;
+    }
+    return false;
+}
 Reply readProfile(const Request &request, std::string &cpuContent, std::string &overrideContent, std::string &profile) {
     Reply reply;
     std::string package(request.package);
@@ -118,6 +136,11 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
     parsed.enabled = 0;
     parseProperties(profile, parsed, &rules);
     parsed.enabled = master && parsed.enabled;
+    // The CPU model chosen in the app: same rule as the virtual environment
+    // (a SoC model in the profile and a non-empty cpuinfo_<package> beside it).
+    bool appCpuInfo = parsed.enabled && profileSetsSocModel(profile) &&
+        cpu::readPath(directory + "cpuinfo_" + package, cpuContent);
+    if (appCpuInfo) parsed.cpuFile = 1;
     reply.configured = 1; reply.value = parsed;
     if (parsed.enabled) {
         overrideContent = overrides::encode(rules);
@@ -126,7 +149,7 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
         // Only a profile with the counter on needs the connection afterwards.
         reply.keepOpen = profile.find("VIRTUAL_FPS_OVERLAY=true") != std::string::npos;
     } else profile.clear();
-    if (parsed.enabled && parsed.cpuFile && cpu::readContent(request.user, cpuContent)) {
+    if (parsed.enabled && parsed.cpuFile && (appCpuInfo || cpu::readContent(request.user, cpuContent))) {
         reply.cpuInfoReady = 1;
         reply.cpuInfoBytes = uint32_t(cpuContent.size());
     }
@@ -149,28 +172,53 @@ void writeFps(const std::string &directory, const std::string &package, const Fp
     close(file);
     if (ok) rename(temporary.c_str(), path.c_str()); else unlink(temporary.c_str());
 }
+// Path where a game writes its counters when SELinux does not let it write to
+// this socket. The game owns its data directory; the companion is root.
+std::string gameFpsPath(uint32_t user, const std::string &package, uint32_t pid) {
+    return "/data/user/" + std::to_string(user) + "/" + package + "/.rgt_fps." + std::to_string(pid);
+}
+bool readGameFps(const std::string &path, FpsMessage &message) {
+    int file = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (file < 0) return false;
+    char text[96]{};
+    ssize_t n = read(file, text, sizeof(text) - 1);
+    close(file);
+    return n > 0 && std::sscanf(text, "%d %d %d", &message.nativeFps, &message.generatedFps, &message.displayedFps) == 3;
+}
 void servePublisher(int socket, const Request &request) {
-    timeval value{120, 0};
-    setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &value, sizeof(value));
     const std::string directory = profileDirectory(request), package(request.package);
+    ucred peer{};
+    socklen_t peerSize = sizeof(peer);
+    const uint32_t gamePid = getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &peer, &peerSize) == 0 ? uint32_t(peer.pid) : 0;
+    const std::string gameFile = gamePid ? gameFpsPath(request.user, package, gamePid) : std::string();
     uint32_t lastPid = 0;
     FpsMessage message;
-    auto next = [&] {
-        char *data = reinterpret_cast<char *>(&message);
-        size_t done = 0;
-        while (done < sizeof(message)) {
-            ssize_t n = read(socket, data + done, sizeof(message) - done);
-            if (n < 0 && errno == EINTR) continue;
-            if (n <= 0) return false;  // The game exited or went quiet.
-            done += size_t(n);
+    for (;;) {
+        pollfd descriptor{socket, POLLIN, 0};
+        int ready = poll(&descriptor, 1, 1000);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0) break;
+        if (ready > 0) {
+            // A message, or the game closed the connection (it exited).
+            char *data = reinterpret_cast<char *>(&message);
+            size_t done = 0;
+            while (done < sizeof(message)) {
+                ssize_t n = read(socket, data + done, sizeof(message) - done);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) break;
+                done += size_t(n);
+            }
+            if (done != sizeof(message) || message.magic != fpsMagic) break;
+        } else {
+            if (gamePid && kill(pid_t(gamePid), 0) != 0 && errno == ESRCH) break;
+            if (gameFile.empty() || !readGameFps(gameFile, message)) continue;
+            message.pid = gamePid;
         }
-        return message.magic == fpsMagic;
-    };
-    while (next()) {
         lastPid = message.pid;
         writeFps(directory, package, message);
     }
     if (lastPid) unlink((directory + package + ".fps." + std::to_string(lastPid)).c_str());
+    if (!gameFile.empty()) unlink(gameFile.c_str());
 }
 }
 const Settings &settings() { return current; }
@@ -197,10 +245,32 @@ void settingsCompanion(int socket) {
 void publishFps(int nativeFps, int generatedFps, int displayedFps) {
     std::lock_guard<std::mutex> lock(fpsMutex);
     if (fpsSocket < 0) return;
-    FpsMessage message;
-    message.nativeFps = nativeFps; message.generatedFps = generatedFps; message.displayedFps = displayedFps;
-    message.pid = uint32_t(getpid());
-    if (!sendAll(fpsSocket, &message, sizeof(message), "app fps")) { close(fpsSocket); fpsSocket = -1; }
+    if (!fpsViaFile) {
+        FpsMessage message;
+        message.nativeFps = nativeFps; message.generatedFps = generatedFps; message.displayedFps = displayedFps;
+        message.pid = uint32_t(getpid());
+        ssize_t sent = send(fpsSocket, &message, sizeof(message), MSG_NOSIGNAL | MSG_DONTWAIT);
+        if (sent == ssize_t(sizeof(message))) return;
+        int error = errno;
+        if (sent >= 0 || (error != EACCES && error != EPERM)) {
+            if (sent < 0 && (error == EAGAIN || error == EWOULDBLOCK)) return;  // companion busy; skip this sample
+            close(fpsSocket); fpsSocket = -1;
+            return;
+        }
+        // SELinux refuses the app's writes to this socket: write a file in the
+        // game's own data directory and let the companion pick it up. The
+        // socket stays open so the companion sees when the game exits.
+        RTX_INFO("[SettingsIPC] fps socket refused (%s); publishing through the game's data directory", std::strerror(error));
+        fpsViaFile = true;
+    }
+    const std::string path = gameFpsPath(currentUser, currentPackage, uint32_t(getpid())), temporary = path + ".tmp";
+    char text[64];
+    int length = std::snprintf(text, sizeof(text), "%d %d %d\n", nativeFps, generatedFps, displayedFps);
+    int file = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (file < 0) return;
+    bool ok = length > 0 && write(file, text, size_t(length)) == length;
+    close(file);
+    if (ok) rename(temporary.c_str(), path.c_str()); else unlink(temporary.c_str());
 }
 bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     current = {}; currentPackage = package ? package : ""; currentProfile.clear();
@@ -209,6 +279,7 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     if (!validPackage(currentPackage)) return false;
     Request request;
     request.user = uid / 100000;
+    currentUser = request.user;
     std::memcpy(request.package, currentPackage.c_str(), currentPackage.size() + 1);
     errno = 0;
     int socket = api->connectCompanion();
