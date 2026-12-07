@@ -63,6 +63,10 @@ void reportDisplay(int width, int height, float maxRefreshRate) {
     rgt::engine::setDisplayMaxRefreshRate(maxRefreshRate);
 }
 void startEngine() {
+    if (!rgt::engine::loadGraphicsLibraries()) {
+        RTX_WARN("[Engine] EGL/GLES unavailable in %s; graphics features off", packageName());
+        return;
+    }
     const auto &config = settings().screen;
     const std::string &profile = profileText();
     rgt::engine::setFpsPublisher(publishFps);

@@ -97,17 +97,19 @@ target_include_directories(${MODULE_NAME} PRIVATE
 find_library(LOG_LIB log)
 find_library(DL_LIB dl)
 find_library(ANDROID_LIB android)
-find_library(EGL_LIB EGL)
-find_library(GLES_LIB GLESv3)
 
 target_link_libraries(${MODULE_NAME}
     dobby
     ${LOG_LIB}
     ${DL_LIB}
     ${ANDROID_LIB}
-    ${EGL_LIB}
-    ${GLES_LIB}
 )
+# No libEGL/libGLESv3 here: the Zygisk companion loads this library as well.
+# GlRuntime.h sends the engine's EGL/GLES calls through pointers resolved in
+# the game process (RGT_RUNTIME_GL in rgt_target.h).
+target_compile_options(${MODULE_NAME} PRIVATE
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RGT_SHARED}/engine/GlRuntime.h>")
+set_source_files_properties("${RGT_SHARED}/engine/GlRuntime.cpp" PROPERTIES COMPILE_DEFINITIONS RGT_GL_RUNTIME_IMPL=1)
 
 # REGISTER_ZYGISK_MODULE exports the ordinary Zygisk entry point.
 set_target_properties(${MODULE_NAME} PROPERTIES

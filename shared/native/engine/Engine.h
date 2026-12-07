@@ -39,6 +39,9 @@ void setMotionBlurSettings(float strength, float exposureMs, int scale, int time
 void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& options);
 
 // Installs the EGL/Vulkan/native-window hooks. Safe to call repeatedly.
+// Makes EGL/GLES callable. Call before anything else that may draw; returns
+// false when the graphics libraries cannot be used (then do not install hooks).
+bool loadGraphicsLibraries();
 void installHooks();
 
 }  // namespace rgt::engine
