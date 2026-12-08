@@ -79,10 +79,64 @@ void main() {
 }
 )";
 
+// Camera model of a frame pair (written by kCamera, read by the passes that
+// include this source): a homography in normalised coordinates (frame centre
+// 0, half the frame width 1). A camera turning in a 3D scene moves the whole
+// image by a homography, with the screen edges moving up to twice as fast as
+// the centre and rows bending, which one translation or a 16-pixel block
+// field cannot follow at a low frame rate. uCamera texels 0-2 hold the rows
+// of the forward map (previous frame to current frame), 3-5 the backward map,
+// 6 = (valid, fraction of the sampled blocks that follow it, 0, 0).
+// Positions and motion are in full-resolution source pixels.
+inline constexpr const char* kCameraFunctions = R"(
+precision highp float;
+precision highp int;
+uniform highp sampler2D uCamera;
+uniform highp vec2 uCameraSize;
+
+bool cameraValid() { return texelFetch(uCamera, ivec2(6, 0), 0).x > 0.5; }
+float cameraTrust() { return cameraValid() ? texelFetch(uCamera, ivec2(6, 0), 0).y : 0.0; }
+
+// first = 0: forward map, 3: backward map. Returns the motion at x.
+vec2 cameraMap(vec2 x, int first) {
+    float s = 0.5 * uCameraSize.x;
+    vec2 c = 0.5 * uCameraSize;
+    vec3 p = vec3((x - c) / s, 1.0);
+    vec3 q = vec3(dot(texelFetch(uCamera, ivec2(first, 0), 0).xyz, p),
+                  dot(texelFetch(uCamera, ivec2(first + 1, 0), 0).xyz, p),
+                  dot(texelFetch(uCamera, ivec2(first + 2, 0), 0).xyz, p));
+    return q.z > 0.05 ? (q.xy / q.z) * s + c - x : vec2(0.0);
+}
+vec2 cameraForward(vec2 x) { return cameraValid() ? cameraMap(x, 0) : vec2(0.0); }
+vec2 cameraBackward(vec2 x) { return cameraValid() ? cameraMap(x, 3) : vec2(0.0); }
+
+// Motion v (previous to current) of the point at x at phase t, x = p + t*v(p).
+vec2 cameraAt(vec2 x, float t) {
+    vec2 v = cameraMap(x, 0);
+    v = cameraMap(x - t * v, 0);
+    return cameraMap(x - t * v, 0);
+}
+
+// Which frame sees the point at x moving with v at phase t: 0 both, 1 only
+// the previous frame (it leaves the screen), 2 only the current frame (it
+// enters the screen). Content at the screen edge of a turning camera exists
+// in one frame alone; a blend there mixes in the clamped edge.
+float visibleSide(vec2 x, vec2 v, float t) {
+    vec2 p = x - t * v;
+    vec2 c = x + (1.0 - t) * v;
+    bool inP = all(greaterThanEqual(p, vec2(-0.5))) && all(lessThanEqual(p, uCameraSize + 0.5));
+    bool inC = all(greaterThanEqual(c, vec2(-0.5))) && all(lessThanEqual(c, uCameraSize + 0.5));
+    return inP == inC ? 0.0 : (inP ? 1.0 : 2.0);
+}
+)";
+
 // Block matching for one pyramid level, one 8x8 work group per 8x8 block.
-// Without PREDICT (coarsest level) it searches +-RADIUS around zero. With
-// PREDICT it first scores the upscaled parent vector, the two parent
-// neighbours closest to this block, their diagonal and zero, then searches
+// Without PREDICT (coarsest level) it scores zero and the camera model of
+// the previous frame pair, then searches +-RADIUS around the better one: a
+// camera keeps turning at about the same rate from frame to frame, so the
+// search reaches motion beyond +-RADIUS. With PREDICT it first scores the
+// upscaled parent vector, the two parent neighbours closest to this block,
+// their diagonal, zero and the previous camera model, then searches
 // +-RADIUS around the winner. The search window is staged in shared memory
 // so every SAD reads shared memory only. A small penalty on the distance to
 // the parent prediction keeps vectors coherent in flat areas. On L0 the
@@ -99,15 +153,22 @@ uniform ivec2 uSize;
 uniform ivec2 uCoarseGrid;
 uniform int uSubpixel;
 uniform float uLambda;
+uniform float uLevelScale;  // full-resolution pixels per pixel of this level
+uniform int uForward;
 
 const int WIN = 8 + 2 * RADIUS;
+#ifdef PREDICT
+const int CANDIDATES = 6;
+#else
+const int CANDIDATES = 2;
+#endif
 const int SPAN = 2 * RADIUS + 1;
 const int POSITIONS = SPAN * SPAN;
 
 shared int sBlock[64];
 shared int sWindow[WIN * WIN];
 shared int sCost[POSITIONS];
-shared int sCandidate[5];
+shared int sCandidate[CANDIDATES];
 shared ivec2 sCenter;
 shared ivec2 sPrediction;
 
@@ -131,39 +192,48 @@ void main() {
     ivec2 origin = block * 8;
     int own = lumaSource(origin + local);
     sBlock[index] = own;
+    vec2 centre = (vec2(origin) + 4.0) * uLevelScale;
+    vec2 camera = uForward != 0 ? cameraForward(centre) : cameraBackward(centre);
+    ivec2 candidates[CANDIDATES];
 #ifdef PREDICT
     ivec2 parent = block / 2;
     ivec2 side = (block - parent * 2) * 2 - 1;
-    ivec2 candidates[5];
     candidates[0] = coarse(parent);
     candidates[1] = coarse(parent + ivec2(side.x, 0));
     candidates[2] = coarse(parent + ivec2(0, side.y));
     candidates[3] = coarse(parent + side);
     candidates[4] = ivec2(0);
-    if (index < 5) sCandidate[index] = 0;
+    candidates[5] = ivec2(floor(camera / uLevelScale + 0.5));
+#else
+    candidates[0] = ivec2(0);
+    candidates[1] = ivec2(floor(camera / uLevelScale + 0.5));
+#endif
+    if (index < CANDIDATES) sCandidate[index] = 0;
     memoryBarrierShared();
     barrier();
-    for (int k = 0; k < 5; ++k)
+    for (int k = 0; k < CANDIDATES; ++k)
         atomicAdd(sCandidate[k], abs(own - lumaTarget(origin + local + candidates[k])));
     memoryBarrierShared();
     barrier();
     if (index == 0) {
         int best = 0;
         int bestCost = 0x7fffffff;
-        for (int k = 0; k < 5; ++k) {
+        for (int k = 0; k < CANDIDATES; ++k) {
+#ifdef PREDICT
             ivec2 delta = abs(candidates[k] - candidates[0]);
             int cost = sCandidate[k] + int(uLambda * float(delta.x + delta.y));
+#else
+            int cost = sCandidate[k];
+#endif
             if (cost < bestCost) { bestCost = cost; best = k; }
         }
         sCenter = candidates[best];
+#ifdef PREDICT
         sPrediction = candidates[0];
-    }
 #else
-    if (index == 0) {
-        sCenter = ivec2(0);
-        sPrediction = ivec2(0);
-    }
+        sPrediction = candidates[best];
 #endif
+    }
     memoryBarrierShared();
     barrier();
     ivec2 center = sCenter;
@@ -299,12 +369,169 @@ void main() {
 }
 )";
 
+// Camera model of the frame pair, one work group. 256 L0 blocks sampled on a
+// grid whose match is good and confirmed by the other direction give a
+// least-squares homography (8 unknowns, in normalised coordinates, solved as
+// the change from the identity with a small ridge so a degenerate sample
+// stays near it). Four reweighted rounds with a shrinking tolerance drop the
+// blocks of moving objects and the HUD. The model is valid when enough
+// blocks follow it and it maps the frame corners plausibly.
+inline constexpr const char* kCamera = R"(
+precision highp float;
+precision highp int;
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+uniform highp sampler2D uFlowF;
+uniform highp sampler2D uFlowB;
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uOut;
+uniform ivec2 uGrid;
+uniform vec2 uSize;
+uniform float uMaxCost;
+uniform int uMinInliers;
+shared vec4 sPoint[256];
+shared float sWeight[256];
+shared float sNormal[44];
+shared float sModel[8];
+shared uint sInliers;
+
+// Entry k (0..7 unknowns, 8 right-hand side) of the x (e = 0) or y (e = 1)
+// equation of a sample q = (X, Y, X', Y'), solved for H - I.
+float entry(int k, int e, vec4 q) {
+    float u = e == 0 ? q.z : q.w;
+    if (k == 6) return -q.x * u;
+    if (k == 7) return -q.y * u;
+    if (k == 8) return u - (e == 0 ? q.x : q.y);
+    int first = e == 0 ? 0 : 3;
+    if (k == first) return q.x;
+    if (k == first + 1) return q.y;
+    if (k == first + 2) return 1.0;
+    return 0.0;
+}
+
+mat3 model() {
+    // Rows: (1 + d0, d1, d2), (d3, 1 + d4, d5), (h6, h7, 1); mat3 takes columns.
+    return mat3(1.0 + sModel[0], sModel[3], sModel[6],
+                sModel[1], 1.0 + sModel[4], sModel[7],
+                sModel[2], sModel[5], 1.0);
+}
+
+vec2 apply(mat3 h, vec2 p) {
+    vec3 q = h * vec3(p, 1.0);
+    return q.xy / max(q.z, 1e-3);
+}
+
+void main() {
+    int index = int(gl_LocalInvocationIndex);
+    float s = 0.5 * uSize.x;
+    vec2 c = 0.5 * uSize;
+    ivec2 block = clamp(ivec2((vec2(index % 16, index / 16) + 0.5) * vec2(uGrid) / 16.0), ivec2(0), uGrid - 1);
+    vec4 flow = texelFetch(uFlowF, block, 0);
+    ivec2 destination = clamp(ivec2(floor((vec2(block) * 8.0 + 4.0 + flow.xy) / 8.0)), ivec2(0), uGrid - 1);
+    bool confirmed = length(texelFetch(uFlowB, destination, 0).xy + flow.xy) <= 1.0 + 0.125 * length(flow.xy);
+    vec2 x = (vec2(block) * 8.0 + 4.0) * 2.0;
+    vec2 v = flow.xy * 2.0;
+    sPoint[index] = vec4((x - c) / s, (x + v - c) / s);
+    float base = confirmed && flow.z <= uMaxCost ? 1.0 : 0.0;
+    sWeight[index] = base;
+    if (index == 0) sInliers = 0u;
+    for (int round = 0; round < 4; ++round) {
+        memoryBarrierShared();
+        barrier();
+        if (index < 44) {
+            int r = 0, k = 0;
+            if (index < 36) {
+                int i = index;
+                for (r = 0; r < 8 && i >= 8 - r; ++r) i -= 8 - r;
+                k = r + i;
+            } else {
+                r = index - 36;
+                k = 8;
+            }
+            float sum = 0.0;
+            for (int j = 0; j < 256; ++j) {
+                float w = sWeight[j];
+                if (w <= 0.0) continue;
+                vec4 q = sPoint[j];
+                sum += w * (entry(r, 0, q) * entry(k, 0, q) + entry(r, 1, q) * entry(k, 1, q));
+            }
+            sNormal[index] = sum;
+        }
+        memoryBarrierShared();
+        barrier();
+        if (index == 0) {
+            float a[8][9];
+            float trace = 0.0;
+            int i = 0;
+            for (int r = 0; r < 8; ++r) {
+                for (int k = r; k < 8; ++k) {
+                    a[r][k] = sNormal[i];
+                    a[k][r] = sNormal[i];
+                    ++i;
+                }
+                trace += a[r][r];
+            }
+            for (int r = 0; r < 8; ++r) {
+                a[r][8] = sNormal[36 + r];
+                a[r][r] += 1e-3 * trace / 8.0 + 1e-6;
+            }
+            for (int col = 0; col < 8; ++col) {
+                int pivot = col;
+                for (int r = col + 1; r < 8; ++r) if (abs(a[r][col]) > abs(a[pivot][col])) pivot = r;
+                for (int k = 0; k < 9; ++k) {
+                    float t = a[col][k];
+                    a[col][k] = a[pivot][k];
+                    a[pivot][k] = t;
+                }
+                float d = a[col][col];
+                if (abs(d) < 1e-12) d = 1e-12;
+                for (int r = 0; r < 8; ++r) {
+                    if (r == col) continue;
+                    float f = a[r][col] / d;
+                    for (int k = col; k < 9; ++k) a[r][k] -= f * a[col][k];
+                }
+            }
+            for (int r = 0; r < 8; ++r) sModel[r] = a[r][8] / (abs(a[r][r]) < 1e-12 ? 1e-12 : a[r][r]);
+        }
+        memoryBarrierShared();
+        barrier();
+        float tolerance = (round == 0 ? 24.0 : round == 1 ? 10.0 : round == 2 ? 5.0 : 3.0) + 0.04 * length(v);
+        vec4 q = sPoint[index];
+        float residual = length(apply(model(), q.xy) - q.zw) * s;
+        bool inlier = base > 0.0 && residual <= tolerance;
+        sWeight[index] = inlier ? 1.0 : 0.0;
+        if (round == 3 && inlier) atomicAdd(sInliers, 1u);
+    }
+    memoryBarrierShared();
+    barrier();
+    if (index == 0) {
+        mat3 h = model();
+        bool valid = int(sInliers) >= uMinInliers;
+        vec2 corner = vec2(1.0, c.y / s);
+        for (int i = 0; i < 4 && valid; ++i) {
+            vec2 p = corner * vec2(i % 2 == 0 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0);
+            vec3 q = h * vec3(p, 1.0);
+            valid = q.z > 0.25 && length(q.xy / q.z - p) < 0.75;
+        }
+        mat3 back = inverse(h);
+        back /= back[2][2];
+        // Rows of a column-major mat3: (m[0][r], m[1][r], m[2][r]).
+        for (int r = 0; r < 3; ++r) {
+            imageStore(uOut, ivec2(r, 0), vec4(h[0][r], h[1][r], h[2][r], 0.0));
+            imageStore(uOut, ivec2(3 + r, 0), vec4(back[0][r], back[1][r], back[2][r], 0.0));
+        }
+        imageStore(uOut, ivec2(6, 0), vec4(valid ? 1.0 : 0.0, float(sInliers) / 256.0, 0.0, 0.0));
+    }
+}
+)";
+
 // Occluded blocks have no true match, so block matching returns an arbitrary
 // look-alike. A block whose vector the other direction does not confirm
 // (forward/backward check at its destination) takes the confirmed vector of
-// a 5x5 neighbour that is closest to the dominant motion: content that gets
-// covered or uncovered is background. It keeps a low confidence so the
-// covering object wins the splat. z = 0 forward, z = 1 backward.
+// a 5x5 neighbour that is closest to the camera model (or, without one, the
+// dominant motion): content that gets covered or uncovered is background.
+// With no confirmed neighbour (content entering or leaving at a screen edge
+// of a turning camera) it takes the camera model itself. It keeps a low
+// confidence so the covering object wins the splat. z = 0 forward, z = 1
+// backward.
 inline constexpr const char* kOcclusion = R"(
 precision highp float;
 precision highp int;
@@ -334,7 +561,9 @@ void main() {
     bool forward = gl_GlobalInvocationID.z == 0u;
     vec4 flow = own(forward, p);
     if (!confirmed(forward, p, flow.xy)) {
-        vec2 dominant = texelFetch(uStats, ivec2(0), 0).yz * (forward ? 1.0 : -1.0);
+        vec2 centre = (vec2(p) * 8.0 + 4.0) * 2.0;
+        vec2 dominant = cameraValid() ? 0.5 * (forward ? cameraForward(centre) : cameraBackward(centre))
+                                      : texelFetch(uStats, ivec2(0), 0).yz * (forward ? 1.0 : -1.0);
         float closest = 1e9;
         for (int i = 0; i < 25; ++i) {
             if (i == 12) continue;
@@ -347,6 +576,7 @@ void main() {
                 flow = vec4(u, max(flow.z, uFilledCost), flow.w);
             }
         }
+        if (closest > 1e8 && cameraValid()) flow = vec4(dominant, max(flow.z, uFilledCost), flow.w);
     }
     if (forward) imageStore(uOutF, p, flow);
     else imageStore(uOutB, p, flow);
@@ -540,8 +770,13 @@ void main() {
 //    uncovered: forward/backward consistency at both endpoints finds the
 //    candidate exactly one frame's flow confirms, and that frame alone is
 //    used. A block no candidate explains takes the nearer frame alone.
+//  * The camera model at phase t is one more candidate. Where it carries the
+//    block out of one frame (screen edge of a turning camera) and zero does
+//    not explain the block (not a HUD), the camera model is taken from the
+//    frame that sees it.
 // Output: xy = motion in source pixels, z = 0 blend, 1 previous frame only,
-// 2 current frame only, w = 1.
+// 2 current frame only, w = 1, or 2 for the camera model (the final pass
+// evaluates it per pixel).
 inline constexpr const char* kDecide = R"(
 precision highp float;
 precision highp int;
@@ -626,10 +861,22 @@ void main() {
     }
     vec2 best = vec2(0.0);
     float bestError = matchError(x, best) - 0.005;
+    float zeroError = bestError;
+    float kind = 1.0;
+    if (cameraValid()) {
+        vec2 camera = cameraAt(x, uT);
+        float edge = visibleSide(x, camera, uT);
+        if (edge > 0.5 && zeroError > 0.02) {
+            imageStore(uBlocks, block, vec4(camera, edge, 2.0));
+            return;
+        }
+        float e = matchError(x, camera) + 0.04 * (1.0 - cameraTrust());
+        if (e < bestError) { bestError = e; best = camera; kind = 2.0; }
+    }
     for (int i = 0; i < 6; ++i) {
         if (candidates[i].w < 0.5) continue;
         float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i == 2 || i == 3 ? 0.01 : 0.0);
-        if (e < bestError) { bestError = e; best = candidates[i].xy; }
+        if (e < bestError) { bestError = e; best = candidates[i].xy; kind = 1.0; }
     }
     float side = 0.0;
     if (bestError > kOcclusionError) {
@@ -650,26 +897,33 @@ void main() {
                 oneSided = d;
                 best = v;
                 side = seenP ? 1.0 : 2.0;
+                kind = 1.0;
             }
         }
     }
-    imageStore(uBlocks, block, vec4(best, side, 1.0));
+    if (side < 0.5) side = visibleSide(x, best, uT);
+    imageStore(uBlocks, block, vec4(best, side, kind));
 }
 )";
 
 // Final full-resolution pass, drawn straight to the window. Light per pixel:
 //  * Scene cuts and motion too fast for the flow (many blocks without a
 //    match) show the nearer real frame, like the fast-motion response of AMD
-//    Fluid Motion Frames 2.1.
+//    Fluid Motion Frames 2.1, unless enough of the frame follows the camera
+//    model: a fast camera turn is then interpolated with it.
 //  * Still tiles and still pixels (HUD) are a plain blend, exact.
 //  * Uniform tiles warp with the tile's motion, or zero where that fits the
 //    pixel clearly better (HUD over a moving scene).
 //  * Complex tiles choose per pixel between the block's decision, the most
 //    different of its four neighbour blocks (motion edges stay pixel-sharp)
 //    and zero.
-//  * A pixel nothing explains comes from the nearer frame alone: a blend of
-//    two mismatched images reads as a smeared double image.
-inline constexpr const char* kCompose = R"(#version 300 es
+//  * Blocks decided for the camera model evaluate it per pixel.
+//  * A pixel that moves off the screen in one frame comes from the other.
+//  * A pixel nothing explains tries the camera model, then comes from the
+//    nearer frame alone: a blend of two mismatched images reads as a
+//    smeared double image.
+// Compiled after "#version 300 es" and kCameraFunctions.
+inline constexpr const char* kCompose = R"(
 precision highp float;
 precision highp int;
 uniform highp sampler2D uPrev;
@@ -688,6 +942,7 @@ uniform float uCell;
 uniform float uBlock;
 uniform float uT;
 uniform float uHoldFraction;
+uniform float uCameraTrust;
 out vec4 oColor;
 
 // Two luma differences above which a vector does not explain the pixel.
@@ -712,7 +967,7 @@ void main() {
     vec2 uv = gl_FragCoord.xy * uInvOutput;
     uv.y = 1.0 - uv.y;
     vec4 stats = texelFetch(uStats, ivec2(0), 0);
-    if (stats.r > 0.5 || stats.a > uHoldFraction) {
+    if ((stats.r > 0.5 || stats.a > uHoldFraction) && cameraTrust() < uCameraTrust) {
         if (uT < 0.5) oColor = vec4(texture(uPrev, uv).rgb, 1.0);
         else oColor = vec4(texture(uCur, uv).rgb, 1.0);
         return;
@@ -744,16 +999,30 @@ void main() {
             vec2 d = n.xy - own.xy;
             if (dot(d, d) > spread) { spread = dot(d, d); other = n; edge = true; }
         }
-        v = own.xy;
+        v = own.w > 1.5 ? cameraAt(x, uT) : own.xy;
         side = own.z;
-        best = matchError(x, v);
+        // At a screen edge the camera model cannot be checked against both
+        // frames; only a pixel that zero explains well (HUD) overrides it.
+        bool offScreen = false;
+        if (own.w > 1.5) {
+            float edgeSide = visibleSide(x, v, uT);
+            if (edgeSide > 0.5) { side = edgeSide; offScreen = true; }
+        }
+        best = offScreen ? kUnexplained : matchError(x, v);
         if (edge) {
-            float e = matchError(x, other.xy);
-            if (e + 0.005 < best) { best = e; v = other.xy; side = other.z; }
+            vec2 u = other.w > 1.5 ? cameraAt(x, uT) : other.xy;
+            float e = matchError(x, u);
+            if (e + 0.005 < best) { best = e; v = u; side = other.z; }
         }
     }
     float still = matchError(x, vec2(0.0));
     if (still + 0.02 < best) { best = still; v = vec2(0.0); side = 0.0; }
+    if (side < 0.5) side = visibleSide(x, v, uT);
+    if (side < 0.5 && best > kUnexplained && cameraValid()) {
+        vec2 camera = cameraAt(x, uT);
+        float e = matchError(x, camera);
+        if (e < best) { best = e; v = camera; side = visibleSide(x, v, uT); }
+    }
     if (side < 0.5 && best > kUnexplained) side = uT < 0.5 ? 1.0 : 2.0;
     oColor = vec4(warp(x, v, side), 1.0);
 }
