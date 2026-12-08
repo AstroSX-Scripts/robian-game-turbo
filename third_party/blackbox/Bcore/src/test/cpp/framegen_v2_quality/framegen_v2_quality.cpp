@@ -4,6 +4,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2ext.h>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -79,6 +80,67 @@ static std::vector<unsigned char> render(const Scene& sc, float s) {
     }
     return img;
 }
+static void worldRay(const Scene& sc, float px, float py, float s, float& lon, float& lat) {
+    const float f = 0.5f * W;
+    const float x = px - 0.5f * W, y = py - 0.5f * H;
+    const float yaw = sc.yaw * s * 3.14159265f / 180.f, pitch = sc.pitch * s * 3.14159265f / 180.f;
+    float dx = x, dy = y, dz = f;
+    const float cp = std::cos(pitch), sp = std::sin(pitch);
+    float ry = dy * cp - dz * sp, rz = dy * sp + dz * cp;
+    const float cy = std::cos(yaw), sy = std::sin(yaw);
+    float rx = dx * cy + rz * sy;
+    rz = -dx * sy + rz * cy;
+    lon = std::atan2(rx, rz);
+    lat = std::atan2(ry, std::sqrt(rx * rx + rz * rz));
+}
+static bool project(const Scene& sc, float lon, float lat, float s, float& px, float& py) {
+    const float f = 0.5f * W;
+    const float yaw = sc.yaw * s * 3.14159265f / 180.f, pitch = sc.pitch * s * 3.14159265f / 180.f;
+    const float rx = std::cos(lat) * std::sin(lon), ry = std::sin(lat), rz = std::cos(lat) * std::cos(lon);
+    const float cy = std::cos(yaw), sy = std::sin(yaw);
+    const float dx = rx * cy - rz * sy;
+    const float rz1 = rx * sy + rz * cy;
+    const float cp = std::cos(pitch), sp = std::sin(pitch);
+    const float dy = ry * cp + rz1 * sp;
+    const float dz = -ry * sp + rz1 * cp;
+    if (dz <= 1e-6f) return false;
+    px = dx / dz * f + 0.5f * W;
+    py = dy / dz * f + 0.5f * H;
+    return true;
+}
+static void sampleBilinear(const std::vector<unsigned char>& img, float px, float py, float out[3]) {
+    int x0 = int(std::floor(px)), y0 = int(std::floor(py));
+    float fx = px - x0, fy = py - y0;
+    for (int k = 0; k < 3; ++k) {
+        auto at = [&](int x, int y) { return float(img[(std::clamp(y, 0, H - 1) * W + std::clamp(x, 0, W - 1)) * 4 + k]); };
+        out[k] = (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) +
+                 (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+    }
+}
+// Upper bound for any rotation-only reprojection of this pair: sample the
+// world ray seen at phase t from whichever real frame contains it.
+static std::vector<unsigned char> oracleTurn(const Scene& sc, const std::vector<unsigned char>& f0,
+                                             const std::vector<unsigned char>& f1, float t) {
+    std::vector<unsigned char> img(W * H * 4);
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+        float lon, lat;
+        worldRay(sc, x + 0.5f, y + 0.5f, t, lon, lat);
+        float px0, py0, px1, py1, c[3];
+        bool in0 = project(sc, lon, lat, 0.f, px0, py0) && px0 >= 0 && py0 >= 0 && px0 < W && py0 < H;
+        bool in1 = project(sc, lon, lat, 1.f, px1, py1) && px1 >= 0 && py1 >= 0 && px1 < W && py1 < H;
+        if (in0) sampleBilinear(f0, px0, py0, c);
+        else if (in1) sampleBilinear(f1, px1, py1, c);
+        else { float v = 0.5f; c[0] = c[1] = c[2] = v; }
+        bool hud = sc.hud && x + 0.5f > 24 && x + 0.5f < 330 && y + 0.5f > 24 && y + 0.5f < 70;
+        for (int k = 0; k < 3; ++k) {
+            float value = hud ? float(f0[(y * W + x) * 4 + k]) : c[k];
+            img[(y * W + x) * 4 + k] = (unsigned char)std::lround(std::fmin(1.f, std::fmax(0.f, value / 255.f)) * 255.f);
+        }
+        img[(y * W + x) * 4 + 3] = 255;
+    }
+    return img;
+}
+
 static double psnr(const std::vector<unsigned char>& a, const std::vector<unsigned char>& b, bool flip) {
     double se = 0; long n = 0;
     for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) for (int k = 0; k < 3; ++k) {
@@ -116,6 +178,13 @@ int main() {
         {"turn 3 deg/frame", 0.f, 0.f, {}, true, 3.f, 0.f},
         {"turn 6 deg/frame", 0.f, 0.f, {}, true, 6.f, 1.f},
         {"turn 10 deg/frame", 0.f, 0.f, {}, true, 10.f, -1.5f},
+        // The collapse zone of the block matcher: a 10 fps game turning at
+        // 200 to 300 degrees a second (20, 30 degrees a frame) and the
+        // boundary between them. The pixel shift is ~175 px at the centre and
+        // over 500 px at the edges for 20 degrees at 960 px width.
+        {"turn 15 deg/frame", 0.f, 0.f, {}, true, 15.f, 1.f},
+        {"turn 20 deg/frame", 0.f, 0.f, {}, true, 20.f, -3.f},
+        {"turn 30 deg/frame", 0.f, 0.f, {}, true, 30.f, 2.f},
         // A turn under heavy per-frame grain: almost every block's match cost
         // is above the scene-cut threshold, so the global hold would otherwise
         // replace every in-between frame with the nearer real one.
@@ -172,6 +241,17 @@ int main() {
             printf("  t=%.2f %5.2f dB", t, q);
         }
         printf("  | mean %5.2f dB (plain blend %5.2f, nearest frame %5.2f)\n", sum / (phases - 1), sumBlend / (phases - 1), sumNearest / (phases - 1));
+        if (sc.yaw != 0.f || sc.pitch != 0.f) {
+            double sumOracle = 0;
+            for (int p = 1; p < phases; ++p) {
+                float t = float(p) / phases;
+                auto truth = render(sc, t);
+                auto oracle = oracleTurn(sc, f0, f1, t);
+                // The oracle image is top-row-first like render(); compare without flip.
+                sumOracle += psnr(truth, oracle, false);
+            }
+            printf("  | oracle rotation reprojection %5.2f dB (ceiling for this pair)\n", sumOracle / (phases - 1));
+        }
         gpu.release();
     }
     printf("analysis %.1f ms per real frame, %.1f ms per in-between frame (llvmpipe, CPU-rendered: relative only)\n",

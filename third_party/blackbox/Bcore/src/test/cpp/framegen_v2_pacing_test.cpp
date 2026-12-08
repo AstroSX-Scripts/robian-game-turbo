@@ -1,6 +1,8 @@
 #include "../../../../../../shared/native/engine/FrameGenV2/Pacing.h"
 #include <cassert>
+#include <cmath>
 #include <cstdint>
+#include <random>
 
 using namespace fgv2;
 
@@ -153,5 +155,66 @@ int main() {
     assert(double(big.width) * big.height <= kComposePixels * 1.01);
     assert(std::abs(double(big.width) / big.height - 2376.0 / 1080.0) < 0.01);
     assert(composeSize(0, 0).width == 0);
+
+    // Research H3 (camera turn at low game fps): a smoothed real-frame period
+    // lags a jittery 10 fps source, so the generated phases are shown at times
+    // that do not match the interval they interpolate. With x12 and +-30%
+    // jitter the RMS timing error is several milliseconds; pacing from the
+    // real pair interval is exact. These values are cited in
+    // FrameGenV2/RESEARCH-camera-turn.md.
+    {
+        std::mt19937 rng(1234);
+        std::uniform_real_distribution<double> jitter(-0.30, 0.30);
+        const double T = 100e6;
+        const int m = 12, N = 2000;
+        double period = 0.0, eSm = 0.0, eReal = 0.0, maxSm = 0.0;
+        int64_t prev = 1000;
+        int n = 0;
+        for (int i = 0; i < N; ++i) {
+            const int64_t now = prev + int64_t(std::llround(T * (1.0 + jitter(rng))));
+            const double interval = double(now - prev);
+            period = updatePeriod(period, prev, now, 1e9);
+            for (int k = 1; k < m; ++k) {
+                const double phase = double(k) / m;
+                const double errSm = phase * (interval - m * (period / m)) / 1e6;
+                const double errReal = phase * (interval - m * (interval / m)) / 1e6;
+                eSm += errSm * errSm;
+                eReal += errReal * errReal;
+                maxSm = std::fmax(maxSm, std::fabs(errSm));
+                ++n;
+            }
+            prev = now;
+        }
+        assert(eReal < 1e-9);
+        assert(std::sqrt(eSm / n) > 5.0 && std::sqrt(eSm / n) < 15.0);
+        assert(maxSm > 20.0 && maxSm < 45.0);
+    }
+
+    // Research H4 (path model): over one accelerating pair the linear pixel
+    // path misses the true position by up to 0.075 interpolation units, while
+    // a cubic that matches both endpoint velocities is exact. With +-20%
+    // velocity estimation error the cubic is only a little better than linear,
+    // so the path model needs reliable velocities (a camera rotation fit), not
+    // noisy per-block vectors.
+    {
+        auto d = [](double t) { return t + 0.3 * t * t; };
+        auto v = [](double t) { return 1.0 + 0.6 * t; };
+        const double p0 = d(0.0), p1 = d(1.0), v0 = v(0.0), v1 = v(1.0);
+        auto hermite = [&](double t, double a0, double a1) {
+            const double t2 = t * t, t3 = t2 * t;
+            return (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * a0 +
+                   (-2 * t3 + 3 * t2) * p1 + (t3 - t2) * a1;
+        };
+        double lin = 0, exact = 0, noisy = 0;
+        for (double t : {0.25, 0.5, 0.75}) {
+            lin = std::fmax(lin, std::fabs(p0 + (p1 - p0) * t - d(t)));
+            exact = std::fmax(exact, std::fabs(hermite(t, v0, v1) - d(t)));
+            noisy = std::fmax(noisy, std::fabs(hermite(t, v0 * 1.20, v1 * 0.80) - d(t)));
+        }
+        assert(lin > 0.05);
+        assert(exact < 1e-9);
+        assert(noisy < lin);
+        assert(std::fabs((p1 - p0) - v1) > 0.2);  // linear slope jumps at the boundary
+    }
     return 0;
 }
