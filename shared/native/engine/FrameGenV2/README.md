@@ -30,13 +30,23 @@ These open-source frame generators were compared for use on Android:
    - A smoothness penalty is added (λ = 4).
    - The finest level gets parabolic sub-pixel refinement.
 4. **Filtering.** A 3x3 vector median is applied.
-5. **Scene statistics.** One pass detects scene cuts (most blocks fail in both
+5. **Camera model.** One workgroup fits a global homography of the pair from
+   the median flow: blocks whose best match costs more than 12 are skipped,
+   and the fit needs at least 48 of the 256 sampled blocks. It is stored in a
+   7x1 RGBA32F texture (forward rows to the current frame, backward rows to the
+   previous one, and the valid/inlier ratio) and read by the next pass. A
+   turning camera moves up to twice as fast at the screen edges as at the
+   centre and bends rows, which no single translation/pan model describes;
+   the homography seeds the flow search, fills occluded blocks near the edges,
+   is a candidate for the per-block decision, and is evaluated per pixel at
+   phase t in the final pass.
+6. **Scene statistics.** One pass detects scene cuts (most blocks fail in both
    directions) and estimates the dominant motion.
-6. **Occlusion fix.** A block that fails the forward/backward consistency check
+7. **Occlusion fix.** A block that fails the forward/backward consistency check
    takes the confirmed 5x5 neighbour closest to the dominant motion.
    Still tiles: 16x16 tiles whose half-resolution luma did not change are
    marked once per real frame.
-7. **Per in-between frame.** The heavy search runs on a small part of the
+8. **Per in-between frame.** The heavy search runs on a small part of the
    frame; the full-resolution pass is light:
    - Vectors are splatted to time t with `atomicMax` on (confidence, block) keys.
    - A resolve pass fills holes.
@@ -59,8 +69,11 @@ These open-source frame generators were compared for use on Android:
    - Scene cuts are held, not blended.
    - Fast-motion response: when 30% or more of the blocks find no match, the
      motion is beyond what the flow tracks and the nearer real frame is shown
-     instead of a garbled one (as in AMD Fluid Motion Frames 2.1).
-8. **Pacing.** Frames are queued with `eglPresentationTimeANDROID` on one
+     instead of a garbled one (as in AMD Fluid Motion Frames 2.1). This hold is
+     skipped when at least 35% of the sampled blocks follow the camera model:
+     a fast turn whose grain or texture defeats the block matcher is then
+     interpolated with the homography instead of snapping to one frame.
+9. **Pacing.** Frames are queued with `eglPresentationTimeANDROID` on one
    timeline (`Pacing.h`):
    - The game's frame rate comes first: it is never paced to the display and
      never waits for the presenter.
@@ -93,7 +106,7 @@ These open-source frame generators were compared for use on Android:
      doubles the wait before the next one (up to 160 frames), so the level
      settles instead of swinging; 300 frames without a drop reset the wait.
    - Frames are never queued as a catch-up burst.
-9. **Output effects.** Motion blur and frame blending (`../MotionBlur`) run on
+10. **Output effects.** Motion blur and frame blending (`../MotionBlur`) run on
    every frame the presenter shows, real and generated, just before it is
    queued (`setOutputEffects`). They are timed by when each frame is due on
    the display, not by when it was drawn. They do not run on the game's
@@ -113,13 +126,20 @@ These open-source frame generators were compared for use on Android:
 ## Validation
 
 `src/test/cpp/framegen_v2_quality/` runs `Interpolator.cpp` on the host
-with Mesa (surfaceless EGL, llvmpipe). It uses four synthetic scenes with
-known in-between frames:
+with Mesa (surfaceless EGL, llvmpipe). It uses synthetic scenes with known
+in-between frames (`ONLY=<substring>` filters by name, `NOISE=<amp>` overrides
+the grain of the noisy scene):
 
 - a panning background with a moving object and a static HUD;
 - a fast pan;
 - two objects crossing;
-- a camera pan alone.
+- a camera pan alone;
+- a camera turning 3, 6 and 10 degrees per frame (forward flight inside a
+  textured sphere: edges move up to twice the centre speed and rows bend, i.e.
+  a game camera turn);
+- the 6 degree turn under heavy per-frame grain (almost every block fails the
+  match test, so the global hold would otherwise replace every in-between
+  frame with the nearer real one).
 
 It prints the PSNR at t = 0.25, 0.5 and 0.75 and the time per pass. Before
 and after the tile and block split, at 960x544 (x4):
@@ -136,6 +156,28 @@ and after the tile and block split, at 960x544 (x4):
 A plain blend scores 20.8 to 28.0 dB on the same scenes. llvmpipe renders on
 the CPU, so the times are only relative to each other. At 1282x582 the time
 per in-between frame went from 34.0 ms to 14.2 ms.
+
+The camera model was measured the same way, against the same binary built
+from the commit before it (mean over t, 960x544 x4, llvmpipe):
+
+| | Before | Camera model |
+|---|---|---|
+| pan + object + HUD | 37.86 dB | 37.77 dB |
+| fast pan | 32.70 dB | 33.15 dB |
+| two objects crossing | 33.49 dB | 33.49 dB |
+| camera pan | 41.51 dB | 41.72 dB |
+| turn 3 deg/frame | 36.41 dB | 37.79 dB (+1.38) |
+| turn 6 deg/frame | 28.64 dB | 30.22 dB (+1.58) |
+| turn 10 deg/frame | 24.00 dB | 25.53 dB (+1.53) |
+| turn 6, heavy grain (held before) | 16.07 dB (= nearest) | 19.37 dB (+3.30) |
+
+The non-turn scenes stay within 0.45 dB (run-to-run noise on this throttled
+device is about that large); the turns improve by over 1.3 dB. In the noisy
+scene the old build held every in-between frame to the nearer real one (hence
+exactly the nearest-frame score); the camera model keeps interpolating. The
+fitted 3 degree homography matches `tan(3 deg)` to the third decimal, and the
+static two-object scene fits identity with high trust, which validates the
+fit itself; the temporary readback used for that was removed before commit.
 
 Earlier, a scene cut was checked to be held exactly.
 

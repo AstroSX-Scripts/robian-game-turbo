@@ -31,8 +31,10 @@ static void texel(float x, float y, int seed, float out[3]) {
 struct Obj { float x, y, w, h, vx, vy; int seed; };
 // yaw/pitch (degrees per frame) turn a pinhole camera (90 degree horizontal
 // field of view) inside a textured sphere: a game camera turning, where the
-// screen edges move up to twice as fast as the centre and rows bend.
-struct Scene { const char* name; float bvx, bvy; std::vector<Obj> objects; bool hud; float yaw = 0.f, pitch = 0.f; };
+// screen edges move up to twice as fast as the centre and rows bend. noise is
+// a per-frame temporal sensor/grain amplitude that makes most blocks fail the
+// match test (forcing the global hold) without moving the geometry.
+struct Scene { const char* name; float bvx, bvy; std::vector<Obj> objects; bool hud; float yaw = 0.f, pitch = 0.f; float noise = 0.f; };
 static void sphere(const Scene& sc, float px, float py, float s, float c[3]) {
     const float f = 0.5f * W;
     const float x = px - 0.5f * W, y = py - 0.5f * H;
@@ -63,6 +65,15 @@ static std::vector<unsigned char> render(const Scene& sc, float s) {
         }
         if (!done && (sc.yaw != 0.f || sc.pitch != 0.f)) { sphere(sc, px, py, s, c); done = true; }
         if (!done) texel(px + sc.bvx * s, py + sc.bvy * s, 7, c);
+        static const float noiseOverride = getenv("NOISE") ? float(atof(getenv("NOISE"))) : -1.f;
+        const float noise = noiseOverride >= 0.f ? noiseOverride : sc.noise;
+        if (noise > 0.f) {
+            // Independent grain per rendered phase: the geometry is unchanged
+            // but almost every block's match cost rises above the scene-cut
+            // threshold, which is what forces the global hold in a real game.
+            int seed = 900 + int(s * 8.f + 0.5f);
+            for (int k = 0; k < 3; ++k) c[k] += (hashf(x, y, seed + k) - 0.5f) * noise;
+        }
         for (int k = 0; k < 3; ++k) img[(y * W + x) * 4 + k] = (unsigned char)std::lround(std::fmin(1.f, std::fmax(0.f, c[k])) * 255.f);
         img[(y * W + x) * 4 + 3] = 255;
     }
@@ -105,6 +116,10 @@ int main() {
         {"turn 3 deg/frame", 0.f, 0.f, {}, true, 3.f, 0.f},
         {"turn 6 deg/frame", 0.f, 0.f, {}, true, 6.f, 1.f},
         {"turn 10 deg/frame", 0.f, 0.f, {}, true, 10.f, -1.5f},
+        // A turn under heavy per-frame grain: almost every block's match cost
+        // is above the scene-cut threshold, so the global hold would otherwise
+        // replace every in-between frame with the nearer real one.
+        {"turn 6 noisy", 0.f, 0.f, {}, true, 6.f, 1.f, 0.25f},
     };
     if (getenv("ONLY")) {
         std::vector<Scene> kept;
