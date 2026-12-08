@@ -166,18 +166,23 @@ from the commit before it (mean over t, 960x544 x4, llvmpipe):
 | fast pan | 32.70 dB | 33.15 dB |
 | two objects crossing | 33.49 dB | 33.49 dB |
 | camera pan | 41.51 dB | 41.72 dB |
-| turn 3 deg/frame | 36.41 dB | 37.79 dB (+1.38) |
-| turn 6 deg/frame | 28.64 dB | 30.22 dB (+1.58) |
-| turn 10 deg/frame | 24.00 dB | 25.53 dB (+1.53) |
+| turn 3 deg/frame | 36.41 dB | 37.80 dB (+1.39) |
+| turn 6 deg/frame | 28.64 dB | 30.21 dB (+1.57) |
+| turn 10 deg/frame | 24.00 dB | 25.48 dB (+1.48) |
 | turn 6, heavy grain (held before) | 16.07 dB (= nearest) | 19.37 dB (+3.30) |
 
 The non-turn scenes stay within 0.45 dB (run-to-run noise on this throttled
-device is about that large); the turns improve by over 1.3 dB. In the noisy
+device is about that large); the turns improve by over 1.4 dB. In the noisy
 scene the old build held every in-between frame to the nearer real one (hence
 exactly the nearest-frame score); the camera model keeps interpolating. The
 fitted 3 degree homography matches `tan(3 deg)` to the third decimal, and the
 static two-object scene fits identity with high trust, which validates the
 fit itself; the temporary readback used for that was removed before commit.
+The heavy analysis runs once per real frame and grew by about 2% (one extra
+1x1 workgroup and a 7-texel read). The per-in-between pass on llvmpipe grew by
+about 42% over the pre-camera build at first; reusing the stored per-block
+camera vector instead of evaluating the homography per pixel cut that to about
+23%, with no quality change beyond 0.05 dB.
 
 Earlier, a scene cut was checked to be held exactly.
 

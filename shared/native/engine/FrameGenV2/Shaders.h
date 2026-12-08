@@ -1011,11 +1011,14 @@ void main() {
             vec2 d = n.xy - own.xy;
             if (dot(d, d) > spread) { spread = dot(d, d); other = n; edge = true; }
         }
-        v = own.w > 1.5 ? cameraAt(x, uT) : own.xy;
+        // kDecide already stored a camera-decided block's phase-t vector (at
+        // its centre) in own.xy, so re-evaluating the homography per pixel for
+        // these 4x4 blocks only added cost.
+        v = own.xy;
         side = own.z;
         best = matchError(x, v);
         if (edge) {
-            vec2 u = other.w > 1.5 ? cameraAt(x, uT) : other.xy;
+            vec2 u = other.xy;
             float e = matchError(x, u);
             if (e + 0.005 < best) { best = e; v = u; side = other.z; }
         }
