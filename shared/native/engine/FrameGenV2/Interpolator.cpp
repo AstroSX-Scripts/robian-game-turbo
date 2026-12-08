@@ -202,7 +202,7 @@ bool Gpu::init(bool compute) {
         staticTiles_ = computeProgram("", "", shaders::kStaticTiles, "static-tiles");
         classify_ = computeProgram("", "", shaders::kClassify, "classify");
         decide_ = computeProgram("", shaders::kCameraFunctions, shaders::kDecide, "decide");
-        flowTop_ = computeProgram("#define RADIUS 8\n", shaders::kCameraFunctions, shaders::kFlow, "flow-top");
+        flowTop_ = computeProgram("#define RADIUS 22\n", shaders::kCameraFunctions, shaders::kFlow, "flow-top");
         // The upscaled parent vector is within about one pixel at the finer
         // level, so +-3 is ample: 49 positions instead of 81, the same
         // in-between quality on the host check (src/test/cpp/framegen_v2_quality).

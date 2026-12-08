@@ -128,6 +128,46 @@ float visibleSide(vec2 x, vec2 v, float t) {
     bool inC = all(greaterThanEqual(c, vec2(-0.5))) && all(lessThanEqual(c, uCameraSize + 0.5));
     return inP == inC ? 0.0 : (inP ? 1.0 : 2.0);
 }
+
+// True when the fitted model is a 3D rotation (chosen rotation homography) and
+// not a translation/zoom. Rotations interpolate exactly along the arc; a
+// single linear pixel vector cannot represent the bend of a large turn.
+// Below about 4 degrees the linear pixel approximation is already accurate
+// (the rotation arc's sag is under half a pixel), so the free model stays.
+bool cameraRotating() {
+    if (texelFetch(uCamera, ivec2(6, 0), 0).z < 0.5) return false;
+    vec3 r0 = texelFetch(uCamera, ivec2(0, 0), 0).xyz;
+    vec3 r1 = texelFetch(uCamera, ivec2(1, 0), 0).xyz;
+    vec3 r2 = texelFetch(uCamera, ivec2(2, 0), 0).xyz;
+    return acos(clamp(0.5 * (r0.x + r1.y + r2.z - 1.0), -1.0, 1.0)) > 0.06;
+}
+vec3 rotateAxis(vec3 u, vec3 w, float a) {
+    float ca = cos(a), sa = sin(a);
+    return u * ca + cross(w, u) * sa + w * dot(w, u) * (1.0 - ca);
+}
+// Accurate rotation path of the point drawn at x at phase t: p in the
+// previous frame, c in the current one. Exact for any rotation angle.
+void cameraRotation(vec2 x, float t, out vec2 p, out vec2 c) {
+    vec3 r0 = texelFetch(uCamera, ivec2(0, 0), 0).xyz;
+    vec3 r1 = texelFetch(uCamera, ivec2(1, 0), 0).xyz;
+    vec3 r2 = texelFetch(uCamera, ivec2(2, 0), 0).xyz;
+    float theta = acos(clamp(0.5 * (r0.x + r1.y + r2.z - 1.0), -1.0, 1.0));
+    float sn = sin(theta);
+    vec3 axis = sn > 1e-5 ? vec3(r2.y - r1.z, r0.z - r2.x, r1.x - r0.y) / (2.0 * sn) : vec3(0.0, 1.0, 0.0);
+    float s = 0.5 * uCameraSize.x;
+    vec2 ctr = 0.5 * uCameraSize;
+    vec3 ut = vec3((x - ctr) / s, 1.0);
+    vec3 up = rotateAxis(ut, axis, -t * theta);
+    vec3 uc = rotateAxis(up, axis, theta);
+    p = (up.xy / up.z) * s + ctr;
+    c = (uc.xy / uc.z) * s + ctr;
+}
+bool cameraRotationSide(vec2 p, vec2 c, out float side) {
+    bool inP = all(greaterThanEqual(p, vec2(-0.5))) && all(lessThanEqual(p, uCameraSize + 0.5));
+    bool inC = all(greaterThanEqual(c, vec2(-0.5))) && all(lessThanEqual(c, uCameraSize + 0.5));
+    side = inP == inC ? 0.0 : (inP ? 1.0 : 2.0);
+    return inP != inC;
+}
 )";
 
 // Block matching for one pyramid level, one 8x8 work group per 8x8 block.
@@ -392,6 +432,7 @@ shared float sWeight[256];
 shared float sNormal[44];
 shared float sModel[8];
 shared uint sInliers;
+shared uint sInliersR;
 
 // Entry k (0..7 unknowns, 8 right-hand side) of the x (e = 0) or y (e = 1)
 // equation of a sample q = (X, Y, X', Y'), solved for H - I.
@@ -502,23 +543,50 @@ void main() {
     }
     memoryBarrierShared();
     barrier();
+    // A turning camera moves the image by a rotation homography: in these
+    // normalised coordinates (principal point 0, focal 1) the map is an
+    // orthonormal matrix. The free 8-degree fit is close to one but its rows
+    // drift apart at large angles (the perspective terms fit noise), which
+    // makes the screen edges wrong. Project the fit onto the rotation family
+    // (Gram-Schmidt on its rows) and keep it when it explains almost as many
+    // samples as the free fit. A translation/zoom keeps the free homography.
+    mat3 h = model();
+    vec3 r0 = normalize(vec3(h[0][0], h[1][0], h[2][0]));
+    vec3 r1 = vec3(h[0][1], h[1][1], h[2][1]);
+    r1 = normalize(r1 - dot(r1, r0) * r0);
+    vec3 r2 = cross(r0, r1);
+    mat3 rot = mat3(r0.x, r1.x, r2.x,
+                    r0.y, r1.y, r2.y,
+                    r0.z, r1.z, r2.z);
+    if (index == 0) sInliersR = 0u;
+    memoryBarrierShared();
+    barrier();
+    {
+        vec4 q = sPoint[index];
+        float residual = length(apply(rot, q.xy) - q.zw) * s;
+        if (base > 0.0 && residual <= 3.0 + 0.04 * length(v)) atomicAdd(sInliersR, 1u);
+    }
+    memoryBarrierShared();
+    barrier();
     if (index == 0) {
-        mat3 h = model();
-        bool valid = int(sInliers) >= uMinInliers;
+        bool isRot = sInliersR >= uint(uMinInliers) && sInliersR * 5u >= sInliers * 4u;
+        mat3 chosen = isRot ? rot : h;
+        bool valid = int(max(sInliers, sInliersR)) >= uMinInliers;
         vec2 corner = vec2(1.0, c.y / s);
         for (int i = 0; i < 4 && valid; ++i) {
             vec2 p = corner * vec2(i % 2 == 0 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0);
-            vec3 q = h * vec3(p, 1.0);
-            valid = q.z > 0.25 && length(q.xy / q.z - p) < 0.75;
+            vec3 q = chosen * vec3(p, 1.0);
+            valid = q.z > 0.1 && length(q.xy / q.z - p) < 6.0;
         }
-        mat3 back = inverse(h);
+        mat3 back = inverse(chosen);
         back /= back[2][2];
         // Rows of a column-major mat3: (m[0][r], m[1][r], m[2][r]).
         for (int r = 0; r < 3; ++r) {
-            imageStore(uOut, ivec2(r, 0), vec4(h[0][r], h[1][r], h[2][r], 0.0));
+            imageStore(uOut, ivec2(r, 0), vec4(chosen[0][r], chosen[1][r], chosen[2][r], 0.0));
             imageStore(uOut, ivec2(3 + r, 0), vec4(back[0][r], back[1][r], back[2][r], 0.0));
         }
-        imageStore(uOut, ivec2(6, 0), vec4(valid ? 1.0 : 0.0, float(sInliers) / 256.0, 0.0, 0.0));
+        imageStore(uOut, ivec2(6, 0), vec4(valid ? 1.0 : 0.0, float(max(sInliers, sInliersR)) / 256.0,
+                                             isRot ? 1.0 : 0.0, 0.0));
     }
 }
 )";
@@ -1010,6 +1078,20 @@ void main() {
             vec4 n = texelFetch(uBlocks, clamp(b + o, ivec2(0), uBlockGrid - 1), 0);
             vec2 d = n.xy - own.xy;
             if (dot(d, d) > spread) { spread = dot(d, d); other = n; edge = true; }
+        }
+        // A camera-decided block of a rotation uses the exact arc per pixel;
+        // its stored linear vector is only an approximation.
+        if (own.w > 1.5 && cameraRotating()) {
+            vec2 p, cpos;
+            cameraRotation(x, uT, p, cpos);
+            float eside;
+            cameraRotationSide(p, cpos, eside);
+            vec3 a = texture(uPrev, p * uInvSource).rgb;
+            vec3 b = texture(uCur, cpos * uInvSource).rgb;
+            if (eside > 1.5) oColor = vec4(b, 1.0);
+            else if (eside > 0.5) oColor = vec4(a, 1.0);
+            else oColor = vec4(mix(a, b, uT), 1.0);
+            return;
         }
         // kDecide already stored a camera-decided block's phase-t vector (at
         // its centre) in own.xy, so re-evaluating the homography per pixel for

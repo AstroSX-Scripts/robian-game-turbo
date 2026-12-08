@@ -25,8 +25,12 @@ These open-source frame generators were compared for use on Android:
 3. **Optical flow.** For each level and each direction (previous→current and
    current→previous) the flow is computed on 8x8 blocks:
    - One 64-thread workgroup per block, with the search window held in shared memory.
-   - The top level searches ±8.
-   - Lower levels test predictors (parent, neighbours, diagonal, zero) and then search ±3.
+   - The top level searches ±22 (level pixels; the top level is 16 source
+     pixels per level pixel, so a 20-30 degree turn per pair stays inside the
+     window). Lower levels search ±3. The top radius was raised from ±8 when
+     large per-pair camera turns (10 fps gameplay) fell outside the old
+     window; adding a coarser pyramid level fixed reach too but regressed the
+     fast-pan scene.
    - A smoothness penalty is added (λ = 4).
    - The finest level gets parabolic sub-pixel refinement.
 4. **Filtering.** A 3x3 vector median is applied.
@@ -39,7 +43,14 @@ These open-source frame generators were compared for use on Android:
    centre and bends rows, which no single translation/pan model describes;
    the homography seeds the flow search, fills occluded blocks near the edges,
    is a candidate for the per-block decision, and is evaluated per pixel at
-   phase t in the final pass. The fit rides on the once-per-real-frame analysis
+   phase t in the final pass. A free 8-degree fit is close to a rotation but
+   its perspective terms drift; when it explains almost as many samples as the
+   free fit, its rows are orthonormalised (Gram-Schmidt) and the rotation
+   family is used. For camera-decided blocks above about 3.4 degrees per frame
+   the final pass then samples both real frames along the exact rotation arc
+   instead of one linear pixel vector; smaller turns keep the linear path,
+   which is slightly more accurate there. The rotation flag is stored in the
+   camera texture beside the inlier ratio. The fit rides on the once-per-real-frame analysis
    and every in-between frame of the pair reuses it; at multiplier x1 the
    analysis (and so the fit) is skipped, like the rest of the flow.
 6. **Scene statistics.** One pass detects scene cuts (most blocks fail in both
@@ -67,6 +78,9 @@ These open-source frame generators were compared for use on Android:
      with the tile's motion, and in complex tiles chooses per pixel between
      the block's decision, the most different neighbour block and zero, so
      motion edges stay pixel-sharp.
+   - Camera-decided blocks of a strongly turning frame sample the previous and
+     current frames through the exact rotation arc, not the linear block
+     vector.
    - Static pixels (HUD) are copied exactly.
    - Scene cuts are held, not blended.
    - Fast-motion response: when 30% or more of the blocks find no match, the
@@ -136,15 +150,20 @@ the grain of the noisy scene):
 - a fast pan;
 - two objects crossing;
 - a camera pan alone;
-- a camera turning 3, 6 and 10 degrees per frame (forward flight inside a
-  textured sphere: edges move up to twice the centre speed and rows bend, i.e.
-  a game camera turn);
+- a camera turning 3, 6, 10, 15, 20 and 30 degrees per frame (forward flight
+  inside a textured sphere: edges move up to twice the centre speed and rows
+  bend, i.e. a game camera turn; the large angles are 10 fps gameplay);
 - the 6 degree turn under heavy per-frame grain (almost every block fails the
   match test, so the global hold would otherwise replace every in-between
   frame with the nearer real one).
 
-It prints the PSNR at t = 0.25, 0.5 and 0.75 and the time per pass. Before
-and after the tile and block split, at 960x544 (x4):
+It prints the PSNR at t = 0.25, 0.5 and 0.75 and the time per pass. For turning
+scenes it also prints an oracle: the score of an exact rotation-only
+reprojection of the pair (the static HUD is copied from the first frame). The
+oracle is a conservative ceiling because it samples one real frame per output
+pixel, while the engine blends both.
+
+Before and after the tile and block split, at 960x544 (x4):
 
 | | Before | After |
 |---|---|---|
@@ -185,6 +204,37 @@ The heavy analysis runs once per real frame and grew by about 2% (one extra
 about 42% over the pre-camera build at first; reusing the stored per-block
 camera vector instead of evaluating the homography per pixel cut that to about
 23%, with no quality change beyond 0.05 dB.
+
+Large camera turns were measured after the reach and rotation-arc change,
+against the same binary from the commit before it (mean over t, x4):
+
+| scene | 960 before | 960 final | 1282 before | 1282 final |
+|---|---|---|---|---|
+| pan + object + HUD | 37.77 | 37.78 | 38.79 | 38.79 |
+| fast pan | 33.15 | 33.19 | 34.47 | 34.47 |
+| two objects crossing | 33.49 | 33.49 | 35.04 | 35.04 |
+| camera pan | 41.72 | 41.72 | 42.10 | 42.10 |
+| turn 3 deg/frame | 37.80 | 37.73 | 36.96 | 36.95 |
+| turn 6 deg/frame | 30.21 | 33.21 | 30.31 | 33.71 |
+| turn 10 deg/frame | 25.48 | 27.46 | 24.86 | 27.76 |
+| turn 15 deg/frame | 19.66 | 26.50 | 15.91 | 26.12 |
+| turn 20 deg/frame | 15.74 | 24.18 | 15.67 | 24.06 |
+| turn 30 deg/frame | 15.77 | 22.77 | 15.84 | 22.24 |
+| turn 6, heavy grain | 19.37 | 19.42 | 19.94 | 20.11 |
+
+The non-turn scenes stay within 0.05 dB. The 3 degree turn is 0.07 dB below
+the old build (inside the 0.3 dB run-to-run allowance); 20 degrees reaches
+24 dB at both resolutions and 30 degrees is far above the nearest-frame score
+(15.8 dB). The oracle for these scenes is 28.2/27.7 dB at 20/30 degrees at 960
+and 30.5/29.5 dB at 1282, so the remaining gap is in the per-block
+decision/mixing, not in the rotation geometry. Host timing on llvmpipe is
+noise-dominated; paired runs gave analysis 1849 to 1764 ms and in-between 412
+to 371 ms at 960, and analysis 2309 to 2544 ms and in-between 536 to 484 ms at
+1282. The larger top radius runs only on the smallest pyramid level and the
+arc is evaluated only for camera-decided blocks of turning frames.
+
+The research, hypotheses, alternative approaches and sources are in
+`RESEARCH-camera-turn.md`.
 
 Earlier, a scene cut was checked to be held exactly.
 

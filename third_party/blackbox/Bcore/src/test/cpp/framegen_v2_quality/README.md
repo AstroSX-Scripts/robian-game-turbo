@@ -18,11 +18,21 @@ NOISE=0.25 ONLY=noisy LIBGL_ALWAYS_SOFTWARE=1 ./framegen_v2_quality
 ```
 
 The scenes are: a panning background with a moving object and HUD, a fast pan,
-two objects crossing, a camera pan alone, camera turns of 3/6/10 degrees per
-frame, and the 6 degree turn under per-frame grain. The noisy scene makes almost
+two objects crossing, a camera pan alone, camera turns of 3/6/10/15/20/30
+degrees per frame, and the 6 degree turn under per-frame grain. The large
+turns are the 10 fps gameplay case; for every turning scene the harness also
+prints an oracle (exact rotation-only reprojection of the pair) as a
+conservative ceiling. The noisy scene makes almost
 every block fail the match test, so it exercises the global-hold path; at the
 default grain the pre-camera-model code holds it to the nearer real frame.
 `ONLY` filters by scene-name substring and `NOISE` overrides the grain amplitude
 (0 to 0.5), so a range of hold/quality tradeoffs can be checked.
+
+Current mean PSNR (x4, 960x544) for the turning scenes: 3 deg 37.73,
+6 deg 33.21, 10 deg 27.46, 15 deg 26.50, 20 deg 24.18, 30 deg 22.77,
+6 deg with grain 19.42. At 1282x582: 36.95, 33.71, 27.76, 26.12, 24.06,
+22.24, 20.11. The non-turn scenes are unchanged within 0.05 dB. See
+`shared/native/engine/FrameGenV2/RESEARCH-camera-turn.md` for the method and
+the before/after tables.
 
 The `stub` directory stands in for the two Android headers the code includes.
