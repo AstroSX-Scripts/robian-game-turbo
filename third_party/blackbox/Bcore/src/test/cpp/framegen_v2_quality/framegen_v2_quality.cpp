@@ -29,7 +29,24 @@ static void texel(float x, float y, int seed, float out[3]) {
     out[0] = n; out[1] = 0.6f * n + 0.4f * noise(x / 40.f, y / 40.f, seed + 3); out[2] = 1.f - n;
 }
 struct Obj { float x, y, w, h, vx, vy; int seed; };
-struct Scene { const char* name; float bvx, bvy; std::vector<Obj> objects; bool hud; };
+// yaw/pitch (degrees per frame) turn a pinhole camera (90 degree horizontal
+// field of view) inside a textured sphere: a game camera turning, where the
+// screen edges move up to twice as fast as the centre and rows bend.
+struct Scene { const char* name; float bvx, bvy; std::vector<Obj> objects; bool hud; float yaw = 0.f, pitch = 0.f; };
+static void sphere(const Scene& sc, float px, float py, float s, float c[3]) {
+    const float f = 0.5f * W;
+    const float x = px - 0.5f * W, y = py - 0.5f * H;
+    const float yaw = sc.yaw * s * 3.14159265f / 180.f, pitch = sc.pitch * s * 3.14159265f / 180.f;
+    // Ray in camera space, rotated by pitch (about x) then yaw (about y).
+    float dx = x, dy = y, dz = f;
+    const float cp = std::cos(pitch), sp = std::sin(pitch);
+    float ry = dy * cp - dz * sp, rz = dy * sp + dz * cp;
+    const float cy = std::cos(yaw), sy = std::sin(yaw);
+    float rx = dx * cy + rz * sy;
+    rz = -dx * sy + rz * cy;
+    const float lon = std::atan2(rx, rz), lat = std::atan2(ry, std::sqrt(rx * rx + rz * rz));
+    texel(lon * f + 4000.f, lat * f + 4000.f, 7, c);
+}
 static std::vector<unsigned char> render(const Scene& sc, float s) {
     std::vector<unsigned char> img(W * H * 4);
     for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
@@ -44,6 +61,7 @@ static std::vector<unsigned char> render(const Scene& sc, float s) {
             float ox = o.x + o.vx * s, oy = o.y + o.vy * s;
             if (px >= ox && px < ox + o.w && py >= oy && py < oy + o.h) { texel(px - ox, py - oy, o.seed, c); done = true; }
         }
+        if (!done && (sc.yaw != 0.f || sc.pitch != 0.f)) { sphere(sc, px, py, s, c); done = true; }
         if (!done) texel(px + sc.bvx * s, py + sc.bvy * s, 7, c);
         for (int k = 0; k < 3; ++k) img[(y * W + x) * 4 + k] = (unsigned char)std::lround(std::fmin(1.f, std::fmax(0.f, c[k])) * 255.f);
         img[(y * W + x) * 4 + 3] = 255;
@@ -82,7 +100,17 @@ int main() {
         {"fast pan", 34.f, 0.f, {{200, 250, 160, 120, 54, 18, 11}}, true},
         {"two objects crossing", 0.f, 0.f, {{120, 150, 170, 140, 60, 10, 11}, {640, 260, 150, 150, -55, -12, 21}}, true},
         {"camera pan only", 14.f, -6.f, {}, false},
+        // A game at 20 fps turning its camera: 3, 6 and 10 degrees a frame
+        // (60, 120 and 200 degrees a second), about 25 to 160 pixels a frame.
+        {"turn 3 deg/frame", 0.f, 0.f, {}, true, 3.f, 0.f},
+        {"turn 6 deg/frame", 0.f, 0.f, {}, true, 6.f, 1.f},
+        {"turn 10 deg/frame", 0.f, 0.f, {}, true, 10.f, -1.5f},
     };
+    if (getenv("ONLY")) {
+        std::vector<Scene> kept;
+        for (const Scene& sc : scenes) if (std::strstr(sc.name, getenv("ONLY"))) kept.push_back(sc);
+        scenes = kept;
+    }
     const int phases = 4;  // x4: t = 0.25, 0.5, 0.75
     double totalPhaseMs = 0, totalAnalyzeMs = 0; int phaseCount = 0, analyzeCount = 0;
     for (const Scene& sc : scenes) {
