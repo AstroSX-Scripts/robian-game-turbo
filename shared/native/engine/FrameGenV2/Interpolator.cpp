@@ -28,6 +28,14 @@ constexpr float kBlock = 4.f;
 // A tile is uniform when both fields of it and its 8 neighbours agree within
 // this many pixels.
 constexpr float kUniformTolerance = 0.75f;
+// Camera model: sample blocks whose best match costs more than this are left
+// out, and at least this many of the 256 sampled blocks must follow the fitted
+// homography for it to be trusted.
+constexpr float kCameraMaxCost = 12.f;
+constexpr int kCameraMinInliers = 48;
+// Fraction of the 256 sampled blocks that must follow the camera model before
+// the final pass skips the global hold and interpolates a fast turn.
+constexpr float kCameraTrust = 0.35f;
 
 GLuint compileShader(GLenum type, const std::string& source, const char* name) {
     GLuint shader = glCreateShader(type);
@@ -75,9 +83,9 @@ GLuint graphics(const char* vertex, const char* fragment, const char* name) {
                         compileShader(GL_FRAGMENT_SHADER, fragment, name)}, name, true);
 }
 
-GLuint computeProgram(const char* defines, const char* body, const char* name) {
+GLuint computeProgram(const char* defines, const char* prelude, const char* body, const char* name) {
     return linkProgram({compileShader(GL_COMPUTE_SHADER,
-                                      std::string("#version 310 es\n") + defines + body, name)},
+                                      std::string("#version 310 es\n") + defines + prelude + body, name)},
                        name, false);
 }
 
@@ -186,24 +194,30 @@ bool Gpu::init(bool compute) {
     if (compute) {
         luma_ = graphics(shaders::kVertex, shaders::kLuma, "luma");
         downsample_ = graphics(shaders::kVertex, shaders::kDownsample, "downsample");
-        compose_ = graphics(shaders::kVertex, shaders::kCompose, "compose");
-        staticTiles_ = computeProgram("", shaders::kStaticTiles, "static-tiles");
-        classify_ = computeProgram("", shaders::kClassify, "classify");
-        decide_ = computeProgram("", shaders::kDecide, "decide");
-        flowTop_ = computeProgram("#define RADIUS 8\n", shaders::kFlow, "flow-top");
+        // compose needs the camera snippet in front of it, so it cannot use the
+        // raw kCompose source (which starts with its own precision statements).
+        const std::string composeFragment =
+            std::string("#version 300 es\n") + shaders::kCameraFunctions + shaders::kCompose;
+        compose_ = graphics(shaders::kVertex, composeFragment.c_str(), "compose");
+        staticTiles_ = computeProgram("", "", shaders::kStaticTiles, "static-tiles");
+        classify_ = computeProgram("", "", shaders::kClassify, "classify");
+        decide_ = computeProgram("", shaders::kCameraFunctions, shaders::kDecide, "decide");
+        flowTop_ = computeProgram("#define RADIUS 8\n", shaders::kCameraFunctions, shaders::kFlow, "flow-top");
         // The upscaled parent vector is within about one pixel at the finer
         // level, so +-3 is ample: 49 positions instead of 81, the same
         // in-between quality on the host check (src/test/cpp/framegen_v2_quality).
-        flowRefine_ = computeProgram("#define RADIUS 3\n#define PREDICT 1\n", shaders::kFlow, "flow-refine");
-        median_ = computeProgram("", shaders::kMedian, "median");
-        stats_ = computeProgram("", shaders::kStats, "stats");
-        occlusion_ = computeProgram("", shaders::kOcclusion, "occlusion");
-        clear_ = computeProgram("", shaders::kClear, "clear");
-        splat_ = computeProgram("", shaders::kSplat, "splat");
-        resolve_ = computeProgram("", shaders::kResolve, "resolve");
+        flowRefine_ = computeProgram("#define RADIUS 3\n#define PREDICT 1\n", shaders::kCameraFunctions,
+                                     shaders::kFlow, "flow-refine");
+        median_ = computeProgram("", "", shaders::kMedian, "median");
+        stats_ = computeProgram("", "", shaders::kStats, "stats");
+        occlusion_ = computeProgram("", shaders::kCameraFunctions, shaders::kOcclusion, "occlusion");
+        camera_ = computeProgram("", "", shaders::kCamera, "camera");
+        clear_ = computeProgram("", "", shaders::kClear, "clear");
+        splat_ = computeProgram("", "", shaders::kSplat, "splat");
+        resolve_ = computeProgram("", "", shaders::kResolve, "resolve");
         interpolation_ = luma_ && downsample_ && compose_ && staticTiles_ && classify_ && decide_ &&
                          flowTop_ && flowRefine_ && median_ && stats_ && occlusion_ && clear_ && splat_ &&
-                         resolve_;
+                         resolve_ && camera_;
         if (interpolation_) {
             samplers(luma_, {"uSource"});
             samplers(downsample_, {"uSource"});
@@ -216,12 +230,13 @@ bool Gpu::init(bool compute) {
             samplers(median_, {"uFlow"});
             samplers(stats_, {"uFlowF", "uFlowB"});
             samplers(occlusion_, {"uFlowF", "uFlowB", "uStats"});
+            samplers(camera_, {"uFlowF", "uFlowB"});
             samplers(splat_, {"uFlowF", "uFlowB"});
             samplers(resolve_, {"uFlowF", "uFlowB"});
         } else {
             for (GLuint* program : {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_,
                                     &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                                    &resolve_})
+                                    &resolve_, &camera_})
                 deleteProgram(*program);
         }
     }
@@ -235,7 +250,7 @@ void Gpu::release() {
     freeSized();
     for (GLuint* program : {&ingest_, &blit_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
                             &decide_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                            &resolve_})
+                            &resolve_, &camera_})
         deleteProgram(*program);
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
@@ -295,6 +310,12 @@ bool Gpu::allocateAnalysis() {
     fieldF_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     fieldB_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     statsTexture_ = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
+    // Camera model: 7x1 RGBA32F. Explicitly zeroed so valid = 0 for the first
+    // pair (the flow pass of that pair has no previous model to predict from).
+    cameraTexture_ = makeTexture(GL_RGBA32F, 7, 1, GL_NEAREST);
+    const float zeros[28] = {};
+    glBindTexture(GL_TEXTURE_2D, cameraTexture_);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 7, 1, GL_RGBA, GL_FLOAT, zeros);
     staticMask_ = makeTexture(GL_R32F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     tiles_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     blockWidth_ = groups(width_, int(kBlock));
@@ -322,7 +343,7 @@ void Gpu::freeAnalysis() {
         deleteTexture(flowB_[level]);
     }
     for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &staticMask_, &tiles_,
-                            &blocks_})
+                            &blocks_, &cameraTexture_})
         deleteTexture(*texture);
     blockWidth_ = blockHeight_ = 0;
     if (keys_[0] || keys_[1]) glDeleteBuffers(2, keys_);
@@ -356,6 +377,14 @@ void Gpu::drawTriangle() {
 void Gpu::barrier() {
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT |
                     GL_SHADER_STORAGE_BARRIER_BIT);
+}
+
+void Gpu::bindCamera(GLuint program) {
+    bindTexture(7, cameraTexture_);
+    const GLint location = at(program, "uCamera");
+    if (location >= 0) glUniform1i(location, 7);
+    const GLint size = at(program, "uCameraSize");
+    if (size >= 0) glUniform2f(size, float(width_), float(height_));
 }
 
 bool Gpu::ingest(GLuint externalTexture, int width, int height) {
@@ -404,11 +433,14 @@ void Gpu::estimate(int level, bool forward) {
     bindTexture(0, source.luma[level]);
     bindTexture(1, target.luma[level]);
     bindTexture(2, top ? 0 : flow[level + 1]);
+    bindCamera(program);
     glBindImageTexture(0, flow[level], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glUniform2i(at(program, "uSize"), levelWidth_[level], levelHeight_[level]);
     glUniform2i(at(program, "uCoarseGrid"), top ? 1 : gridWidth_[level + 1], top ? 1 : gridHeight_[level + 1]);
     glUniform1i(at(program, "uSubpixel"), level == 0 ? 1 : 0);
     glUniform1f(at(program, "uLambda"), kLambda);
+    glUniform1f(at(program, "uLevelScale"), 2.f * float(1 << level));
+    glUniform1i(at(program, "uForward"), forward ? 1 : 0);
     glDispatchCompute(GLuint(gridWidth_[level]), GLuint(gridHeight_[level]), 1);
 }
 
@@ -431,6 +463,19 @@ void Gpu::analyze() {
     glBindImageTexture(0, smoothB_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glDispatchCompute(gx, gy, 1);
     barrier();
+    // Camera model of this pair from the median-filtered flow. Written in
+    // place: the flow pass of this pair has already read the previous model,
+    // and the next pair's flow pass will read this one.
+    glUseProgram(camera_);
+    glUniform2i(at(camera_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform2f(at(camera_, "uSize"), float(width_), float(height_));
+    glUniform1f(at(camera_, "uMaxCost"), kCameraMaxCost);
+    glUniform1i(at(camera_, "uMinInliers"), kCameraMinInliers);
+    bindTexture(0, smoothF_);
+    bindTexture(1, smoothB_);
+    glBindImageTexture(0, cameraTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    glDispatchCompute(1, 1, 1);
+    barrier();
     glUseProgram(stats_);
     glUniform2i(at(stats_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(stats_, "uThreshold"), kSceneCutCost);
@@ -443,6 +488,7 @@ void Gpu::analyze() {
     // The median-filtered flow is final except in occluded blocks; the result
     // goes back into the L0 flow textures, which are free at this point.
     glUseProgram(occlusion_);
+    bindCamera(occlusion_);
     glUniform2i(at(occlusion_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(occlusion_, "uFilledCost"), kFilledCost);
     bindTexture(0, smoothF_);
@@ -510,6 +556,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     const Frame& current = frames_[current_];
     // The motion decision per 4x4-pixel block.
     glUseProgram(decide_);
+    bindCamera(decide_);
     const GLuint decideUnits[] = {previous.luma[0], current.luma[0], fieldF_, fieldB_, flowF_[0], flowB_[0], tiles_};
     for (int unit = 0; unit < 7; ++unit) bindTexture(unit, decideUnits[unit]);
     glBindImageTexture(0, blocks_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
@@ -543,6 +590,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     const int composeHeight = scaled ? composeHeight_ : outputHeight;
     bindTarget(scaled ? composeFbo_ : 0, composeWidth, composeHeight);
     glUseProgram(compose_);
+    bindCamera(compose_);
     const GLuint units[] = {previous.color, current.color, previous.luma[0], current.luma[0],
                             tiles_, blocks_, statsTexture_};
     for (int unit = 0; unit < 7; ++unit) bindTexture(unit, units[unit]);
@@ -555,6 +603,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1f(at(compose_, "uBlock"), kBlock);
     glUniform1f(at(compose_, "uT"), t);
     glUniform1f(at(compose_, "uHoldFraction"), kHoldFraction);
+    glUniform1f(at(compose_, "uCameraTrust"), kCameraTrust);
     drawTriangle();
     if (!scaled) return;
     // Both framebuffers have their origin bottom-left: a straight scaled copy.

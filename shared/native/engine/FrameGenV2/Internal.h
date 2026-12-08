@@ -104,6 +104,8 @@ private:
     void estimate(int level, bool forward);
     void barrier();
     void drawTriangle();
+    // Binds the camera-model texture to unit 7 of |program| and its size uniform.
+    void bindCamera(GLuint program);
 
     bool interpolation_ = false, sizeInterpolates_ = false, legacyIngest_ = false;
     GLuint vao_ = 0, vbo_ = 0;
@@ -112,6 +114,8 @@ private:
     // classes, the per-block motion decision and the light final pass.
     GLuint staticTiles_ = 0, classify_ = 0, decide_ = 0, compose_ = 0;
     GLuint flowTop_ = 0, flowRefine_ = 0, median_ = 0, stats_ = 0, occlusion_ = 0, clear_ = 0, splat_ = 0, resolve_ = 0;
+    // Camera model of the last pair (7x1 RGBA32F); see kCamera in Shaders.h.
+    GLuint camera_ = 0;
 
     int width_ = 0, height_ = 0, levels_ = 0;
     int levelWidth_[kMaxLevels] = {}, levelHeight_[kMaxLevels] = {};
@@ -121,6 +125,7 @@ private:
     GLuint flowF_[kMaxLevels] = {}, flowB_[kMaxLevels] = {};
     // flowF_[0] / flowB_[0] end up holding the final L0 flow (median, then occlusion fix).
     GLuint smoothF_ = 0, smoothB_ = 0, fieldF_ = 0, fieldB_ = 0, statsTexture_ = 0;
+    GLuint cameraTexture_ = 0;
     GLuint keys_[2] = {};
     // staticMask_: per 16x16 tile, unchanged between the two frames (once per
     // real frame). tiles_: per tile, still / uniform motion / complex (per

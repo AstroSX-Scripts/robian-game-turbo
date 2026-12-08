@@ -562,8 +562,10 @@ void main() {
     vec4 flow = own(forward, p);
     if (!confirmed(forward, p, flow.xy)) {
         vec2 centre = (vec2(p) * 8.0 + 4.0) * 2.0;
-        vec2 dominant = cameraValid() ? 0.5 * (forward ? cameraForward(centre) : cameraBackward(centre))
-                                      : texelFetch(uStats, ivec2(0), 0).yz * (forward ? 1.0 : -1.0);
+        bool haveCamera = cameraValid();
+        vec2 camFull = haveCamera ? (forward ? cameraForward(centre) : cameraBackward(centre)) : vec2(0.0);
+        vec2 dominant = haveCamera ? 0.5 * camFull
+                                   : texelFetch(uStats, ivec2(0), 0).yz * (forward ? 1.0 : -1.0);
         float closest = 1e9;
         for (int i = 0; i < 25; ++i) {
             if (i == 12) continue;
@@ -576,7 +578,17 @@ void main() {
                 flow = vec4(u, max(flow.z, uFilledCost), flow.w);
             }
         }
-        if (closest > 1e8 && cameraValid()) flow = vec4(dominant, max(flow.z, uFilledCost), flow.w);
+        // With no confirmed neighbour, keep the camera model only for content
+        // entering or leaving at a screen edge: there the block's own vector is
+        // an unreliable look-alike. Away from the edges (a moving object that
+        // covers another) forcing the background motion is wrong, so leave the
+        // block's own vector alone.
+        if (closest > 1e8 && haveCamera) {
+            float margin = length(camFull) + 8.0;
+            bool atEdge = centre.x < margin || centre.y < margin ||
+                          centre.x > uCameraSize.x - margin || centre.y > uCameraSize.y - margin;
+            if (atEdge) flow = vec4(dominant, max(flow.z, uFilledCost), flow.w);
+        }
     }
     if (forward) imageStore(uOutF, p, flow);
     else imageStore(uOutB, p, flow);
@@ -917,8 +929,8 @@ void main() {
 //  * Complex tiles choose per pixel between the block's decision, the most
 //    different of its four neighbour blocks (motion edges stay pixel-sharp)
 //    and zero.
-//  * Blocks decided for the camera model evaluate it per pixel.
-//  * A pixel that moves off the screen in one frame comes from the other.
+//  * Blocks decided for the camera model evaluate the homography per pixel at
+//    phase t, so the bending and edge stretch of a turning camera are followed.
 //  * A pixel nothing explains tries the camera model, then comes from the
 //    nearer frame alone: a blend of two mismatched images reads as a
 //    smeared double image.
@@ -1001,14 +1013,7 @@ void main() {
         }
         v = own.w > 1.5 ? cameraAt(x, uT) : own.xy;
         side = own.z;
-        // At a screen edge the camera model cannot be checked against both
-        // frames; only a pixel that zero explains well (HUD) overrides it.
-        bool offScreen = false;
-        if (own.w > 1.5) {
-            float edgeSide = visibleSide(x, v, uT);
-            if (edgeSide > 0.5) { side = edgeSide; offScreen = true; }
-        }
-        best = offScreen ? kUnexplained : matchError(x, v);
+        best = matchError(x, v);
         if (edge) {
             vec2 u = other.w > 1.5 ? cameraAt(x, uT) : other.xy;
             float e = matchError(x, u);
@@ -1017,7 +1022,6 @@ void main() {
     }
     float still = matchError(x, vec2(0.0));
     if (still + 0.02 < best) { best = still; v = vec2(0.0); side = 0.0; }
-    if (side < 0.5) side = visibleSide(x, v, uT);
     if (side < 0.5 && best > kUnexplained && cameraValid()) {
         vec2 camera = cameraAt(x, uT);
         float e = matchError(x, camera);
