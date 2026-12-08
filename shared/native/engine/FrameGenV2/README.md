@@ -39,7 +39,9 @@ These open-source frame generators were compared for use on Android:
    centre and bends rows, which no single translation/pan model describes;
    the homography seeds the flow search, fills occluded blocks near the edges,
    is a candidate for the per-block decision, and is evaluated per pixel at
-   phase t in the final pass.
+   phase t in the final pass. The fit rides on the once-per-real-frame analysis
+   and every in-between frame of the pair reuses it; at multiplier x1 the
+   analysis (and so the fit) is skipped, like the rest of the flow.
 6. **Scene statistics.** One pass detects scene cuts (most blocks fail in both
    directions) and estimates the dominant motion.
 7. **Occlusion fix.** A block that fails the forward/backward consistency check
