@@ -4,6 +4,10 @@ Status: research report for the Frame Generation v2 engine. Host measurements we
 Termux/Android with Mesa llvmpipe (software GLES 3.2); they are relative comparisons, not device
 timings. The implementation that follows from this report is in the same commit series on `dev`.
 
+**Evidence scope.** PSNR and timing are from the host harness; the pacing and path experiments are
+deterministic host simulations. Perceived judder, real-device GPU cost, shader compile time and
+driver behaviour were not measured and remain UNVERIFIED.
+
 ## 1. Problem
 
 The engine receives the game's real frames and generates the in-betweens. At 10 source fps and a
