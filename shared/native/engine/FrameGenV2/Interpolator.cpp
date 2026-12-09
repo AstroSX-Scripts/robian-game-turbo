@@ -196,9 +196,11 @@ bool Gpu::init(bool compute) {
         downsample_ = graphics(shaders::kVertex, shaders::kDownsample, "downsample");
         // compose needs the camera snippet in front of it, so it cannot use the
         // raw kCompose source (which starts with its own precision statements).
+        const std::string composeVertex =
+            std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n") + shaders::kComposeVertex;
         const std::string composeFragment =
             std::string("#version 300 es\n") + shaders::kCameraFunctions + shaders::kCompose;
-        compose_ = graphics(shaders::kVertex, composeFragment.c_str(), "compose");
+        compose_ = graphics(composeVertex.c_str(), composeFragment.c_str(), "compose");
         staticTiles_ = computeProgram("", "", shaders::kStaticTiles, "static-tiles");
         classify_ = computeProgram("", "", shaders::kClassify, "classify");
         decide_ = computeProgram("", shaders::kCameraFunctions, shaders::kDecide, "decide");

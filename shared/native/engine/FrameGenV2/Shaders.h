@@ -170,6 +170,47 @@ bool cameraRotationSide(vec2 p, vec2 c, out float side) {
 }
 )";
 
+// Vertex shader for compose_: computes the 3D rotation matrices once per
+// triangle (3 vertices) instead of evaluating acos/sin/cos and fetching
+// uCamera per pixel in the fragment shader.
+inline constexpr const char* kComposeVertex = R"(
+layout(location = 0) in vec2 aPos;
+uniform highp sampler2D uCamera;
+uniform float uT;
+flat out int vCamRot;
+flat out mat3 vRotPrev;
+flat out mat3 vRotCur;
+
+mat3 rotationMatrix(vec3 w, float a) {
+    float c = cos(a), s = sin(a), oc = 1.0 - c;
+    return mat3(
+        c + w.x * w.x * oc,       w.y * w.x * oc + w.z * s, w.z * w.x * oc - w.y * s,
+        w.x * w.y * oc - w.z * s, c + w.y * w.y * oc,       w.z * w.y * oc + w.x * s,
+        w.x * w.z * oc + w.y * s, w.y * w.z * oc - w.x * s, c + w.z * w.z * oc
+    );
+}
+
+void main() {
+    gl_Position = vec4(aPos, 0.0, 1.0);
+    vCamRot = 0;
+    if (texelFetch(uCamera, ivec2(6, 0), 0).z > 0.5) {
+        vec3 r0 = texelFetch(uCamera, ivec2(0, 0), 0).xyz;
+        vec3 r1 = texelFetch(uCamera, ivec2(1, 0), 0).xyz;
+        vec3 r2 = texelFetch(uCamera, ivec2(2, 0), 0).xyz;
+        float theta = acos(clamp(0.5 * (r0.x + r1.y + r2.z - 1.0), -1.0, 1.0));
+        if (theta > 0.06) {
+            float sn = sin(theta);
+            vec3 axis = sn > 1e-5
+                ? vec3(r2.y - r1.z, r0.z - r2.x, r1.x - r0.y) / (2.0 * sn)
+                : vec3(0.0, 1.0, 0.0);
+            vCamRot = 1;
+            vRotPrev = rotationMatrix(axis, -uT * theta);
+            vRotCur  = rotationMatrix(axis, (1.0 - uT) * theta);
+        }
+    }
+}
+)";
+
 // Block matching for one pyramid level, one 8x8 work group per 8x8 block.
 // Without PREDICT (coarsest level) it scores zero and the camera model of
 // the previous frame pair, then searches +-RADIUS around the better one: a
@@ -1023,6 +1064,9 @@ uniform float uBlock;
 uniform float uT;
 uniform float uHoldFraction;
 uniform float uCameraTrust;
+flat in int vCamRot;
+flat in mat3 vRotPrev;
+flat in mat3 vRotCur;
 out vec4 oColor;
 
 // Two luma differences above which a vector does not explain the pixel.
@@ -1081,9 +1125,14 @@ void main() {
         }
         // A camera-decided block of a rotation uses the exact arc per pixel;
         // its stored linear vector is only an approximation.
-        if (own.w > 1.5 && cameraRotating()) {
-            vec2 p, cpos;
-            cameraRotation(x, uT, p, cpos);
+        if (own.w > 1.5 && vCamRot != 0) {
+            float s = 0.5 * uCameraSize.x;
+            vec2 ctr = 0.5 * uCameraSize;
+            vec3 ut = vec3((x - ctr) / s, 1.0);
+            vec3 up = vRotPrev * ut;
+            vec3 uc = vRotCur * ut;
+            vec2 p = (up.xy / up.z) * s + ctr;
+            vec2 cpos = (uc.xy / uc.z) * s + ctr;
             float eside;
             cameraRotationSide(p, cpos, eside);
             vec3 a = texture(uPrev, p * uInvSource).rgb;
