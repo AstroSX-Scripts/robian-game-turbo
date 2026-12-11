@@ -127,10 +127,12 @@ fun gameHome(
         animationSpec = tween(650, easing = FastOutSlowInEasing),
         label = "entering",
     )
-    Box(Modifier.fillMaxSize()) {
+    val taps = rememberTapRippleState()
+    Box(Modifier.fillMaxSize().backgroundTaps(taps)) {
         animatedBackground(scroll = { scroll })
         // The room dims as the game opens.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
+        tapRipples(taps, Modifier.fillMaxSize())
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
