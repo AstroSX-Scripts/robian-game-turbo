@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -101,6 +102,10 @@ private val HOME_CHROME_HEIGHT = 244.dp
 
 // Gap between the buttons and the bottom of the screen.
 private val BUTTONS_BOTTOM_MARGIN = 12.dp
+
+// How far the games sit above the screen's middle, so their name stays clear
+// of the buttons at the bottom.
+private val CAROUSEL_LIFT = 36.dp
 
 // Gap between the top bar and the screen's edges.
 private val TOP_BAR_MARGIN = 8.dp
@@ -205,7 +210,8 @@ fun gameHome(
                     )
                 }
             }
-            // The games sit right in the middle of the screen, their name and buttons below.
+            // The games sit a little above the middle of the screen, their name below
+            // them and the buttons at the bottom.
             if (games.isEmpty()) {
                 emptyHome(tile, onAddGames, onGameSettings, onExit)
             } else {
@@ -230,14 +236,14 @@ private fun BoxWithConstraintsScope.emptyHome(tile: Dp, onAddGames: () -> Unit, 
         shape = RoundedCornerShape(32.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = .6f),
         shadowElevation = 8.dp,
-        modifier = Modifier.align(Alignment.Center).size(tile),
+        modifier = Modifier.align(Alignment.Center).offset(y = -CAROUSEL_LIFT).size(tile),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), modifier = Modifier.size(48.dp))
         }
     }
     Column(
-        Modifier.align(Alignment.TopCenter).padding(top = (maxHeight + tile) / 2),
+        Modifier.align(Alignment.TopCenter).padding(top = (maxHeight + tile) / 2 - CAROUSEL_LIFT),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -300,7 +306,7 @@ private fun BoxWithConstraintsScope.gameCarousel(
 
     // Room for the opening game to grow without being cut.
     val carouselHeight = tile * (1f + LAUNCH_ZOOM) + 4.dp
-    Box(Modifier.align(Alignment.Center).fillMaxWidth()) {
+    Box(Modifier.align(Alignment.Center).offset(y = -CAROUSEL_LIFT).fillMaxWidth()) {
         val side = ((this@gameCarousel.maxWidth - tile) / 2).coerceAtLeast(0.dp)
         HorizontalPager(
             state = pagerState,
@@ -360,7 +366,7 @@ private fun BoxWithConstraintsScope.gameCarousel(
 
     // Under the carousel: the name and any error.
     Column(
-        Modifier.align(Alignment.TopCenter).padding(top = (maxHeight + carouselHeight) / 2),
+        Modifier.align(Alignment.TopCenter).padding(top = (maxHeight + carouselHeight) / 2 - CAROUSEL_LIFT),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Only the selected game has a name under it. It fades out while the
