@@ -367,13 +367,39 @@ void main() {
 )";
 
 // 3x3 vector median: removes isolated wrong vectors, keeps motion edges.
+// One 16-pixel cell is too coarse for a small object: one that covers three
+// or four of the nine cells would take the background motion. With
+// uConfident the median vector replaces the block's own only when it matches
+// the block about as well; a block whose own vector matches clearly better
+// (mean absolute difference on the half-resolution luma) and well in
+// absolute terms keeps it. Flat areas, where both match equally, still take
+// the median.
 inline constexpr const char* kMedian = R"(
 precision highp float;
 precision highp int;
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 uniform highp sampler2D uFlow;
+uniform highp sampler2D uSource;  // L0 luma of the frame the blocks belong to
+uniform highp sampler2D uTarget;  // L0 luma of the frame the vectors point into
 layout(rgba16f, binding = 0) writeonly uniform highp image2D uOutput;
 uniform ivec2 uGrid;
+uniform ivec2 uSize;        // L0 size
+uniform int uConfident;     // Switches::confidentMedian
+uniform float uKeepCost;    // own match at most this (0..255 mean difference)
+uniform float uKeepRatio;   // median match at least this times worse
+uniform float uKeepMargin;  // and this much worse
+
+// Mean absolute luma difference of the 8x8 block at p moved by v (0..255).
+float blockCost(ivec2 p, vec2 v) {
+    vec2 inv = 1.0 / vec2(uSize);
+    float sum = 0.0;
+    for (int i = 0; i < 64; ++i) {
+        ivec2 q = p * 8 + ivec2(i % 8, i / 8);
+        float own = texelFetch(uSource, clamp(q, ivec2(0), uSize - 1), 0).r;
+        sum += abs(own - textureLod(uTarget, (vec2(q) + 0.5 + v) * inv, 0.0).r);
+    }
+    return sum * (255.0 / 64.0);
+}
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -391,6 +417,13 @@ void main() {
         if (distance < bestDistance) { bestDistance = distance; best = i; }
     }
     vec4 own = texelFetch(uFlow, p, 0);
+    if (uConfident != 0 && best != 4 && length(v[best] - v[4]) > 0.5) {
+        float ownCost = blockCost(p, v[4]);
+        if (ownCost <= uKeepCost) {
+            float medianCost = blockCost(p, v[best]);
+            if (medianCost > ownCost * uKeepRatio + uKeepMargin) best = 4;
+        }
+    }
     imageStore(uOutput, p, vec4(v[best], own.zw));
 }
 )";

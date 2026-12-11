@@ -22,6 +22,10 @@ struct Switches {
     // explains the block in both frames. 0: the camera model is scored first
     // and a block it carries off screen takes it before any flow candidate.
     int cameraCandidate = 0;
+    // 1: the 3x3 vector median keeps a block's own vector when that vector
+    // matches clearly better than the median vector does at this block (a
+    // small object covering a minority of the 3x3 cells). 0: plain median.
+    int confidentMedian = 0;
 };
 
 namespace detail {
@@ -61,6 +65,7 @@ inline void refreshSwitches() {
     const Switches defaults;
     Switches& s = detail::storage();
     s.cameraCandidate = detail::readSwitch("camedge", defaults.cameraCandidate);
+    s.confidentMedian = detail::readSwitch("median", defaults.confidentMedian);
 }
 
 }  // namespace fgv2

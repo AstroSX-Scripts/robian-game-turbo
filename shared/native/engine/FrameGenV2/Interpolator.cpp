@@ -37,6 +37,13 @@ constexpr int kCameraMinInliers = 48;
 // Fraction of the 256 sampled blocks that must follow the camera model before
 // the final pass skips the global hold and interpolates a fast turn.
 constexpr float kCameraTrust = 0.35f;
+// Confidence-aware median (Switches::confidentMedian): a block keeps its own
+// vector over the 3x3 median when its own match costs at most kKeepCost and
+// the median vector's match at this block costs more than kKeepRatio times
+// that plus kKeepMargin (mean absolute luma difference, 0..255).
+constexpr float kKeepCost = 6.f;
+constexpr float kKeepRatio = 1.5f;
+constexpr float kKeepMargin = 1.5f;
 
 GLuint compileShader(GLenum type, const std::string& source, const char* name) {
     GLuint shader = glCreateShader(type);
@@ -230,7 +237,7 @@ bool Gpu::init(bool compute) {
             samplers(decide_, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles"});
             samplers(flowTop_, {"uSource", "uTarget", "uCoarse"});
             samplers(flowRefine_, {"uSource", "uTarget", "uCoarse"});
-            samplers(median_, {"uFlow"});
+            samplers(median_, {"uFlow", "uSource", "uTarget"});
             samplers(stats_, {"uFlowF", "uFlowB"});
             samplers(occlusion_, {"uFlowF", "uFlowB", "uStats"});
             samplers(camera_, {"uFlowF", "uFlowB"});
@@ -460,10 +467,19 @@ void Gpu::analyze() {
     const GLuint gx = GLuint(groups(gridWidth_[0], 8)), gy = GLuint(groups(gridHeight_[0], 8));
     glUseProgram(median_);
     glUniform2i(at(median_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform2i(at(median_, "uSize"), levelWidth_[0], levelHeight_[0]);
+    glUniform1i(at(median_, "uConfident"), switches().confidentMedian);
+    glUniform1f(at(median_, "uKeepCost"), kKeepCost);
+    glUniform1f(at(median_, "uKeepRatio"), kKeepRatio);
+    glUniform1f(at(median_, "uKeepMargin"), kKeepMargin);
     bindTexture(0, flowF_[0]);
+    bindTexture(1, frames_[previous_].luma[0]);
+    bindTexture(2, frames_[current_].luma[0]);
     glBindImageTexture(0, smoothF_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glDispatchCompute(gx, gy, 1);
     bindTexture(0, flowB_[0]);
+    bindTexture(1, frames_[current_].luma[0]);
+    bindTexture(2, frames_[previous_].luma[0]);
     glBindImageTexture(0, smoothB_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glDispatchCompute(gx, gy, 1);
     barrier();
