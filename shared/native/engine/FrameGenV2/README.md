@@ -240,6 +240,39 @@ Earlier, a scene cut was checked to be held exactly.
 
 Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.
 
+## Debug switches (complex motion, phase 1)
+
+Four changes from `docs/framegen-complex-motion-plan.md` (phase 1) sit behind
+switches in `Switches.h`, all off by default until they are measured on the
+device. Each is a system property, read again every 60 real frames, so it
+can be flipped while a game runs:
+
+```bash
+adb shell setprop debug.rgt.fgv2.camedge 1    # camera model as one candidate per block
+adb shell setprop debug.rgt.fgv2.median 1     # median keeps a well-matched minority vector
+adb shell setprop debug.rgt.fgv2.localhold 1  # fast motion holds only failing tiles
+adb shell setprop debug.rgt.fgv2.realt 1      # phase of each in-between frame from its display time
+```
+
+`0` (or unset) keeps the earlier behaviour. On the host the same switches are
+the environment variables `FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD` and
+`FGV2_REALT`.
+
+- **camedge**: in the per-block decision the flow candidates are scored
+  before the camera model, so a tie keeps the flow, and the camera shortcut
+  at the screen edges applies only when no flow candidate explains the block
+  in both frames.
+- **median**: the 3x3 median vector replaces a block's own vector only when
+  it matches about as well. A block whose own vector matches well (mean luma
+  difference at most 6) and clearly better (by 1.5x plus 1.5) keeps it.
+- **localhold**: when 30% or more of the blocks find no match, only tiles
+  where at least 5 of the 3x3 cells failed show the nearer real frame; the
+  rest is interpolated. Scene cuts still hold the whole frame.
+- **realt**: each in-between frame's phase comes from when it will be shown
+  (after vsync alignment) and, when the pair spans skipped game frames, from
+  the pair's queue timestamps (`phaseAt` in `Pacing.h`, covered by the pacing
+  test). On the even grid with no skip the phases are unchanged.
+
 ## Limits
 
 - Android 8.0+ (AImageReader with usage flags).
