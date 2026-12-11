@@ -71,12 +71,4 @@ fun permissionLabel(context: Context, permission: String): String = when (permis
     else -> permission.replaceFirstChar { it.uppercase() }
 }
 
-fun languageLabel(language: String): String = when (language) {
-    "ar" -> "العربية"
-    "fr" -> "Français"
-    "hi" -> "हिन्दी"
-    "zh" -> "中文"
-    "ja" -> "日本語"
-    "es" -> "Español"
-    else -> "English"
-}
+fun languageLabel(language: String): String = if (language == "ar") "العربية" else "English"

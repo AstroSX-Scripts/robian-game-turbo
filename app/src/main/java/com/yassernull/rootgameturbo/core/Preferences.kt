@@ -101,7 +101,8 @@ object Preferences {
             colorError = prefs.getString("color_error", DEFAULT_COLOR_ERROR) ?: DEFAULT_COLOR_ERROR,
             colorFatal = prefs.getString("color_fatal", DEFAULT_COLOR_FATAL) ?: DEFAULT_COLOR_FATAL,
             colorSilent = prefs.getString("color_silent", DEFAULT_COLOR_SILENT) ?: DEFAULT_COLOR_SILENT,
-            language = prefs.getString("language", "en") ?: "en",
+            // The app is in English and Arabic; any other saved language reads as English.
+            language = if (prefs.getString("language", "en") == "ar") "ar" else "en",
             wallpaperVideo = prefs.getString("wallpaper_video", "") ?: "",
             wallpaperVideoName = prefs.getString("wallpaper_video_name", "") ?: "",
         )

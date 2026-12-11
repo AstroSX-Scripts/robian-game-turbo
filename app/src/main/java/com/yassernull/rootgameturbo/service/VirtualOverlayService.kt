@@ -46,6 +46,7 @@ import com.yassernull.rootgameturbo.ui.components.floatingFpsText
 import com.yassernull.rootgameturbo.ui.components.floatingPanel
 import com.yassernull.rootgameturbo.ui.components.gameColorCorrectionSettings
 import com.yassernull.rootgameturbo.ui.components.touchSensitivitySettings
+import com.yassernull.rootgameturbo.utils.LocaleHelper
 import java.io.File
 import java.util.Properties
 import java.util.function.Consumer
@@ -98,6 +99,11 @@ class VirtualOverlayService : Service() {
     }
 
     override fun onBind(intent: android.content.Intent?): IBinder? = null
+
+    // The floating menu, FPS counter and notification follow the app's language.
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -434,7 +440,8 @@ class VirtualOverlayService : Service() {
             return
         }
         panelLifecycleOwner = lifecycleOwner
-        val compose = androidx.compose.ui.platform.ComposeView(panelContext).apply {
+        // A window context may not carry the service's language, so the menu gets its own.
+        val compose = androidx.compose.ui.platform.ComposeView(LocaleHelper.wrap(panelContext)).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent {
