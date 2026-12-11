@@ -264,22 +264,20 @@ private fun gameCarousel(
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(30.dp),
-                    color = colors.surface.copy(alpha = .55f),
-                    shadowElevation = 10.dp,
-                    modifier = Modifier.fillMaxSize().clickable {
-                        scope.launch {
-                            pagerState.animateScrollToPage(page, animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
-                        }
-                    },
-                ) {
-                    Image(
-                        bitmap = game.icon,
-                        contentDescription = game.label,
-                        modifier = Modifier.padding(16.dp).fillMaxSize().clip(RoundedCornerShape(22.dp)),
-                    )
-                }
+                // The icon alone, with no tile or background behind it.
+                Image(
+                    bitmap = game.icon,
+                    contentDescription = game.label,
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(26.dp))
+                        .clickable {
+                            scope.launch {
+                                pagerState.animateScrollToPage(page, animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
+                            }
+                        },
+                )
             }
         }
         // Drawn over the pager, which would clip a ring this wide.
