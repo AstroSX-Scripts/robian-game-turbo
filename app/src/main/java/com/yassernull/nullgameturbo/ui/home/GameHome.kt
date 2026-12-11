@@ -1,14 +1,18 @@
 package com.yassernull.nullgameturbo.ui.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -54,6 +59,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
@@ -61,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yassernull.nullgameturbo.R
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
@@ -73,6 +80,13 @@ private const val LOOP_PAGES = 100_000
 // With fewer games than this, each game shows once and the carousel stops at the ends.
 private const val MIN_GAMES_TO_LOOP = 3
 private val TILE_SIZE = 128.dp
+
+// How much larger the centered game grows while it starts.
+private const val LAUNCH_ZOOM = .2f
+
+// If the game's window has not covered the home screen by then, the launch
+// animation stops so the screen is usable again.
+private const val LAUNCH_TIMEOUT_MS = 45_000L
 
 /**
  * Home screen: a moving background, the selected games in a horizontal
@@ -95,13 +109,35 @@ fun gameHome(
 ) {
     val colors = MaterialTheme.colorScheme
     var scroll by remember { mutableFloatStateOf(0f) }
+    // The game being opened. A 32-bit game can take a while before its window
+    // appears, so the home screen keeps animating until the game covers it.
+    var launching by remember { mutableStateOf<String?>(null) }
+    onScreenHidden { launching = null }
+    LaunchedEffect(error) { if (error != null) launching = null }
+    LaunchedEffect(launching) {
+        if (launching != null) {
+            delay(LAUNCH_TIMEOUT_MS)
+            launching = null
+        }
+    }
+    // 0 on the home screen, 1 once the game being opened has taken the stage.
+    val entering by animateFloatAsState(
+        targetValue = if (launching != null) 1f else 0f,
+        animationSpec = tween(650, easing = FastOutSlowInEasing),
+        label = "entering",
+    )
     Box(Modifier.fillMaxSize()) {
         animatedBackground(scroll = { scroll })
+        // The room dims as the game opens.
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).graphicsLayer { alpha = 1f - entering },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
@@ -116,10 +152,21 @@ fun gameHome(
             if (games.isEmpty()) {
                 emptyHome(onAddGames)
             } else {
-                gameCarousel(games, activePackage, starting, error, { scroll = it }, onActiveChange, onPlay, onGameSettings, onExit)
+                gameCarousel(
+                    games, activePackage, starting, error, { entering }, { scroll = it }, onActiveChange,
+                    onPlay = { game ->
+                        launching = game
+                        onPlay(game)
+                    },
+                    onGameSettings, onExit,
+                )
             }
             Spacer(Modifier.weight(1f))
-            FilledTonalIconButton(onClick = onAppSettings, modifier = Modifier.size(52.dp)) {
+            FilledTonalIconButton(
+                onClick = onAppSettings,
+                enabled = launching == null,
+                modifier = Modifier.size(52.dp).graphicsLayer { alpha = 1f - entering },
+            ) {
                 Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.menu_settings))
             }
         }
@@ -156,6 +203,7 @@ private fun gameCarousel(
     activePackage: String?,
     starting: Boolean,
     error: String?,
+    entering: () -> Float,
     onScroll: (Float) -> Unit,
     onActiveChange: (String) -> Unit,
     onPlay: (String) -> Unit,
@@ -175,6 +223,8 @@ private fun gameCarousel(
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }.collect(onScroll)
     }
+    // The buttons stay out of reach while a game is opening.
+    val opening = entering() > 0f
     // How far the carousel is between two games: 0 when settled, 1 halfway.
     val swipe = (pagerState.currentPageOffsetFraction.absoluteValue * 2f).coerceAtMost(1f)
 
@@ -205,10 +255,12 @@ private fun gameCarousel(
                     // Position of this page from the center, in pages; negative is before it.
                     val offset = page - pagerState.currentPage - pagerState.currentPageOffsetFraction
                     val near = 1f - (offset.absoluteValue.coerceAtMost(2f) / 2f)
-                    val scale = .55f + .45f * near
+                    // The game being opened grows; the others fade away.
+                    val opening = entering() * near
+                    val scale = (.55f + .45f * near) * (1f + LAUNCH_ZOOM * opening)
                     scaleX = scale
                     scaleY = scale
-                    alpha = .3f + .7f * near
+                    alpha = (.3f + .7f * near) * (1f - entering() * (1f - near))
                     rotationY = (offset * -22f).coerceIn(-40f, 40f)
                     cameraDistance = 14f * density
                 },
@@ -231,6 +283,14 @@ private fun gameCarousel(
                     )
                 }
             }
+        }
+        // Drawn over the pager, which would clip a ring this wide.
+        if (entering() > 0f) {
+            launchRing(
+                radius = TILE_SIZE / 2 * (1f + LAUNCH_ZOOM) + 14.dp,
+                visibility = entering,
+                modifier = Modifier.matchParentSize(),
+            )
         }
     }
 
@@ -258,19 +318,19 @@ private fun gameCarousel(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = 20.dp).graphicsLayer {
-            alpha = 1f - .6f * swipe
-            translationY = swipe * 12.dp.toPx()
+            alpha = (1f - .6f * swipe) * (1f - entering())
+            translationY = (swipe * 12.dp + entering() * 24.dp).toPx()
             val scale = 1f - .08f * swipe
             scaleX = scale
             scaleY = scale
         },
     ) {
-        FilledTonalIconButton(onClick = { onGameSettings(centered.packageName) }, modifier = Modifier.size(52.dp)) {
+        FilledTonalIconButton(onClick = { onGameSettings(centered.packageName) }, enabled = !opening, modifier = Modifier.size(52.dp)) {
             Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.home_game_settings))
         }
         FilledIconButton(
             onClick = { onPlay(centered.packageName) },
-            enabled = !starting,
+            enabled = !starting && !opening,
             modifier = Modifier.size(68.dp),
         ) {
             if (starting) {
@@ -279,7 +339,7 @@ private fun gameCarousel(
                 Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.home_play), modifier = Modifier.size(36.dp))
             }
         }
-        FilledTonalIconButton(onClick = onExit, modifier = Modifier.size(52.dp)) {
+        FilledTonalIconButton(onClick = onExit, enabled = !opening, modifier = Modifier.size(52.dp)) {
             Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = stringResource(R.string.home_exit))
         }
     }
