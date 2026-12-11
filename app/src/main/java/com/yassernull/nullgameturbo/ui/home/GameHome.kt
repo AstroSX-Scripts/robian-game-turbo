@@ -8,8 +8,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -306,19 +304,18 @@ private fun gameCarousel(
         }
     }
 
-    // The name slides in from the side the carousel moved toward.
+    // Only the selected game has a name under it. It fades out while the
+    // carousel moves and fades in once a game settles in the center.
+    val selectedName = if (pagerState.isScrollInProgress) null else games[pagerState.settledPage % games.size].label
     AnimatedContent(
-        targetState = pagerState.currentPage,
-        transitionSpec = {
-            val direction = if (targetState > initialState) 1 else -1
-            (slideInHorizontally { it / 3 * direction } + fadeIn()) togetherWith
-                (slideOutHorizontally { -it / 3 * direction } + fadeOut())
-        },
-        label = "centeredGameName",
+        targetState = selectedName,
+        transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(180)) },
+        label = "selectedGameName",
         modifier = Modifier.padding(top = 12.dp, start = 24.dp, end = 24.dp),
-    ) { page ->
+    ) { name ->
         Text(
-            games[page % games.size].label,
+            // An empty line keeps the space, so the buttons do not jump.
+            name.orEmpty(),
             style = MaterialTheme.typography.headlineSmall,
             color = colors.onBackground,
             maxLines = 1,
