@@ -310,7 +310,7 @@ class VirtualOverlayService : Service() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     bubbleAnimator?.cancel()
-                    setDocked(view, docked = false, animate = true)
+                    (view as? ImageView)?.let { setDocked(it, docked = false, animate = true) }
                     downX = event.rawX
                     downY = event.rawY
                     startX = bubbleParams.x
