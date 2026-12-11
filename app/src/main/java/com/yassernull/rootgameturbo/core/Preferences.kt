@@ -33,10 +33,6 @@ object Preferences {
         val colorError: String = DEFAULT_COLOR_ERROR,
         val colorFatal: String = DEFAULT_COLOR_FATAL,
         val colorSilent: String = DEFAULT_COLOR_SILENT,
-        val colorRed: Int = 255,
-        val colorGreen: Int = 255,
-        val colorBlue: Int = 255,
-        val colorSaturation: Int = 100,
         val language: String = "en",
         val wallpaperVideo: String = "",
         val wallpaperVideoName: String = "",
@@ -105,10 +101,6 @@ object Preferences {
             colorError = prefs.getString("color_error", DEFAULT_COLOR_ERROR) ?: DEFAULT_COLOR_ERROR,
             colorFatal = prefs.getString("color_fatal", DEFAULT_COLOR_FATAL) ?: DEFAULT_COLOR_FATAL,
             colorSilent = prefs.getString("color_silent", DEFAULT_COLOR_SILENT) ?: DEFAULT_COLOR_SILENT,
-            colorRed = prefs.getInt("color_red", 255).coerceIn(0, 255),
-            colorGreen = prefs.getInt("color_green", 255).coerceIn(0, 255),
-            colorBlue = prefs.getInt("color_blue", 255).coerceIn(0, 255),
-            colorSaturation = prefs.getInt("color_saturation", 100).coerceIn(0, 200),
             language = prefs.getString("language", "en") ?: "en",
             wallpaperVideo = prefs.getString("wallpaper_video", "") ?: "",
             wallpaperVideoName = prefs.getString("wallpaper_video_name", "") ?: "",
@@ -150,22 +142,6 @@ object Preferences {
             .putString("color_silent", settings.colorSilent)
             .putString("language", settings.language)
             .commit()
-    }
-
-    fun saveColorAdjustments(
-        context: Context,
-        red: Int,
-        green: Int,
-        blue: Int,
-        saturation: Int,
-    ) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putInt("color_red", red.coerceIn(0, 255))
-            .putInt("color_green", green.coerceIn(0, 255))
-            .putInt("color_blue", blue.coerceIn(0, 255))
-            .putInt("color_saturation", saturation.coerceIn(0, 200))
-            .apply()
     }
 
     fun observer(context: Context): SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

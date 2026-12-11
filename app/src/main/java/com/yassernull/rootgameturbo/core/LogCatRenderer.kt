@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
 import android.graphics.Movie
 import android.graphics.Paint
@@ -227,7 +226,6 @@ class LogCatRenderer(
         parsedColorError = parseColorOrDefault(settings.colorError, Preferences.DEFAULT_COLOR_ERROR)
         parsedColorFatal = parseColorOrDefault(settings.colorFatal, Preferences.DEFAULT_COLOR_FATAL)
         parsedColorSilent = parseColorOrDefault(settings.colorSilent, Preferences.DEFAULT_COLOR_SILENT)
-        textPaint.colorFilter = createTextColorFilter(settings)
 
         // Reset wrap cache on settings change (font/size change)
         synchronized(lines) {
@@ -246,23 +244,6 @@ class LogCatRenderer(
         } catch (_: Exception) {
             Color.BLACK
         }
-    }
-
-    private fun createTextColorFilter(settings: Preferences.Settings): ColorMatrixColorFilter {
-        val saturation = settings.colorSaturation.coerceIn(0, 200) / 100f
-        val desaturation = 1f - saturation
-        val redGain = settings.colorRed.coerceIn(0, 255) / 255f
-        val greenGain = settings.colorGreen.coerceIn(0, 255) / 255f
-        val blueGain = settings.colorBlue.coerceIn(0, 255) / 255f
-
-        return ColorMatrixColorFilter(
-            floatArrayOf(
-                redGain * (0.213f * desaturation + saturation), redGain * 0.715f * desaturation, redGain * 0.072f * desaturation, 0f, 0f,
-                greenGain * 0.213f * desaturation, greenGain * (0.715f * desaturation + saturation), greenGain * 0.072f * desaturation, 0f, 0f,
-                blueGain * 0.213f * desaturation, blueGain * 0.715f * desaturation, blueGain * (0.072f * desaturation + saturation), 0f, 0f,
-                0f, 0f, 0f, 1f, 0f,
-            ),
-        )
     }
 
     private fun loadTypeface(path: String): Typeface = when (path) {

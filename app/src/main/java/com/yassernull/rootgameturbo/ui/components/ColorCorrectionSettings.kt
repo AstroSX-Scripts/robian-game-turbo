@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.R
-import com.yassernull.rootgameturbo.core.Preferences
 import kotlin.math.roundToInt
 
 data class ColorCorrectionValues(
@@ -20,36 +19,6 @@ data class ColorCorrectionValues(
     val blue: Int = 255,
     val saturation: Int = 100,
 )
-
-@Composable
-fun colorCorrectionSettings(
-    settings: Preferences.Settings,
-    onValuesChanged: (red: Int, green: Int, blue: Int, saturation: Int) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            stringResource(R.string.settings_section_colors),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-        settingNote(
-            stringResource(R.string.settings_color_adjustment_summary),
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
-        colorSlider(stringResource(R.string.settings_color_red), settings.colorRed, 255) {
-            onValuesChanged(it, settings.colorGreen, settings.colorBlue, settings.colorSaturation)
-        }
-        colorSlider(stringResource(R.string.settings_color_green), settings.colorGreen, 255) {
-            onValuesChanged(settings.colorRed, it, settings.colorBlue, settings.colorSaturation)
-        }
-        colorSlider(stringResource(R.string.settings_color_blue), settings.colorBlue, 255) {
-            onValuesChanged(settings.colorRed, settings.colorGreen, it, settings.colorSaturation)
-        }
-        colorSlider(stringResource(R.string.settings_color_saturation), settings.colorSaturation, 200, "%") {
-            onValuesChanged(settings.colorRed, settings.colorGreen, settings.colorBlue, it)
-        }
-    }
-}
 
 @Composable
 fun gameColorCorrectionSettings(

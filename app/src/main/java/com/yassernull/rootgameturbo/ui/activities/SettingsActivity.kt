@@ -46,7 +46,6 @@ import com.yassernull.rootgameturbo.core.Preferences
 import com.yassernull.rootgameturbo.core.ShizukuFileProxy
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
-import com.yassernull.rootgameturbo.ui.components.colorCorrectionSettings
 import com.yassernull.rootgameturbo.ui.components.traceRulesSettings
 import com.yassernull.rootgameturbo.ui.dialogs.languagePickerDialog
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
@@ -69,7 +68,6 @@ class SettingsActivity : ComponentActivity() {
         setContent {
             rootGameTurboTheme {
                 var language by remember { mutableStateOf(Preferences.getSettings(this).language) }
-                var colorSettings by remember { mutableStateOf(Preferences.getSettings(this)) }
                 var virtualMode by remember { mutableStateOf(currentVirtualMode) }
                 var showLanguagePicker by remember { mutableStateOf(false) }
                 var showPathLog by remember { mutableStateOf(false) }
@@ -225,15 +223,6 @@ class SettingsActivity : ComponentActivity() {
                             leadingContent = { Icon(Icons.Default.Language, null) },
                             modifier = Modifier.clickable { showLanguagePicker = true },
                         )
-                        colorCorrectionSettings(colorSettings) { red, green, blue, saturation ->
-                            colorSettings = colorSettings.copy(
-                                colorRed = red,
-                                colorGreen = green,
-                                colorBlue = blue,
-                                colorSaturation = saturation,
-                            )
-                            Preferences.saveColorAdjustments(this@SettingsActivity, red, green, blue, saturation)
-                        }
                         Spacer(Modifier.height(20.dp))
                         Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(headlineContent = { Text(stringResource(R.string.app_name)) }, supportingContent = { Text("1.0.0") })
