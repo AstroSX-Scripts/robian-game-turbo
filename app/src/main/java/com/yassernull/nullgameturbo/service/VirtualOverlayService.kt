@@ -582,9 +582,11 @@ class VirtualOverlayService : Service() {
                 }
             }
         }
-        panelParams.width = dp(330).coerceAtMost(resources.displayMetrics.widthPixels)
-        val availableHeight = (resources.displayMetrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
-        panelParams.height = minOf(availableHeight, dp(MAX_PANEL_HEIGHT_DP))
+        // Square: the same width and height, as large as fits the screen up to PANEL_SIZE_DP.
+        val metrics = resources.displayMetrics
+        val side = minOf(dp(PANEL_SIZE_DP), metrics.widthPixels - dp(16), metrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
+        panelParams.width = side
+        panelParams.height = side
         positionPanelParams()
         dialog.setContentView(compose)
         dialog.setCanceledOnTouchOutside(false)
@@ -690,7 +692,7 @@ class VirtualOverlayService : Service() {
         const val HIDE_DELAY_MS = 1_250L
         const val STARTUP_TIMEOUT_MS = 20_000L
         const val METRICS_STALE_MS = 2_500L
-        const val MAX_PANEL_HEIGHT_DP = 560
+        const val PANEL_SIZE_DP = 360
         const val BUBBLE_SIZE_DP = 48
         const val BUBBLE_SNAP_MS = 220L
         const val DOCKED_ALPHA = .6f
