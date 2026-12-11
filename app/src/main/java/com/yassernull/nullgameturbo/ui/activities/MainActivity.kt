@@ -401,7 +401,6 @@ private fun mainScreen(
                 showPicker = true
             },
             onExit = onExit,
-            onAppSettings = onSettings,
         )
     } else {
         // Without a selected game the game settings are shown grayed and cannot be

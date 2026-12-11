@@ -37,7 +37,6 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -92,8 +91,8 @@ private const val LAUNCH_TIMEOUT_MS = 45_000L
 /**
  * Home screen: a moving background, the selected games in a horizontal
  * carousel where the centered game is large and the others shrink and fade with
- * distance, and under it Play, Game settings and Exit. The app's own settings
- * button sits at the bottom.
+ * distance, and under it Game settings, Play and Exit. The app's own settings
+ * are in the menu of the game settings screen.
  */
 @Composable
 fun gameHome(
@@ -106,7 +105,6 @@ fun gameHome(
     onGameSettings: (String?) -> Unit,
     onAddGames: () -> Unit,
     onExit: () -> Unit,
-    onAppSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var scroll by remember { mutableFloatStateOf(0f) }
@@ -168,19 +166,6 @@ fun gameHome(
                 )
             }
             Spacer(Modifier.weight(1f))
-            val appSettingsPress = remember { MutableInteractionSource() }
-            FilledTonalIconButton(
-                onClick = onAppSettings,
-                enabled = launching == null,
-                interactionSource = appSettingsPress,
-                modifier = Modifier.size(52.dp).graphicsLayer { alpha = 1f - entering }.pressBounce(appSettingsPress),
-            ) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = stringResource(R.string.menu_settings),
-                    modifier = Modifier.pressTurn(appSettingsPress),
-                )
-            }
         }
     }
 }
@@ -392,7 +377,7 @@ private fun homeButtons(
             modifier = Modifier.size(52.dp).pressBounce(gameSettingsPress),
         ) {
             Icon(
-                Icons.Default.Tune,
+                Icons.Default.Settings,
                 contentDescription = stringResource(R.string.home_game_settings),
                 modifier = Modifier.pressTurn(gameSettingsPress),
             )
