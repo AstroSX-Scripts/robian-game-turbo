@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,6 +64,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yassernull.nullgameturbo.R
 import kotlinx.coroutines.delay
@@ -79,7 +79,12 @@ private const val LOOP_PAGES = 100_000
 
 // With fewer games than this, each game shows once and the carousel stops at the ends.
 private const val MIN_GAMES_TO_LOOP = 3
-private val TILE_SIZE = 128.dp
+private val MAX_TILE_SIZE = 128.dp
+private val MIN_TILE_SIZE = 72.dp
+
+// Height of everything around the icons (name, buttons and the top row above
+// and its mirror below), so the icons shrink to fit a short landscape screen.
+private val HOME_CHROME_HEIGHT = 264.dp
 
 // How much larger the centered game grows while it starts.
 private const val LAUNCH_ZOOM = .2f
@@ -131,14 +136,13 @@ fun gameHome(
         // The room dims as the game opens.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
         tapRipples(taps, Modifier.fillMaxSize())
-        Column(
-            // A small gap under the status bar, so the device info sits at the very top.
-            Modifier.fillMaxSize().safeDrawingPadding().padding(top = 4.dp, bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // Device info on the start side, the app name and Add on the end side.
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val tile = (maxHeight - HOME_CHROME_HEIGHT).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
+            // Device info on the start side, the app name and Add on the end side,
+            // with a small gap under the status bar.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).graphicsLayer { alpha = 1f - entering },
+                Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                    .graphicsLayer { alpha = 1f - entering },
                 verticalAlignment = Alignment.Top,
             ) {
                 deviceInfo(Modifier.weight(1f))
@@ -152,33 +156,34 @@ fun gameHome(
                     Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            if (games.isEmpty()) {
-                emptyHome(onAddGames, onGameSettings, onExit)
-            } else {
-                gameCarousel(
-                    games, activePackage, starting, error, { entering }, { scroll = it }, onActiveChange,
-                    onPlay = { game ->
-                        launching = game
-                        onPlay(game)
-                    },
-                    onGameSettings, onExit,
-                )
+            // The games and their buttons sit in the middle of the screen.
+            Column(Modifier.align(Alignment.Center).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (games.isEmpty()) {
+                    emptyHome(tile, onAddGames, onGameSettings, onExit)
+                } else {
+                    gameCarousel(
+                        games, tile, activePackage, starting, error, { entering }, { scroll = it }, onActiveChange,
+                        onPlay = { game ->
+                            launching = game
+                            onPlay(game)
+                        },
+                        onGameSettings, onExit,
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun emptyHome(onAddGames: () -> Unit, onGameSettings: (String?) -> Unit, onExit: () -> Unit) {
+private fun emptyHome(tile: Dp, onAddGames: () -> Unit, onGameSettings: (String?) -> Unit, onExit: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onAddGames,
             shape = RoundedCornerShape(32.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = .6f),
             shadowElevation = 8.dp,
-            modifier = Modifier.size(TILE_SIZE),
+            modifier = Modifier.size(tile),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), modifier = Modifier.size(48.dp))
@@ -199,6 +204,7 @@ private fun emptyHome(onAddGames: () -> Unit, onGameSettings: (String?) -> Unit,
 @Composable
 private fun gameCarousel(
     games: List<HomeGame>,
+    tile: Dp,
     activePackage: String?,
     starting: Boolean,
     error: String?,
@@ -233,10 +239,10 @@ private fun gameCarousel(
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val side = ((maxWidth - TILE_SIZE) / 2).coerceAtLeast(0.dp)
+        val side = ((maxWidth - tile) / 2).coerceAtLeast(0.dp)
         HorizontalPager(
             state = pagerState,
-            pageSize = PageSize.Fixed(TILE_SIZE),
+            pageSize = PageSize.Fixed(tile),
             contentPadding = PaddingValues(horizontal = side),
             beyondViewportPageCount = 2,
             // A soft spring when a swipe settles on a game.
@@ -244,12 +250,13 @@ private fun gameCarousel(
                 state = pagerState,
                 snapAnimationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
             ),
-            modifier = Modifier.fillMaxWidth().height(TILE_SIZE + 32.dp),
+            // Room for the opening game to grow without being cut.
+            modifier = Modifier.fillMaxWidth().height(tile * (1f + LAUNCH_ZOOM) + 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) { page ->
             val game = games[page % games.size]
             Box(
-                Modifier.size(TILE_SIZE).graphicsLayer {
+                Modifier.size(tile).graphicsLayer {
                     // Position of this page from the center, in pages; negative is before it.
                     val offset = page - pagerState.currentPage - pagerState.currentPageOffsetFraction
                     val near = 1f - (offset.absoluteValue.coerceAtMost(2f) / 2f)
@@ -283,7 +290,7 @@ private fun gameCarousel(
         // Drawn over the pager, which would clip a ring this wide.
         if (entering() > 0f) {
             launchRing(
-                radius = TILE_SIZE / 2 * (1f + LAUNCH_ZOOM) + 14.dp,
+                radius = tile / 2 * (1f + LAUNCH_ZOOM) + 14.dp,
                 visibility = entering,
                 modifier = Modifier.matchParentSize(),
             )
@@ -297,7 +304,7 @@ private fun gameCarousel(
         targetState = selectedName,
         transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(180)) },
         label = "selectedGameName",
-        modifier = Modifier.padding(top = 12.dp, start = 24.dp, end = 24.dp),
+        modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp),
     ) { name ->
         Text(
             // An empty line keeps the space, so the buttons do not jump.
@@ -365,7 +372,7 @@ private fun homeButtons(
     Row(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.padding(top = 20.dp),
+        modifier = modifier.padding(top = 12.dp),
     ) {
         val gameSettingsPress = remember { MutableInteractionSource() }
         FilledTonalIconButton(
