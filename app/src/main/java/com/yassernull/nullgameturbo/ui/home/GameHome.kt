@@ -58,9 +58,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +73,7 @@ import com.yassernull.nullgameturbo.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
+import kotlin.math.round
 
 data class HomeGame(val packageName: String, val label: String, val icon: ImageBitmap)
 
@@ -131,8 +135,34 @@ fun gameHome(
         label = "entering",
     )
     val taps = rememberTapRippleState()
-    Box(Modifier.fillMaxSize().backgroundTaps(taps)) {
-        spacetimeBackground(scroll = { scroll })
+    // Where the home screen and the carousel are laid out, to put the fabric's
+    // gravity well right under the selected game.
+    var homeArea by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var carouselArea by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // The well forms once there are games, and deepens as a game opens.
+    val hasGames by animateFloatAsState(
+        targetValue = if (games.isEmpty()) 0f else 1f,
+        animationSpec = tween(900),
+        label = "hasGames",
+    )
+    Box(Modifier.fillMaxSize().backgroundTaps(taps).onGloballyPositioned { homeArea = it }) {
+        spacetimeBackground(
+            scroll = { scroll },
+            focus = {
+                val home = homeArea
+                val carousel = carouselArea
+                if (home != null && carousel != null && home.isAttached && carousel.isAttached) {
+                    home.localBoundingBoxOf(carousel).center
+                } else {
+                    Offset.Unspecified
+                }
+            },
+            gravity = {
+                // Full when a game sits in the middle, flat halfway between two games.
+                val between = ((scroll - round(scroll)).absoluteValue * 2f).coerceAtMost(1f)
+                (1f - between) * hasGames * (1f + .4f * entering)
+            },
+        )
         // The room dims as the game opens.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
         tapRipples(taps, Modifier.fillMaxSize())
@@ -162,7 +192,7 @@ fun gameHome(
                     emptyHome(tile, onAddGames, onGameSettings, onExit)
                 } else {
                     gameCarousel(
-                        games, tile, activePackage, starting, error, { entering }, { scroll = it }, onActiveChange,
+                        games, tile, activePackage, starting, error, { entering }, { scroll = it }, { carouselArea = it }, onActiveChange,
                         onPlay = { game ->
                             launching = game
                             onPlay(game)
@@ -210,6 +240,7 @@ private fun gameCarousel(
     error: String?,
     entering: () -> Float,
     onScroll: (Float) -> Unit,
+    onPlaced: (LayoutCoordinates) -> Unit,
     onActiveChange: (String) -> Unit,
     onPlay: (String) -> Unit,
     onGameSettings: (String?) -> Unit,
@@ -251,7 +282,7 @@ private fun gameCarousel(
                 snapAnimationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
             ),
             // Room for the opening game to grow without being cut.
-            modifier = Modifier.fillMaxWidth().height(tile * (1f + LAUNCH_ZOOM) + 4.dp),
+            modifier = Modifier.fillMaxWidth().height(tile * (1f + LAUNCH_ZOOM) + 4.dp).onGloballyPositioned(onPlaced),
             verticalAlignment = Alignment.CenterVertically,
         ) { page ->
             val game = games[page % games.size]

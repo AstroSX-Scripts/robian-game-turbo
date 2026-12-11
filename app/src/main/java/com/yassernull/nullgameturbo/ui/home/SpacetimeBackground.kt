@@ -13,7 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
@@ -33,7 +35,7 @@ private const val NEAR_EDGE = -6
 private const val FAR_EDGE = 24
 
 // Points per grid cell along each line, so lines can bend smoothly.
-private const val SAMPLES_PER_CELL = 2
+private const val SAMPLES_PER_CELL = 4
 
 // The camera sits above and behind the center of the fabric, looking down at
 // it; the center lands in the middle of the screen, under the selected game.
@@ -44,18 +46,34 @@ private const val NEAR_PLANE = .35f
 // Gentle turn of the fabric around its center, in degrees.
 private const val SWAY_DEGREES = 7f
 
+// The gravity well under the selected game: how deep it sinks and how wide
+// its mouth is, in grid cells.
+private const val WELL_DEPTH = 2.2f
+private const val WELL_RADIUS = 1.5f
+
 /**
  * The home screen's background: a spacetime fabric, a grid drawn in 3D
  * perspective that reaches out in every direction and fades into the
  * distance. It turns slowly and drifts toward the viewer, and it slides
  * sideways with the carousel ([scroll], in pages). Drawn in code from the
  * theme: the background color behind lines in the text color.
+ *
+ * The fabric's center sits under [focus], the middle of the selected game's
+ * icon in this background's coordinates (the screen's middle when unknown).
+ * There the fabric sinks into a gravity well, as deep as [gravity] says:
+ * 0 is flat, 1 is a full well.
  */
 @Composable
-fun spacetimeBackground(modifier: Modifier = Modifier, scroll: () -> Float = { 0f }) {
+fun spacetimeBackground(
+    modifier: Modifier = Modifier,
+    scroll: () -> Float = { 0f },
+    focus: () -> Offset = { Offset.Unspecified },
+    gravity: () -> Float = { 0f },
+) {
     val colors = MaterialTheme.colorScheme
     val base = colors.background
     val lineColor = colors.onBackground
+    val glow = colors.primary
     val transition = rememberInfiniteTransition(label = "spacetime")
     val time by transition.animateFloat(
         initialValue = 0f,
@@ -67,8 +85,11 @@ fun spacetimeBackground(modifier: Modifier = Modifier, scroll: () -> Float = { 0
     Canvas(modifier.fillMaxSize()) {
         drawRect(base)
         val focal = size.height * 1.1f
-        val cx = size.width / 2f
-        val cy = size.height / 2f
+        val center = focus()
+        val cx = if (center.isSpecified) center.x else size.width / 2f
+        val cy = if (center.isSpecified) center.y else size.height / 2f
+        val pull = gravity().coerceIn(0f, 1.5f)
+        val well = pull * WELL_DEPTH
         val pitch = atan2(CAMERA_HEIGHT, CAMERA_DISTANCE)
         val sinPitch = sin(pitch)
         val cosPitch = cos(pitch)
@@ -94,6 +115,12 @@ fun spacetimeBackground(modifier: Modifier = Modifier, scroll: () -> Float = { 0
             return Offset(cx + focal * rx / depth, cy - focal * up / depth)
         }
 
+        // How far the fabric sinks at a point, pulled down by the selected game.
+        fun sink(x: Float, z: Float): Float {
+            val r = (x * x + z * z) / (WELL_RADIUS * WELL_RADIUS)
+            return -well / (1f + r * r)
+        }
+
         fun strokeLine(points: Int, point: (Int) -> Offset?) {
             path.reset()
             var open = false
@@ -111,18 +138,40 @@ fun spacetimeBackground(modifier: Modifier = Modifier, scroll: () -> Float = { 0
             drawPath(path, lineColor.copy(alpha = .5f), style = stroke)
         }
 
+        // A soft light at the bottom of the well, under the grid.
+        if (pull > 0f) {
+            project(0f, 0f, -well * .6f)?.let { bottom ->
+                val reach = focal * WELL_RADIUS * 1.6f / (CAMERA_DISTANCE * 1.1f)
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(glow.copy(alpha = .3f * pull.coerceAtMost(1f)), Color.Transparent),
+                        center = bottom,
+                        radius = reach,
+                    ),
+                    radius = reach,
+                    center = bottom,
+                )
+            }
+        }
+
         val step = 1f / SAMPLES_PER_CELL
         // Lines that run across, one per row of cells.
         val acrossPoints = HALF_WIDTH * 2 * SAMPLES_PER_CELL + 1
         for (row in NEAR_EDGE..FAR_EDGE) {
             val z = row - drift
-            strokeLine(acrossPoints) { i -> project(-HALF_WIDTH + i * step, z, 0f) }
+            strokeLine(acrossPoints) { i ->
+                val x = -HALF_WIDTH + i * step
+                project(x, z, sink(x, z))
+            }
         }
         // Lines that run ahead, toward the horizon.
         val aheadPoints = (FAR_EDGE - NEAR_EDGE) * SAMPLES_PER_CELL + 1
         for (column in -HALF_WIDTH..HALF_WIDTH) {
             val x = column - slideX
-            strokeLine(aheadPoints) { i -> project(x, NEAR_EDGE + i * step, 0f) }
+            strokeLine(aheadPoints) { i ->
+                val z = NEAR_EDGE + i * step
+                project(x, z, sink(x, z))
+            }
         }
 
         // Fog: the far part of the fabric fades into the background.
