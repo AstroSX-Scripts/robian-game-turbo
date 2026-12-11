@@ -8,6 +8,7 @@ import android.content.pm.ApplicationInfo
 import android.graphics.Point
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.WindowManager
@@ -106,6 +107,7 @@ import com.yassernull.nullgameturbo.core.VirtualCpuInfo
 import com.yassernull.nullgameturbo.core.VirtualPermissionGate
 import com.yassernull.nullgameturbo.core.VirtualSessionLog
 import com.yassernull.nullgameturbo.core.shareVirtualDiagnostics
+import com.yassernull.nullgameturbo.service.showFloatingControlsFor
 import com.yassernull.nullgameturbo.ui.components.DiagnosticText
 import com.yassernull.nullgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.nullgameturbo.ui.components.frameBlendingSettings
@@ -301,10 +303,19 @@ private fun mainScreen(
             val intent = context.packageManager.getLaunchIntentForPackage(packageName)
             if (intent == null) {
                 virtualAppError = context.getString(R.string.home_cannot_launch)
-            } else {
-                runCatching { context.startActivity(intent) }
-                    .onFailure { virtualAppError = it.message ?: it.javaClass.simpleName }
+                return
             }
+            // The floating icon needs the permission to draw over other apps. Without
+            // it, open that setting first; Play opens the game once it is allowed.
+            if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(context)) {
+                runCatching {
+                    context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                }
+                return
+            }
+            runCatching { context.startActivity(intent) }
+                .onSuccess { showFloatingControlsFor(context, packageName) }
+                .onFailure { virtualAppError = it.message ?: it.javaClass.simpleName }
             return
         }
         virtualAppStarting = true

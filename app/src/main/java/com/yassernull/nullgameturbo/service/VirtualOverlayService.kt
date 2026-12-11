@@ -8,6 +8,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -57,6 +58,22 @@ import java.util.Properties
 import java.util.function.Consumer
 import kotlin.math.abs
 
+// Set by the home screen when it opened a game itself, outside the virtual space.
+private const val EXTRA_LAUNCHED_GAME = "ngt_launched_game"
+
+/**
+ * Shows the floating icon over [game], which the home screen just opened outside
+ * the virtual space. Without the permission to draw over other apps it shows
+ * nothing and returns false.
+ */
+internal fun showFloatingControlsFor(context: Context, game: String): Boolean {
+    if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(context)) return false
+    val intent = Intent(context, VirtualOverlayService::class.java).putExtra(EXTRA_LAUNCHED_GAME, game)
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+    }.isSuccess
+}
+
 class VirtualOverlayService : Service() {
     private data class FpsMetrics(val native: Int, val generated: Int, val frameMs: Double?)
 
@@ -80,6 +97,9 @@ class VirtualOverlayService : Service() {
     // Set when the Magisk module's companion opened the controls for a game.
     private var gamePackage: String? = null
     private var lastGuestForegroundAt: Long? = null
+    // The home screen opened the game: without word from the module, the game
+    // counts as shown while this app is off screen.
+    private var launchedByApp = false
 
     private val guestVisibilityMonitor = object : Runnable {
         override fun run() {
@@ -178,6 +198,16 @@ class VirtualOverlayService : Service() {
                 serviceStartedAt = SystemClock.elapsedRealtime()
             }
         }
+        intent?.getStringExtra(EXTRA_LAUNCHED_GAME)?.takeIf { PACKAGE_NAME.matches(it) }?.let { game ->
+            // Started by the home screen with startForegroundService.
+            startAsForeground()
+            launchedByApp = true
+            if (gamePackage != game) {
+                gamePackage = game
+                lastGuestForegroundAt = null
+                serviceStartedAt = SystemClock.elapsedRealtime()
+            }
+        }
         if (!overlayAllowed) stopSelf()
         return START_NOT_STICKY
     }
@@ -209,15 +239,28 @@ class VirtualOverlayService : Service() {
         gamePackage?.let { game ->
             // Written every second by the module's companion while the game runs.
             val now = System.currentTimeMillis()
-            return File(filesDir, "config").listFiles { file -> file.name.startsWith("$game.visible.") && !file.name.endsWith(".tmp") }
+            val reports = File(filesDir, "config").listFiles { file -> file.name.startsWith("$game.visible.") && !file.name.endsWith(".tmp") }
                 .orEmpty()
-                .any { now - it.lastModified() in 0..VISIBILITY_STALE_MS && runCatching { it.readText().trim() == "1" }.getOrDefault(false) }
+                .filter { now - it.lastModified() in 0..VISIBILITY_STALE_MS }
+            if (reports.isNotEmpty() || !launchedByApp) {
+                return reports.any { runCatching { it.readText().trim() == "1" }.getOrDefault(false) }
+            }
+            return !appOnScreen()
         }
         val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val guestProcessPrefix = "$packageName:p"
         return activityManager.runningAppProcesses.orEmpty().any { process ->
             process.processName.startsWith(guestProcessPrefix) &&
                 process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+        }
+    }
+
+    // True while one of this app's own screens is in front.
+    private fun appOnScreen(): Boolean {
+        val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        return activityManager.runningAppProcesses.orEmpty().any { process ->
+            process.processName == packageName &&
+                process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
         }
     }
 
