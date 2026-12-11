@@ -123,6 +123,9 @@ private const val LAUNCH_ZOOM = .2f
 // animation stops so the screen is usable again.
 private const val LAUNCH_TIMEOUT_MS = 45_000L
 
+// Pause between pressing Play and opening the game, so the launch animation shows.
+private const val LAUNCH_DELAY_MS = 200L
+
 /**
  * Home screen: a moving background, the selected games in a horizontal
  * carousel where the centered game is large and the others shrink and fade with
@@ -161,6 +164,7 @@ fun gameHome(
         label = "entering",
     )
     val taps = rememberTapRippleState()
+    val homeScope = rememberCoroutineScope()
     // Where the home screen and the carousel are laid out, to put the fabric's
     // gravity well right under the selected game.
     var homeArea by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -232,7 +236,10 @@ fun gameHome(
                     games, tile, activePackage, starting, error, { entering }, { scroll = it }, { carouselArea = it }, onActiveChange,
                     onPlay = { game ->
                         launching = game
-                        onPlay(game)
+                        homeScope.launch {
+                            delay(LAUNCH_DELAY_MS)
+                            onPlay(game)
+                        }
                     },
                     onGameSettings, onExit,
                 )
