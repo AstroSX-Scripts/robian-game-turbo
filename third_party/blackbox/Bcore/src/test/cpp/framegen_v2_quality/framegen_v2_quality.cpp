@@ -29,13 +29,31 @@ static void texel(float x, float y, int seed, float out[3]) {
     float n = 0.55f * noise(x / 24.f, y / 24.f, seed) + 0.3f * noise(x / 7.f, y / 7.f, seed + 1) + 0.15f * noise(x / 2.5f, y / 2.5f, seed + 2);
     out[0] = n; out[1] = 0.6f * n + 0.4f * noise(x / 40.f, y / 40.f, seed + 3); out[2] = 1.f - n;
 }
+// seed < 0: a flat colour (no texture), like a plain moving square.
 struct Obj { float x, y, w, h, vx, vy; int seed; };
+static void objectColour(const Obj& o, float u, float v, float c[3]) {
+    if (o.seed >= 0) { texel(u, v, o.seed, c); return; }
+    c[0] = hashf(o.seed, 1, 3); c[1] = hashf(o.seed, 2, 3); c[2] = hashf(o.seed, 3, 3);
+}
+// Many independent shapes: sizes 16 to 120 px, speeds up to |speed| px per
+// frame in random directions, half flat and half textured.
+static std::vector<Obj> randomShapes(int count, float speed, int seed) {
+    std::vector<Obj> objects;
+    for (int i = 0; i < count; ++i) {
+        float size = 16.f + 104.f * hashf(i, 1, seed), aspect = 0.6f + 0.8f * hashf(i, 2, seed);
+        float w = size, h = size * aspect;
+        float x = 40.f + (W - 80.f - w) * hashf(i, 3, seed), y = 40.f + (H - 80.f - h) * hashf(i, 4, seed);
+        float a = 6.2831853f * hashf(i, 5, seed), v = speed * (0.2f + 0.8f * hashf(i, 6, seed));
+        objects.push_back({x, y, w, h, v * std::cos(a), v * std::sin(a), i % 2 ? 31 + i : -(1 + i)});
+    }
+    return objects;
+}
 // yaw/pitch (degrees per frame) turn a pinhole camera (90 degree horizontal
 // field of view) inside a textured sphere: a game camera turning, where the
 // screen edges move up to twice as fast as the centre and rows bend. noise is
 // a per-frame temporal sensor/grain amplitude that makes most blocks fail the
 // match test (forcing the global hold) without moving the geometry.
-struct Scene { const char* name; float bvx, bvy; std::vector<Obj> objects; bool hud; float yaw = 0.f, pitch = 0.f; float noise = 0.f; };
+struct Scene { const char* name; float bvx, bvy; std::vector<Obj> objects; bool hud; float yaw = 0.f, pitch = 0.f; float noise = 0.f; bool flatBackground = false; float noiseWidth = 1.f; };
 static void sphere(const Scene& sc, float px, float py, float s, float c[3]) {
     const float f = 0.5f * W;
     const float x = px - 0.5f * W, y = py - 0.5f * H;
@@ -62,13 +80,14 @@ static std::vector<unsigned char> render(const Scene& sc, float s) {
         for (int i = int(sc.objects.size()) - 1; i >= 0 && !done; --i) {
             const Obj& o = sc.objects[i];
             float ox = o.x + o.vx * s, oy = o.y + o.vy * s;
-            if (px >= ox && px < ox + o.w && py >= oy && py < oy + o.h) { texel(px - ox, py - oy, o.seed, c); done = true; }
+            if (px >= ox && px < ox + o.w && py >= oy && py < oy + o.h) { objectColour(o, px - ox, py - oy, c); done = true; }
         }
         if (!done && (sc.yaw != 0.f || sc.pitch != 0.f)) { sphere(sc, px, py, s, c); done = true; }
+        if (!done && sc.flatBackground) { c[0] = 0.2f; c[1] = 0.25f; c[2] = 0.3f; done = true; }
         if (!done) texel(px + sc.bvx * s, py + sc.bvy * s, 7, c);
         static const float noiseOverride = getenv("NOISE") ? float(atof(getenv("NOISE"))) : -1.f;
         const float noise = noiseOverride >= 0.f ? noiseOverride : sc.noise;
-        if (noise > 0.f) {
+        if (noise > 0.f && px < sc.noiseWidth * W) {
             // Independent grain per rendered phase: the geometry is unchanged
             // but almost every block's match cost rises above the scene-cut
             // threshold, which is what forces the global hold in a real game.
@@ -141,6 +160,33 @@ static std::vector<unsigned char> oracleTurn(const Scene& sc, const std::vector<
     return img;
 }
 
+// Pixels covered by an object at phase s (the truth's object area): where
+// distortion and misplaced objects show, which a whole-frame score dilutes.
+static std::vector<unsigned char> objectMask(const Scene& sc, float s) {
+    std::vector<unsigned char> mask(W * H, 0);
+    for (const Obj& o : sc.objects) {
+        float ox = o.x + o.vx * s, oy = o.y + o.vy * s;
+        for (int y = std::max(0, int(oy)); y < std::min(H, int(oy + o.h) + 1); ++y)
+            for (int x = std::max(0, int(ox)); x < std::min(W, int(ox + o.w) + 1); ++x) {
+                float px = x + 0.5f, py = y + 0.5f;
+                if (px >= ox && px < ox + o.w && py >= oy && py < oy + o.h) mask[y * W + x] = 1;
+            }
+    }
+    return mask;
+}
+static double psnrMasked(const std::vector<unsigned char>& a, const std::vector<unsigned char>& b, bool flip,
+                         const std::vector<unsigned char>& mask) {
+    double se = 0; long n = 0;
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+        if (!mask[y * W + x]) continue;
+        int yy = flip ? H - 1 - y : y;
+        for (int k = 0; k < 3; ++k) {
+            double d = double(a[(y * W + x) * 4 + k]) - double(b[(yy * W + x) * 4 + k]); se += d * d; ++n;
+        }
+    }
+    if (!n) return -1.0;
+    double mse = se / n; return mse <= 1e-9 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / mse);
+}
 static double psnr(const std::vector<unsigned char>& a, const std::vector<unsigned char>& b, bool flip) {
     double se = 0; long n = 0;
     for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) for (int k = 0; k < 3; ++k) {
@@ -189,6 +235,24 @@ int main() {
         // is above the scene-cut threshold, so the global hold would otherwise
         // replace every in-between frame with the nearer real one.
         {"turn 6 noisy", 0.f, 0.f, {}, true, 6.f, 1.f, 0.25f},
+        // Straight-line gate: a plain square moving in a straight line over a
+        // still textured background, slow and fast; and over a flat one.
+        {"square line", 0.f, 0.f, {{300, 200, 64, 64, 14, 6, -5}}, false},
+        {"square line fast", 0.f, 0.f, {{200, 200, 64, 64, 44, 10, -5}}, false},
+        {"square line flat bg", 0.f, 0.f, {{300, 200, 64, 64, 24, 0, -5}}, false, 0.f, 0.f, 0.f, true},
+        // Independent motion: a small fast object over a pan, many random
+        // shapes, and an object moving on its own near the screen edge
+        // during a turn.
+        {"small fast object", 10.f, 3.f, {{400, 260, 36, 36, 52, -14, 11}}, true},
+        {"random shapes 20", 0.f, 0.f, randomShapes(20, 40.f, 3), false},
+        {"random shapes 40 fast", 0.f, 0.f, randomShapes(40, 70.f, 5), false},
+        {"turn 6 + edge object", 0.f, 0.f, {{W - 130.f, 200, 70, 70, -34, 12, 11}}, true, 6.f, 1.f},
+        {"turn 15 + edge object", 0.f, 0.f, {{W - 150.f, 230, 80, 80, -40, -10, -9}}, true, 15.f, 1.f},
+        // Motion too fast to track in part of the frame only (grain over the
+        // left part, like particles or foliage) while the rest pans: the
+        // global hold freezes the trackable part too.
+        {"pan + grain on left 45%", 12.f, 4.f, {{560, 240, 120, 90, 20, -6, 11}}, true, 0.f, 0.f, 0.3f, false, 0.45f},
+        {"pan + grain on left 70%", 12.f, 4.f, {{640, 240, 120, 90, 20, -6, 11}}, true, 0.f, 0.f, 0.3f, false, 0.7f},
     };
     if (getenv("ONLY")) {
         std::vector<Scene> kept;
@@ -228,19 +292,26 @@ int main() {
         gpu.drawCurrent(W, H); glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
         const bool flip = psnr(f1, out, true) > psnr(f1, out, false);
         printf("%-22s", sc.name);
-        double sum = 0, sumBlend = 0, sumNearest = 0;
+        double sum = 0, sumBlend = 0, sumNearest = 0, sumObject = 0;
+        int objectPhases = 0;
         for (int p = 1; p < phases; ++p) {
             float t = float(p) / phases;
             auto truth = render(sc, t);
             gpu.drawPhase(t, W, H);
             glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
             double q = psnr(truth, out, flip);
+            if (!sc.objects.empty()) {
+                double o = psnrMasked(truth, out, flip, objectMask(sc, t));
+                if (o >= 0) { sumObject += o; ++objectPhases; }
+            }
             std::vector<unsigned char> blend(W * H * 4);
             for (size_t i = 0; i < blend.size(); ++i) blend[i] = (unsigned char)std::lround(f0[i] * (1 - t) + f1[i] * t);
             sum += q; sumBlend += psnr(truth, blend, false); sumNearest += psnr(truth, t < 0.5f ? f0 : f1, false);
             printf("  t=%.2f %5.2f dB", t, q);
         }
-        printf("  | mean %5.2f dB (plain blend %5.2f, nearest frame %5.2f)\n", sum / (phases - 1), sumBlend / (phases - 1), sumNearest / (phases - 1));
+        printf("  | mean %5.2f dB (plain blend %5.2f, nearest frame %5.2f)", sum / (phases - 1), sumBlend / (phases - 1), sumNearest / (phases - 1));
+        if (objectPhases) printf("  | objects %5.2f dB", sumObject / objectPhases);
+        printf("\n");
         if (sc.yaw != 0.f || sc.pitch != 0.f) {
             double sumOracle = 0;
             for (int p = 1; p < phases; ++p) {

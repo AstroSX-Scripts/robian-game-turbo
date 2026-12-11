@@ -25,6 +25,14 @@ prints an oracle (exact rotation-only reprojection of the pair) as a
 conservative ceiling. The noisy scene makes almost
 every block fail the match test, so it exercises the global-hold path; at the
 default grain the pre-camera-model code holds it to the nearer real frame.
+Further scenes cover independent motion: the straight-line gate (a plain
+square moving in a straight line over a still textured background, slow and
+fast, and over a flat one), a small fast object over a pan, 20 and 40 random
+shapes each on its own path, an object moving on its own near the screen edge
+during 6 and 15 degree turns, and a pan with grain over the left 45% or 70% of
+the frame (motion too fast to track in part of the frame). Scenes with
+objects also print `objects`, the PSNR over the pixels the objects cover in
+the true in-between frame, where distortion of a moving object shows.
 `ONLY` filters by scene-name substring and `NOISE` overrides the grain amplitude
 (0 to 0.5), so a range of hold/quality tradeoffs can be checked.
 
