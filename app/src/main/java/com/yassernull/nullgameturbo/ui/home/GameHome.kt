@@ -151,6 +151,9 @@ fun gameHome(
                     Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
                 }
             }
+            deviceInfo(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).graphicsLayer { alpha = 1f - entering },
+            )
             Spacer(Modifier.weight(1f))
             if (games.isEmpty()) {
                 emptyHome(onAddGames)

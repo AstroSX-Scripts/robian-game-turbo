@@ -289,4 +289,7 @@
     <string name="home_game_settings">Game settings</string>
     <string name="home_exit">Exit</string>
     <string name="home_cannot_launch">This game can\'t be opened</string>
+    <string name="home_phone_name">Phone name: %1$s</string>
+    <string name="home_gpu">GPU: %1$s</string>
+    <string name="home_ram">RAM: %1$d GB</string>
 </resources>
