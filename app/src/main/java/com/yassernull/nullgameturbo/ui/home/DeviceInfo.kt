@@ -13,13 +13,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
 import com.yassernull.nullgameturbo.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,8 +32,8 @@ import kotlin.math.ceil
 internal data class DeviceInfo(val phoneName: String, val gpu: String?, val ramGb: Int)
 
 /**
- * The phone's name, GPU and RAM, as plain text with no background, aligned to
- * the start of the line (left in English, right in Arabic).
+ * The phone's name, GPU and RAM, as plain text with no background, in tight
+ * lines aligned to the right edge in either language.
  */
 @Composable
 internal fun deviceInfo(modifier: Modifier = Modifier) {
@@ -41,9 +45,12 @@ internal fun deviceInfo(modifier: Modifier = Modifier) {
     // A soft shadow keeps the text readable over the moving glows.
     val style = MaterialTheme.typography.bodySmall.copy(
         shadow = Shadow(Color.Black.copy(alpha = .45f), Offset(0f, 1f), blurRadius = 6f),
+        textAlign = TextAlign.Right,
+        lineHeight = 1.15.em,
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
     )
     val color = MaterialTheme.colorScheme.onBackground.copy(alpha = .85f)
-    Column(modifier) {
+    Column(modifier, horizontalAlignment = Alignment.End) {
         Text(stringResource(R.string.home_phone_name, current.phoneName), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         current.gpu?.let {
             Text(stringResource(R.string.home_gpu, it), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
