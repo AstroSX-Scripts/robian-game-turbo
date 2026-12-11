@@ -15,7 +15,7 @@ jboolean setStaticString(JNIEnv *env, jclass, jclass type, jstring name, jstring
     return true;
 }
 int setup(JNIEnv *env, jobject loader, jmethodID load, const JNINativeMethod *bridge) {
-    jstring name = env->NewStringUTF("com.yassernull.rootgameturbo.overrides.OverrideHooks");
+    jstring name = env->NewStringUTF("com.yassernull.nullgameturbo.overrides.OverrideHooks");
     if (!name) return 0;
     auto helper = static_cast<jclass>(env->CallObjectMethod(loader, load, name));
     if (!helper || env->ExceptionCheck()) return 0;

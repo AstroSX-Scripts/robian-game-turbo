@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">RootGameTurbo</string>
+    <string name="app_name">Null Game Turbo</string>
     <string name="selected_apps">Selected apps</string>
     <string name="add_apps">Add apps</string>
     <string name="choose_apps">Choose apps</string>
@@ -19,12 +19,12 @@
     <string name="virtual_app_starting">Preparing virtual app…</string>
     <string name="virtual_app_error">Could not start this app: %1$s</string>
     <string name="virtual_permission_title">Virtual app permissions</string>
-    <string name="virtual_permission_rationale">This app needs %1$s. Grant these permissions to Root Game Turbo so the virtual app can use them.</string>
+    <string name="virtual_permission_rationale">This app needs %1$s. Grant these permissions to Null Game Turbo so the virtual app can use them.</string>
     <string name="virtual_permission_continue">Continue</string>
-    <string name="virtual_permission_denied">Permission not granted: %1$s. Allow it in Root Game Turbo settings, then try again.</string>
+    <string name="virtual_permission_denied">Permission not granted: %1$s. Allow it in Null Game Turbo settings, then try again.</string>
     <string name="virtual_permission_open_settings">Open settings</string>
     <string name="virtual_permission_all_files_title">All files access</string>
-    <string name="virtual_permission_all_files_message">Virtual apps need access to all files. On the next screen, allow Root Game Turbo to manage all files, then return here.</string>
+    <string name="virtual_permission_all_files_message">Virtual apps need access to all files. On the next screen, allow Null Game Turbo to manage all files, then return here.</string>
     <string name="virtual_permission_missing">The host app does not declare the required permission: %1$s</string>
     <string name="virtual_permission_request_busy">Another permission request is still open.</string>
     <string name="virtual_mode_unavailable">Virtual mode requires Android 7.0 or later.</string>

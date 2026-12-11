@@ -1,4 +1,4 @@
-# Root Game Turbo (Magisk Zygisk)
+# Null Game Turbo (Magisk Zygisk)
 
 A Zygisk module (Magisk built-in Zygisk, API v4) that applies the app's per-game
 profile to a normal, non-virtual game process. It runs the **same graphics engine
@@ -41,7 +41,7 @@ Everything the virtual screen offers: Device Module, CPU model/governor/frequenc
 GPU identity, Game FPS (and unlock), resolution, upscaler, screen FPS, FPS counter,
 DPI, screen modes, touch scaling, frame generation and Motion Blur. The settings
 are the app's `VIRTUAL_*` keys, read from the profile
-`/data/data/com.yassernull.rootgameturbo/files/config/<package>`.
+`/data/data/com.yassernull.nullgameturbo/files/config/<package>`.
 
 Settings are read once when the game starts; restart the game after a change.
 

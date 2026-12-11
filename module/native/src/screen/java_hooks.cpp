@@ -78,7 +78,7 @@ bool setup(JNIEnv *env) {
     init.inline_unhooker = [](void *target) { return DobbyDestroy(target) == 0; };
     init.art_symbol_resolver = [](std::string_view name) { return art.find(name); };
     init.art_symbol_prefix_resolver = [](std::string_view name) { return art.find(name, true); };
-    init.generated_class_name = "RootGameTurboScreen_";
+    init.generated_class_name = "NullGameTurboScreen_";
     if (!checked(env, lsplant::Init(env, init), "LSPlant initialization")) return false;
     jclass classLoader = env->FindClass("java/lang/ClassLoader");
     if (!checked(env, classLoader, "ClassLoader")) return false;
@@ -98,7 +98,7 @@ bool setup(JNIEnv *env) {
     if (!checked(env, retainedLoader, "retained loader")) return false;
     jmethodID load = env->GetMethodID(classLoader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
     if (!checked(env, load, "loadClass")) return false;
-    jstring name = env->NewStringUTF("com.yassernull.rootgameturbo.screen.ScreenHooks");
+    jstring name = env->NewStringUTF("com.yassernull.nullgameturbo.screen.ScreenHooks");
     if (!checked(env, name, "helper class name")) return false;
     auto helper = static_cast<jclass>(env->CallObjectMethod(loader, load, name));
     if (!checked(env, helper, "screen helper class")) return false;

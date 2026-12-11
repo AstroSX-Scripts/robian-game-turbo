@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.yassernull.rootgameturbo"
+    namespace = "com.yassernull.nullgameturbo"
     ndkVersion = "29.0.14206865"
     compileSdk {
         version = release(36) {
@@ -13,7 +13,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.yassernull.rootgameturbo"
+        applicationId = "com.yassernull.nullgameturbo"
         minSdk = 23
         targetSdk = 36
         versionCode = 1

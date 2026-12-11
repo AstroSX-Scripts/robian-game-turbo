@@ -1,9 +1,9 @@
 ---
 name: rgt-apk-engine-integration
-description: Explain or refresh Root Game Turbo's shared native graphics engine inside a supported Android APK. Use for APK packaging, bootstrap DEX, manifest permissions, signing, and verification; not for Gradle app or Magisk module builds.
+description: Explain or refresh Null Game Turbo's shared native graphics engine inside a supported Android APK. Use for APK packaging, bootstrap DEX, manifest permissions, signing, and verification; not for Gradle app or Magisk module builds.
 ---
 
-# دمج محرك Root Game Turbo داخل APK
+# دمج محرك Null Game Turbo داخل APK
 
 استخدم هذه المهارة عندما يريد المستخدم فهم أو تحديث دمج المحرك والقائمة العائمة داخل APK يملك حق تعديله. الفكرة باختصار: يحمّل Android مزوّد bootstrap من DEX إضافي داخل عملية اللعبة، فيحمّل المكتبة native قبل نشاط اللعبة، ثم يركّب المحرك hooks على Vulkan أو EGL/GLES ويقرأ ملف الإعدادات.
 

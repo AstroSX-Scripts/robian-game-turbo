@@ -1,4 +1,4 @@
-# RootGameTurbo
+# Null Game Turbo
 
 ![Logo](https://github.com/YasserNull/logcat-live-wallpaper/blob/main/docs/images/logo.png)
 <p align="center">
@@ -7,8 +7,8 @@
   <img src="https://img.shields.io/badge/License-GPLv3-blue.svg"/>
 </p>
 
-## What is RootGameTurbo
-*RootGameTurbo* is an Android game tuning app. It includes GPU controls and a BlackBox virtual app environment, along with a customizable Logcat live wallpaper.
+## What is Null Game Turbo
+*Null Game Turbo* is an Android game tuning app. It includes GPU controls and a BlackBox virtual app environment, along with a customizable Logcat live wallpaper.
 ## Features
 - **Virtual Motion Blur:** Enable Motion Blur in a selected virtual application's settings, then press Start to restart it with the effect. The guest processes raw consecutive frames before EGL/Vulkan presentation using motion-estimation shaders from `skia-motion-blur`. The first prototype supports OpenGL ES 3 and compatible SDR Vulkan swapchains; unsupported formats, queues, and incremental Vulkan presentations retain their original frames. The effect is off by default and stored per application as `VIRTUAL_MOTION_BLUR`.
 - **Flexible Permissions:** Works with Shizuku, Root, or even without any special permissions.
@@ -30,12 +30,12 @@ Use a larger text size. Smaller text shows more characters and lines on the scre
 Use a low scroll speed, around `0.1` to `5`, because fast-moving text can make the wallpaper more distracting.
 ## Requirements
 - **Android Version**: `6.0` or higher.
-- **Shizuku or Root**: *RootGameTurbo* can use Shizuku or Root permission to access the full Logcat output, but they are optional. The wallpaper still works without them with limited log access.
+- **Shizuku or Root**: *Null Game Turbo* can use Shizuku or Root permission to access the full Logcat output, but they are optional. The wallpaper still works without them with limited log access.
 ## Installation
 You can download and install Shappky via one of the following methods:
 **GitHub Releases**: Download the latest APK from the [Releases page](https://github.com/YasserNull/logcat-live-wallpaper/releases).
 ## License
-RootGameTurbo is licensed under the [GNU General Public License v3.0](LICENSE).
+Null Game Turbo is licensed under the [GNU General Public License v3.0](LICENSE).
 ## Donate
 If you want to support me, I would be very grateful. 
 

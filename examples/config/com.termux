@@ -1,4 +1,4 @@
-# Root Game Turbo settings for com.termux
+# Null Game Turbo settings for com.termux
 ENABLED=true
 GPU_NAME=Adreno 740
 GPU_VENDOR=Qualcomm

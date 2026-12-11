@@ -1,4 +1,4 @@
-package com.yassernull.rootgameturbo.utils
+package com.yassernull.nullgameturbo.utils
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
