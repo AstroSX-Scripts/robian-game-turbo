@@ -23,6 +23,10 @@ constexpr float kFilledCost = 32.f;       // occlusion-filled blocks: zero splat
 // Above this fraction of unmatched blocks the motion is too fast to track:
 // show the nearer real frame rather than a garbled one.
 constexpr float kHoldFraction = 0.3f;
+// Local hold (Switches::localHold): a tile is held when at least this many of
+// the 3x3 cells around it found no match (cost above kSceneCutCost) in
+// either direction.
+constexpr int kHoldCluster = 5;
 // The motion decision runs per block of this many source pixels square (1/16
 // of the pixels); the final pass refines motion edges per pixel.
 constexpr float kBlock = 4.f;
@@ -233,7 +237,7 @@ bool Gpu::init(bool compute) {
             samplers(downsample_, {"uSource"});
             samplers(compose_, {"uPrev", "uCur", "uPrevLuma", "uCurLuma", "uTiles", "uBlocks", "uStats"});
             samplers(staticTiles_, {"uPrevLuma", "uCurLuma"});
-            samplers(classify_, {"uFieldF", "uFieldB", "uStatic"});
+            samplers(classify_, {"uFieldF", "uFieldB", "uStatic", "uSmoothF", "uSmoothB"});
             samplers(decide_, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles"});
             samplers(flowTop_, {"uSource", "uTarget", "uCoarse"});
             samplers(flowRefine_, {"uSource", "uTarget", "uCoarse"});
@@ -566,9 +570,14 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     bindTexture(0, fieldF_);
     bindTexture(1, fieldB_);
     bindTexture(2, staticMask_);
+    bindTexture(3, smoothF_);
+    bindTexture(4, smoothB_);
     glBindImageTexture(0, tiles_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glUniform2i(at(classify_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(classify_, "uTolerance"), kUniformTolerance);
+    glUniform1i(at(classify_, "uLocalHold"), switches().localHold);
+    glUniform1f(at(classify_, "uFailCost"), kSceneCutCost);
+    glUniform1i(at(classify_, "uFailCount"), kHoldCluster);
     glDispatchCompute(gx, gy, 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
@@ -625,6 +634,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1f(at(compose_, "uT"), t);
     glUniform1f(at(compose_, "uHoldFraction"), kHoldFraction);
     glUniform1f(at(compose_, "uCameraTrust"), kCameraTrust);
+    glUniform1i(at(compose_, "uLocalHold"), switches().localHold);
     drawTriangle();
     if (!scaled) return;
     // Both framebuffers have their origin bottom-left: a straight scaled copy.

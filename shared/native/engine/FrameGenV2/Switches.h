@@ -26,6 +26,11 @@ struct Switches {
     // matches clearly better than the median vector does at this block (a
     // small object covering a minority of the 3x3 cells). 0: plain median.
     int confidentMedian = 0;
+    // 1: when too many blocks find no match (fast motion), only the tiles in
+    // dense clusters of unmatched blocks show the nearer real frame; the rest
+    // of the frame is still interpolated. Scene cuts still hold the whole
+    // frame. 0: the whole frame shows the nearer real frame.
+    int localHold = 0;
 };
 
 namespace detail {
@@ -66,6 +71,7 @@ inline void refreshSwitches() {
     Switches& s = detail::storage();
     s.cameraCandidate = detail::readSwitch("camedge", defaults.cameraCandidate);
     s.confidentMedian = detail::readSwitch("median", defaults.confidentMedian);
+    s.localHold = detail::readSwitch("localhold", defaults.localHold);
 }
 
 }  // namespace fgv2
