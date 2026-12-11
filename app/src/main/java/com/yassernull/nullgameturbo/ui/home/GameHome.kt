@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -200,39 +201,41 @@ fun gameHome(
                     )
                 }
             }
-            // The games and their buttons sit in the middle of the screen.
-            Column(Modifier.align(Alignment.Center).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (games.isEmpty()) {
-                    emptyHome(tile, onAddGames, onGameSettings, onExit)
-                } else {
-                    gameCarousel(
-                        games, tile, activePackage, starting, error, { entering }, { scroll = it }, { carouselArea = it }, onActiveChange,
-                        onPlay = { game ->
-                            launching = game
-                            onPlay(game)
-                        },
-                        onGameSettings, onExit,
-                    )
-                }
+            // The games sit right in the middle of the screen, their name and buttons below.
+            if (games.isEmpty()) {
+                emptyHome(tile, onAddGames, onGameSettings, onExit)
+            } else {
+                gameCarousel(
+                    games, tile, activePackage, starting, error, { entering }, { scroll = it }, { carouselArea = it }, onActiveChange,
+                    onPlay = { game ->
+                        launching = game
+                        onPlay(game)
+                    },
+                    onGameSettings, onExit,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun emptyHome(tile: Dp, onAddGames: () -> Unit, onGameSettings: (String?) -> Unit, onExit: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
-            onClick = onAddGames,
-            shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = .6f),
-            shadowElevation = 8.dp,
-            modifier = Modifier.size(tile),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), modifier = Modifier.size(48.dp))
-            }
+private fun BoxWithConstraintsScope.emptyHome(tile: Dp, onAddGames: () -> Unit, onGameSettings: (String?) -> Unit, onExit: () -> Unit) {
+    // The Add tile takes the place of the games, right in the middle.
+    Surface(
+        onClick = onAddGames,
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = .6f),
+        shadowElevation = 8.dp,
+        modifier = Modifier.align(Alignment.Center).size(tile),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), modifier = Modifier.size(48.dp))
         }
+    }
+    Column(
+        Modifier.align(Alignment.TopCenter).padding(top = (maxHeight + tile) / 2),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             stringResource(R.string.home_empty),
             style = MaterialTheme.typography.bodyLarge,
@@ -246,7 +249,7 @@ private fun emptyHome(tile: Dp, onAddGames: () -> Unit, onGameSettings: (String?
 }
 
 @Composable
-private fun gameCarousel(
+private fun BoxWithConstraintsScope.gameCarousel(
     games: List<HomeGame>,
     tile: Dp,
     activePackage: String?,
@@ -283,8 +286,10 @@ private fun gameCarousel(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val side = ((maxWidth - tile) / 2).coerceAtLeast(0.dp)
+    // Room for the opening game to grow without being cut.
+    val carouselHeight = tile * (1f + LAUNCH_ZOOM) + 4.dp
+    Box(Modifier.align(Alignment.Center).fillMaxWidth()) {
+        val side = ((this@gameCarousel.maxWidth - tile) / 2).coerceAtLeast(0.dp)
         HorizontalPager(
             state = pagerState,
             pageSize = PageSize.Fixed(tile),
@@ -297,8 +302,7 @@ private fun gameCarousel(
                 pagerSnapDistance = PagerSnapDistance.atMost(if (loop) MAX_FLING_PAGES else games.size),
                 snapAnimationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
             ),
-            // Room for the opening game to grow without being cut.
-            modifier = Modifier.fillMaxWidth().height(tile * (1f + LAUNCH_ZOOM) + 4.dp).onGloballyPositioned(onPlaced),
+            modifier = Modifier.fillMaxWidth().height(carouselHeight).onGloballyPositioned(onPlaced),
             verticalAlignment = Alignment.CenterVertically,
         ) { page ->
             val game = games[page % games.size]
@@ -342,48 +346,54 @@ private fun gameCarousel(
         }
     }
 
-    // Only the selected game has a name under it. It fades out while the
-    // carousel moves and fades in once a game settles in the center.
-    val selectedName = if (pagerState.isScrollInProgress) null else games[pagerState.settledPage % games.size].label
-    AnimatedContent(
-        targetState = selectedName,
-        transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(180)) },
-        label = "selectedGameName",
-        modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp),
-    ) { name ->
-        Text(
-            // An empty line keeps the space, so the buttons do not jump.
-            name.orEmpty(),
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+    // Under the carousel: the name, the buttons and any error.
+    Column(
+        Modifier.align(Alignment.TopCenter).padding(top = (maxHeight + carouselHeight) / 2),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Only the selected game has a name under it. It fades out while the
+        // carousel moves and fades in once a game settles in the center.
+        val selectedName = if (pagerState.isScrollInProgress) null else games[pagerState.settledPage % games.size].label
+        AnimatedContent(
+            targetState = selectedName,
+            transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(180)) },
+            label = "selectedGameName",
+            modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp),
+        ) { name ->
+            Text(
+                // An empty line keeps the space, so the buttons do not jump.
+                name.orEmpty(),
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // The buttons dip and fade while the carousel moves, and return when it settles.
+        homeButtons(
+            selected = if (pagerState.isScrollInProgress) null else games[pagerState.settledPage % games.size].packageName,
+            starting = starting,
+            opening = opening,
+            modifier = Modifier.graphicsLayer {
+                alpha = (1f - .6f * swipe) * (1f - entering())
+                translationY = swipe * 12.dp.toPx() + entering() * 24.dp.toPx()
+                val scale = 1f - .08f * swipe
+                scaleX = scale
+                scaleY = scale
+            },
+            onPlay = onPlay,
+            onGameSettings = onGameSettings,
+            onExit = onExit,
         )
-    }
-    // The buttons dip and fade while the carousel moves, and return when it settles.
-    homeButtons(
-        selected = if (pagerState.isScrollInProgress) null else games[pagerState.settledPage % games.size].packageName,
-        starting = starting,
-        opening = opening,
-        modifier = Modifier.graphicsLayer {
-            alpha = (1f - .6f * swipe) * (1f - entering())
-            translationY = swipe * 12.dp.toPx() + entering() * 24.dp.toPx()
-            val scale = 1f - .08f * swipe
-            scaleX = scale
-            scaleY = scale
-        },
-        onPlay = onPlay,
-        onGameSettings = onGameSettings,
-        onExit = onExit,
-    )
-    error?.let {
-        Text(
-            stringResource(R.string.virtual_app_error, it),
-            color = colors.error,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(16.dp),
-        )
+        error?.let {
+            Text(
+                stringResource(R.string.virtual_app_error, it),
+                color = colors.error,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
     }
 }
 
