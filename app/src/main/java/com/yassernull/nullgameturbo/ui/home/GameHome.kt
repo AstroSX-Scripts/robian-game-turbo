@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +87,9 @@ private const val LOOP_PAGES = 100_000
 
 // With fewer games than this, each game shows once and the carousel stops at the ends.
 private const val MIN_GAMES_TO_LOOP = 3
+
+// The most games one fling can pass in the looping carousel.
+private const val MAX_FLING_PAGES = 30
 private val MAX_TILE_SIZE = 128.dp
 private val MIN_TILE_SIZE = 72.dp
 
@@ -286,9 +290,11 @@ private fun gameCarousel(
             pageSize = PageSize.Fixed(tile),
             contentPadding = PaddingValues(horizontal = side),
             beyondViewportPageCount = 2,
-            // A soft spring when a swipe settles on a game.
+            // A quick swipe flings through several games and slows down on its own;
+            // a soft spring settles it on a game.
             flingBehavior = PagerDefaults.flingBehavior(
                 state = pagerState,
+                pagerSnapDistance = PagerSnapDistance.atMost(if (loop) MAX_FLING_PAGES else games.size),
                 snapAnimationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
             ),
             // Room for the opening game to grow without being cut.
