@@ -973,6 +973,11 @@ uniform int uCameraCandidate;  // Switches::cameraCandidate
 
 // Sum of three luma differences above which no candidate explains the block.
 const float kOcclusionError = 0.08;
+// With uCameraCandidate, a flow vector at least kOwnPathApart pixels from the
+// camera model and matching below kOwnPathError keeps its own path at the
+// screen edges.
+const float kOwnPathError = 0.02;
+const float kOwnPathApart = 2.0;
 
 float matchError(vec2 x, vec2 v) {
     vec2 p = (x - uT * v) * uInvSource;
@@ -1068,15 +1073,18 @@ void main() {
             float edge = visibleSide(x, camera, uT);
             // Content the camera carries on or off screen exists in one frame
             // alone, so no two-frame match can confirm it: take the camera
-            // model from the frame that sees it, unless a flow candidate
-            // already explains the block in both frames.
-            if (edge > 0.5 && zeroError > 0.02 && bestError > kOcclusionError) {
+            // model from the frame that sees it, unless a flow candidate that
+            // moves clearly unlike the camera (an object on its own path)
+            // matches the block closely in both frames. A looser test lets
+            // chance matches of the background replace the camera.
+            if (edge > 0.5 && zeroError > 0.02 &&
+                !(bestError < kOwnPathError && distance(best, camera) > kOwnPathApart)) {
                 imageStore(uBlocks, block, vec4(camera, edge, 2.0));
                 return;
             }
-            // Scored after the flow candidates, so a tie keeps the flow.
+            // Elsewhere a tie goes to the camera model, as before.
             float e = matchError(x, camera) + 0.04 * (1.0 - cameraTrust());
-            if (e < bestError) { bestError = e; best = camera; kind = 2.0; }
+            if (e <= bestError) { bestError = e; best = camera; kind = 2.0; }
         }
     }
     float side = 0.0;

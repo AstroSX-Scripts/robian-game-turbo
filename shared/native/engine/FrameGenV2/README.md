@@ -258,10 +258,12 @@ adb shell setprop debug.rgt.fgv2.realt 1      # phase of each in-between frame f
 the environment variables `FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD` and
 `FGV2_REALT`.
 
-- **camedge**: in the per-block decision the flow candidates are scored
-  before the camera model, so a tie keeps the flow, and the camera shortcut
-  at the screen edges applies only when no flow candidate explains the block
-  in both frames.
+- **camedge**: at the screen edges during a turn, a block keeps a flow
+  vector instead of the camera model when that vector moves at least 2 px
+  unlike the camera and matches closely in both frames (an object on its own
+  path). Elsewhere the camera model wins ties, as before. Letting the flow win
+  ties, or keeping any flow match below the occlusion threshold, lost up to
+  1.9 dB on the turn scenes in the host test.
 - **median**: the 3x3 median vector replaces a block's own vector only when
   it matches about as well. A block whose own vector matches well (mean luma
   difference at most 6) and clearly better (by 1.5x plus 1.5) keeps it.
