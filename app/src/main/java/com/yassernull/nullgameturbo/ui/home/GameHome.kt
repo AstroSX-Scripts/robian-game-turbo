@@ -103,7 +103,7 @@ fun gameHome(
     error: String?,
     onActiveChange: (String) -> Unit,
     onPlay: (String) -> Unit,
-    onGameSettings: (String) -> Unit,
+    onGameSettings: (String?) -> Unit,
     onAddGames: () -> Unit,
     onExit: () -> Unit,
     onAppSettings: () -> Unit,
@@ -156,7 +156,7 @@ fun gameHome(
             )
             Spacer(Modifier.weight(1f))
             if (games.isEmpty()) {
-                emptyHome(onAddGames, onExit)
+                emptyHome(onAddGames, onGameSettings, onExit)
             } else {
                 gameCarousel(
                     games, activePackage, starting, error, { entering }, { scroll = it }, onActiveChange,
@@ -186,7 +186,7 @@ fun gameHome(
 }
 
 @Composable
-private fun emptyHome(onAddGames: () -> Unit, onExit: () -> Unit) {
+private fun emptyHome(onAddGames: () -> Unit, onGameSettings: (String?) -> Unit, onExit: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onAddGames,
@@ -206,8 +206,8 @@ private fun emptyHome(onAddGames: () -> Unit, onExit: () -> Unit) {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(24.dp),
         )
-        // No game to select yet, so Play stays gray.
-        homeButtons(selected = null, starting = false, opening = false, onPlay = {}, onGameSettings = {}, onExit = onExit)
+        // No game to select yet: Play stays gray and the game settings open locked.
+        homeButtons(selected = null, starting = false, opening = false, onPlay = {}, onGameSettings = onGameSettings, onExit = onExit)
     }
 }
 
@@ -221,7 +221,7 @@ private fun gameCarousel(
     onScroll: (Float) -> Unit,
     onActiveChange: (String) -> Unit,
     onPlay: (String) -> Unit,
-    onGameSettings: (String) -> Unit,
+    onGameSettings: (String?) -> Unit,
     onExit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -354,7 +354,8 @@ private fun gameCarousel(
 
 /**
  * Game settings, Play and Exit. With no game selected (none added yet, or the
- * carousel still moving), Play turns gray, and its color changes smoothly.
+ * carousel still moving), Play turns gray, and its color changes smoothly, and
+ * Game settings opens with every game setting locked.
  */
 @Composable
 private fun homeButtons(
@@ -362,7 +363,7 @@ private fun homeButtons(
     starting: Boolean,
     opening: Boolean,
     onPlay: (String) -> Unit,
-    onGameSettings: (String) -> Unit,
+    onGameSettings: (String?) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -385,8 +386,8 @@ private fun homeButtons(
     ) {
         val gameSettingsPress = remember { MutableInteractionSource() }
         FilledTonalIconButton(
-            onClick = { selected?.let(onGameSettings) },
-            enabled = ready && !opening,
+            onClick = { onGameSettings(selected) },
+            enabled = !opening,
             interactionSource = gameSettingsPress,
             modifier = Modifier.size(52.dp).pressBounce(gameSettingsPress),
         ) {

@@ -366,9 +366,11 @@ private fun mainScreen(
             .map { HomeGame(it.packageName, it.label, it.icon.toBitmap(192, 192).asImageBitmap()) }
     }
     var showGameSettings by rememberSaveable { mutableStateOf(false) }
+    // Game settings opened with no game selected: every game setting is shown locked.
+    var settingsWithoutGame by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showGameSettings) { showGameSettings = false }
 
-    if (!showGameSettings || activeApp == null) {
+    if (!showGameSettings) {
         gameHome(
             games = homeGames,
             activePackage = activePackage,
@@ -383,8 +385,11 @@ private fun mainScreen(
             },
             onPlay = { launchGame(it) },
             onGameSettings = { packageName ->
-                activePackage = packageName
-                prefs.edit().putString("active_package", packageName).apply()
+                if (packageName != null) {
+                    activePackage = packageName
+                    prefs.edit().putString("active_package", packageName).apply()
+                }
+                settingsWithoutGame = packageName == null
                 showGameSettings = true
             },
             onAddGames = {
@@ -396,17 +401,21 @@ private fun mainScreen(
             onAppSettings = onSettings,
         )
     } else {
+        // Without a selected game the game settings are shown grayed and cannot be
+        // changed; the app's own settings in the menu stay available.
+        val settingsLocked = settingsWithoutGame || activeApp == null
+        val shownApp = activeApp.takeUnless { settingsLocked }
         Scaffold(topBar = {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        activeApp?.let {
+                        shownApp?.let {
                             appIcon(it, 36.dp)
                             Spacer(Modifier.width(10.dp))
                         }
                         Column {
-                            Text(activeApp?.label ?: stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
-                            activeApp?.let { Text(it.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Text(shownApp?.label ?: stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
+                            shownApp?.let { Text(it.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                 },
@@ -414,7 +423,7 @@ private fun mainScreen(
                     IconButton(onClick = { showGameSettings = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back)) }
                 },
                 actions = {
-                    if (activeApp != null && !virtualMode) {
+                    if (activeApp != null && !settingsLocked && !virtualMode) {
                         Switch(
                             checked = enabled,
                             onCheckedChange = {
@@ -448,8 +457,8 @@ private fun mainScreen(
             )
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
-                if (virtualMode || activeApp != null) {
-                    if (activeApp != null) {
+                lockedSettings(locked = settingsLocked) {
+                    run {
                         Text(stringResource(R.string.section_device), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                         configDropdownRow(
                             label = stringResource(R.string.device_module),
@@ -457,7 +466,7 @@ private fun mainScreen(
                             options = listOf("Default", "Custom") + gpuConfigOptions.deviceModules.map { it.name },
                             dividerAfterFirst = true,
                             onCustomOptionClick = {
-                                val currentProps = readDeviceModuleProps(context, activeApp.packageName)
+                                val currentProps = activeApp?.let { readDeviceModuleProps(context, it.packageName) }.orEmpty()
                                 customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
                                 showCustomDeviceDialog = true
                             },
@@ -470,7 +479,7 @@ private fun mainScreen(
                             },
                         )
                     }
-                    if (activeApp != null) {
+                    run {
                         Text(stringResource(R.string.section_cpu), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
                         val storedSocModel = settingValues["prop>ro.soc.model"].orEmpty()
                         val selectedCpuModel = when {
@@ -487,7 +496,7 @@ private fun mainScreen(
                                 val knownModel = gpuConfigOptions.cpuModels.firstOrNull { it.socModel == storedSocModel }
                                 customCpuModel = storedSocModel.takeUnless { it.isBlank() || knownModel != null }.orEmpty()
                                 customCpuManufacturer = settingValues["prop>ro.soc.manufacturer"].orEmpty().ifBlank { knownModel?.socManufacturer.orEmpty() }
-                                customCpuInfo = readCpuInfo(context, activeApp.packageName)
+                                customCpuInfo = activeApp?.let { readCpuInfo(context, it.packageName) }.orEmpty()
                                 showCustomCpuDialog = true
                             },
                             onSelect = { modelName ->
