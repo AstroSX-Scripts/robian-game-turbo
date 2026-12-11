@@ -934,16 +934,18 @@ private fun mainScreen(
     if (showPicker) {
         AlertDialog(
             onDismissRequest = { showPicker = false },
-            title = { Text(stringResource(R.string.choose_apps)) },
+            // No title: the search bar takes its place at the top.
+            title = {
+                OutlinedTextField(
+                    value = appSearch,
+                    onValueChange = { appSearch = it },
+                    label = { Text(stringResource(R.string.search_apps)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
             text = {
                 Column {
-                    OutlinedTextField(
-                        value = appSearch,
-                        onValueChange = { appSearch = it },
-                        label = { Text(stringResource(R.string.search_apps)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     val matchingApps = apps.filter {
                         it.label.contains(appSearch, ignoreCase = true) || it.packageName.contains(appSearch, ignoreCase = true)
                     }

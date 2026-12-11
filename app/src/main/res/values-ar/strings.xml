@@ -261,7 +261,6 @@
     <string name="screen_fps_short">الإطارات</string>
     <string name="selected_apps">التطبيقات المختارة</string>
     <string name="add_apps">إضافة تطبيقات</string>
-    <string name="choose_apps">اختيار التطبيقات</string>
     <string name="search_apps">البحث في التطبيقات</string>
     <string name="settings_trace_watch_break">وضع التتبع: + المراقبة/التوقف</string>
     <string name="settings_trace_watch_break_off">متوقف: لا يرتبط RGT Tracer بالألعاب.</string>

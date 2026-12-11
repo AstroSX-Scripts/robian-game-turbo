@@ -2,7 +2,6 @@
     <string name="app_name">Null Game Turbo</string>
     <string name="selected_apps">Selected apps</string>
     <string name="add_apps">Add apps</string>
-    <string name="choose_apps">Choose apps</string>
     <string name="search_apps">Search apps</string>
     <string name="menu_set_wallpaper">Set as wallpaper</string>
     <string name="set_as_lock_screen">Set as lock screen</string>
