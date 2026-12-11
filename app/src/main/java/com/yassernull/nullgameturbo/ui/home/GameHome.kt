@@ -174,26 +174,26 @@ fun gameHome(
         tapRipples(taps, Modifier.fillMaxSize())
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val tile = (maxHeight - HOME_CHROME_HEIGHT).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
-            // The app name and Add at the top left in either language, about 8dp
+            // Add and the app name at the top left in either language, about 8dp
             // from the edges.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(TOP_BAR_MARGIN)
                         .graphicsLayer { alpha = 1f - entering },
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        Modifier.padding(end = 4.dp).size(28.dp).clip(CircleShape).clickable(onClick = onAddGames),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
+                    }
                     Text(
                         stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.onBackground,
                         maxLines = 1,
                     )
-                    Box(
-                        Modifier.padding(start = 4.dp).size(28.dp).clip(CircleShape).clickable(onClick = onAddGames),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
-                    }
                 }
             }
             // The games and their buttons sit in the middle of the screen.
