@@ -307,8 +307,6 @@ private fun gameCarousel(
                     scaleX = scale
                     scaleY = scale
                     alpha = (.3f + .7f * near) * (1f - entering() * (1f - near))
-                    rotationY = (offset * -22f).coerceIn(-40f, 40f)
-                    cameraDistance = 14f * density
                 },
                 contentAlignment = Alignment.Center,
             ) {
