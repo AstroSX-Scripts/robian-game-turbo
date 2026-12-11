@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -1406,10 +1407,11 @@ private fun appPicker(
                     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
                         items(matchingApps, key = { it.packageName }) { app ->
                             val toggle = { onPendingChange(if (app.packageName in pending) pending - app.packageName else pending + app.packageName) }
-                            Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // Slim rows: a small icon and little space above and below.
+                            Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = app.packageName in pending, onCheckedChange = { toggle() })
-                                appIcon(app)
-                                Text(app.label, modifier = Modifier.padding(start = 8.dp))
+                                appIcon(app, size = 30.dp)
+                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
                             }
                         }
                     }
