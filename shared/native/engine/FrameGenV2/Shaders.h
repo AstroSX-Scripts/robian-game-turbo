@@ -249,7 +249,9 @@ const int POSITIONS = SPAN * SPAN;
 shared int sBlock[64];
 shared int sWindow[WIN * WIN];
 shared int sCost[POSITIONS];
-shared int sCandidate[CANDIDATES];
+shared int sCandidate[CANDIDATES * 64];
+shared int sBestScore[64];
+shared int sBestIndex[64];
 shared ivec2 sCenter;
 shared ivec2 sPrediction;
 
@@ -289,22 +291,27 @@ void main() {
     candidates[0] = ivec2(0);
     candidates[1] = ivec2(floor(camera / uLevelScale + 0.5));
 #endif
-    if (index < CANDIDATES) sCandidate[index] = 0;
-    memoryBarrierShared();
-    barrier();
+    // Candidate costs by a tree sum (exact for integers, in any order)
+    // rather than 64 atomic adds per candidate on one shared word.
     for (int k = 0; k < CANDIDATES; ++k)
-        atomicAdd(sCandidate[k], abs(own - lumaTarget(origin + local + candidates[k])));
+        sCandidate[k * 64 + index] = abs(own - lumaTarget(origin + local + candidates[k]));
     memoryBarrierShared();
     barrier();
+    for (int stride = 32; stride > 0; stride >>= 1) {
+        if (index < stride)
+            for (int k = 0; k < CANDIDATES; ++k) sCandidate[k * 64 + index] += sCandidate[k * 64 + index + stride];
+        memoryBarrierShared();
+        barrier();
+    }
     if (index == 0) {
         int best = 0;
         int bestCost = 0x7fffffff;
         for (int k = 0; k < CANDIDATES; ++k) {
 #ifdef PREDICT
             ivec2 delta = abs(candidates[k] - candidates[0]);
-            int cost = sCandidate[k] + int(uLambda * float(delta.x + delta.y));
+            int cost = sCandidate[k * 64] + int(uLambda * float(delta.x + delta.y));
 #else
-            int cost = sCandidate[k];
+            int cost = sCandidate[k * 64];
 #endif
             if (cost < bestCost) { bestCost = cost; best = k; }
         }
@@ -334,15 +341,33 @@ void main() {
     }
     memoryBarrierShared();
     barrier();
-    if (index == 0) {
+    // Lowest score, the lowest position on a tie (the order of a serial
+    // scan): each thread scans its share, then a tree picks among threads.
+    {
         ivec2 prediction = sPrediction;
         int best = (POSITIONS - 1) / 2;
         int bestScore = 0x7fffffff;
-        for (int i = 0; i < POSITIONS; ++i) {
+        for (int i = index; i < POSITIONS; i += 64) {
             ivec2 delta = abs(center + ivec2(i % SPAN, i / SPAN) - RADIUS - prediction);
             int score = sCost[i] + int(uLambda * float(delta.x + delta.y));
             if (score < bestScore) { bestScore = score; best = i; }
         }
+        sBestScore[index] = bestScore;
+        sBestIndex[index] = best;
+    }
+    memoryBarrierShared();
+    barrier();
+    for (int stride = 32; stride > 0; stride >>= 1) {
+        if (index < stride) {
+            int a = sBestScore[index], b = sBestScore[index + stride];
+            int ia = sBestIndex[index], ib = sBestIndex[index + stride];
+            if (b < a || (b == a && ib < ia)) { sBestScore[index] = b; sBestIndex[index] = ib; }
+        }
+        memoryBarrierShared();
+        barrier();
+    }
+    if (index == 0) {
+        int best = sBestIndex[0];
         ivec2 offset = ivec2(best % SPAN, best / SPAN);
         vec2 motion = vec2(center + offset - RADIUS);
         if (uSubpixel != 0) {
