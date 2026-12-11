@@ -20,16 +20,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
@@ -40,12 +43,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -64,10 +67,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.yassernull.nullgameturbo.R
 import kotlinx.coroutines.delay
@@ -89,6 +94,9 @@ private val MIN_TILE_SIZE = 72.dp
 // Height of everything around the icons (name, buttons and the top row above
 // and its mirror below), so the icons shrink to fit a short landscape screen.
 private val HOME_CHROME_HEIGHT = 264.dp
+
+// Gap between the top bar and the screen's edges.
+private val TOP_BAR_MARGIN = 8.dp
 
 // How much larger the centered game grows while it starts.
 private const val LAUNCH_ZOOM = .2f
@@ -168,22 +176,28 @@ fun gameHome(
         tapRipples(taps, Modifier.fillMaxSize())
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val tile = (maxHeight - HOME_CHROME_HEIGHT).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
-            // Device info on the start side, the app name and Add on the end side,
-            // with a small gap under the status bar.
-            Row(
-                Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp)
-                    .graphicsLayer { alpha = 1f - entering },
-                verticalAlignment = Alignment.Top,
-            ) {
-                deviceInfo(Modifier.weight(1f))
-                Text(
-                    stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.onBackground,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                IconButton(onClick = onAddGames) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
+            // The app name and Add at the top left, the device info at the top right,
+            // in either language, each about 8dp from the edges.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(TOP_BAR_MARGIN)
+                        .graphicsLayer { alpha = 1f - entering },
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.onBackground,
+                        maxLines = 1,
+                    )
+                    Box(
+                        Modifier.padding(start = 4.dp).size(28.dp).clip(CircleShape).clickable(onClick = onAddGames),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
+                    }
+                    Spacer(Modifier.weight(1f).widthIn(min = 16.dp))
+                    deviceInfo()
                 }
             }
             // The games and their buttons sit in the middle of the screen.
