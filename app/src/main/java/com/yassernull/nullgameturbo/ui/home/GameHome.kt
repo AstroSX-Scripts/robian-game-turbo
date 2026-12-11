@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -162,12 +163,18 @@ fun gameHome(
                 )
             }
             Spacer(Modifier.weight(1f))
+            val appSettingsPress = remember { MutableInteractionSource() }
             FilledTonalIconButton(
                 onClick = onAppSettings,
                 enabled = launching == null,
-                modifier = Modifier.size(52.dp).graphicsLayer { alpha = 1f - entering },
+                interactionSource = appSettingsPress,
+                modifier = Modifier.size(52.dp).graphicsLayer { alpha = 1f - entering }.pressBounce(appSettingsPress),
             ) {
-                Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.menu_settings))
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = stringResource(R.string.menu_settings),
+                    modifier = Modifier.pressTurn(appSettingsPress),
+                )
             }
         }
     }
@@ -325,8 +332,18 @@ private fun gameCarousel(
             scaleY = scale
         },
     ) {
-        FilledTonalIconButton(onClick = { onGameSettings(centered.packageName) }, enabled = !opening, modifier = Modifier.size(52.dp)) {
-            Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.home_game_settings))
+        val gameSettingsPress = remember { MutableInteractionSource() }
+        FilledTonalIconButton(
+            onClick = { onGameSettings(centered.packageName) },
+            enabled = !opening,
+            interactionSource = gameSettingsPress,
+            modifier = Modifier.size(52.dp).pressBounce(gameSettingsPress),
+        ) {
+            Icon(
+                Icons.Default.Tune,
+                contentDescription = stringResource(R.string.home_game_settings),
+                modifier = Modifier.pressTurn(gameSettingsPress),
+            )
         }
         FilledIconButton(
             onClick = { onPlay(centered.packageName) },
@@ -339,8 +356,18 @@ private fun gameCarousel(
                 Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.home_play), modifier = Modifier.size(36.dp))
             }
         }
-        FilledTonalIconButton(onClick = onExit, enabled = !opening, modifier = Modifier.size(52.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = stringResource(R.string.home_exit))
+        val exitPress = remember { MutableInteractionSource() }
+        FilledTonalIconButton(
+            onClick = onExit,
+            enabled = !opening,
+            interactionSource = exitPress,
+            modifier = Modifier.size(52.dp).pressBounce(exitPress),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ExitToApp,
+                contentDescription = stringResource(R.string.home_exit),
+                modifier = Modifier.pressSlide(exitPress),
+            )
         }
     }
     error?.let {
