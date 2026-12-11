@@ -88,6 +88,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -1348,6 +1349,7 @@ private fun appPicker(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val ownPackage = LocalContext.current.packageName
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // No extra room around small controls; the rows are tapped as a whole.
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
@@ -1382,9 +1384,15 @@ private fun appPicker(
                     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
                         items(matchingApps, key = { it.packageName }) { app ->
                             val toggle = { onPendingChange(if (app.packageName in pending) pending - app.packageName else pending + app.packageName) }
+                            // Null Game Turbo itself is listed gray and cannot be picked.
+                            val pickable = app.packageName != ownPackage
                             // Slim rows: a small icon and little space above and below.
-                            Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = app.packageName in pending, onCheckedChange = { toggle() })
+                            Row(
+                                Modifier.fillMaxWidth().alpha(if (pickable) 1f else .38f).clickable(enabled = pickable, onClick = toggle)
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(checked = pickable && app.packageName in pending, onCheckedChange = { toggle() }, enabled = pickable)
                                 appIcon(app, size = 30.dp)
                                 Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
                             }
