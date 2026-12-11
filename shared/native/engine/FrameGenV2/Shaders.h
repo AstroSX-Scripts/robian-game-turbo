@@ -894,7 +894,9 @@ void main() {
 //  * The camera model at phase t is one more candidate. Where it carries the
 //    block out of one frame (screen edge of a turning camera) and zero does
 //    not explain the block (not a HUD), the camera model is taken from the
-//    frame that sees it.
+//    frame that sees it. With uCameraCandidate it is scored after the flow
+//    candidates (a tie keeps the flow) and that edge shortcut applies only
+//    when no flow candidate explains the block in both frames.
 // Output: xy = motion in source pixels, z = 0 blend, 1 previous frame only,
 // 2 current frame only, w = 1, or 2 for the camera model (the final pass
 // evaluates it per pixel).
@@ -916,6 +918,7 @@ uniform ivec2 uBlockGrid;
 uniform float uCell;
 uniform float uBlock;
 uniform float uT;
+uniform int uCameraCandidate;  // Switches::cameraCandidate
 
 // Sum of three luma differences above which no candidate explains the block.
 const float kOcclusionError = 0.08;
@@ -984,20 +987,46 @@ void main() {
     float bestError = matchError(x, best) - 0.005;
     float zeroError = bestError;
     float kind = 1.0;
-    if (cameraValid()) {
-        vec2 camera = cameraAt(x, uT);
-        float edge = visibleSide(x, camera, uT);
-        if (edge > 0.5 && zeroError > 0.02) {
-            imageStore(uBlocks, block, vec4(camera, edge, 2.0));
-            return;
+    if (uCameraCandidate == 0) {
+        if (cameraValid()) {
+            vec2 camera = cameraAt(x, uT);
+            float edge = visibleSide(x, camera, uT);
+            if (edge > 0.5 && zeroError > 0.02) {
+                imageStore(uBlocks, block, vec4(camera, edge, 2.0));
+                return;
+            }
+            float e = matchError(x, camera) + 0.04 * (1.0 - cameraTrust());
+            if (e < bestError) { bestError = e; best = camera; kind = 2.0; }
         }
-        float e = matchError(x, camera) + 0.04 * (1.0 - cameraTrust());
-        if (e < bestError) { bestError = e; best = camera; kind = 2.0; }
-    }
-    for (int i = 0; i < 6; ++i) {
-        if (candidates[i].w < 0.5) continue;
-        float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i == 2 || i == 3 ? 0.01 : 0.0);
-        if (e < bestError) { bestError = e; best = candidates[i].xy; kind = 1.0; }
+        for (int i = 0; i < 6; ++i) {
+            if (candidates[i].w < 0.5) continue;
+            float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i == 2 || i == 3 ? 0.01 : 0.0);
+            if (e < bestError) { bestError = e; best = candidates[i].xy; kind = 1.0; }
+        }
+    } else {
+        // The camera model is one candidate among the others: an object that
+        // moves on its own, above all near the screen edges during a turn,
+        // keeps its own vector when that vector explains it in both frames.
+        for (int i = 0; i < 6; ++i) {
+            if (candidates[i].w < 0.5) continue;
+            float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i == 2 || i == 3 ? 0.01 : 0.0);
+            if (e < bestError) { bestError = e; best = candidates[i].xy; kind = 1.0; }
+        }
+        if (cameraValid()) {
+            vec2 camera = cameraAt(x, uT);
+            float edge = visibleSide(x, camera, uT);
+            // Content the camera carries on or off screen exists in one frame
+            // alone, so no two-frame match can confirm it: take the camera
+            // model from the frame that sees it, unless a flow candidate
+            // already explains the block in both frames.
+            if (edge > 0.5 && zeroError > 0.02 && bestError > kOcclusionError) {
+                imageStore(uBlocks, block, vec4(camera, edge, 2.0));
+                return;
+            }
+            // Scored after the flow candidates, so a tie keeps the flow.
+            float e = matchError(x, camera) + 0.04 * (1.0 - cameraTrust());
+            if (e < bestError) { bestError = e; best = camera; kind = 2.0; }
+        }
     }
     float side = 0.0;
     if (bestError > kOcclusionError) {

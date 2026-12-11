@@ -3,6 +3,7 @@
 // final occlusion-aware interpolation. Runs only on the presenter thread.
 #include "Internal.h"
 #include "Shaders.h"
+#include "Switches.h"
 #include <algorithm>
 #include <initializer_list>
 #include <string>
@@ -448,6 +449,7 @@ void Gpu::estimate(int level, bool forward) {
 
 void Gpu::analyze() {
     if (!hasPair()) return;
+    refreshSwitches();
     if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
     if (!frames_[current_].pyramid) buildPyramid(frames_[current_]);
     for (int level = levels_ - 1; level >= 0; --level) {
@@ -568,6 +570,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1f(at(decide_, "uCell"), kCell);
     glUniform1f(at(decide_, "uBlock"), kBlock);
     glUniform1f(at(decide_, "uT"), t);
+    glUniform1i(at(decide_, "uCameraCandidate"), switches().cameraCandidate);
     glDispatchCompute(GLuint(groups(blockWidth_, 8)), GLuint(groups(blockHeight_, 8)), 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
