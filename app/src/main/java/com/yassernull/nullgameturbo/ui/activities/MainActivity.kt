@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Point
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -120,7 +121,7 @@ import java.io.File
 import java.util.Locale
 import java.util.Properties
 
-private data class InstalledApp(val packageName: String, val label: String, val icon: Drawable)
+private data class InstalledApp(val packageName: String, val label: String, val icon: Drawable, val system: Boolean)
 
 
 class MainActivity : ComponentActivity() {
@@ -231,6 +232,8 @@ private fun mainScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
     var appSearch by remember { mutableStateOf("") }
+    // System apps stay out of the app picker unless turned on in its menu.
+    var showSystemApps by remember { mutableStateOf(false) }
     val apps = remember { loadApps(context) }
     val gpuConfigOptions = remember { loadGpuConfigOptions(context) }
     // Profiles saved by older versions have a CPU model but no cpuinfo_<package>.
@@ -936,18 +939,36 @@ private fun mainScreen(
             onDismissRequest = { showPicker = false },
             // No title: the search bar takes its place at the top.
             title = {
-                OutlinedTextField(
-                    value = appSearch,
-                    onValueChange = { appSearch = it },
-                    label = { Text(stringResource(R.string.search_apps)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = appSearch,
+                        onValueChange = { appSearch = it },
+                        label = { Text(stringResource(R.string.search_apps)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // The three-dot menu next to the search bar.
+                    var pickerMenu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { pickerMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options))
+                        }
+                        DropdownMenu(expanded = pickerMenu, onDismissRequest = { pickerMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.system_apps)) },
+                                leadingIcon = { Checkbox(checked = showSystemApps, onCheckedChange = null) },
+                                onClick = { showSystemApps = !showSystemApps },
+                            )
+                        }
+                    }
+                }
             },
             text = {
                 Column {
+                    // Games already added stay listed even when system apps are hidden.
                     val matchingApps = apps.filter {
-                        it.label.contains(appSearch, ignoreCase = true) || it.packageName.contains(appSearch, ignoreCase = true)
+                        (showSystemApps || !it.system || it.packageName in selected) &&
+                            (it.label.contains(appSearch, ignoreCase = true) || it.packageName.contains(appSearch, ignoreCase = true))
                     }
                     LazyColumn(Modifier.heightIn(max = 420.dp)) {
                         items(matchingApps, key = { it.packageName }) { app ->
@@ -1350,6 +1371,7 @@ private fun loadApps(context: Context): List<InstalledApp> {
                 info.packageName,
                 context.packageManager.getApplicationLabel(info).toString(),
                 context.packageManager.getApplicationIcon(info),
+                system = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
             )
         }
         .distinctBy { it.packageName }
