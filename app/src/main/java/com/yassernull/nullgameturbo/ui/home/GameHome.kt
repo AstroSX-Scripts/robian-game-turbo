@@ -94,9 +94,13 @@ private const val MAX_FLING_PAGES = 30
 private val MAX_TILE_SIZE = 128.dp
 private val MIN_TILE_SIZE = 72.dp
 
-// Height of everything around the icons (name, buttons and the top row above
-// and its mirror below), so the icons shrink to fit a short landscape screen.
-private val HOME_CHROME_HEIGHT = 264.dp
+// Height of everything around the centered games (the name and the buttons
+// below them, and the same room mirrored above), so the icons shrink to fit a
+// short landscape screen.
+private val HOME_CHROME_HEIGHT = 244.dp
+
+// Gap between the buttons and the bottom of the screen.
+private val BUTTONS_BOTTOM_MARGIN = 12.dp
 
 // Gap between the top bar and the screen's edges.
 private val TOP_BAR_MARGIN = 8.dp
@@ -178,7 +182,7 @@ fun gameHome(
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
         tapRipples(taps, Modifier.fillMaxSize())
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val tile = (maxHeight - HOME_CHROME_HEIGHT).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
+            val tile = ((maxHeight - HOME_CHROME_HEIGHT) / (1f + LAUNCH_ZOOM)).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
             // Add and the app name at the top left in either language, about 8dp
             // from the edges.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -243,9 +247,17 @@ private fun BoxWithConstraintsScope.emptyHome(tile: Dp, onAddGames: () -> Unit, 
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(24.dp),
         )
-        // No game to select yet: Play stays gray and the game settings open locked.
-        homeButtons(selected = null, starting = false, opening = false, onPlay = {}, onGameSettings = onGameSettings, onExit = onExit)
     }
+    // No game to select yet: Play stays gray and the game settings open locked.
+    homeButtons(
+        selected = null,
+        starting = false,
+        opening = false,
+        onPlay = {},
+        onGameSettings = onGameSettings,
+        onExit = onExit,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = BUTTONS_BOTTOM_MARGIN),
+    )
 }
 
 @Composable
@@ -346,7 +358,7 @@ private fun BoxWithConstraintsScope.gameCarousel(
         }
     }
 
-    // Under the carousel: the name, the buttons and any error.
+    // Under the carousel: the name and any error.
     Column(
         Modifier.align(Alignment.TopCenter).padding(top = (maxHeight + carouselHeight) / 2),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -361,7 +373,7 @@ private fun BoxWithConstraintsScope.gameCarousel(
             modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp),
         ) { name ->
             Text(
-                // An empty line keeps the space, so the buttons do not jump.
+                // An empty line keeps the space, so an error below does not jump.
                 name.orEmpty(),
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.onBackground,
@@ -369,22 +381,6 @@ private fun BoxWithConstraintsScope.gameCarousel(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        // The buttons dip and fade while the carousel moves, and return when it settles.
-        homeButtons(
-            selected = if (pagerState.isScrollInProgress) null else games[pagerState.settledPage % games.size].packageName,
-            starting = starting,
-            opening = opening,
-            modifier = Modifier.graphicsLayer {
-                alpha = (1f - .6f * swipe) * (1f - entering())
-                translationY = swipe * 12.dp.toPx() + entering() * 24.dp.toPx()
-                val scale = 1f - .08f * swipe
-                scaleX = scale
-                scaleY = scale
-            },
-            onPlay = onPlay,
-            onGameSettings = onGameSettings,
-            onExit = onExit,
-        )
         error?.let {
             Text(
                 stringResource(R.string.virtual_app_error, it),
@@ -395,6 +391,23 @@ private fun BoxWithConstraintsScope.gameCarousel(
             )
         }
     }
+    // The buttons sit near the bottom. They dip and fade while the carousel
+    // moves, and return when it settles.
+    homeButtons(
+        selected = if (pagerState.isScrollInProgress) null else games[pagerState.settledPage % games.size].packageName,
+        starting = starting,
+        opening = opening,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = BUTTONS_BOTTOM_MARGIN).graphicsLayer {
+            alpha = (1f - .6f * swipe) * (1f - entering())
+            translationY = swipe * 6.dp.toPx() + entering() * 24.dp.toPx()
+            val scale = 1f - .08f * swipe
+            scaleX = scale
+            scaleY = scale
+        },
+        onPlay = onPlay,
+        onGameSettings = onGameSettings,
+        onExit = onExit,
+    )
 }
 
 /**
@@ -427,7 +440,7 @@ private fun homeButtons(
     Row(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.padding(top = 12.dp),
+        modifier = modifier,
     ) {
         val gameSettingsPress = remember { MutableInteractionSource() }
         FilledTonalIconButton(
