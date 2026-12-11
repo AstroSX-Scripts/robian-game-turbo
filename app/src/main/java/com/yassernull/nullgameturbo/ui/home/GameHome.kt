@@ -21,13 +21,18 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
@@ -70,6 +75,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -107,7 +113,7 @@ private val BUTTONS_BOTTOM_MARGIN = 12.dp
 // of the buttons at the bottom.
 private val CAROUSEL_LIFT = 36.dp
 
-// Gap between the top bar and the screen's edges.
+// Gap between the top bar and the screen's sides.
 private val TOP_BAR_MARGIN = 8.dp
 
 // How much larger the centered game grows while it starts.
@@ -186,30 +192,37 @@ fun gameHome(
         // The room dims as the game opens.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
         tapRipples(taps, Modifier.fillMaxSize())
+        // Add and the app name at the top left in either language: right under
+        // the status bar and about 8dp from the screen's side. It keeps clear of
+        // the system bars only, not of a camera cutout on that side, so it sits as
+        // close to the edge as it does on the right.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                Modifier.align(Alignment.TopStart).fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = TOP_BAR_MARGIN)
+                    .graphicsLayer { alpha = 1f - entering },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.padding(end = 4.dp).size(24.dp).clip(CircleShape).clickable(onClick = onAddGames),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
+                }
+                Text(
+                    stringResource(R.string.app_name),
+                    // No space above or below the letters.
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                    ),
+                    color = colors.onBackground,
+                    maxLines = 1,
+                )
+            }
+        }
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val tile = ((maxHeight - HOME_CHROME_HEIGHT) / (1f + LAUNCH_ZOOM)).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
-            // Add and the app name at the top left in either language, about 8dp
-            // from the edges.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(
-                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(TOP_BAR_MARGIN)
-                        .graphicsLayer { alpha = 1f - entering },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.padding(end = 4.dp).size(28.dp).clip(CircleShape).clickable(onClick = onAddGames),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
-                    }
-                    Text(
-                        stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.onBackground,
-                        maxLines = 1,
-                    )
-                }
-            }
             // The games sit a little above the middle of the screen, their name below
             // them and the buttons at the bottom.
             if (games.isEmpty()) {
