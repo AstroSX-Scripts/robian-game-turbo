@@ -96,30 +96,22 @@ fun screenFpsSlider(
                     },
                 )
             }
-            Text(
+            settingNote(
                 stringResource(R.string.screen_fps_unlock_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (fps.roundToInt() == MAX_POSITION) {
-            Text(
+            settingNote(
                 stringResource(R.string.screen_fps_max_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         physicalMaxHz?.let { maxHz ->
-            Text(
+            settingNote(
                 stringResource(R.string.screen_fps_physical_max, maxHz),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (fps.roundToInt() in 1..MAX_FPS && fps.roundToInt() > maxHz) {
-                Text(
+                settingNote(
                     stringResource(R.string.screen_fps_exceeds_physical, fps.roundToInt(), maxHz),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -152,10 +144,8 @@ fun gameFpsSlider(
             valueRange = 0f..MAX_FPS.toFloat(),
             enabled = enabled,
         )
-        Text(
+        settingNote(
             "Limits the game's original frames. Generated frames can go higher, up to the Screen refresh rate.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (onUnlockValueChange != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

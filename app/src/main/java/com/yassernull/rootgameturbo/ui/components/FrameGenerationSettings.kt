@@ -134,25 +134,19 @@ fun frameGenerationSettings(
             steps = CAP_MAX_POSITION - 1,
             enabled = enabled,
         )
-        Text(
+        settingNote(
             stringResource(R.string.frame_generation_max_fps_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             "Frame Generation v2",
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(top = 8.dp),
         )
-        Text(
+        settingNote(
             "GPU optical flow with occlusion-aware interpolation, based on AMD FidelityFX frame interpolation.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(
+        settingNote(
             stringResource(R.string.frame_generation_virtual_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -198,9 +192,7 @@ private fun frameGenerationMode(
             }
         }
     }
-    Text(
+    settingNote(
         stringResource(R.string.frame_generation_mode_note),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

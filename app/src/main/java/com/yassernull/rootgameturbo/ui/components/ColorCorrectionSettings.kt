@@ -32,10 +32,8 @@ fun colorCorrectionSettings(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(vertical = 8.dp),
         )
-        Text(
+        settingNote(
             stringResource(R.string.settings_color_adjustment_summary),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),
         )
         colorSlider(stringResource(R.string.settings_color_red), settings.colorRed, 255) {
@@ -64,10 +62,8 @@ fun gameColorCorrectionSettings(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(vertical = 8.dp),
         )
-        Text(
+        settingNote(
             stringResource(R.string.virtual_color_adjustment_summary),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),
         )
         colorSlider(stringResource(R.string.settings_color_red), values.red, 255) {

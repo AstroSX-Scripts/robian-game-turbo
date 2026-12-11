@@ -53,10 +53,8 @@ private fun counterSwitch(
                 },
             )
         }
-        Text(
+        settingNote(
             stringResource(note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

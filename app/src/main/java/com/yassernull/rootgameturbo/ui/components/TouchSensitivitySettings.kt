@@ -46,10 +46,8 @@ fun touchSensitivitySettings(
             steps = 14,
             enabled = enabled,
         )
-        Text(
+        settingNote(
             stringResource(R.string.touch_sensitivity_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

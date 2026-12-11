@@ -45,12 +45,10 @@ fun frameBlendingSettings(
                 },
             )
         }
-        Text(
+        settingNote(
             "Frames above the Screen FPS are merged into the frame the screen shows, instead of being dropped: " +
                 "smoother motion with a natural blur. Leave Game FPS uncapped so there are frames to merge. " +
                 "With frame generation it merges the generated frames too; the generation level stays as you set it.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AnimatedVisibility(visible = checked) {
             val storedShutter = FrameBlending.shutter(values[FrameBlending.SHUTTER_KEY])
@@ -70,10 +68,8 @@ fun frameBlendingSettings(
                     valueRange = FrameBlending.MIN_SHUTTER.toFloat()..100f,
                     enabled = enabled,
                 )
-                Text(
+                settingNote(
                     "100% merges every frame of a refresh evenly. Lower favors the newest frames: less trailing, less smoothing.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

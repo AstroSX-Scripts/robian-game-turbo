@@ -40,6 +40,8 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.ui.components.ColorCorrectionValues
+import com.yassernull.rootgameturbo.ui.components.FLOATING_PANEL_BLUR
+import com.yassernull.rootgameturbo.ui.components.FLOATING_PANEL_MAX_BLUR_DP
 import com.yassernull.rootgameturbo.ui.components.floatingFpsText
 import com.yassernull.rootgameturbo.ui.components.floatingPanel
 import com.yassernull.rootgameturbo.ui.components.gameColorCorrectionSettings
@@ -519,7 +521,7 @@ class VirtualOverlayService : Service() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val blurListener = Consumer<Boolean> { enabled ->
                         if (panel === dialog) {
-                            panelWindow.setBackgroundBlurRadius(if (enabled) dp(24).coerceAtMost(80) else 0)
+                            panelWindow.setBackgroundBlurRadius(if (enabled) panelBlurRadius() else 0)
                             blurred.value = enabled
                         }
                     }
@@ -583,6 +585,7 @@ class VirtualOverlayService : Service() {
         )
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun panelBlurRadius() = (dp(FLOATING_PANEL_MAX_BLUR_DP) * FLOATING_PANEL_BLUR).toInt().coerceAtLeast(1)
     override fun onDestroy() {
         handler.removeCallbacks(guestVisibilityMonitor)
         handler.removeCallbacks(colorConfigWriter)

@@ -82,11 +82,9 @@ fun antiAliasingSettings(
                 }
             }
         }
-        Text(
+        settingNote(
             AntiAliasing.description(mode) +
                 if (mode != AntiAliasing.OFF) " Runs before the upscaler when upscaling is on." else "",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AnimatedVisibility(visible = mode == AntiAliasing.FXAA) {
             Column(Modifier.fillMaxWidth()) {
@@ -134,10 +132,8 @@ private fun smaaQualitySelector(storedValue: String?, enabled: Boolean, onValueC
                 )
             }
         }
-        Text(
+        settingNote(
             AntiAliasing.smaaQualityDescription(quality),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -166,6 +162,6 @@ private fun percentSlider(
             valueRange = 0f..100f,
             enabled = enabled,
         )
-        Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        settingNote(description)
     }
 }

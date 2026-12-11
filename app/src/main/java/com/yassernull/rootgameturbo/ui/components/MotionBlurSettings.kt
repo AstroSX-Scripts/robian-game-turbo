@@ -82,10 +82,8 @@ fun motionBlurSettings(
                     serializedValue = { it.roundToInt().toString() },
                     onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_HISTORY_SCALE", it) },
                 )
-                Text(
+                settingNote(
                     stringResource(R.string.motion_blur_quality_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
                 motionBlurSlider(
@@ -117,10 +115,8 @@ fun motionBlurSettings(
                     onCheckedChange = { onSettingChange("VIRTUAL_MOTION_BLUR_LOG", it.toString()) },
                 )
                 if (showRestartHint) {
-                    Text(
+                    settingNote(
                         stringResource(R.string.motion_blur_restart_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
