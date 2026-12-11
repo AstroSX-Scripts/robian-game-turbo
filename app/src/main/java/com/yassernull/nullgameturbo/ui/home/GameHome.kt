@@ -1,6 +1,7 @@
 package com.yassernull.nullgameturbo.ui.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,6 +43,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -154,7 +156,7 @@ fun gameHome(
             )
             Spacer(Modifier.weight(1f))
             if (games.isEmpty()) {
-                emptyHome(onAddGames)
+                emptyHome(onAddGames, onExit)
             } else {
                 gameCarousel(
                     games, activePackage, starting, error, { entering }, { scroll = it }, onActiveChange,
@@ -184,7 +186,7 @@ fun gameHome(
 }
 
 @Composable
-private fun emptyHome(onAddGames: () -> Unit) {
+private fun emptyHome(onAddGames: () -> Unit, onExit: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onAddGames,
@@ -204,6 +206,8 @@ private fun emptyHome(onAddGames: () -> Unit) {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(24.dp),
         )
+        // No game to select yet, so Play stays gray.
+        homeButtons(selected = null, starting = false, opening = false, onPlay = {}, onGameSettings = {}, onExit = onExit)
     }
 }
 
@@ -228,7 +232,6 @@ private fun gameCarousel(
     // A new list of games starts a new carousel, so pages keep matching games.
     val pagerState = key(games.map { it.packageName }) { rememberPagerState(initialPage = firstPage) { pageCount } }
     val scope = rememberCoroutineScope()
-    val centered = games[pagerState.currentPage % games.size]
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }.collect(onScroll)
@@ -323,21 +326,67 @@ private fun gameCarousel(
         )
     }
     // The buttons dip and fade while the carousel moves, and return when it settles.
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(top = 20.dp).graphicsLayer {
+    homeButtons(
+        selected = if (pagerState.isScrollInProgress) null else games[pagerState.settledPage % games.size].packageName,
+        starting = starting,
+        opening = opening,
+        modifier = Modifier.graphicsLayer {
             alpha = (1f - .6f * swipe) * (1f - entering())
             translationY = (swipe * 12.dp + entering() * 24.dp).toPx()
             val scale = 1f - .08f * swipe
             scaleX = scale
             scaleY = scale
         },
+        onPlay = onPlay,
+        onGameSettings = onGameSettings,
+        onExit = onExit,
+    )
+    error?.let {
+        Text(
+            stringResource(R.string.virtual_app_error, it),
+            color = colors.error,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+/**
+ * Game settings, Play and Exit. With no game selected (none added yet, or the
+ * carousel still moving), Play turns gray, and its color changes smoothly.
+ */
+@Composable
+private fun homeButtons(
+    selected: String?,
+    starting: Boolean,
+    opening: Boolean,
+    onPlay: (String) -> Unit,
+    onGameSettings: (String) -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ready = selected != null
+    val playColor by animateColorAsState(
+        if (ready) colors.primary else colors.outline.copy(alpha = .5f),
+        tween(350),
+        label = "playColor",
+    )
+    val playContent by animateColorAsState(
+        if (ready) colors.onPrimary else colors.onSurface.copy(alpha = .55f),
+        tween(350),
+        label = "playContent",
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.padding(top = 20.dp),
     ) {
         val gameSettingsPress = remember { MutableInteractionSource() }
         FilledTonalIconButton(
-            onClick = { onGameSettings(centered.packageName) },
-            enabled = !opening,
+            onClick = { selected?.let(onGameSettings) },
+            enabled = ready && !opening,
             interactionSource = gameSettingsPress,
             modifier = Modifier.size(52.dp).pressBounce(gameSettingsPress),
         ) {
@@ -348,8 +397,15 @@ private fun gameCarousel(
             )
         }
         FilledIconButton(
-            onClick = { onPlay(centered.packageName) },
-            enabled = !starting && !opening,
+            onClick = { selected?.let(onPlay) },
+            enabled = ready && !starting && !opening,
+            // The same colors when disabled, so the change to gray is animated.
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = playColor,
+                contentColor = playContent,
+                disabledContainerColor = playColor,
+                disabledContentColor = playContent,
+            ),
             modifier = Modifier.size(68.dp),
         ) {
             if (starting) {
@@ -371,14 +427,5 @@ private fun gameCarousel(
                 modifier = Modifier.pressSlide(exitPress),
             )
         }
-    }
-    error?.let {
-        Text(
-            stringResource(R.string.virtual_app_error, it),
-            color = colors.error,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(16.dp),
-        )
     }
 }
