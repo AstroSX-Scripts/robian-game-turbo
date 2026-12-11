@@ -107,6 +107,7 @@ import com.yassernull.nullgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.nullgameturbo.ui.components.upscalerSettings
 import com.yassernull.nullgameturbo.ui.components.virtualCrashDialog
 import com.yassernull.nullgameturbo.ui.home.HomeGame
+import com.yassernull.nullgameturbo.ui.home.appEntrance
 import com.yassernull.nullgameturbo.ui.home.gameHome
 import com.yassernull.nullgameturbo.ui.theme.nullGameTurboTheme
 import com.yassernull.nullgameturbo.utils.LocaleHelper
@@ -140,16 +141,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             nullGameTurboTheme {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
-                mainScreen(
-                    onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-                    onVirtualApps = { startActivity(Intent(this, VirtualAppsActivity::class.java)) },
-                    onCheckModule = { onResult -> checkModule(onResult) },
-                    onLaunchVirtualApp = { packageName, onReady, onError ->
-                        virtualPermissionGate.request(packageName, onReady, onError)
-                    },
-                    onShareDiagnostics = { shareVirtualDiagnostics(this) },
-                    onExit = { finishAndRemoveTask() },
-                )
+                appEntrance {
+                    mainScreen(
+                        onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                        onVirtualApps = { startActivity(Intent(this, VirtualAppsActivity::class.java)) },
+                        onCheckModule = { onResult -> checkModule(onResult) },
+                        onLaunchVirtualApp = { packageName, onReady, onError ->
+                            virtualPermissionGate.request(packageName, onReady, onError)
+                        },
+                        onShareDiagnostics = { shareVirtualDiagnostics(this) },
+                        onExit = { finishAndRemoveTask() },
+                    )
+                }
                 pendingVirtualCrash?.let { report ->
                     virtualCrashDialog(
                         report = report,
