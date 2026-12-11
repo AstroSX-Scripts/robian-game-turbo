@@ -1,9 +1,19 @@
 package com.yassernull.rootgameturbo.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -29,6 +39,16 @@ private const val VIRTUAL_MAX_LEVEL = 16
 // (no cap). Saved as "0", the number, or "max".
 private const val CAP_KEY = "VIRTUAL_FRAMEGEN_MAX_FPS"
 private const val CAP_MAX_POSITION = 23
+
+// Frame generation mode, applied live by the running game (FrameGenV2
+// setMode): saved as one of these values, absent = quality.
+private const val MODE_KEY = "VIRTUAL_FRAMEGEN_MODE"
+private val MODES = listOf(
+    "quality" to R.string.frame_generation_mode_quality,
+    "balanced" to R.string.frame_generation_mode_balanced,
+    "performance" to R.string.frame_generation_mode_performance,
+    "gamefirst" to R.string.frame_generation_mode_game_first,
+)
 
 private fun capPosition(saved: String?): Int {
     if (saved.equals("max", ignoreCase = true)) return CAP_MAX_POSITION
@@ -70,6 +90,7 @@ fun frameGenerationSettings(
                 },
             )
         }
+        frameGenerationMode(values[MODE_KEY], enabled, onSettingChange)
         // Shown while dragging; saved when the finger lifts.
         var sliderLevel by remember(values[levelKey]) { mutableFloatStateOf(configuredLevel.toFloat()) }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,4 +155,52 @@ fun frameGenerationSettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun frameGenerationMode(
+    saved: String?,
+    enabled: Boolean,
+    onSettingChange: (String, String) -> Unit,
+) {
+    var mode by remember(saved) { mutableStateOf(MODES.firstOrNull { it.first == saved }?.first ?: MODES.first().first) }
+    var expanded by remember { mutableStateOf(false) }
+    val label = MODES.first { it.first == mode }.second
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable(enabled = enabled) { expanded = true }.padding(vertical = 4.dp)) {
+            Text(stringResource(R.string.frame_generation_mode), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
+            IconButton(onClick = { expanded = true }, enabled = enabled) {
+                Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.frame_generation_mode))
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                MODES.forEach { (value, name) ->
+                    val selected = value == mode
+                    DropdownMenuItem(
+                        modifier = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
+                        text = {
+                            Text(
+                                stringResource(name),
+                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            if (value != mode) {
+                                mode = value
+                                onSettingChange(MODE_KEY, value)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+    Text(
+        stringResource(R.string.frame_generation_mode_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

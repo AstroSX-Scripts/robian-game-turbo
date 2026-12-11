@@ -61,6 +61,7 @@ struct Pacing {
     float displayHz;
     int64_t sourceCapNs;
     float outputCapFps;  // real + generated frames a second, 0 = no cap
+    int mode;            // Mode in Pacing.h
 };
 Pacing pacing();
 void notifyGenerated();
@@ -85,7 +86,9 @@ public:
     // Estimates motion between the previous and current frame once.
     void analyze();
     // Draws to the bound window: an in-between frame at phase t, or the real frame.
-    void drawPhase(float t, int outputWidth, int outputHeight);
+    // |composePixels|: the in-between frame is composed at up to this many
+    // pixels and scaled to the output (modePixels in Pacing.h).
+    void drawPhase(float t, int outputWidth, int outputHeight, double composePixels = kComposePixels);
     void drawCurrent(int outputWidth, int outputHeight);
 
 private:
@@ -132,8 +135,8 @@ private:
     // phase). blocks_: per 4x4-pixel block, motion and side (per phase).
     GLuint staticMask_ = 0, tiles_ = 0, blocks_ = 0;
     int blockWidth_ = 0, blockHeight_ = 0;
-    // In-between frames above kComposePixels are composed here, then scaled
-    // to the window.
+    // In-between frames above the mode's pixel count are composed here, then
+    // scaled to the window.
     GLuint composeTexture_ = 0, composeFbo_ = 0;
     int composeWidth_ = 0, composeHeight_ = 0;
     void freeCompose();
@@ -196,6 +199,7 @@ private:
     void consumed(uint64_t count);
     void sizeWindow(int width, int height);
     int acquireAll();
+    bool nextFrameReady();
     void processFrame(AImage* image, int fence);
     bool present(int64_t when);
     // Presents at |when|, or with |aligned| on the display refresh nearest
@@ -270,6 +274,14 @@ private:
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;
     PhaseBudget budget_;
     LoadGuard loadGuard_;
+    // Game first mode (Pacing.h). Starts over, with a new baseline, each time
+    // the mode is chosen.
+    GameFirst gameFirst_;
+    int lastMode_ = -1;
+    // In-between frames left out because the game's next frame was ready
+    // before they were shown (Game first), and real frames that paused
+    // generation to measure the game's own rate.
+    uint64_t framesCut_ = 0, framesProbed_ = 0;
     int skipped_ = 0;  // real frames skipped before the one being processed
     struct InFlight {
         AImage* image;

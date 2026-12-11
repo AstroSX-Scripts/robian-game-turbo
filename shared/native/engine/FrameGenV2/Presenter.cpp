@@ -570,6 +570,16 @@ int pollFence(int fence, int timeoutMs) {
 }
 }  // namespace
 
+// Takes in what the game queued since and tells whether the newest of those
+// frames has finished rendering (Game first: the batch being shown is then
+// late).
+bool Session::nextFrameReady() {
+    const int dropped = acquireAll();
+    pendingSkipped_ += dropped;
+    framesSkipped_ += uint64_t(dropped);
+    return !inflight_.empty() && pollFence(inflight_.back().fence, 0) == 1;
+}
+
 void Session::processFrame(AImage* image, int fence) {
     const Ndk& api = ndk();
     AHardwareBuffer* buffer = nullptr;
@@ -625,13 +635,39 @@ void Session::processFrame(AImage* image, int fence) {
         if (capPhases_ > 0) phases = std::min(phases, capPhases_);
         if (phases <= 1) ++framesCapped_;
     }
-    if (phases > 1) {
+    // A newly chosen mode starts Game first over: a new baseline of the
+    // game's own rate.
+    if (settings.mode != lastMode_) {
+        lastMode_ = settings.mode;
+        gameFirst_.reset();
+    }
+    const bool gameFirst = settings.mode == kModeGameFirst;
+    int pixelStep = 0;
+    if (phases > 1 && gameFirst) {
+        // Game first watches the game's rate against its own baseline and
+        // takes the load guard's place.
+        const int wanted = phases, before = gameFirst_.step, probes = gameFirst_.probes;
+        const GameFirst::Plan firstPlan = gameFirst_.update(wanted, period_);
+        phases = firstPlan.phases;
+        pixelStep = firstPlan.pixelStep;
+        if (phases <= 1) ++framesProbed_;
+        if (gameFirst_.probes != probes)
+            FGV2_LOG(ANDROID_LOG_INFO, "Game first: the game runs at %.1f fps without frame generation",
+                     gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0);
+        if (gameFirst_.step != before) {
+            const GameFirst::Plan now = GameFirst::planFor(gameFirst_.step, wanted);
+            FGV2_LOG(ANDROID_LOG_INFO, "Game first: game at %.1f fps (%.1f without generation), now x%d composed at %.1f MP",
+                     1e9 / period_, gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, now.phases,
+                     kGameFirstPixels[now.pixelStep] / 1e6);
+        }
+    } else if (phases > 1) {
         const int wanted = phases, trips = loadGuard_.trips;
         phases = loadGuard_.update(phases, period_);
         if (loadGuard_.trips != trips)
             FGV2_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
                      phases, loadGuard_.held);
     }
+    const double composePixels = modePixels(settings.mode, pixelStep);
     pollVsync();
 
     EGLint outputWidth = 0, outputHeight = 0;
@@ -674,12 +710,21 @@ void Session::processFrame(AImage* image, int fence) {
         bool alignedFrame = false;
         for (int k = 0; k < phases; ++k) batchShown_[size_t(k)] = presentTime(base + step * k, aligned, target, alignedFrame);
     }
+    int shownPhases = phases;
     for (int phase = 1; phase < phases; ++phase) {
+        // Game first: once the game's next frame has finished rendering, the
+        // rest of this batch is left out and the real frame goes out now, so
+        // the presenter never falls a frame behind and holds the game back.
+        if (gameFirst && nextFrameReady()) {
+            framesCut_ += uint64_t(phases - phase);
+            shownPhases = phase;
+            break;
+        }
         const float t = realTime ? phaseAt(phase, phases, batchShown_[size_t(phase - 1)], lastRealShown_,
                                            batchShown_[size_t(phases - 1)], prevStamp, stamp, kMaxSourcePeriodNs)
                                  : float(phase) / float(phases);
         timer_.begin(GpuTimer::Phase);
-        gpu_.drawPhase(t, outputWidth, outputHeight);
+        gpu_.drawPhase(t, outputWidth, outputHeight, composePixels);
         timer_.end();
         if (!presentAt(base + step * (phase - 1), aligned)) return;
         ++framesGenerated_;
@@ -688,7 +733,7 @@ void Session::processFrame(AImage* image, int fence) {
     timer_.begin(GpuTimer::Current);
     gpu_.drawCurrent(outputWidth, outputHeight);
     timer_.end();
-    lastPresent_ = base + step * (phases - 1);
+    lastPresent_ = base + step * (shownPhases - 1);
     presentAt(lastPresent_, aligned);
     lastRealShown_ = lastShown_;
 }
@@ -775,6 +820,18 @@ void Session::run() {
                      perReal > 0 ? double(busyNs_) / perReal : 0.0, perReal > 0 ? double(swapNs_) / perReal : 0.0,
                      perReal > 0 ? double(fenceNs_) / perReal : 0.0,
                      gpu[GpuTimer::Ingest], gpu[GpuTimer::Analyze], gpu[GpuTimer::Phase], gpu[GpuTimer::Current]);
+            if (current.mode != kModeQuality) {
+                static const char* const kNames[] = {"Quality", "Balanced", "Performance", "Game first"};
+                const GameFirst::Plan level = GameFirst::planFor(gameFirst_.step, current.multiplier);
+                FGV2_LOG(ANDROID_LOG_INFO,
+                         "mode %s: composed at %.1f MP; game first baseline %.1f fps, now up to x%d, steps down %d up %d, "
+                         "in-between frames cut %.1f/s, real frames measuring %.1f/s",
+                         kNames[std::clamp(current.mode, 0, kModes - 1)],
+                         modePixels(current.mode, level.pixelStep) / 1e6,
+                         gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, level.phases,
+                         gameFirst_.stepsDown, gameFirst_.stepsUp, framesCut_ / seconds, framesProbed_ / seconds);
+            }
+            framesCut_ = framesProbed_ = 0;
             busyNs_ = swapNs_ = fenceNs_ = 0;
             framesIn_ = framesGenerated_ = framesSkipped_ = framesAligned_ = framesCapped_ = 0;
             reportAt_ = now + 5000000000LL;

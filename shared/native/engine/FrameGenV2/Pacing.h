@@ -90,12 +90,152 @@ struct Size {
     int width, height;
 };
 
-inline Size composeSize(int width, int height) {
+inline Size composeSize(int width, int height, double limit = kComposePixels) {
     const double pixels = double(width) * double(height);
-    if (width <= 0 || height <= 0 || pixels <= kComposePixels) return {width, height};
-    const double scale = std::sqrt(kComposePixels / pixels);
+    if (width <= 0 || height <= 0 || limit <= 0.0 || pixels <= limit) return {width, height};
+    const double scale = std::sqrt(limit / pixels);
     return {std::max(1, int(std::lround(width * scale))), std::max(1, int(std::lround(height * scale)))};
 }
+
+// Frame generation modes, chosen in the app and changed while a game runs.
+//  * Quality: in-between frames composed at up to kComposePixels.
+//  * Balanced, Performance: composed at fewer pixels, for less GPU time per
+//    in-between frame (and some detail lost in motion).
+//  * Game first: GameFirst below keeps the game's own frame rate.
+enum Mode { kModeQuality = 0, kModeBalanced = 1, kModePerformance = 2, kModeGameFirst = 3, kModes };
+
+// Game first composes at these pixel counts, one step at a time.
+constexpr double kGameFirstPixels[] = {1.3e6, 0.9e6, 0.6e6, 0.4e6};
+constexpr int kGameFirstPixelSteps = int(sizeof(kGameFirstPixels) / sizeof(kGameFirstPixels[0]));
+
+inline double modePixels(int mode, int gameFirstStep) {
+    switch (mode) {
+        case kModeBalanced: return 0.9e6;
+        case kModePerformance: return 0.5e6;
+        case kModeGameFirst: return kGameFirstPixels[std::clamp(gameFirstStep, 0, kGameFirstPixelSteps - 1)];
+        default: return kComposePixels;
+    }
+}
+
+// Game first: keeps the game running at the rate it has without frame
+// generation. In-between frames share the GPU with the game; at render
+// distance 32 Minecraft (Vulkan) went from 60 to 30 real frames a second at
+// x2 and lost more at x8, which then looked less smooth than no generation.
+//  * Baseline: for kProbeFrames real frames generation pauses and the game's
+//    own frame period is measured (the first kProbeSettle frames are not
+//    counted, while the game speeds up and the smoothed period follows it:
+//    a quarter per frame, so 3% of the old period is left after 12). This
+//    runs when the mode starts and again every kReprobeFrames real frames,
+//    as the scene changes the game's own rate.
+//  * Every kCheckFrames real frames the game's frame period over those
+//    frames is compared with the baseline. More than kSlowdown slower takes
+//    one step down: in-between frames composed at fewer pixels
+//    (kGameFirstPixels), then fewer in-between frames, never below x2.
+//    Within kRoom of the baseline for `raiseChecks` checks in a row takes one
+//    step back up. A step down at the first check after a step up doubles
+//    `raiseChecks` (up to kMaxRaiseChecks), so the level settles instead of
+//    swinging; kCalmChecks checks without a step down reset it.
+struct GameFirst {
+    static constexpr int kProbeFrames = 30;
+    static constexpr int kProbeSettle = 12;
+    static constexpr int kReprobeFrames = 1800;
+    static constexpr int kCheckFrames = 30;
+    static constexpr double kSlowdown = 1.08;
+    static constexpr double kRoom = 1.03;
+    static constexpr int kRaiseChecks = 3;
+    static constexpr int kMaxRaiseChecks = 24;
+    static constexpr int kCalmChecks = 20;
+
+    struct Plan {
+        int phases;       // phases to draw for this real frame (1 while probing)
+        int pixelStep;    // index into kGameFirstPixels
+    };
+
+    int step = 0;              // 0 = full quality; higher = cheaper
+    int probeLeft = 0;         // real frames of the probe still to run
+    int sinceProbe = 0;        // real frames since the last probe ended
+    double baseline = 0.0;     // the game's own frame period, 0 = not measured
+    double probeSum = 0.0;
+    int probeCount = 0;
+    double windowSum = 0.0;
+    int windowCount = 0;
+    int good = 0;              // checks in a row within kRoom
+    int raiseChecks = kRaiseChecks;
+    bool justRaised = false;
+    int calm = 0;
+    int stepsDown = 0, stepsUp = 0, probes = 0;  // diagnostics
+    bool started = false;
+
+    void reset() { *this = GameFirst{}; }
+
+    // Highest step: the pixel steps, then one in-between frame fewer per
+    // step down to x2.
+    static int maxStep(int wanted) { return kGameFirstPixelSteps - 1 + std::max(0, wanted - 2); }
+
+    static Plan planFor(int step, int wanted) {
+        const int pixelStep = std::min(step, kGameFirstPixelSteps - 1);
+        const int fewer = std::max(0, step - (kGameFirstPixelSteps - 1));
+        return {std::max(std::min(2, wanted), wanted - fewer), pixelStep};
+    }
+
+    // Once per real frame. |wanted| is the phases the other limits allow
+    // (> 1), |periodNs| the game's own frame period, smoothed.
+    Plan update(int wanted, double periodNs) {
+        if (!started) {
+            started = true;
+            probeLeft = kProbeFrames;
+        }
+        step = std::min(step, maxStep(wanted));
+        if (probeLeft == 0 && ++sinceProbe >= kReprobeFrames) probeLeft = kProbeFrames;
+        if (probeLeft > 0) {
+            const int index = kProbeFrames - probeLeft;
+            if (index >= kProbeSettle && periodNs > 0.0) {
+                probeSum += periodNs;
+                ++probeCount;
+            }
+            if (--probeLeft == 0) {
+                if (probeCount > 0) baseline = probeSum / probeCount;
+                probeSum = 0.0;
+                probeCount = 0;
+                sinceProbe = 0;
+                windowSum = 0.0;
+                windowCount = 0;
+                ++probes;
+            }
+            return {1, std::min(step, kGameFirstPixelSteps - 1)};
+        }
+        if (periodNs > 0.0) {
+            windowSum += periodNs;
+            ++windowCount;
+        }
+        if (windowCount >= kCheckFrames) {
+            const double period = windowSum / windowCount;
+            windowSum = 0.0;
+            windowCount = 0;
+            if (baseline > 0.0 && period > baseline * kSlowdown) {
+                if (step < maxStep(wanted)) {
+                    ++step;
+                    ++stepsDown;
+                    if (justRaised) raiseChecks = std::min(raiseChecks * 2, kMaxRaiseChecks);
+                }
+                good = 0;
+                calm = 0;
+            } else {
+                if (++calm >= kCalmChecks) raiseChecks = kRaiseChecks;
+                if (baseline > 0.0 && period <= baseline * kRoom && step > 0 && ++good >= raiseChecks) {
+                    --step;
+                    ++stepsUp;
+                    good = 0;
+                    justRaised = true;
+                    return planFor(step, wanted);
+                }
+                if (baseline > 0.0 && period > baseline * kRoom) good = 0;
+            }
+            justRaised = false;
+        }
+        return planFor(step, wanted);
+    }
+};
 
 // Phases per real frame that keep the game's frames plus the in-between
 // frames within capFps (0 = no cap): the game's own rate always comes first,

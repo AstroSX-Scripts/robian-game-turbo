@@ -128,6 +128,8 @@ void applyConfig(std::istream& input) {
     // Real + generated frames a second: 0 (or absent) = the default 120,
     // "max" = no cap.
     float frameGenCap = 120.f;
+    // Frame generation mode: quality (or absent), balanced, performance, gamefirst.
+    int frameGenMode = 0;
     auto options = virtual_blur::settings();
     // VIRTUAL_ANTI_ALIASING wins; before it, VIRTUAL_FXAA=true meant FXAA.
     int antiAliasing = -1; bool legacyFxaa = false; int smaaQuality = 2;
@@ -151,6 +153,8 @@ void applyConfig(std::istream& input) {
             int level = std::atoi(value.c_str());
             frameGenLevel = level >= 1 ? std::min(level, fgv2::kMaxMultiplier) : 2;
         }
+        else if (key == "VIRTUAL_FRAMEGEN_MODE")
+            frameGenMode = value == "balanced" ? 1 : value == "performance" ? 2 : value == "gamefirst" ? 3 : 0;
         else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
             if (value == "max" || value == "Max") frameGenCap = 0.f;
             else {
@@ -205,6 +209,7 @@ void applyConfig(std::istream& input) {
     fgv2::configure(frameGen ? frameGenLevel : 1);
     fgv2::setPacing(displayCeilingHz(), interval.load());
     fgv2::setOutputCap(frameGenCap);
+    fgv2::setMode(frameGenMode);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||

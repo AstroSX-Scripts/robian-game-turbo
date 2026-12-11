@@ -113,6 +113,12 @@
     <string name="frame_generation_max_fps_default">افتراضي (120)</string>
     <string name="frame_generation_max_fps_unlimited">Max (بلا حد)</string>
     <string name="frame_generation_max_fps_note">أقصى عدد فريمات في الثانية: فريمات اللعبة والمولّدة مع بعض. فريمات اللعبة نفسها ما تتحدد أبدًا، والمولّد يكمّل الباقي لين المستوى اللي فوق. لعبة على 60 فريم مع حد 120 تاخذ x2، وعلى 30 فريم x4. Max يشيل الحد.</string>
+    <string name="frame_generation_mode">الوضع</string>
+    <string name="frame_generation_mode_quality">الجودة</string>
+    <string name="frame_generation_mode_balanced">متوازن</string>
+    <string name="frame_generation_mode_performance">الأداء</string>
+    <string name="frame_generation_mode_game_first">اللعبة أولًا</string>
+    <string name="frame_generation_mode_note">التغيير يتطبق واللعبة شغالة. متوازن والأداء يبنون الفريمات المولّدة بدقة أقل، فتاخذ من كرت الشاشة أقل. اللعبة أولًا يحافظ على فريمات اللعبة نفسها: يوقف التوليد نص ثانية كل شوي عشان يقيسها، ويخفض الدقة ثم المستوى إذا التوليد بطّأ اللعبة.</string>
     <string name="motion_blur_strength">قوة التأثير (0–8)</string>
     <string name="motion_blur_exposure">التعريض (1–50 مللي ثانية)</string>
     <string name="motion_blur_quality">مقياس صور الحركة</string>

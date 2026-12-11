@@ -531,7 +531,7 @@ void Gpu::analyze() {
     barrier();
 }
 
-void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
+void Gpu::drawPhase(float t, int outputWidth, int outputHeight, double composePixels) {
     if (!hasPair()) {
         drawCurrent(outputWidth, outputHeight);
         return;
@@ -599,7 +599,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glDispatchCompute(GLuint(groups(blockWidth_, 8)), GLuint(groups(blockHeight_, 8)), 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
-    const Size size = composeSize(outputWidth, outputHeight);
+    const Size size = composeSize(outputWidth, outputHeight, composePixels);
     bool scaled = size.width != outputWidth || size.height != outputHeight;
     if (scaled && (size.width != composeWidth_ || size.height != composeHeight_ || !composeFbo_)) {
         freeCompose();

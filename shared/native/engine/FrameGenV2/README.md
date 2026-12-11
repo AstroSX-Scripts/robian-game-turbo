@@ -240,6 +240,35 @@ Earlier, a scene cut was checked to be held exactly.
 
 Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.
 
+## Modes
+
+The app's frame generation settings (and the in-game panel) have a Mode
+drop-down, saved as `VIRTUAL_FRAMEGEN_MODE` and applied live like the level
+and the cap (`setMode`, `Mode` and `modePixels` in `Pacing.h`):
+
+- **Quality** (default, or the key absent): unchanged; in-between frames are
+  composed at up to 1.3 MP.
+- **Balanced**: composed at up to 0.9 MP. Less GPU time per in-between frame;
+  on the host test at 2376x1080 this cost the straight-line square 1.2 dB.
+- **Performance**: composed at up to 0.5 MP.
+- **Game first**: keeps the game's own frame rate (`GameFirst` in `Pacing.h`).
+  Generation pauses for 30 real frames to measure the game's frame rate on
+  its own, when the mode is chosen and every 1800 real frames after. Every 30
+  real frames the game's rate is compared with that: more than 8% slower takes
+  one step down (composed at 1.3, 0.9, 0.6, then 0.4 MP, then one in-between
+  frame fewer at a time, never below x2); within 3% for a few checks in a row
+  takes one step back up. The load guard is not used in this mode. Also, once
+  the game's next frame has finished rendering, the rest of the batch being
+  shown is left out and the real frame goes out at once, so the presenter
+  cannot fall behind and hold the game back (it holds two reader images).
+
+With a mode other than Quality the presenter adds a line to its 5 second
+log: the mode, the pixel count, Game first's baseline rate and steps, and the
+in-between frames cut and real frames spent measuring per second. With the
+existing `timing ms` line (game frame, the game's waits in acquire and
+present, the presenter's busy time, GPU ms per stage) this tells whether
+generation slows the game through GPU time or by keeping it waiting.
+
 ## Debug switches (complex motion, phase 1)
 
 Four changes from `docs/framegen-complex-motion-plan.md` (phase 1) sit behind

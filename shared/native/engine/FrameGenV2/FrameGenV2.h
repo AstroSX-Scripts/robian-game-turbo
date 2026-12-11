@@ -32,6 +32,10 @@ void setPacing(float displayHz, int64_t sourceCapNs);
 // left under the cap.
 void setOutputCap(float fps);
 
+// Frame generation mode: 0 Quality (default), 1 Balanced, 2 Performance,
+// 3 Game first (Mode in Pacing.h). Applies live to running sessions.
+void setMode(int mode);
+
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();
