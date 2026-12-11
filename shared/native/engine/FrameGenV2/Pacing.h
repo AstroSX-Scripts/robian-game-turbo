@@ -188,6 +188,32 @@ inline int64_t batchStart(int64_t lastPresentNs, int64_t stepNs, int64_t nowNs) 
     return next < nowNs || next > nowNs + stepNs ? nowNs : next;
 }
 
+// Phase t (0 = previous real frame, 1 = current one) of the in-between frame
+// |phase| of |phases|, from when it is shown. shownNs is its display time
+// (the vsync target when aligned), prevShownNs and curShownNs those of the
+// previous and current real frames, prevStampNs and curStampNs the queue
+// timestamps of the pair (the content's own time).
+//  * The share of the display interval already past is the floor: vsync
+//    alignment moves frames off the even grid, and t follows them.
+//  * When the pair spans more content time than display time (game frames
+//    skipped between the two, or a late frame), the content is shown at a
+//    constant delay behind the display: the frames run at the content's own
+//    speed and the jump falls before the first one, rather than every
+//    in-between frame moving faster (research H3 in RESEARCH-camera-turn.md).
+// Without usable times (no previous real frame, a batch with no spread, a
+// pause longer than maxIntervalNs) the phases are spread evenly.
+inline float phaseAt(int phase, int phases, int64_t shownNs, int64_t prevShownNs, int64_t curShownNs,
+                     int64_t prevStampNs, int64_t curStampNs, int64_t maxIntervalNs) {
+    const float even = phases > 0 ? float(phase) / float(phases) : 0.f;
+    if (prevShownNs <= 0 || shownNs <= prevShownNs || shownNs >= curShownNs || curShownNs - prevShownNs > maxIntervalNs)
+        return even;
+    double t = double(shownNs - prevShownNs) / double(curShownNs - prevShownNs);
+    const int64_t interval = curStampNs - prevStampNs;
+    if (prevStampNs > 0 && interval > 0 && interval <= maxIntervalNs)
+        t = std::max(t, 1.0 - double(curShownNs - shownNs) / double(interval));
+    return float(std::clamp(t, 0.0, 1.0));
+}
+
 // Smoothed real-frame period from consecutive queue timestamps. Gaps longer
 // than maxNs (pauses, loading) are ignored.
 inline double updatePeriod(double periodNs, int64_t previousNs, int64_t currentNs, int64_t maxNs) {

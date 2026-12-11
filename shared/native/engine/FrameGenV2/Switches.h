@@ -31,6 +31,11 @@ struct Switches {
     // of the frame is still interpolated. Scene cuts still hold the whole
     // frame. 0: the whole frame shows the nearer real frame.
     int localHold = 0;
+    // 1: the phase of each in-between frame comes from when it will be shown
+    // (after vsync alignment) and from the real pair's queue timestamps, so a
+    // pair that spans skipped game frames keeps the content's own speed
+    // (phaseAt in Pacing.h). 0: phases are spread evenly, phase / phases.
+    int realTime = 0;
 };
 
 namespace detail {
@@ -72,6 +77,7 @@ inline void refreshSwitches() {
     s.cameraCandidate = detail::readSwitch("camedge", defaults.cameraCandidate);
     s.confidentMedian = detail::readSwitch("median", defaults.confidentMedian);
     s.localHold = detail::readSwitch("localhold", defaults.localHold);
+    s.realTime = detail::readSwitch("realt", defaults.realTime);
 }
 
 }  // namespace fgv2

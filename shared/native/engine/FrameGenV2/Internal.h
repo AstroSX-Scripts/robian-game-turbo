@@ -201,6 +201,9 @@ private:
     // Presents at |when|, or with |aligned| on the display refresh nearest
     // to it, never on the same refresh as the previous aligned present.
     bool presentAt(int64_t when, bool aligned);
+    // When presentAt(when, aligned) would queue the frame for, with
+    // |lastTarget| standing in for lastTarget_ and updated the same way.
+    int64_t presentTime(int64_t when, bool aligned, int64_t& lastTarget, bool& alignedFrame) const;
     // Reads back when earlier presents reached the display: a refresh on the
     // display's vsync grid (EGL_ANDROID_get_frame_timestamps).
     void pollVsync();
@@ -256,6 +259,10 @@ private:
     Gpu gpu_;
     int frameWidth_ = 0, frameHeight_ = 0;
     int64_t lastStamp_ = 0, lastPresent_ = 0;
+    // When the last real frame was queued for, and the present times of the
+    // batch being drawn (phase of each in-between frame from its own time).
+    int64_t lastRealShown_ = 0;
+    std::vector<int64_t> batchShown_;
     // When the previous frame was due on the display, for the output effects.
     int64_t lastShown_ = 0;
     double period_ = 0.0;

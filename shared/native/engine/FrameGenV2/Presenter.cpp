@@ -3,6 +3,7 @@
 // it at once (the game never waits on interpolation work), and presents the
 // in-between frames followed by the real frame on the display timeline.
 #include "Internal.h"
+#include "Switches.h"
 #include "Pacing.h"
 #include <algorithm>
 #include <cerrno>
@@ -484,18 +485,26 @@ bool Session::present(int64_t when) {
     return false;
 }
 
-bool Session::presentAt(int64_t when, bool aligned) {
+int64_t Session::presentTime(int64_t when, bool aligned, int64_t& lastTarget, bool& alignedFrame) const {
     const float hz = pacing().displayHz;
     const int64_t refresh = hz > 0.f ? int64_t(1e9 / double(hz)) : 0;
+    alignedFrame = false;
     if (aligned && refresh > 0) {
-        const int64_t target = vsyncTarget(when, vsyncRef_, refresh, lastTarget_);
+        const int64_t target = vsyncTarget(when, vsyncRef_, refresh, lastTarget);
         if (target > 0) {
-            lastTarget_ = target;
-            ++framesAligned_;
-            return present(target - refresh / 2);
+            lastTarget = target;
+            alignedFrame = true;
+            return target - refresh / 2;
         }
     }
-    return present(when);
+    return when;
+}
+
+bool Session::presentAt(int64_t when, bool aligned) {
+    bool alignedFrame = false;
+    const int64_t at = presentTime(when, aligned, lastTarget_, alignedFrame);
+    if (alignedFrame) ++framesAligned_;
+    return present(at);
 }
 
 void Session::pollVsync() {
@@ -598,6 +607,7 @@ void Session::processFrame(AImage* image, int fence) {
     const Pacing settings = pacing();
     const int64_t now = nowNs();
     if (stamp <= 0 || std::llabs(stamp - now) > 1000000000LL) stamp = now;
+    const int64_t prevStamp = lastStamp_;
     period_ = updatePeriod(period_, lastStamp_, stamp, kMaxSourcePeriodNs);
     lastStamp_ = stamp;
     // The game's own rate, while it is presenting: the batch fits between
@@ -638,6 +648,7 @@ void Session::processFrame(AImage* image, int fence) {
         timer_.end();
         present(0);
         lastPresent_ = 0;
+        lastRealShown_ = lastShown_;
         return;
     }
     const int64_t step = plan.stepNs * plan.phases / phases;
@@ -653,9 +664,22 @@ void Session::processFrame(AImage* image, int fence) {
     timer_.begin(GpuTimer::Analyze);
     gpu_.analyze();
     timer_.end();
+    // When each frame of the batch will be queued for (after vsync
+    // alignment), so each in-between frame shows the content of its own
+    // display time (Switches::realTime, phaseAt in Pacing.h).
+    const bool realTime = switches().realTime != 0 && step > 0;
+    if (realTime) {
+        batchShown_.resize(size_t(phases));
+        int64_t target = lastTarget_;
+        bool alignedFrame = false;
+        for (int k = 0; k < phases; ++k) batchShown_[size_t(k)] = presentTime(base + step * k, aligned, target, alignedFrame);
+    }
     for (int phase = 1; phase < phases; ++phase) {
+        const float t = realTime ? phaseAt(phase, phases, batchShown_[size_t(phase - 1)], lastRealShown_,
+                                           batchShown_[size_t(phases - 1)], prevStamp, stamp, kMaxSourcePeriodNs)
+                                 : float(phase) / float(phases);
         timer_.begin(GpuTimer::Phase);
-        gpu_.drawPhase(float(phase) / float(phases), outputWidth, outputHeight);
+        gpu_.drawPhase(t, outputWidth, outputHeight);
         timer_.end();
         if (!presentAt(base + step * (phase - 1), aligned)) return;
         ++framesGenerated_;
@@ -666,6 +690,7 @@ void Session::processFrame(AImage* image, int fence) {
     timer_.end();
     lastPresent_ = base + step * (phases - 1);
     presentAt(lastPresent_, aligned);
+    lastRealShown_ = lastShown_;
 }
 
 void Session::run() {

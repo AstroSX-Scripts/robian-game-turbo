@@ -216,5 +216,46 @@ int main() {
         assert(noisy < lin);
         assert(std::fabs((p1 - p0) - v1) > 0.2);  // linear slope jumps at the boundary
     }
+    // Phase from the display time (phaseAt). On the even grid with no skip,
+    // the phases are exactly phase / phases: the straight-line case is
+    // unchanged.
+    {
+        const int64_t max = 250000000LL;
+        const int64_t period = 33333333LL, prevShown = 1000000000LL;
+        for (int phases : {2, 4, 8}) {
+            const int64_t step = period / phases;
+            const int64_t curShown = prevShown + step * phases;
+            for (int k = 1; k < phases; ++k) {
+                const float t = phaseAt(k, phases, prevShown + step * k, prevShown, curShown, 5000, 5000 + step * phases, max);
+                assert(std::fabs(t - float(k) / float(phases)) < 1e-6f);
+            }
+        }
+        // Without a previous real frame, a batch with no spread or after a
+        // pause, the phases are even.
+        assert(phaseAt(1, 4, 0, 0, 100, 0, 100, max) == 0.25f);
+        assert(phaseAt(1, 4, prevShown, prevShown, prevShown, 0, 100, max) == 0.25f);
+        assert(phaseAt(1, 4, prevShown + 10, prevShown, prevShown + 2 * max, 0, 100, max) == 0.25f);
+        // Vsync alignment moved the first in-between frame late: it shows
+        // content of its own display time, not of the even grid.
+        const int64_t curShown = prevShown + 4 * 8333333LL;
+        const float late = phaseAt(1, 4, prevShown + 12000000LL, prevShown, curShown, 5000, 5000 + 4 * 8333333LL, max);
+        assert(std::fabs(late - 12000000.0f / float(4 * 8333333LL)) < 1e-4f);
+        // A pair that spans two game frames (one skipped) shown over one
+        // period: the in-between frames keep the content's own speed (a
+        // quarter period of display time is an eighth of the pair), and the
+        // jump falls before the first one.
+        const int64_t q = 8333333LL;
+        float previous = 0.f;
+        for (int k = 1; k < 4; ++k) {
+            const float t = phaseAt(k, 4, prevShown + q * k, prevShown, prevShown + 4 * q, 5000, 5000 + 8 * q, max);
+            assert(std::fabs(t - (1.f - float(4 - k) / 8.f)) < 1e-4f);
+            if (k > 1) assert(std::fabs((t - previous) - 0.125f) < 1e-4f);
+            previous = t;
+        }
+        // Game frames closer together than the display interval never pull
+        // the phase below the share of the display interval that has passed.
+        const float slow = phaseAt(2, 4, prevShown + 2 * q, prevShown, prevShown + 4 * q, 5000, 5000 + 2 * q, max);
+        assert(std::fabs(slow - 0.5f) < 1e-4f);
+    }
     return 0;
 }
