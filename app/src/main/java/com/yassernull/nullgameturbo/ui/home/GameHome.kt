@@ -20,14 +20,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
@@ -176,8 +174,8 @@ fun gameHome(
         tapRipples(taps, Modifier.fillMaxSize())
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val tile = (maxHeight - HOME_CHROME_HEIGHT).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
-            // The app name and Add at the top left, the device info at the top right,
-            // in either language, each about 8dp from the edges.
+            // The app name and Add at the top left in either language, about 8dp
+            // from the edges.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(TOP_BAR_MARGIN)
@@ -196,8 +194,6 @@ fun gameHome(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
                     }
-                    Spacer(Modifier.weight(1f).widthIn(min = 16.dp))
-                    deviceInfo()
                 }
             }
             // The games and their buttons sit in the middle of the screen.

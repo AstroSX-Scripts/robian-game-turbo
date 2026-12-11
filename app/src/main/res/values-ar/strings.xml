@@ -289,7 +289,4 @@
     <string name="home_game_settings">إعدادات اللعبة</string>
     <string name="home_exit">خروج</string>
     <string name="home_cannot_launch">تعذر فتح هذه اللعبة</string>
-    <string name="home_phone_name">اسم الهاتف: %1$s</string>
-    <string name="home_gpu">معالج الرسوميات: %1$s</string>
-    <string name="home_ram">الذاكرة العشوائية: %1$d جيجابايت</string>
 </resources>
