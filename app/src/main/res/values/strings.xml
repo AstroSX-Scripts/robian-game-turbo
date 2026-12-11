@@ -284,4 +284,9 @@
     <string name="action_menu">Menu</string>
     <string name="screen_fps_short">FPS</string>
     <string name="frame_generation_how_it_works">How it works</string>
+    <string name="home_empty">Add the games you want to boost</string>
+    <string name="home_play">Play</string>
+    <string name="home_game_settings">Game settings</string>
+    <string name="home_exit">Exit</string>
+    <string name="home_cannot_launch">This game can\'t be opened</string>
 </resources>
