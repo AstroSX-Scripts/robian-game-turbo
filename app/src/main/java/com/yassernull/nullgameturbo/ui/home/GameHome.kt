@@ -132,26 +132,26 @@ fun gameHome(
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
         tapRipples(taps, Modifier.fillMaxSize())
         Column(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(vertical = 16.dp),
+            // A small gap under the status bar, so the device info sits at the very top.
+            Modifier.fillMaxSize().safeDrawingPadding().padding(top = 4.dp, bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Device info on the start side, the app name and Add on the end side.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).graphicsLayer { alpha = 1f - entering },
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
+                deviceInfo(Modifier.weight(1f))
                 Text(
                     stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.onBackground,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.padding(top = 8.dp),
                 )
                 IconButton(onClick = onAddGames) {
                     Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
                 }
             }
-            deviceInfo(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).graphicsLayer { alpha = 1f - entering },
-            )
             Spacer(Modifier.weight(1f))
             if (games.isEmpty()) {
                 emptyHome(onAddGames, onGameSettings, onExit)
