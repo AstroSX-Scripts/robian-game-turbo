@@ -132,7 +132,7 @@ fun gameHome(
     )
     val taps = rememberTapRippleState()
     Box(Modifier.fillMaxSize().backgroundTaps(taps)) {
-        animatedBackground(scroll = { scroll })
+        spacetimeBackground(scroll = { scroll })
         // The room dims as the game opens.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
         tapRipples(taps, Modifier.fillMaxSize())
