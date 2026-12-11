@@ -29,10 +29,11 @@ private const val SPARK_COUNT = 28
 /**
  * The home screen's moving background, drawn in code from the theme colors:
  * three soft glows that drift around the screen, faint diagonal light lines
- * that slide sideways, and small sparks that rise and fade.
+ * that slide sideways, and small sparks that rise and fade. [scroll] is the
+ * carousel position in pages; the glows and lines drift with it for depth.
  */
 @Composable
-fun animatedBackground(modifier: Modifier = Modifier) {
+fun animatedBackground(modifier: Modifier = Modifier, scroll: () -> Float = { 0f }) {
     val colors = MaterialTheme.colorScheme
     val base = colors.background
     val glowA = colors.primary
@@ -50,13 +51,17 @@ fun animatedBackground(modifier: Modifier = Modifier) {
         drawRect(base)
         val turn = time * 2f * PI.toFloat()
         val reach = size.maxDimension
-        glow(glowA, Offset(size.width * (.5f + .35f * sin(turn)), size.height * (.3f + .2f * cos(turn * 2f))), reach * .55f, .32f)
-        glow(glowB, Offset(size.width * (.5f + .4f * cos(turn + 1f)), size.height * (.72f + .15f * sin(turn * 3f + 2f))), reach * .5f, .26f)
-        glow(glowC, Offset(size.width * (.5f + .3f * sin(turn * 2f + 4f)), size.height * (.5f + .3f * cos(turn + 3f))), reach * .4f, .2f)
+        val pages = scroll()
+        // Bounded sway, so a carousel that has looped far still keeps the glows on screen.
+        val sway = sin(pages * .7f) * size.width * .08f
+        glow(glowA, Offset(size.width * (.5f + .35f * sin(turn)) - sway, size.height * (.3f + .2f * cos(turn * 2f))), reach * .55f, .32f)
+        glow(glowB, Offset(size.width * (.5f + .4f * cos(turn + 1f)) + sway * .6f, size.height * (.72f + .15f * sin(turn * 3f + 2f))), reach * .5f, .26f)
+        glow(glowC, Offset(size.width * (.5f + .3f * sin(turn * 2f + 4f)) - sway * 1.4f, size.height * (.5f + .3f * cos(turn + 3f))), reach * .4f, .2f)
 
         val spacing = 56.dp.toPx()
         val stroke = 1.dp.toPx()
-        var x = -size.height + (time * spacing * 6f) % spacing
+        val drift = time * spacing * 6f - pages * spacing * .5f
+        var x = -size.height + (drift % spacing + spacing) % spacing
         while (x < size.width) {
             drawLine(lineColor, Offset(x, size.height), Offset(x + size.height, 0f), stroke)
             x += spacing

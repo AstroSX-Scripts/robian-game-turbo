@@ -1,5 +1,13 @@
 package com.yassernull.nullgameturbo.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +25,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,8 +44,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,8 +94,9 @@ fun gameHome(
     onAppSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    var scroll by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize()) {
-        animatedBackground()
+        animatedBackground(scroll = { scroll })
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -102,7 +116,7 @@ fun gameHome(
             if (games.isEmpty()) {
                 emptyHome(onAddGames)
             } else {
-                gameCarousel(games, activePackage, starting, error, onActiveChange, onPlay, onGameSettings, onExit)
+                gameCarousel(games, activePackage, starting, error, { scroll = it }, onActiveChange, onPlay, onGameSettings, onExit)
             }
             Spacer(Modifier.weight(1f))
             FilledTonalIconButton(onClick = onAppSettings, modifier = Modifier.size(52.dp)) {
@@ -142,6 +156,7 @@ private fun gameCarousel(
     activePackage: String?,
     starting: Boolean,
     error: String?,
+    onScroll: (Float) -> Unit,
     onActiveChange: (String) -> Unit,
     onPlay: (String) -> Unit,
     onGameSettings: (String) -> Unit,
@@ -157,6 +172,12 @@ private fun gameCarousel(
     val scope = rememberCoroutineScope()
     val centered = games[pagerState.currentPage % games.size]
 
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }.collect(onScroll)
+    }
+    // How far the carousel is between two games: 0 when settled, 1 halfway.
+    val swipe = (pagerState.currentPageOffsetFraction.absoluteValue * 2f).coerceAtMost(1f)
+
     LaunchedEffect(pagerState, games) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
             onActiveChange(games[page % games.size].packageName)
@@ -170,6 +191,11 @@ private fun gameCarousel(
             pageSize = PageSize.Fixed(TILE_SIZE),
             contentPadding = PaddingValues(horizontal = side),
             beyondViewportPageCount = 2,
+            // A soft spring when a swipe settles on a game.
+            flingBehavior = PagerDefaults.flingBehavior(
+                state = pagerState,
+                snapAnimationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
+            ),
             modifier = Modifier.fillMaxWidth().height(TILE_SIZE + 32.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) { page ->
@@ -193,7 +219,9 @@ private fun gameCarousel(
                     color = colors.surface.copy(alpha = .55f),
                     shadowElevation = 10.dp,
                     modifier = Modifier.fillMaxSize().clickable {
-                        scope.launch { pagerState.animateScrollToPage(page) }
+                        scope.launch {
+                            pagerState.animateScrollToPage(page, animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
+                        }
                     },
                 ) {
                     Image(
@@ -206,18 +234,36 @@ private fun gameCarousel(
         }
     }
 
-    Text(
-        centered.label,
-        style = MaterialTheme.typography.headlineSmall,
-        color = colors.onBackground,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    // The name slides in from the side the carousel moved toward.
+    AnimatedContent(
+        targetState = pagerState.currentPage,
+        transitionSpec = {
+            val direction = if (targetState > initialState) 1 else -1
+            (slideInHorizontally { it / 3 * direction } + fadeIn()) togetherWith
+                (slideOutHorizontally { -it / 3 * direction } + fadeOut())
+        },
+        label = "centeredGameName",
         modifier = Modifier.padding(top = 12.dp, start = 24.dp, end = 24.dp),
-    )
+    ) { page ->
+        Text(
+            games[page % games.size].label,
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    // The buttons dip and fade while the carousel moves, and return when it settles.
     Row(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(top = 20.dp),
+        modifier = Modifier.padding(top = 20.dp).graphicsLayer {
+            alpha = 1f - .6f * swipe
+            translationY = swipe * 12.dp.toPx()
+            val scale = 1f - .08f * swipe
+            scaleX = scale
+            scaleY = scale
+        },
     ) {
         FilledTonalIconButton(onClick = { onGameSettings(centered.packageName) }, modifier = Modifier.size(52.dp)) {
             Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.home_game_settings))
