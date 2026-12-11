@@ -9,6 +9,7 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowInsetsControllerCompat
@@ -28,7 +29,10 @@ fun applyStatusBarColor(statusBarColor: ComposeColor) {
             window.setNavigationBarContrastEnforced(false)
         }
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
+            // Dark icons on a light bar (light theme), light icons on a dark one.
+            val light = statusBarColor.luminance() > .5f
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
         }
     }
 }

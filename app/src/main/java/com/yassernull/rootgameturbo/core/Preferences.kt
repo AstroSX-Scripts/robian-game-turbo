@@ -144,5 +144,16 @@ object Preferences {
             .commit()
     }
 
+    /** App theme: "system", "light", "dark" or "black" (see ThemeSetting). */
+    fun getTheme(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("theme", "system") ?: "system"
+
+    fun saveTheme(
+        context: Context,
+        theme: String,
+    ) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("theme", theme).apply()
+    }
+
     fun observer(context: Context): SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 }

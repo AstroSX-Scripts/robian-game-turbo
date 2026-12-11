@@ -81,6 +81,12 @@
     <string name="menu_donate">Donate</string>
     <string name="url_donate">https://ko-fi.com/yassernull</string>
     <string name="settings_language">Language</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">Follow system</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_black">Black</string>
     <string name="settings_section_scroll">Scrolling</string>
     <string name="settings_section_font">Font</string>
     <string name="settings_section_background">Background</string>

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,6 +49,9 @@ import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.ui.components.DiagnosticText
 import com.yassernull.rootgameturbo.ui.components.traceRulesSettings
 import com.yassernull.rootgameturbo.ui.dialogs.languagePickerDialog
+import com.yassernull.rootgameturbo.ui.dialogs.themeLabel
+import com.yassernull.rootgameturbo.ui.dialogs.themePickerDialog
+import com.yassernull.rootgameturbo.ui.theme.ThemeSetting
 import com.yassernull.rootgameturbo.ui.theme.rootGameTurboTheme
 import com.yassernull.rootgameturbo.utils.LocaleHelper
 import top.niunaijun.blackbox.core.HookSwitch
@@ -70,6 +74,8 @@ class SettingsActivity : ComponentActivity() {
                 var language by remember { mutableStateOf(Preferences.getSettings(this).language) }
                 var virtualMode by remember { mutableStateOf(currentVirtualMode) }
                 var showLanguagePicker by remember { mutableStateOf(false) }
+                var showThemePicker by remember { mutableStateOf(false) }
+                val themeMode = ThemeSetting.mode(this)
                 var showPathLog by remember { mutableStateOf(false) }
                 var shizukuStatus by remember { mutableStateOf(shizukuStatus()) }
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
@@ -216,7 +222,13 @@ class SettingsActivity : ComponentActivity() {
                             },
                         )
                         traceRulesSettings()
-                        Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_theme)) },
+                            supportingContent = { Text(themeLabel(themeMode)) },
+                            leadingContent = { Icon(Icons.Default.Palette, null) },
+                            modifier = Modifier.clickable { showThemePicker = true },
+                        )
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_language)) },
                             supportingContent = { Text(com.yassernull.rootgameturbo.utils.languageLabel(language)) },
@@ -238,6 +250,12 @@ class SettingsActivity : ComponentActivity() {
                         showLanguagePicker = false
                         recreate()
                     }, onDismiss = { showLanguagePicker = false })
+                }
+                if (showThemePicker) {
+                    themePickerDialog(themeMode, onSelected = { selected ->
+                        ThemeSetting.set(this, selected)
+                        showThemePicker = false
+                    }, onDismiss = { showThemePicker = false })
                 }
                 if (showPathLog) {
                     AlertDialog(

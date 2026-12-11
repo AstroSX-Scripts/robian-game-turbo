@@ -77,6 +77,12 @@
     <string name="menu_donate">تبرع</string>
     <string name="url_donate">https://ko-fi.com/yassernull</string>
     <string name="settings_language">اللغة</string>
+    <string name="settings_appearance">المظهر</string>
+    <string name="settings_theme">السمة</string>
+    <string name="theme_system">حسب النظام</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="theme_black">أسود</string>
     <string name="settings_section_scroll">التمرير</string>
     <string name="settings_section_font">الخط</string>
     <string name="settings_section_background">الخلفية</string>
