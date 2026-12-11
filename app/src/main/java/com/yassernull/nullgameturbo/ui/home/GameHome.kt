@@ -332,7 +332,7 @@ private fun gameCarousel(
         opening = opening,
         modifier = Modifier.graphicsLayer {
             alpha = (1f - .6f * swipe) * (1f - entering())
-            translationY = (swipe * 12.dp + entering() * 24.dp).toPx()
+            translationY = swipe * 12.dp.toPx() + entering() * 24.dp.toPx()
             val scale = 1f - .08f * swipe
             scaleX = scale
             scaleY = scale
