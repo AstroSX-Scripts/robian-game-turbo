@@ -243,9 +243,11 @@ Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.
 ## Debug switches (complex motion, phase 1)
 
 Four changes from `docs/framegen-complex-motion-plan.md` (phase 1) sit behind
-switches in `Switches.h`, all off by default until they are measured on the
-device. Each is a system property, read again every 60 real frames, so it
-can be flipped while a game runs:
+switches in `Switches.h`. `camedge`, `median` and `localhold` are on by
+default after the host quality test below; `realt` stays off until it is
+checked on the device. None of them has run on a phone yet. Each is a system
+property, read again every 60 real frames, so it can be flipped while a game
+runs:
 
 ```bash
 adb shell setprop debug.rgt.fgv2.camedge 1    # camera model as one candidate per block
@@ -254,7 +256,8 @@ adb shell setprop debug.rgt.fgv2.localhold 1  # fast motion holds only failing t
 adb shell setprop debug.rgt.fgv2.realt 1      # phase of each in-between frame from its display time
 ```
 
-`0` (or unset) keeps the earlier behaviour. On the host the same switches are
+`0` turns a change off and gives the earlier behaviour; unset keeps the
+default. On the host the same switches are
 the environment variables `FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD` and
 `FGV2_REALT`.
 
@@ -274,6 +277,14 @@ the environment variables `FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD` and
   (after vsync alignment) and, when the pair spans skipped game frames, from
   the pair's queue timestamps (`phaseAt` in `Pacing.h`, covered by the pacing
   test). On the even grid with no skip the phases are unchanged.
+
+Host quality test (mean PSNR x4, 960x544, all three on vs all off; object
+PSNR in brackets): square line 37.98 to 38.40 (19.59 to 19.92), random
+shapes 20 27.59 to 28.53, two objects crossing 33.60 to 33.73, turn 15 +
+edge object 24.56 to 24.70, fast pan 33.41 to 33.36, every other scene within
+0.04 dB. At 1282x582 the gains are smaller (square line +0.42, shapes +0.44)
+and no scene loses more than 0.02 dB. With all switches off the output
+matches the code before them exactly.
 
 ## Limits
 

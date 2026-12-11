@@ -16,25 +16,32 @@
 namespace fgv2 {
 
 struct Switches {
-    // 1: the camera model is one candidate among the others in the per-block
-    // decision: flow candidates are scored first and win ties, and the camera
-    // shortcut at the screen edges applies only when no flow candidate
-    // explains the block in both frames. 0: the camera model is scored first
-    // and a block it carries off screen takes it before any flow candidate.
-    int cameraCandidate = 0;
+    // 1: at the screen edges during a turn, a block keeps a flow vector that
+    // moves clearly unlike the camera model and matches closely in both
+    // frames (an object on its own path) instead of taking the camera model.
+    // 0: a block the camera carries off screen always takes the camera model.
+    // Measured on the host quality test: no scene lost more than 0.01 dB.
+    int cameraCandidate = 1;
     // 1: the 3x3 vector median keeps a block's own vector when that vector
     // matches clearly better than the median vector does at this block (a
     // small object covering a minority of the 3x3 cells). 0: plain median.
-    int confidentMedian = 0;
+    // Host quality test: straight-line square +0.42 dB, 20 random shapes
+    // +0.4 to +0.9 dB, fast pan -0.05 dB at most.
+    int confidentMedian = 1;
     // 1: when too many blocks find no match (fast motion), only the tiles in
     // dense clusters of unmatched blocks show the nearer real frame; the rest
     // of the frame is still interpolated. Scene cuts still hold the whole
-    // frame. 0: the whole frame shows the nearer real frame.
-    int localHold = 0;
+    // frame. 0: the whole frame shows the nearer real frame. Host quality
+    // test: no change where the camera model already skips the hold; with
+    // the hold forced, a pan with grain over 45% of the frame keeps its
+    // moving object interpolated (object PSNR 20.6 to 34.1 dB).
+    int localHold = 1;
     // 1: the phase of each in-between frame comes from when it will be shown
     // (after vsync alignment) and from the real pair's queue timestamps, so a
     // pair that spans skipped game frames keeps the content's own speed
     // (phaseAt in Pacing.h). 0: phases are spread evenly, phase / phases.
+    // Off until it is checked on the device: the host test has no display
+    // timing, only the pacing unit test covers it.
     int realTime = 0;
 };
 
