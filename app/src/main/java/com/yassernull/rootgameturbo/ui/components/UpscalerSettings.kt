@@ -23,7 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.Upscaler
 
 /**
@@ -45,12 +47,12 @@ fun upscalerSettings(
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable(enabled = enabled) { expanded = true }.padding(vertical = 2.dp)) {
-                Text("Upscaler", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.upscaler_title), style = MaterialTheme.typography.titleMedium)
                 Text(selected, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
                 IconButton(onClick = { expanded = true }, enabled = enabled) {
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Select upscaler")
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.upscaler_select))
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     Upscaler.options.forEach { option ->
@@ -76,10 +78,10 @@ fun upscalerSettings(
             }
         }
         Text(
-            Upscaler.description(selected) + when {
+            stringResource(Upscaler.descriptionRes(selected)) + when {
                 selected == Upscaler.OFF -> ""
-                !resolutionReduced -> ". Lower the resolution to use it."
-                else -> ". Works with OpenGL ES 3 and Vulkan games."
+                !resolutionReduced -> stringResource(R.string.upscaler_needs_lower_resolution)
+                else -> stringResource(R.string.upscaler_supported_games)
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

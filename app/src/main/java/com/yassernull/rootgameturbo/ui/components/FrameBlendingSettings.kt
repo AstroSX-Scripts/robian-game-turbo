@@ -17,7 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.FrameBlending
 import kotlin.math.roundToInt
 
@@ -35,7 +37,7 @@ fun frameBlendingSettings(
     var checked by remember(stored) { mutableStateOf(stored) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Frame Blending", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.frame_blending_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Switch(
                 checked = checked,
                 enabled = enabled,
@@ -46,16 +48,14 @@ fun frameBlendingSettings(
             )
         }
         settingNote(
-            "Frames above the Screen FPS are merged into the frame the screen shows, instead of being dropped: " +
-                "smoother motion with a natural blur. Leave Game FPS uncapped so there are frames to merge. " +
-                "With frame generation it merges the generated frames too; the generation level stays as you set it.",
+            stringResource(R.string.frame_blending_note),
         )
         AnimatedVisibility(visible = checked) {
             val storedShutter = FrameBlending.shutter(values[FrameBlending.SHUTTER_KEY])
             var shutter by remember(storedShutter) { mutableFloatStateOf(storedShutter.toFloat()) }
             Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shutter", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.frame_blending_shutter), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Text("${shutter.roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
                 Slider(
@@ -69,7 +69,7 @@ fun frameBlendingSettings(
                     enabled = enabled,
                 )
                 settingNote(
-                    "100% merges every frame of a refresh evenly. Lower favors the newest frames: less trailing, less smoothing.",
+                    stringResource(R.string.frame_blending_shutter_note),
                 )
             }
         }

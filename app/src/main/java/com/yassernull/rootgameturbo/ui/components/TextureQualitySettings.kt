@@ -18,8 +18,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.Msaa
 import com.yassernull.rootgameturbo.core.TextureQuality
 import kotlin.math.roundToInt
@@ -36,8 +38,8 @@ fun textureQualitySettings(
     onSettingChange: (String, String) -> Unit,
 ) {
     stepSlider(
-        title = "Mipmap LOD Bias",
-        description = "Positive values use smaller textures: faster, blurrier. Negative values are sharper and slower (Vulkan games only).",
+        title = stringResource(R.string.texture_lod_bias),
+        description = stringResource(R.string.texture_lod_bias_note),
         options = TextureQuality.lodBiasOptions,
         selectedIndex = TextureQuality.lodBiasIndex(values[TextureQuality.LOD_BIAS_KEY]),
         enabled = enabled,
@@ -47,7 +49,7 @@ fun textureQualitySettings(
         mutableStateOf(TextureQuality.filteringOption(values[TextureQuality.FILTERING_KEY]))
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text("Texture Filtering Quality", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.texture_filtering), style = MaterialTheme.typography.titleMedium)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             TextureQuality.filteringOptions.forEachIndexed { index, option ->
                 SegmentedButton(
@@ -66,9 +68,9 @@ fun textureQualitySettings(
         }
         Text(
             when (filtering) {
-                TextureQuality.PERFORMANCE -> "Bilinear filtering, anisotropic filtering off"
-                TextureQuality.BALANCED -> "Bilinear instead of trilinear filtering"
-                else -> "The game's own filtering"
+                TextureQuality.PERFORMANCE -> stringResource(R.string.texture_filtering_performance_note)
+                TextureQuality.BALANCED -> stringResource(R.string.texture_filtering_balanced_note)
+                else -> stringResource(R.string.texture_filtering_default_note)
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -95,10 +97,10 @@ fun textureQualitySettings(
             }
         }
         Text(
-            Msaa.description(msaa) + when (Msaa.samples(msaa)) {
+            stringResource(Msaa.descriptionRes(msaa)) + when (Msaa.samples(msaa)) {
                 0 -> ""
-                1 -> ". Lowers the game's MSAA, never raises it. If a Vulkan game draws wrongly, use 2x."
-                else -> ". Lowers the game's MSAA, never raises it."
+                1 -> stringResource(R.string.msaa_lower_vulkan_note)
+                else -> stringResource(R.string.msaa_lower_note)
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -108,15 +110,15 @@ fun textureQualitySettings(
     antiAliasingSettings(values, enabled, onSettingChange)
 
     stepSlider(
-        title = "Anisotropic Filtering",
-        description = "Maximum anisotropic filtering level. Lower is faster; higher keeps distant ground sharp.",
+        title = stringResource(R.string.texture_anisotropy),
+        description = stringResource(R.string.texture_anisotropy_note),
         options = TextureQuality.anisotropyOptions,
         selectedIndex = TextureQuality.anisotropyIndex(values[TextureQuality.ANISOTROPY_KEY]),
         enabled = enabled,
     ) { onSettingChange(TextureQuality.ANISOTROPY_KEY, it) }
 
     Text(
-        "Anti-aliasing changes right away; the other settings apply when the game starts.",
+        stringResource(R.string.texture_apply_note),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

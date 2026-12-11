@@ -449,7 +449,7 @@ class VirtualOverlayService : Service() {
                     val config = readConfig()
                     val settingValues = config.stringPropertyNames().associateWith { config.getProperty(it) }
                     floatingPanel(blurred = blurred.value, onHide = ::dismissPanel) {
-                        androidx.compose.material3.Text("Graphics", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.section_graphics), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         com.yassernull.rootgameturbo.ui.components.gameFpsSlider(
                             storedValue = settingValues["GAME_FPS"].orEmpty(),
                             unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
@@ -460,7 +460,7 @@ class VirtualOverlayService : Service() {
                             values = settingValues,
                             onSettingChange = { key, value -> updateConfig(key, value) },
                         )
-                        androidx.compose.material3.Text("Screen", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.section_screen), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         com.yassernull.rootgameturbo.ui.components.screenFpsSlider(
                             storedValue = settingValues["SCREEN_FPS"].orEmpty(),
                             onValueChange = { updateConfig("SCREEN_FPS", it) },
@@ -479,7 +479,7 @@ class VirtualOverlayService : Service() {
                             onValueChange = { updateConfig("VIRTUAL_MS_COUNTER", it) },
                         )
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        androidx.compose.material3.Text("Touch", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.section_touch), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         touchSensitivitySettings(settingValues) { key, value -> updateConfig(key, value) }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         com.yassernull.rootgameturbo.ui.components.frameGenerationSettings(

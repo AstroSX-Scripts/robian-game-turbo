@@ -51,7 +51,7 @@ fun screenFpsSlider(
 
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Refresh Rate", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.refresh_rate_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
                 when (fps.roundToInt()) {
                     DEFAULT_POSITION -> stringResource(R.string.screen_fps_default)
@@ -130,7 +130,7 @@ fun gameFpsSlider(
     var fps by remember(storedValue) { mutableFloatStateOf(configured.toFloat()) }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Game Fps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.game_fps_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
                 if (fps.roundToInt() == 0) stringResource(R.string.screen_fps_default) else "${fps.roundToInt()} FPS",
                 style = MaterialTheme.typography.titleMedium,
@@ -145,11 +145,11 @@ fun gameFpsSlider(
             enabled = enabled,
         )
         settingNote(
-            "Limits the game's original frames. Generated frames can go higher, up to the Screen refresh rate.",
+            stringResource(R.string.game_fps_note),
         )
         if (onUnlockValueChange != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Allow unsynchronized game frames", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.game_fps_unlock), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Switch(
                     checked = unlockValue.toBoolean(),
                     enabled = enabled,

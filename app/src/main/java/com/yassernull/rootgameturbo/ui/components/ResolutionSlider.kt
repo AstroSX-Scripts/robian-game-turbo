@@ -18,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.yassernull.rootgameturbo.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -78,18 +80,18 @@ fun resolutionSlider(
     val label = when {
         !moved && stored != null && stored.custom -> "Custom · ${stored.width}×${stored.height}"
         !moved && stored != null -> "${stored.percent}% · ${stored.width}×${stored.height}"
-        current >= MAX_PERCENT -> "Default"
+        current >= MAX_PERCENT -> stringResource(R.string.screen_fps_default)
         known -> scaledResolution(nativeWidth, nativeHeight, current).let { (w, h) -> "$current% · $w×$h" }
         else -> "$current%"
     }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Resolution", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.resolution_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             if (onCustomClick != null) {
                 IconButton(onClick = onCustomClick, enabled = enabled) {
-                    Icon(Icons.Default.Edit, contentDescription = "Custom resolution")
+                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.resolution_custom))
                 }
             }
         }
@@ -114,11 +116,11 @@ fun resolutionSlider(
         )
         Row {
             Text("$MIN_PERCENT%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text("$MAX_PERCENT% · Default", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("$MAX_PERCENT% · ${stringResource(R.string.screen_fps_default)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!known) {
             Text(
-                "Display size unavailable; use the custom resolution button",
+                stringResource(R.string.resolution_unknown_display),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

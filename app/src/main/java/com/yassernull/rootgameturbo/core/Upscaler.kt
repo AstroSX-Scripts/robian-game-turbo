@@ -1,5 +1,7 @@
 package com.yassernull.rootgameturbo.core
 
+import com.yassernull.rootgameturbo.R
+
 /**
  * Spatial upscalers for virtual apps, stored as VIRTUAL_UPSCALER.
  *
@@ -25,10 +27,10 @@ object Upscaler {
         else -> 0
     }
 
-    fun description(value: String?): String = when (mode(value)) {
-        1 -> "Snapdragon GSR: edge-aware upscale with sharpening"
-        2 -> "Snapdragon GSR with edge direction: sharper edges, slightly slower"
-        3 -> "Hard pixels, for pixel-art games"
-        else -> "The system stretches the lower resolution (bilinear)"
+    fun descriptionRes(value: String?): Int = when (mode(value)) {
+        1 -> R.string.upscaler_sgsr_note
+        2 -> R.string.upscaler_sgsr_quality_note
+        3 -> R.string.upscaler_nearest_note
+        else -> R.string.upscaler_off_note
     }
 }

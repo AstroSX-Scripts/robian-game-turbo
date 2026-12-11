@@ -143,7 +143,7 @@ fun frameGenerationSettings(
             modifier = Modifier.padding(top = 8.dp),
         )
         settingNote(
-            "GPU optical flow with occlusion-aware interpolation, based on AMD FidelityFX frame interpolation.",
+            stringResource(R.string.frame_generation_about),
         )
         settingNote(
             stringResource(R.string.frame_generation_virtual_note),

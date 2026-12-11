@@ -1,5 +1,7 @@
 package com.yassernull.rootgameturbo.core
 
+import com.yassernull.rootgameturbo.R
+
 /**
  * MSAA limit for virtual apps, stored as VIRTUAL_MSAA and read when the game
  * starts. It only lowers the game's own multisampling (OpenGL ES and Vulkan): Default
@@ -21,10 +23,10 @@ object Msaa {
 
     fun option(value: String?): String = options.firstOrNull { samples(it) == samples(value) } ?: DEFAULT
 
-    fun description(value: String?): String = when (samples(value)) {
-        1 -> "Multisampling off: faster, jagged edges"
-        2 -> "At most 2x multisampling"
-        4 -> "At most 4x multisampling"
-        else -> "The game's own anti-aliasing"
+    fun descriptionRes(value: String?): Int = when (samples(value)) {
+        1 -> R.string.msaa_off_note
+        2 -> R.string.msaa_2x_note
+        4 -> R.string.msaa_4x_note
+        else -> R.string.msaa_default_note
     }
 }

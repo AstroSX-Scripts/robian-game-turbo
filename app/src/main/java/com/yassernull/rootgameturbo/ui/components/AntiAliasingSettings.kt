@@ -30,7 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.yassernull.rootgameturbo.R
 import com.yassernull.rootgameturbo.core.AntiAliasing
 import com.yassernull.rootgameturbo.core.Fxaa
 import kotlin.math.roundToInt
@@ -51,12 +53,12 @@ fun antiAliasingSettings(
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable(enabled = enabled) { expanded = true }.padding(vertical = 4.dp)) {
-                Text("Anti-Aliasing", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.anti_aliasing_title), style = MaterialTheme.typography.titleMedium)
                 Text(mode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
                 IconButton(onClick = { expanded = true }, enabled = enabled) {
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Select anti-aliasing")
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.anti_aliasing_select))
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     AntiAliasing.options.forEachIndexed { index, option ->
@@ -83,20 +85,20 @@ fun antiAliasingSettings(
             }
         }
         settingNote(
-            AntiAliasing.description(mode) +
-                if (mode != AntiAliasing.OFF) " Runs before the upscaler when upscaling is on." else "",
+            stringResource(AntiAliasing.descriptionRes(mode)) +
+                if (mode != AntiAliasing.OFF) stringResource(R.string.anti_aliasing_before_upscaler) else "",
         )
         AnimatedVisibility(visible = mode == AntiAliasing.FXAA) {
             Column(Modifier.fillMaxWidth()) {
                 percentSlider(
-                    label = "Strength",
-                    description = "How much fine detail like thin lines and foliage is smoothed.",
+                    label = stringResource(R.string.anti_aliasing_strength),
+                    description = stringResource(R.string.anti_aliasing_strength_note),
                     storedValue = Fxaa.strength(values[Fxaa.STRENGTH_KEY]),
                     enabled = enabled,
                 ) { onSettingChange(Fxaa.STRENGTH_KEY, it.toString()) }
                 percentSlider(
-                    label = "Precision",
-                    description = "Higher catches fainter and longer edges; slightly slower.",
+                    label = stringResource(R.string.anti_aliasing_precision),
+                    description = stringResource(R.string.anti_aliasing_precision_note),
                     storedValue = Fxaa.precision(values[Fxaa.PRECISION_KEY]),
                     enabled = enabled,
                 ) { onSettingChange(Fxaa.PRECISION_KEY, it.toString()) }
@@ -115,7 +117,7 @@ private fun smaaQualitySelector(storedValue: String?, enabled: Boolean, onValueC
     val stored = AntiAliasing.smaaQuality(storedValue)
     var quality by remember(stored) { mutableStateOf(stored) }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Text("Quality", style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.anti_aliasing_quality), style = MaterialTheme.typography.bodyMedium)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             AntiAliasing.smaaQualities.forEachIndexed { index, option ->
                 SegmentedButton(
@@ -133,7 +135,7 @@ private fun smaaQualitySelector(storedValue: String?, enabled: Boolean, onValueC
             }
         }
         settingNote(
-            AntiAliasing.smaaQualityDescription(quality),
+            stringResource(AntiAliasing.smaaQualityDescriptionRes(quality)),
         )
     }
 }

@@ -94,13 +94,13 @@ class VirtualAppsActivity : ComponentActivity() {
                     if (showLog) {
                         AlertDialog(
                             onDismissRequest = { showLog = false },
-                            title = { Text("Virtual app session log") },
+                            title = { Text(stringResource(R.string.virtual_session_log_title)) },
                             text = { DiagnosticText(sessionLog.ifBlank { "No session log yet." }) },
                             confirmButton = {
                                 Button(onClick = {
                                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Virtual session log", sessionLog))
-                                }) { Text("Copy") }
+                                }) { Text(stringResource(R.string.action_copy)) }
                             },
                             dismissButton = {
                                 Row {
@@ -110,11 +110,11 @@ class VirtualAppsActivity : ComponentActivity() {
                                             val log = VirtualSessionLog.read(this@VirtualAppsActivity)
                                             runOnUiThread { if (!isDestroyed) sessionLog = log }
                                         }.start()
-                                    }) { Text("Stop capture") }
+                                    }) { Text(stringResource(R.string.action_stop_capture)) }
                                     OutlinedButton(onClick = {
                                         sessionLog = ""
                                         showLog = false
-                                    }) { Text("Close") }
+                                    }) { Text(stringResource(R.string.action_close)) }
                                 }
                             },
                         )
@@ -133,7 +133,7 @@ class VirtualAppsActivity : ComponentActivity() {
                                     val log = VirtualSessionLog.read(this@VirtualAppsActivity)
                                     runOnUiThread { sessionLog = log }
                                 }.start()
-                            }) { Text("Session log") }
+                            }) { Text(stringResource(R.string.virtual_session_log)) }
                             Spacer(Modifier.width(8.dp))
                             OutlinedButton(onClick = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@VirtualAppsActivity)) {
@@ -141,7 +141,7 @@ class VirtualAppsActivity : ComponentActivity() {
                                 } else {
                                     startService(Intent(this@VirtualAppsActivity, VirtualOverlayService::class.java))
                                 }
-                            }) { Text("Floating controls") }
+                            }) { Text(stringResource(R.string.floating_controls)) }
                         }
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
                             Text(stringResource(R.string.virtual_mode_unavailable), Modifier.padding(16.dp))

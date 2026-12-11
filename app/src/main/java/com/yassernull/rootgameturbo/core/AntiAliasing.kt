@@ -1,5 +1,7 @@
 package com.yassernull.rootgameturbo.core
 
+import com.yassernull.rootgameturbo.R
+
 /**
  * Post-process anti-aliasing for virtual apps, applied live at each frame.
  *
@@ -33,16 +35,16 @@ object AntiAliasing {
 
     fun smaaQuality(value: String?): String = smaaQualities.firstOrNull { it == value?.trim() } ?: HIGH
 
-    fun description(mode: String): String = when (mode) {
-        FXAA -> "Fast. Smooths every edge it finds, so the image gets a little softer."
-        SMAA -> "Sharper than FXAA: finds the shape of each edge and smooths only that. Costs a little more."
-        else -> "No anti-aliasing after the game draws."
+    fun descriptionRes(mode: String): Int = when (mode) {
+        FXAA -> R.string.anti_aliasing_fxaa_note
+        SMAA -> R.string.anti_aliasing_smaa_note
+        else -> R.string.anti_aliasing_off_note
     }
 
-    fun smaaQualityDescription(quality: String): String = when (smaaQuality(quality)) {
-        LOW -> "Strong edges only, short search. Cheapest."
-        MEDIUM -> "More edges, longer search."
-        ULTRA -> "Faint edges too, longest search, diagonal and corner handling. Most expensive."
-        else -> "Diagonal edges and corners handled. Recommended."
+    fun smaaQualityDescriptionRes(quality: String): Int = when (smaaQuality(quality)) {
+        LOW -> R.string.smaa_low_note
+        MEDIUM -> R.string.smaa_medium_note
+        ULTRA -> R.string.smaa_ultra_note
+        else -> R.string.smaa_high_note
     }
 }

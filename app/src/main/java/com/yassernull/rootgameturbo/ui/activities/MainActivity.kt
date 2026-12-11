@@ -88,10 +88,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.rootgameturbo.R
-import com.yassernull.rootgameturbo.core.VirtualCpuInfo
 import com.yassernull.rootgameturbo.core.Preferences
 import com.yassernull.rootgameturbo.core.Upscaler
 import com.yassernull.rootgameturbo.core.VirtualAppLauncher
+import com.yassernull.rootgameturbo.core.VirtualCpuInfo
 import com.yassernull.rootgameturbo.core.VirtualPermissionGate
 import com.yassernull.rootgameturbo.core.VirtualSessionLog
 import com.yassernull.rootgameturbo.core.shareVirtualDiagnostics
@@ -318,7 +318,7 @@ private fun mainScreen(
         AlertDialog(
             onDismissRequest = { sessionLog = null },
             title = { Text(stringResource(R.string.virtual_session_log)) },
-            text = { DiagnosticText(log.ifBlank { "No session log yet." }) },
+            text = { DiagnosticText(log.ifBlank { stringResource(R.string.session_log_empty) }) },
             confirmButton = {
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -392,7 +392,7 @@ private fun mainScreen(
                         )
                     }
                     Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_menu)) }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.menu_source_code)) }, leadingIcon = { Icon(Icons.Default.Code, null) }, onClick = {
                                 menuOpen = false
@@ -418,9 +418,9 @@ private fun mainScreen(
             Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
                 if (virtualMode || activeApp != null) {
                     if (activeApp != null) {
-                        Text("Device", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+                        Text(stringResource(R.string.section_device), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                         configDropdownRow(
-                            label = "Device Module",
+                            label = stringResource(R.string.device_module),
                             value = selectedDeviceModule(settingValues, gpuConfigOptions.deviceModules),
                             options = listOf("Default", "Custom") + gpuConfigOptions.deviceModules.map { it.name },
                             dividerAfterFirst = true,
@@ -439,7 +439,7 @@ private fun mainScreen(
                         )
                     }
                     if (activeApp != null) {
-                        Text("CPU", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
+                        Text(stringResource(R.string.section_cpu), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
                         val storedSocModel = settingValues["prop>ro.soc.model"].orEmpty()
                         val selectedCpuModel = when {
                             storedSocModel.isBlank() -> "Default"
@@ -447,7 +447,7 @@ private fun mainScreen(
                             else -> "Custom"
                         }
                         configDropdownRow(
-                            label = "CPU Model",
+                            label = stringResource(R.string.cpu_model),
                             value = selectedCpuModel,
                             options = listOf("Default", "Custom") + gpuConfigOptions.cpuModels.map { it.name },
                             dividerAfterFirst = true,
@@ -470,21 +470,21 @@ private fun mainScreen(
                         )
                     if (!virtualMode) {
                         configDropdownRow(
-                            label = "Cpu Governor",
+                            label = stringResource(R.string.cpu_governor),
                             value = settingValues["CPU_GOVERNOR"].orEmpty().ifBlank { "Default" },
                             options = listOf("Default") + cpuTuningOptions.governors,
                             dividerAfterFirst = true,
                             onSelect = { saveSetting("CPU_GOVERNOR", it) },
                         )
                         configDropdownRow(
-                            label = "Cpu Min Frequency",
+                            label = stringResource(R.string.cpu_min_frequency),
                             value = settingValues["CPU_MIN_FREQUENCY"].orEmpty().ifBlank { "Default" },
                             options = listOf("Default") + cpuTuningOptions.frequencies,
                             dividerAfterFirst = true,
                             onSelect = { saveSetting("CPU_MIN_FREQUENCY", it) },
                         )
                         configDropdownRow(
-                            label = "Cpu Max Frequency",
+                            label = stringResource(R.string.cpu_max_frequency),
                             value = settingValues["CPU_MAX_FREQUENCY"].orEmpty().ifBlank { "Default" },
                             options = listOf("Default") + cpuTuningOptions.frequencies,
                             dividerAfterFirst = true,
@@ -492,9 +492,9 @@ private fun mainScreen(
                         )
                     }
                     }
-                    Text("Gpu Settings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+                    Text(stringResource(R.string.section_gpu), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     configDropdownRow(
-                        label = "Gpu Name",
+                        label = stringResource(R.string.gpu_name),
                         value = gpuName,
                         options = listOf("Default", "Custom") + gpuConfigOptions.gpuNames,
                         onCustomOptionClick = {
@@ -509,7 +509,7 @@ private fun mainScreen(
                         },
                     )
                     configDropdownRow(
-                        label = "Gpu Vendor",
+                        label = stringResource(R.string.gpu_vendor),
                         value = settingValues["GPU_VENDOR"].orEmpty(),
                         options = gpuConfigOptions.gpuVendors,
                         dividerAfterFirst = true,
@@ -528,7 +528,7 @@ private fun mainScreen(
                         onSelect = { saveSetting("GPU_VENDOR", it) },
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Advanced Gpu Settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text(stringResource(R.string.gpu_advanced), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         Switch(checked = advancedGpuSettings, onCheckedChange = { advancedGpuSettings = it })
                     }
                     AnimatedVisibility(
@@ -537,21 +537,21 @@ private fun mainScreen(
                         exit = shrinkVertically() + fadeOut(),
                     ) {
                         Column {
-                            configDropdownRow("Gpu Type", settingValues["GPU_TYPE"].orEmpty(), gpuConfigOptions.gpuTypes, dividerAfterFirst = true) { saveSetting("GPU_TYPE", it) }
-                            configTextRow("Vendor ID", settingValues["VENDOR_ID"].orEmpty(), "") { saveSetting("VENDOR_ID", it) }
-                            configTextRow("Device ID", settingValues["DEVICE_ID"].orEmpty(), "") { saveSetting("DEVICE_ID", it) }
-                            configDropdownRow("OpenGL ES Version", settingValues["OPENGL_ES_VERSION"].orEmpty(), gpuConfigOptions.openGlEsVersions, dividerAfterFirst = true) { saveSetting("OPENGL_ES_VERSION", it) }
-                            configDropdownRow("Vulkan Version", settingValues["VULKAN_VERSION"].orEmpty(), gpuConfigOptions.vulkanVersions, dividerAfterFirst = true) { saveSetting("VULKAN_VERSION", it) }
-                            configDropdownRow("GLSL Version", settingValues["GLSL_VERSION"].orEmpty(), gpuConfigOptions.glslVersions, dividerAfterFirst = true) { saveSetting("GLSL_VERSION", it) }
-                            configDropdownRow("EGL Version", settingValues["EGL_VERSION"].orEmpty(), gpuConfigOptions.eglVersions, dividerAfterFirst = true) { saveSetting("EGL_VERSION", it) }
-                            configTextRow("Driver Version", settingValues["DRIVER_VERSION"].orEmpty(), "") { saveSetting("DRIVER_VERSION", it) }
-                            configTextRow("Driver Name", settingValues["DRIVER_NAME"].orEmpty(), "") { saveSetting("DRIVER_NAME", it) }
-                            configTextRow("Driver Info", settingValues["DRIVER_INFO"].orEmpty(), "") { saveSetting("DRIVER_INFO", it) }
+                            configDropdownRow(stringResource(R.string.gpu_type), settingValues["GPU_TYPE"].orEmpty(), gpuConfigOptions.gpuTypes, dividerAfterFirst = true) { saveSetting("GPU_TYPE", it) }
+                            configTextRow(stringResource(R.string.gpu_vendor_id), settingValues["VENDOR_ID"].orEmpty(), "") { saveSetting("VENDOR_ID", it) }
+                            configTextRow(stringResource(R.string.gpu_device_id), settingValues["DEVICE_ID"].orEmpty(), "") { saveSetting("DEVICE_ID", it) }
+                            configDropdownRow(stringResource(R.string.gpu_opengl_es_version), settingValues["OPENGL_ES_VERSION"].orEmpty(), gpuConfigOptions.openGlEsVersions, dividerAfterFirst = true) { saveSetting("OPENGL_ES_VERSION", it) }
+                            configDropdownRow(stringResource(R.string.gpu_vulkan_version), settingValues["VULKAN_VERSION"].orEmpty(), gpuConfigOptions.vulkanVersions, dividerAfterFirst = true) { saveSetting("VULKAN_VERSION", it) }
+                            configDropdownRow(stringResource(R.string.gpu_glsl_version), settingValues["GLSL_VERSION"].orEmpty(), gpuConfigOptions.glslVersions, dividerAfterFirst = true) { saveSetting("GLSL_VERSION", it) }
+                            configDropdownRow(stringResource(R.string.gpu_egl_version), settingValues["EGL_VERSION"].orEmpty(), gpuConfigOptions.eglVersions, dividerAfterFirst = true) { saveSetting("EGL_VERSION", it) }
+                            configTextRow(stringResource(R.string.gpu_driver_version), settingValues["DRIVER_VERSION"].orEmpty(), "") { saveSetting("DRIVER_VERSION", it) }
+                            configTextRow(stringResource(R.string.gpu_driver_name), settingValues["DRIVER_NAME"].orEmpty(), "") { saveSetting("DRIVER_NAME", it) }
+                            configTextRow(stringResource(R.string.gpu_driver_info), settingValues["DRIVER_INFO"].orEmpty(), "") { saveSetting("DRIVER_INFO", it) }
                         }
                     }
 
                     Spacer(Modifier.size(20.dp))
-                    Text("Graphics", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+                    Text(stringResource(R.string.section_graphics), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     gameFpsSlider(
                         storedValue = settingValues["GAME_FPS"].orEmpty(),
                         enabled = activeApp != null,
@@ -565,7 +565,7 @@ private fun mainScreen(
                     )
 
                     Spacer(Modifier.size(20.dp))
-                    Text("Screen", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+                    Text(stringResource(R.string.section_screen), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     resolutionSlider(
                         storedValue = settingValues["SCREEN_RESOLUTION"].orEmpty(),
                         nativeWidth = screenOptions.nativeWidth,
@@ -596,7 +596,7 @@ private fun mainScreen(
                         enabled = activeApp != null && settingValues["VIRTUAL_FPS_OVERLAY"] == "true",
                     ) { saveSetting("VIRTUAL_MS_COUNTER", it) }
                     configDropdownRow(
-                        "Dots Per Inch (DPI)",
+                        stringResource(R.string.screen_dpi),
                         settingValues["SCREEN_DPI"].orEmpty(),
                         listOf("Default", "Custom", "120", "160", "213", "240", "320", "400", "420", "440", "480", "560", "640"),
                         dividerAfterFirst = true,
@@ -618,18 +618,18 @@ private fun mainScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Screen Modes", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.screen_modes), style = MaterialTheme.typography.titleMedium)
                             if (firstScreenMode.isNotBlank()) {
                                 Text(firstScreenMode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         IconButton(onClick = openScreenModes) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit Screen Modes")
+                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.screen_modes_edit))
                         }
                     }
 
                     Spacer(Modifier.size(20.dp))
-                    Text("Touch", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+                    Text(stringResource(R.string.section_touch), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     touchSensitivitySettings(
                         values = settingValues,
                         enabled = activeApp != null,
@@ -690,7 +690,7 @@ private fun mainScreen(
     if (showCustomCpuDialog && activeApp != null) {
         AlertDialog(
             onDismissRequest = { showCustomCpuDialog = false },
-            title = { Text("Custom Cpu Model") },
+            title = { Text(stringResource(R.string.custom_cpu_model)) },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
@@ -704,7 +704,7 @@ private fun mainScreen(
                         value = customCpuManufacturer,
                         onValueChange = { customCpuManufacturer = it },
                         label = { Text("ro.soc.manufacturer") },
-                        placeholder = { Text("مثال: Qualcomm") },
+                        placeholder = { Text(stringResource(R.string.gpu_vendor_example)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     )
@@ -721,9 +721,9 @@ private fun mainScreen(
                 TextButton(onClick = {
                     saveCpuModel(customCpuModel.trim(), customCpuManufacturer.trim(), customCpuInfo.trimEnd())
                     showCustomCpuDialog = false
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
-            dismissButton = { TextButton(onClick = { showCustomCpuDialog = false }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { showCustomCpuDialog = false }) { Text(stringResource(R.string.action_close)) } },
         )
     }
 
@@ -733,12 +733,12 @@ private fun mainScreen(
                 gpuName = previousGpuName
                 showCustomDialog = false
             },
-            title = { Text("Custom Gpu Name") },
+            title = { Text(stringResource(R.string.custom_gpu_name)) },
             text = {
                 OutlinedTextField(
                     value = customGpuName,
                     onValueChange = { customGpuName = it },
-                    label = { Text("Gpu Name") },
+                    label = { Text(stringResource(R.string.gpu_name)) },
                     singleLine = true,
                 )
             },
@@ -748,13 +748,13 @@ private fun mainScreen(
                     prefs.edit().remove("gpu_custom_name_${activeApp.packageName}").apply()
                     saveSetting("GPU_NAME", customGpuName)
                     showCustomDialog = false
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     gpuName = previousGpuName
                     showCustomDialog = false
-                }) { Text("Close") }
+                }) { Text(stringResource(R.string.action_close)) }
             },
         )
     }
@@ -762,12 +762,12 @@ private fun mainScreen(
     if (showCustomVendorDialog && activeApp != null) {
         AlertDialog(
             onDismissRequest = { showCustomVendorDialog = false },
-            title = { Text("Custom Gpu Vendor") },
+            title = { Text(stringResource(R.string.custom_gpu_vendor)) },
             text = {
                 OutlinedTextField(
                     value = customVendorDraft,
                     onValueChange = { customVendorDraft = it },
-                    label = { Text("Gpu Vendor") },
+                    label = { Text(stringResource(R.string.gpu_vendor)) },
                     singleLine = true,
                 )
             },
@@ -775,21 +775,21 @@ private fun mainScreen(
                 TextButton(onClick = {
                     saveSetting("GPU_VENDOR", customVendorDraft)
                     showCustomVendorDialog = false
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
-            dismissButton = { TextButton(onClick = { showCustomVendorDialog = false }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { showCustomVendorDialog = false }) { Text(stringResource(R.string.action_close)) } },
         )
     }
 
     screenCustomField?.let { field ->
         AlertDialog(
             onDismissRequest = { screenCustomField = null },
-            title = { Text("Custom ${screenFieldLabel(field)}") },
+            title = { Text(stringResource(R.string.custom_value, stringResource(screenFieldLabel(field)))) },
             text = {
                 OutlinedTextField(
                     value = screenCustomDraft,
                     onValueChange = { screenCustomDraft = it },
-                    label = { Text(screenFieldLabel(field)) },
+                    label = { Text(stringResource(screenFieldLabel(field))) },
                     singleLine = true,
                 )
             },
@@ -797,16 +797,16 @@ private fun mainScreen(
                 TextButton(onClick = {
                     saveSetting(field, screenCustomDraft)
                     screenCustomField = null
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
-            dismissButton = { TextButton(onClick = { screenCustomField = null }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { screenCustomField = null }) { Text(stringResource(R.string.action_close)) } },
         )
     }
 
     if (showScreenModesDialog) {
         AlertDialog(
             onDismissRequest = { showScreenModesDialog = false },
-            title = { Text("Screen Modes") },
+            title = { Text(stringResource(R.string.screen_modes)) },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                     screenModesDraft.forEachIndexed { index, parts ->
@@ -814,7 +814,7 @@ private fun mainScreen(
                             OutlinedTextField(
                                 value = parts.height,
                                 onValueChange = { updated -> screenModesDraft = screenModesDraft.toMutableList().also { it[index] = parts.copy(height = updated) } },
-                                label = { Text("Height", style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(stringResource(R.string.screen_height), style = MaterialTheme.typography.labelSmall) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.width(72.dp),
@@ -823,7 +823,7 @@ private fun mainScreen(
                             OutlinedTextField(
                                 value = parts.width,
                                 onValueChange = { updated -> screenModesDraft = screenModesDraft.toMutableList().also { it[index] = parts.copy(width = updated) } },
-                                label = { Text("Width", style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(stringResource(R.string.screen_width), style = MaterialTheme.typography.labelSmall) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.width(72.dp),
@@ -838,7 +838,7 @@ private fun mainScreen(
                                 modifier = Modifier.width(72.dp),
                             )
                             IconButton(onClick = { screenModeToDelete = index }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete screen mode")
+                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.screen_mode_delete))
                             }
                         }
                         Spacer(Modifier.size(8.dp))
@@ -848,12 +848,12 @@ private fun mainScreen(
             },
             confirmButton = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { screenModesDraft = screenOptions.modes.map(::parseScreenMode) }) { Text("Reset") }
-                    TextButton(onClick = { showScreenModesDialog = false }) { Text("Close") }
+                    TextButton(onClick = { screenModesDraft = screenOptions.modes.map(::parseScreenMode) }) { Text(stringResource(R.string.action_reset)) }
+                    TextButton(onClick = { showScreenModesDialog = false }) { Text(stringResource(R.string.action_close)) }
                     TextButton(onClick = {
                         saveSetting("SCREEN_MODES", screenModesDraft.joinToString(",") { it.toConfigString() })
                         showScreenModesDialog = false
-                    }) { Text("Save") }
+                    }) { Text(stringResource(R.string.action_save)) }
                 }
             },
         )
@@ -862,22 +862,22 @@ private fun mainScreen(
     screenModeToDelete?.let { index ->
         AlertDialog(
             onDismissRequest = { screenModeToDelete = null },
-            title = { Text("Delete screen mode?") },
-            text = { Text("Do you want to delete this screen mode?") },
+            title = { Text(stringResource(R.string.screen_mode_delete_title)) },
+            text = { Text(stringResource(R.string.screen_mode_delete_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     screenModesDraft = screenModesDraft.filterIndexed { row, _ -> row != index }
                     screenModeToDelete = null
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.action_delete)) }
             },
-            dismissButton = { TextButton(onClick = { screenModeToDelete = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { screenModeToDelete = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 
     if (showCustomDeviceDialog && activeApp != null) {
         AlertDialog(
             onDismissRequest = { showCustomDeviceDialog = false },
-            title = { Text("Set Props") },
+            title = { Text(stringResource(R.string.set_props)) },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                     customDevicePropKeys.forEach { propName ->
@@ -886,7 +886,7 @@ private fun mainScreen(
                             OutlinedTextField(
                                 value = customDeviceValues[propName].orEmpty(),
                                 onValueChange = { value -> customDeviceValues = customDeviceValues + (propName to value) },
-                                label = { Text("Value") },
+                                label = { Text(stringResource(R.string.prop_value)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -898,9 +898,9 @@ private fun mainScreen(
                 TextButton(onClick = {
                     saveDeviceModule(customDeviceValues.filterValues { it.isNotBlank() })
                     showCustomDeviceDialog = false
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
-            dismissButton = { TextButton(onClick = { showCustomDeviceDialog = false }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { showCustomDeviceDialog = false }) { Text(stringResource(R.string.action_close)) } },
         )
     }
 
@@ -1204,10 +1204,10 @@ private fun parseScreenMode(value: String): ScreenModeParts {
 
 private fun ScreenModeParts.toConfigString(): String = if (height.isBlank() && width.isBlank() && hz.isBlank()) "" else "${width}x$height $hz"
 
-private fun screenFieldLabel(key: String): String = when (key) {
-    "SCREEN_RESOLUTION" -> "Resolution"
-    "SCREEN_FPS" -> "FPS"
-    else -> "Dots Per Inch (DPI)"
+private fun screenFieldLabel(key: String): Int = when (key) {
+    "SCREEN_RESOLUTION" -> R.string.resolution_title
+    "SCREEN_FPS" -> R.string.screen_fps_short
+    else -> R.string.screen_dpi
 }
 
 private data class CpuTuningOptions(val governors: List<String>, val frequencies: List<String>)
