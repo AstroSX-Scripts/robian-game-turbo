@@ -211,7 +211,7 @@ bool Gpu::init(bool compute) {
         const std::string composeVertex =
             std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n") + shaders::kComposeVertex;
         const std::string composeFragment =
-            std::string("#version 300 es\n") + shaders::kCameraFunctions + shaders::kCompose;
+            std::string("#version 300 es\n#define CAMERA_VARYINGS 1\n") + shaders::kCameraFunctions + shaders::kCompose;
         compose_ = graphics(composeVertex.c_str(), composeFragment.c_str(), "compose");
         staticTiles_ = computeProgram("", "", shaders::kStaticTiles, "static-tiles");
         classify_ = computeProgram("", "", shaders::kClassify, "classify");

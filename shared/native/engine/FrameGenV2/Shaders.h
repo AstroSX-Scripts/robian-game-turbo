@@ -94,17 +94,30 @@ precision highp int;
 uniform highp sampler2D uCamera;
 uniform highp vec2 uCameraSize;
 
-bool cameraValid() { return texelFetch(uCamera, ivec2(6, 0), 0).x > 0.5; }
-float cameraTrust() { return cameraValid() ? texelFetch(uCamera, ivec2(6, 0), 0).y : 0.0; }
+#ifdef CAMERA_VARYINGS
+// The per-pixel pass gets the forward map (texels 0-2) and texel 6 once per
+// triangle from its vertex shader instead of fetching them per pixel; the
+// backward map (texels 3-5) is not available there.
+flat in vec4 vCamera0;
+flat in vec4 vCamera1;
+flat in vec4 vCamera2;
+flat in vec4 vCamera6;
+vec4 cameraTexel(int i) { return i == 0 ? vCamera0 : i == 1 ? vCamera1 : i == 2 ? vCamera2 : vCamera6; }
+#else
+vec4 cameraTexel(int i) { return texelFetch(uCamera, ivec2(i, 0), 0); }
+#endif
+
+bool cameraValid() { return cameraTexel(6).x > 0.5; }
+float cameraTrust() { return cameraValid() ? cameraTexel(6).y : 0.0; }
 
 // first = 0: forward map, 3: backward map. Returns the motion at x.
 vec2 cameraMap(vec2 x, int first) {
     float s = 0.5 * uCameraSize.x;
     vec2 c = 0.5 * uCameraSize;
     vec3 p = vec3((x - c) / s, 1.0);
-    vec3 q = vec3(dot(texelFetch(uCamera, ivec2(first, 0), 0).xyz, p),
-                  dot(texelFetch(uCamera, ivec2(first + 1, 0), 0).xyz, p),
-                  dot(texelFetch(uCamera, ivec2(first + 2, 0), 0).xyz, p));
+    vec3 q = vec3(dot(cameraTexel(first).xyz, p),
+                  dot(cameraTexel(first + 1).xyz, p),
+                  dot(cameraTexel(first + 2).xyz, p));
     return q.z > 0.05 ? (q.xy / q.z) * s + c - x : vec2(0.0);
 }
 vec2 cameraForward(vec2 x) { return cameraValid() ? cameraMap(x, 0) : vec2(0.0); }
@@ -135,10 +148,10 @@ float visibleSide(vec2 x, vec2 v, float t) {
 // Below about 4 degrees the linear pixel approximation is already accurate
 // (the rotation arc's sag is under half a pixel), so the free model stays.
 bool cameraRotating() {
-    if (texelFetch(uCamera, ivec2(6, 0), 0).z < 0.5) return false;
-    vec3 r0 = texelFetch(uCamera, ivec2(0, 0), 0).xyz;
-    vec3 r1 = texelFetch(uCamera, ivec2(1, 0), 0).xyz;
-    vec3 r2 = texelFetch(uCamera, ivec2(2, 0), 0).xyz;
+    if (cameraTexel(6).z < 0.5) return false;
+    vec3 r0 = cameraTexel(0).xyz;
+    vec3 r1 = cameraTexel(1).xyz;
+    vec3 r2 = cameraTexel(2).xyz;
     return acos(clamp(0.5 * (r0.x + r1.y + r2.z - 1.0), -1.0, 1.0)) > 0.06;
 }
 vec3 rotateAxis(vec3 u, vec3 w, float a) {
@@ -148,9 +161,9 @@ vec3 rotateAxis(vec3 u, vec3 w, float a) {
 // Accurate rotation path of the point drawn at x at phase t: p in the
 // previous frame, c in the current one. Exact for any rotation angle.
 void cameraRotation(vec2 x, float t, out vec2 p, out vec2 c) {
-    vec3 r0 = texelFetch(uCamera, ivec2(0, 0), 0).xyz;
-    vec3 r1 = texelFetch(uCamera, ivec2(1, 0), 0).xyz;
-    vec3 r2 = texelFetch(uCamera, ivec2(2, 0), 0).xyz;
+    vec3 r0 = cameraTexel(0).xyz;
+    vec3 r1 = cameraTexel(1).xyz;
+    vec3 r2 = cameraTexel(2).xyz;
     float theta = acos(clamp(0.5 * (r0.x + r1.y + r2.z - 1.0), -1.0, 1.0));
     float sn = sin(theta);
     vec3 axis = sn > 1e-5 ? vec3(r2.y - r1.z, r0.z - r2.x, r1.x - r0.y) / (2.0 * sn) : vec3(0.0, 1.0, 0.0);
@@ -177,9 +190,15 @@ inline constexpr const char* kComposeVertex = R"(
 layout(location = 0) in vec2 aPos;
 uniform highp sampler2D uCamera;
 uniform float uT;
+uniform highp sampler2D uStats;
 flat out int vCamRot;
 flat out mat3 vRotPrev;
 flat out mat3 vRotCur;
+flat out vec4 vCamera0;
+flat out vec4 vCamera1;
+flat out vec4 vCamera2;
+flat out vec4 vCamera6;
+flat out vec4 vStats;
 
 mat3 rotationMatrix(vec3 w, float a) {
     float c = cos(a), s = sin(a), oc = 1.0 - c;
@@ -192,6 +211,11 @@ mat3 rotationMatrix(vec3 w, float a) {
 
 void main() {
     gl_Position = vec4(aPos, 0.0, 1.0);
+    vCamera0 = texelFetch(uCamera, ivec2(0, 0), 0);
+    vCamera1 = texelFetch(uCamera, ivec2(1, 0), 0);
+    vCamera2 = texelFetch(uCamera, ivec2(2, 0), 0);
+    vCamera6 = texelFetch(uCamera, ivec2(6, 0), 0);
+    vStats = texelFetch(uStats, ivec2(0), 0);
     vCamRot = 0;
     if (texelFetch(uCamera, ivec2(6, 0), 0).z > 0.5) {
         vec3 r0 = texelFetch(uCamera, ivec2(0, 0), 0).xyz;
@@ -1181,6 +1205,7 @@ uniform float uHoldFraction;
 uniform float uCameraTrust;
 uniform int uLocalHold;  // Switches::localHold
 flat in int vCamRot;
+flat in vec4 vStats;
 flat in mat3 vRotPrev;
 flat in mat3 vRotCur;
 out vec4 oColor;
@@ -1206,7 +1231,7 @@ vec3 warp(vec2 x, vec2 v, float side) {
 void main() {
     vec2 uv = gl_FragCoord.xy * uInvOutput;
     uv.y = 1.0 - uv.y;
-    vec4 stats = texelFetch(uStats, ivec2(0), 0);
+    vec4 stats = vStats;
     vec2 x = uv * uSourceSize;
     vec4 tile = texelFetch(uTiles, clamp(ivec2(floor(x / uCell)), ivec2(0), uGrid - 1), 0);
     bool fast = stats.a > uHoldFraction && (uLocalHold == 0 || tile.a < 0.5);
