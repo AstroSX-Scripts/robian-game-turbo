@@ -33,8 +33,6 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
     <string name="action_ok">OK</string>
-    <string name="module_missing_title">Warning</string>
-    <string name="module_missing_message">The module is not installed. No features will work.</string>
     <string name="action_reset">Reset</string>
     <string name="action_clear_image">Clear image</string>
     <string name="action_clear_video">Clear video</string>

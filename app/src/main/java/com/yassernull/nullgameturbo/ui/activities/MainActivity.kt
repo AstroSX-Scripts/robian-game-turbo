@@ -87,7 +87,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -160,7 +159,6 @@ class MainActivity : ComponentActivity() {
                     mainScreen(
                         onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                         onVirtualApps = { startActivity(Intent(this, VirtualAppsActivity::class.java)) },
-                        onCheckModule = { onResult -> checkModule(onResult) },
                         onLaunchVirtualApp = { packageName, onReady, onError ->
                             virtualPermissionGate.request(packageName, onReady, onError)
                         },
@@ -204,19 +202,6 @@ class MainActivity : ComponentActivity() {
             }
         }.start()
     }
-
-    private fun checkModule(onResult: (Boolean) -> Unit) {
-        Thread {
-            val installed = runCatching {
-                ProcessBuilder(
-                    "su",
-                    "-c",
-                    "test -d /data/adb/modules/zygisk-next-module-test && test ! -f /data/adb/modules/zygisk-next-module-test/disable",
-                ).start().waitFor() == 0
-            }.getOrDefault(false)
-            runOnUiThread { onResult(installed) }
-        }.start()
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -224,7 +209,6 @@ class MainActivity : ComponentActivity() {
 private fun mainScreen(
     onSettings: () -> Unit,
     onVirtualApps: () -> Unit,
-    onCheckModule: (onResult: (Boolean) -> Unit) -> Unit,
     onLaunchVirtualApp: (String, () -> Unit, (String) -> Unit) -> Unit,
     onShareDiagnostics: () -> Unit,
     onExit: () -> Unit,
@@ -238,7 +222,6 @@ private fun mainScreen(
     }
     val scope = rememberCoroutineScope()
     var showPicker by remember { mutableStateOf(false) }
-    var showModuleMissingDialog by remember { mutableStateOf(false) }
     var virtualAppStarting by remember { mutableStateOf(false) }
     var virtualAppError by remember { mutableStateOf<String?>(null) }
     var sessionLog by remember { mutableStateOf<String?>(null) }
@@ -357,9 +340,6 @@ private fun mainScreen(
     var showScreenModesDialog by remember { mutableStateOf(false) }
     var screenModesDraft by remember { mutableStateOf(emptyList<ScreenModeParts>()) }
     var screenModeToDelete by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(Unit) {
-        onCheckModule { installed -> showModuleMissingDialog = !installed && !virtualMode }
-    }
 
     sessionLog?.let { log ->
         AlertDialog(
@@ -968,22 +948,6 @@ private fun mainScreen(
         )
     }
 
-    if (showModuleMissingDialog) {
-        AlertDialog(
-            onDismissRequest = { showModuleMissingDialog = false },
-            title = { Text(stringResource(R.string.module_missing_title), color = Color.White) },
-            text = { Text(stringResource(R.string.module_missing_message), color = Color.White) },
-            confirmButton = {
-                TextButton(
-                    onClick = { showModuleMissingDialog = false },
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color.White),
-                ) {
-                    Text(stringResource(R.string.action_ok))
-                }
-            },
-            containerColor = Color(0xFFB3261E),
-        )
-    }
 }
 
 @Composable
