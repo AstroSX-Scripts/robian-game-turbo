@@ -5,7 +5,7 @@
 #include <vector>
 
 // Control surface of the shared graphics engine (resolution/FPS/upscaler hooks,
-// motion blur, Frame Generation v2, GPU identity). Each target calls this from
+// motion blur, frame generation, GPU identity). Each target calls this from
 // its own host glue: JNI in the virtual environment, Zygisk in the module.
 namespace rgt::engine {
 

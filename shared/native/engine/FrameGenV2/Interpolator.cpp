@@ -1,4 +1,4 @@
-// GPU side of Frame Generation v2: frame ring, luma pyramid, hierarchical
+// GPU side of Frame generation: frame ring, luma pyramid, hierarchical
 // bidirectional block matching, per-phase motion field splatting and the
 // final occlusion-aware interpolation. Runs only on the presenter thread.
 #include "Internal.h"

@@ -1,4 +1,4 @@
-# Frame Generation v2
+# Frame generation
 
 A rewrite of frame generation for the virtual environment. It shares no code
 with the earlier implementation.

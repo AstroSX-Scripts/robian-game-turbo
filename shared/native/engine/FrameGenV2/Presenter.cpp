@@ -1,4 +1,4 @@
-// Presenter thread of Frame Generation v2. It owns the game's real window:
+// Presenter thread of frame generation. It owns the game's real window:
 // takes each frame the game queued to the AImageReader, copies it, releases
 // it at once (the game never waits on interpolation work), and presents the
 // in-between frames followed by the real frame on the display timeline.

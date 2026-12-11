@@ -611,7 +611,7 @@ struct Window {
     int width, height, sourceWidth, sourceHeight;
     EGLConfig eglConfig = EGL_NO_CONFIG_KHR;
     std::mutex renderMutex;
-    // Frame Generation v2 redirect: the game renders into the session's
+    // Frame generation redirect: the game renders into the session's
     // window and the session presents to |native|.
     std::shared_ptr<fgv2::Session> frameGen;
     // Buffer size the game renders at on a redirected window (0 = the
@@ -770,7 +770,7 @@ struct Window {
         frameGen = fgv2::createSession(native, bufferWidth, bufferHeight);
         if (frameGen) {
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                "Frame Generation v2 redirect %dx%d x%d", bufferWidth, bufferHeight, fgv2::multiplier());
+                "Frame generation redirect %dx%d x%d", bufferWidth, bufferHeight, fgv2::multiplier());
         }
     }
     ANativeWindow* target() const {

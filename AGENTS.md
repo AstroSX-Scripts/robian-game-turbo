@@ -19,7 +19,7 @@
 - **Virtual environment**: `third_party/blackbox/Bcore` (ndk-build, `Android.mk`), defines `RGT_TARGET_VIRTUAL=1`.
 - **Magisk module**: `module/` (CMake, Zygisk API v4), defines `RGT_TARGET_MAGISK=1` (`-DRGT_TARGET=MAGISK`).
 - **Shared graphics engine**: `shared/native/engine/` — ONE code base for both targets
-  (GPU identity, reduced resolution, FPS caps, upscaler, FPS counter, motion blur, Frame Generation v2).
+  (GPU identity, reduced resolution, FPS caps, upscaler, FPS counter, motion blur, frame generation).
   - Never copy engine files per target. Both builds read the file list from `shared/native/engine/SOURCES.txt`.
   - `shared/native/rgt_target.h` selects the target and exposes **capability macros**
     (`RGT_HAS_LIVE_CONFIG_FILE`, `RGT_HAS_FPS_FILE`, `RGT_DOBBY_TYPED_HOOK`). Branch on capabilities, not on target names.

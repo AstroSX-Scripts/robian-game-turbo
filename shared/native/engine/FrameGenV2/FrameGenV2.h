@@ -1,5 +1,5 @@
 #pragma once
-// Frame Generation v2.
+// Frame generation.
 //
 // The game renders into an AImageReader that stands in for its window. A
 // presenter thread with its own GLES 3.1 context owns the real window: for

@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.rootgameturbo.R
 import kotlin.math.roundToInt
 
-// Frame Generation v2 takes any multiplier from 1 (off) to 16.
+// Frame generation takes any multiplier from 1 (off) to 16.
 private const val VIRTUAL_MAX_LEVEL = 16
 
 // Max generated fps: the most frames a second, real and generated together.
@@ -138,7 +138,7 @@ fun frameGenerationSettings(
             stringResource(R.string.frame_generation_max_fps_note),
         )
         Text(
-            "Frame Generation v2",
+            stringResource(R.string.frame_generation_how_it_works),
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(top = 8.dp),
         )

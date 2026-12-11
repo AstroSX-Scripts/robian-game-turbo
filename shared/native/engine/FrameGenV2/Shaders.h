@@ -1,5 +1,5 @@
 #pragma once
-// GLSL sources for Frame Generation v2. Each compute source is prefixed with
+// GLSL sources for frame generation. Each compute source is prefixed with
 // "#version 310 es" and its defines at compile time (see Interpolator.cpp).
 //
 // Conventions shared by every pass:

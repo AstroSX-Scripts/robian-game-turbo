@@ -283,4 +283,5 @@
     <string name="trace_error_missing_watch">السطر %1$d: يُتوقع \"watch\" بعد الموقع، لكن وُجد \"%2$s\"</string>
     <string name="trace_error_unaligned">السطر %1$d: \"%2$s\" يتجاوز حد 8 بايت لهذا الطول</string>
     <string name="trace_error_duplicate_option">السطر %1$d: \"%2$s\" مذكور مرتين</string>
+    <string name="frame_generation_how_it_works">طريقة العمل</string>
 </resources>

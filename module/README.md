@@ -11,7 +11,7 @@ shared/native/engine/        graphics engine (single source of truth)
   VirtualScreen.cpp            EGL/Vulkan/window hooks, resolution, FPS cap, upscaler
   VirtualGpu.cpp               GPU name / vendor / version identity
   MotionBlur/                  Motion blur, colour correction, SGSR upscaler
-  FrameGenV2/                  Frame Generation v2
+  FrameGenV2/                  Frame generation
   Engine.h                     the engine's control API (no JNI, no Zygisk)
   SOURCES.txt                  the one list of engine sources both builds read
 shared/native/rgt_target.h   RGT_TARGET_VIRTUAL / RGT_TARGET_MAGISK + capabilities
@@ -39,7 +39,7 @@ hooks (`screen/`, `java/`), the counterparts of the virtual environment's
 
 Everything the virtual screen offers: Device Module, CPU model/governor/frequency,
 GPU identity, Game FPS (and unlock), resolution, upscaler, screen FPS, FPS counter,
-DPI, screen modes, touch scaling, Frame Generation v2 and Motion Blur. The settings
+DPI, screen modes, touch scaling, frame generation and Motion Blur. The settings
 are the app's `VIRTUAL_*` keys, read from the profile
 `/data/data/com.yassernull.rootgameturbo/files/config/<package>`.
 

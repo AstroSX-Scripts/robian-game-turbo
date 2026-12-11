@@ -1,4 +1,4 @@
-# Frame Generation v2 quality check
+# Frame generation quality check
 
 Runs `Interpolator.cpp` on the host with Mesa (surfaceless EGL, llvmpipe).
 It uses synthetic scenes with known in-between frames and prints the PSNR of

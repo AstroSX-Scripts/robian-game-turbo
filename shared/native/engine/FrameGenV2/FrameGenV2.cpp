@@ -1,4 +1,4 @@
-// Frame Generation v2: settings, run-time NDK binding and session lifetime.
+// Frame generation: settings, run-time NDK binding and session lifetime.
 #include "Internal.h"
 #include <algorithm>
 #include <cstring>

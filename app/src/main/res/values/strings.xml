@@ -283,4 +283,5 @@
     <string name="prop_value">Value</string>
     <string name="action_menu">Menu</string>
     <string name="screen_fps_short">FPS</string>
+    <string name="frame_generation_how_it_works">How it works</string>
 </resources>

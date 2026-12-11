@@ -237,7 +237,7 @@ class SettingsActivity : ComponentActivity() {
                         )
                         Spacer(Modifier.height(20.dp))
                         Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-                        ListItem(headlineContent = { Text(stringResource(R.string.app_name)) }, supportingContent = { Text("1.0.0") })
+                        ListItem(headlineContent = { Text(stringResource(R.string.app_name)) })
                         ListItem(headlineContent = { Text(stringResource(R.string.menu_source_code)) }, leadingContent = { Icon(Icons.Default.Code, null) }, modifier = Modifier.clickable { openUrl(R.string.url_source_code) })
                         ListItem(headlineContent = { Text(stringResource(R.string.menu_donate)) }, leadingContent = { Icon(Icons.Default.Favorite, null) }, modifier = Modifier.clickable { openUrl(R.string.url_donate) })
                     }

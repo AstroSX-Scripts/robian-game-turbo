@@ -1,5 +1,5 @@
 #pragma once
-// Output pacing of Frame Generation v2 (pure functions, host-testable).
+// Output pacing of frame generation (pure functions, host-testable).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

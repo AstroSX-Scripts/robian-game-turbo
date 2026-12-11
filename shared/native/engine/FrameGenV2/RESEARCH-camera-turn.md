@@ -1,6 +1,6 @@
 # Camera turns at very low game frame rate — research and fix
 
-Status: research report for the Frame Generation v2 engine. Host measurements were taken on
+Status: research report for the frame generation engine. Host measurements were taken on
 Termux/Android with Mesa llvmpipe (software GLES 3.2); they are relative comparisons, not device
 timings. The implementation that follows from this report is in the same commit series on `dev`.
 

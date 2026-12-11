@@ -1,4 +1,4 @@
-# Frame Generation v2: plan for distortion under complex motion
+# Frame generation: plan for distortion under complex motion
 
 Status: investigation and plan only. No engine code is changed by this document.
 Base: `dev` at 1cb78bb (9 December 2026), `shared/native/engine/FrameGenV2`.
