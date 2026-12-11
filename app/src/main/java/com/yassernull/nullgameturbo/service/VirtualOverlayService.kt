@@ -1,5 +1,6 @@
 package com.yassernull.nullgameturbo.service
 
+import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.app.Dialog
 import android.app.Notification
@@ -8,7 +9,10 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -24,6 +28,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.compose.foundation.layout.padding
@@ -58,6 +63,7 @@ class VirtualOverlayService : Service() {
     private lateinit var window: WindowManager
     private var bubble: ImageView? = null
     private var bubbleAttached = false
+    private var bubbleAnimator: ValueAnimator? = null
     private var panel: Dialog? = null
     private var panelLifecycleOwner: OverlayLifecycleOwner? = null
     private var panelBlurListener: Consumer<Boolean>? = null
@@ -115,21 +121,31 @@ class VirtualOverlayService : Service() {
         serviceStartedAt = SystemClock.elapsedRealtime()
         window = getSystemService(WINDOW_SERVICE) as WindowManager
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        bubbleParams = WindowManager.LayoutParams(dp(54), dp(54), type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
+        // FLAG_LAYOUT_NO_LIMITS lets the docked icon sit half outside the screen.
+        bubbleParams = WindowManager.LayoutParams(
+            dp(BUBBLE_SIZE_DP),
+            dp(BUBBLE_SIZE_DP),
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = getSharedPreferences("virtual_overlay", 0).getInt("x", dp(12))
-            y = getSharedPreferences("virtual_overlay", 0).getInt("y", dp(220))
+            val prefs = getSharedPreferences("virtual_overlay", 0)
+            x = dockedX(right = prefs.getBoolean("docked_right", false))
+            y = prefs.getInt("y", dp(220))
         }
         bubble = ImageView(this).apply {
             setImageDrawable(getDrawable(com.yassernull.nullgameturbo.R.mipmap.ic_launcher))
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
                 setColor(Color.DKGRAY)
-                cornerRadius = dp(16).toFloat()
             }
+            // The oval background is the outline, so the icon is clipped to a circle.
             clipToOutline = true
-            elevation = dp(8).toFloat()
+            elevation = dp(6).toFloat()
             setOnTouchListener(DragListener())
+            setDocked(this, docked = true, animate = false)
         }
         panelParams = WindowManager.LayoutParams(dp(312), WindowManager.LayoutParams.WRAP_CONTENT, type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -203,6 +219,15 @@ class VirtualOverlayService : Service() {
             process.processName.startsWith(guestProcessPrefix) &&
                 process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
         }
+    }
+
+    // The screen turned: keep a docked icon on its edge of the new width.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::bubbleParams.isInitialized || panel != null) return
+        bubbleParams.x = dockedX(right = getSharedPreferences("virtual_overlay", 0).getBoolean("docked_right", false))
+        bubbleParams.y = bubbleParams.y.coerceIn(0, (resources.displayMetrics.heightPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0))
+        bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
     }
 
     private fun showBubble() {
@@ -284,6 +309,8 @@ class VirtualOverlayService : Service() {
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    bubbleAnimator?.cancel()
+                    setDocked(view, docked = false, animate = true)
                     downX = event.rawX
                     downY = event.rawY
                     startX = bubbleParams.x
@@ -295,15 +322,20 @@ class VirtualOverlayService : Service() {
                     val dx = (event.rawX - downX).toInt()
                     val dy = (event.rawY - downY).toInt()
                     if (abs(dx) > dp(5) || abs(dy) > dp(5))moved = true
-                    bubbleParams.x = (startX + dx).coerceIn(0, (resources.displayMetrics.widthPixels - dp(54)).coerceAtLeast(0))
-                    bubbleParams.y = (startY + dy).coerceIn(0, (resources.displayMetrics.heightPixels - dp(54)).coerceAtLeast(0))
+                    bubbleParams.x = (startX + dx).coerceIn(dockedX(right = false), dockedX(right = true))
+                    bubbleParams.y = (startY + dy).coerceIn(0, (resources.displayMetrics.heightPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0))
                     window.updateViewLayout(view, bubbleParams)
                     updatePanelPosition()
                     return true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) togglePanel()
-                    getSharedPreferences("virtual_overlay", 0).edit().putInt("x", bubbleParams.x).putInt("y", bubbleParams.y).apply()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!moved && event.action == MotionEvent.ACTION_UP) {
+                        togglePanel()
+                    } else if (panel == null) {
+                        dockBubble()
+                    } else {
+                        moveBubbleTo(onScreenX(nearestRight()))
+                    }
                     return true
                 }
             }
@@ -376,12 +408,57 @@ class VirtualOverlayService : Service() {
     private fun releasePanel(dialog: Dialog) {
         if (panel !== dialog) return
         panel = null
+        dockBubble()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             panelBlurListener?.let { window.removeCrossWindowBlurEnabledListener(it) }
         }
         panelBlurListener = null
         panelLifecycleOwner?.destroy()
         panelLifecycleOwner = null
+    }
+
+    private fun nearestRight(): Boolean =
+        bubbleParams.x + dp(BUBBLE_SIZE_DP) / 2 > resources.displayMetrics.widthPixels / 2
+
+    // Docked: half the icon is past the screen edge.
+    private fun dockedX(right: Boolean): Int {
+        val size = dp(BUBBLE_SIZE_DP)
+        return if (right) resources.displayMetrics.widthPixels - size / 2 else -size / 2
+    }
+
+    // Fully on screen, touching the edge, while the menu is open.
+    private fun onScreenX(right: Boolean): Int =
+        if (right) (resources.displayMetrics.widthPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0) else 0
+
+    // Slides the icon into the nearest side edge, half outside the screen, and grays it.
+    private fun dockBubble() {
+        val view = bubble ?: return
+        val right = nearestRight()
+        getSharedPreferences("virtual_overlay", 0).edit().putBoolean("docked_right", right).putInt("y", bubbleParams.y).apply()
+        moveBubbleTo(dockedX(right))
+        setDocked(view, docked = true, animate = true)
+    }
+
+    private fun moveBubbleTo(targetX: Int) {
+        val view = bubble ?: return
+        bubbleAnimator?.cancel()
+        bubbleAnimator = ValueAnimator.ofInt(bubbleParams.x, targetX).apply {
+            duration = BUBBLE_SNAP_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animation ->
+                bubbleParams.x = animation.animatedValue as Int
+                if (bubbleAttached) runCatching { window.updateViewLayout(view, bubbleParams) }
+                updatePanelPosition()
+            }
+            start()
+        }
+    }
+
+    // A docked icon is gray and partly see-through; touching it brings back its colors.
+    private fun setDocked(view: ImageView, docked: Boolean, animate: Boolean) {
+        view.colorFilter = if (docked) ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) else null
+        val alpha = if (docked) DOCKED_ALPHA else 1f
+        if (animate) view.animate().alpha(alpha).setDuration(BUBBLE_SNAP_MS).start() else view.alpha = alpha
     }
 
     private fun updatePanelPosition() {
@@ -403,7 +480,7 @@ class VirtualOverlayService : Service() {
         val metrics = resources.displayMetrics
         val maxX = (metrics.widthPixels - panelParams.width).coerceAtLeast(0)
         val gap = dp(8)
-        val rightX = bubbleParams.x + dp(54) + gap
+        val rightX = bubbleParams.x + dp(BUBBLE_SIZE_DP) + gap
         panelParams.x = if (rightX + panelParams.width <= metrics.widthPixels) {
             rightX
         } else {
@@ -418,6 +495,9 @@ class VirtualOverlayService : Service() {
             dismissPanel()
             return
         }
+        bubble?.let { setDocked(it, docked = false, animate = true) }
+        bubbleParams.x = onScreenX(nearestRight())
+        bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
         val lifecycleOwner = OverlayLifecycleOwner()
         val blurred = mutableStateOf(false)
         val colorSettings = mutableStateOf(readGameColorSettings())
@@ -599,6 +679,7 @@ class VirtualOverlayService : Service() {
         persistPendingColorSettings()
         panel?.let { dismissPanel() }
         hideFpsCounter()
+        bubbleAnimator?.cancel()
         if (bubbleAttached) bubble?.let { window.removeView(it) }
         super.onDestroy()
     }
@@ -610,6 +691,9 @@ class VirtualOverlayService : Service() {
         const val STARTUP_TIMEOUT_MS = 20_000L
         const val METRICS_STALE_MS = 2_500L
         const val MAX_PANEL_HEIGHT_DP = 560
+        const val BUBBLE_SIZE_DP = 48
+        const val BUBBLE_SNAP_MS = 220L
+        const val DOCKED_ALPHA = .6f
         const val COLOR_CONFIG_DEBOUNCE_MS = 100L
         const val VISIBILITY_STALE_MS = 3_500L
         const val EXTRA_GAME = "rgt_game"
