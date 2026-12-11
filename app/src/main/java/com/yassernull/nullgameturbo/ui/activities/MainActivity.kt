@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.Display
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -38,13 +39,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -52,7 +53,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,22 +60,19 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +106,8 @@ import com.yassernull.nullgameturbo.ui.components.textureQualitySettings
 import com.yassernull.nullgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.nullgameturbo.ui.components.upscalerSettings
 import com.yassernull.nullgameturbo.ui.components.virtualCrashDialog
+import com.yassernull.nullgameturbo.ui.home.HomeGame
+import com.yassernull.nullgameturbo.ui.home.gameHome
 import com.yassernull.nullgameturbo.ui.theme.nullGameTurboTheme
 import com.yassernull.nullgameturbo.utils.LocaleHelper
 import com.yassernull.nullgameturbo.utils.applyStatusBarColor
@@ -149,6 +148,7 @@ class MainActivity : ComponentActivity() {
                         virtualPermissionGate.request(packageName, onReady, onError)
                     },
                     onShareDiagnostics = { shareVirtualDiagnostics(this) },
+                    onExit = { finishAndRemoveTask() },
                 )
                 pendingVirtualCrash?.let { report ->
                     virtualCrashDialog(
@@ -209,6 +209,7 @@ private fun mainScreen(
     onCheckModule: (onResult: (Boolean) -> Unit) -> Unit,
     onLaunchVirtualApp: (String, () -> Unit, (String) -> Unit) -> Unit,
     onShareDiagnostics: () -> Unit,
+    onExit: () -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE) }
@@ -217,7 +218,6 @@ private fun mainScreen(
         val saved = prefs.getString("active_package", null)
         mutableStateOf(saved?.takeIf { it in selected } ?: selected.sorted().firstOrNull())
     }
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showPicker by remember { mutableStateOf(false) }
     var showModuleMissingDialog by remember { mutableStateOf(false) }
@@ -291,6 +291,33 @@ private fun mainScreen(
         }
         activePackage?.let { writeCpuModelConfig(context, it, enabled, socModel, socManufacturer, cpuInfo) }
     }
+    fun launchGame(packageName: String) {
+        virtualAppError = null
+        if (!virtualMode) {
+            // With the Magisk module the game runs on its own; its profile applies when it starts.
+            val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (intent == null) {
+                virtualAppError = context.getString(R.string.home_cannot_launch)
+            } else {
+                runCatching { context.startActivity(intent) }
+                    .onFailure { virtualAppError = it.message ?: it.javaClass.simpleName }
+            }
+            return
+        }
+        virtualAppStarting = true
+        onLaunchVirtualApp(packageName, {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { VirtualAppLauncher.launch(packageName) }
+                }
+                virtualAppStarting = false
+                virtualAppError = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+            }
+        }, { message ->
+            virtualAppStarting = false
+            virtualAppError = message
+        })
+    }
     var showCustomDialog by remember { mutableStateOf(false) }
     var previousGpuName by remember { mutableStateOf("Default") }
     var customGpuName by remember(activePackage) { mutableStateOf("") }
@@ -334,36 +361,41 @@ private fun mainScreen(
         )
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = true,
-        drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.width(230.dp)) {
-                Text(stringResource(R.string.selected_apps), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
-                LazyColumn(Modifier.weight(1f)) {
-                    items(apps.filter { it.packageName in selected }, key = { it.packageName }) { app ->
-                        NavigationDrawerItem(label = { Text(app.label) }, selected = app.packageName == activePackage, onClick = {
-                            activePackage = app.packageName
-                            prefs.edit().putString("active_package", app.packageName).apply()
-                            scope.launch { drawerState.close() }
-                        }, icon = { appIcon(app) }, modifier = Modifier.padding(horizontal = 12.dp))
-                    }
+    val homeGames = remember(selected, apps) {
+        apps.filter { it.packageName in selected }
+            .map { HomeGame(it.packageName, it.label, it.icon.toBitmap(192, 192).asImageBitmap()) }
+    }
+    var showGameSettings by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showGameSettings) { showGameSettings = false }
+
+    if (!showGameSettings || activeApp == null) {
+        gameHome(
+            games = homeGames,
+            activePackage = activePackage,
+            starting = virtualAppStarting,
+            error = virtualAppError,
+            onActiveChange = { packageName ->
+                if (packageName != activePackage) {
+                    activePackage = packageName
+                    virtualAppError = null
+                    prefs.edit().putString("active_package", packageName).apply()
                 }
-                HorizontalDivider()
-                NavigationDrawerItem(
-                    label = { Text(stringResource(R.string.add_apps)) },
-                    selected = false,
-                    onClick = {
-                        pending = selected
-                        appSearch = ""
-                        showPicker = true
-                    },
-                    icon = { Icon(Icons.Default.Add, null) },
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        },
-    ) {
+            },
+            onPlay = { launchGame(it) },
+            onGameSettings = { packageName ->
+                activePackage = packageName
+                prefs.edit().putString("active_package", packageName).apply()
+                showGameSettings = true
+            },
+            onAddGames = {
+                pending = selected
+                appSearch = ""
+                showPicker = true
+            },
+            onExit = onExit,
+            onAppSettings = onSettings,
+        )
+    } else {
         Scaffold(topBar = {
             TopAppBar(
                 title = {
@@ -379,7 +411,7 @@ private fun mainScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { scope.launch { drawerState.open() } }) { Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.selected_apps)) }
+                    IconButton(onClick = { showGameSettings = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back)) }
                 },
                 actions = {
                     if (activeApp != null && !virtualMode) {
@@ -652,23 +684,7 @@ private fun mainScreen(
                     if (virtualMode) {
                         Button(
                             enabled = activeApp != null && !virtualAppStarting,
-                            onClick = {
-                                val packageName = activeApp?.packageName ?: return@Button
-                                virtualAppStarting = true
-                                virtualAppError = null
-                                onLaunchVirtualApp(packageName, {
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            runCatching { VirtualAppLauncher.launch(packageName) }
-                                        }
-                                        virtualAppStarting = false
-                                        virtualAppError = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
-                                    }
-                                }, { message ->
-                                    virtualAppStarting = false
-                                    virtualAppError = message
-                                })
-                            },
+                            onClick = { activeApp?.packageName?.let { launchGame(it) } },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(stringResource(if (virtualAppStarting) R.string.virtual_app_starting else R.string.virtual_app_launch))
