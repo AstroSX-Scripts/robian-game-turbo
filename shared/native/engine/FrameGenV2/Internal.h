@@ -62,6 +62,7 @@ struct Pacing {
     int64_t sourceCapNs;
     float outputCapFps;  // real + generated frames a second, 0 = no cap
     int mode;            // Mode in Pacing.h
+    bool hardwareMotion; // setHardwareMotion
 };
 Pacing pacing();
 void notifyGenerated();
@@ -117,7 +118,7 @@ private:
     int hwMotionBlockX_ = 0, hwMotionBlockY_ = 0;
     using ExtrapolateProc = void (*)(GLuint src1, GLuint src2, GLuint output, GLfloat scaleFactor);
     ExtrapolateProc hwExtrapolate_ = nullptr;
-    // Hardware motion vectors (Switches::hardwareFlow): both directions from
+    // Hardware motion vectors (setHardwareMotion): both directions from
     // GL_QCOM_motion_estimation, then one refinement pass per direction.
     using EstimateProc = void (*)(GLuint ref, GLuint target, GLuint output);
     EstimateProc hwEstimate_ = nullptr;

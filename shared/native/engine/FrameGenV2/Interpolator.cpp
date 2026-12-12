@@ -516,13 +516,13 @@ bool Gpu::ensureHwFlowTargets() {
     return true;
 }
 
-// Level-0 flow from GL_QCOM_motion_estimation (Switches::hardwareFlow). The
+// Level-0 flow from GL_QCOM_motion_estimation (setHardwareMotion). The
 // extension needs R8 inputs whose size divides into its blocks, so the
 // half-resolution luma is copied into textures padded to a multiple of 8;
 // the vector grid is then the level-0 grid. False when the path is off or
 // failed, and the caller runs our own search.
 bool Gpu::estimateHardware() {
-    if (switches().hardwareFlow == 0 || !hwEstimate_ || !flowHardware_ || hwFlowFailed_) return false;
+    if (!pacing().hardwareMotion || !hwEstimate_ || !flowHardware_ || hwFlowFailed_) return false;
     if (hwMotionBlockX_ != 8 || hwMotionBlockY_ != 8 || !ensureHwFlowTargets()) {
         hwFlowFailed_ = true;
         FGV2_LOG(ANDROID_LOG_WARN, "Hardware motion vectors unavailable (block %dx%d); using our own search",

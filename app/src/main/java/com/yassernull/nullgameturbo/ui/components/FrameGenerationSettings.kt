@@ -45,6 +45,9 @@ private const val CAP_MAX_POSITION = 23
 // the generated frames at full resolution; a value saved by an older build
 // (balanced, performance) runs as quality.
 private const val MODE_KEY = "VIRTUAL_FRAMEGEN_MODE"
+// Hardware motion search (FrameGenV2 setHardwareMotion): "true" or absent.
+private const val HW_MOTION_KEY = "VIRTUAL_FRAMEGEN_HW_MOTION"
+
 private val MODES = listOf(
     "quality" to R.string.frame_generation_mode_quality,
     "gamefirst" to R.string.frame_generation_mode_game_first,
@@ -91,6 +94,14 @@ fun frameGenerationSettings(
             )
         }
         frameGenerationMode(values[MODE_KEY], enabled, onSettingChange)
+        frameGenerationToggle(
+            key = HW_MOTION_KEY,
+            saved = values[HW_MOTION_KEY],
+            title = R.string.frame_generation_hw_motion,
+            note = R.string.frame_generation_hw_motion_note,
+            enabled = enabled,
+            onSettingChange = onSettingChange,
+        )
         // Shown while dragging; saved when the finger lifts.
         var sliderLevel by remember(values[levelKey]) { mutableFloatStateOf(configuredLevel.toFloat()) }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -149,6 +160,31 @@ fun frameGenerationSettings(
             stringResource(R.string.frame_generation_virtual_note),
         )
     }
+}
+
+// A live on/off setting under frame generation, saved as "true" or "false".
+@Composable
+private fun frameGenerationToggle(
+    key: String,
+    saved: String?,
+    title: Int,
+    note: Int,
+    enabled: Boolean,
+    onSettingChange: (String, String) -> Unit,
+) {
+    var on by remember(saved) { mutableStateOf(saved.toBoolean()) }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Switch(
+            checked = on,
+            enabled = enabled,
+            onCheckedChange = {
+                on = it
+                onSettingChange(key, it.toString())
+            },
+        )
+    }
+    settingNote(stringResource(note))
 }
 
 @Composable

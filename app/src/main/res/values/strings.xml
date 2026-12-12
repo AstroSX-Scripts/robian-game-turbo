@@ -123,6 +123,8 @@
     <string name="frame_generation_mode">Mode</string>
     <string name="frame_generation_mode_quality">Quality</string>
     <string name="frame_generation_mode_game_first">Game first</string>
+    <string name="frame_generation_hw_motion">Hardware motion search</string>
+    <string name="frame_generation_hw_motion_note">Experimental, Adreno 7xx GPUs only. The GPU\'s own motion engine finds how the picture moved, so frame generation spends less GPU time on that. Changes apply while the game runs. Elsewhere it does nothing.</string>
     <string name="frame_generation_mode_note">Changes apply while the game runs. Generated frames always keep the full resolution. Game first keeps the game\'s own frame rate: it pauses generation for half a second now and then to measure that rate, and generates fewer frames (down to x2) when generation slows the game.</string>
     <string name="motion_blur_strength">Strength (0–8)</string>
     <string name="motion_blur_exposure">Exposure (1–50 ms)</string>

@@ -266,6 +266,20 @@ game's waits in acquire and present, the presenter's busy time, GPU ms per
 stage) this tells whether generation slows the game through GPU time or by
 keeping it waiting.
 
+## Hardware motion search
+
+A Hardware motion search switch under frame generation (in the app and the
+in-game panel), saved as `VIRTUAL_FRAMEGEN_HW_MOTION` and applied live
+(`setHardwareMotion`), off by default. On GPUs with
+`GL_QCOM_motion_estimation` and 8x8 blocks (Adreno 7xx), the half-resolution
+luma of both frames is copied into textures padded to a multiple of 8, the
+GPU's motion engine gives a vector per block in each direction, and one +-3
+pixel search per block refines it. That replaces the coarse pyramid levels
+and the +-22 pixel top search. The extension does not say which way its y
+axis runs, so the flipped vector is also a candidate. Elsewhere, or after a
+GL error (logged once, for the rest of the session), our own search runs.
+The first use logs the centre vectors.
+
 ## Debug switches (complex motion, phase 1)
 
 Four changes from `docs/framegen-complex-motion-plan.md` (phase 1) sit behind
@@ -280,13 +294,12 @@ adb shell setprop debug.rgt.fgv2.camedge 1    # camera model as one candidate pe
 adb shell setprop debug.rgt.fgv2.median 1     # median keeps a well-matched minority vector
 adb shell setprop debug.rgt.fgv2.localhold 1  # fast motion holds only failing tiles
 adb shell setprop debug.rgt.fgv2.realt 1      # phase of each in-between frame from its display time
-adb shell setprop debug.rgt.fgv2.hwflow 1     # start the motion search from the GPU's hardware motion vectors
 ```
 
 `0` turns a change off and gives the earlier behaviour; unset keeps the
 default. On the host the same switches are
 the environment variables `FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD` and
-`FGV2_REALT` (and `FGV2_HWFLOW`, which does nothing on the host).
+`FGV2_REALT`.
 
 - **camedge**: at the screen edges during a turn, a block keeps a flow
   vector instead of the camera model when that vector moves at least 2 px
@@ -304,14 +317,6 @@ the environment variables `FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD` and
   (after vsync alignment) and, when the pair spans skipped game frames, from
   the pair's queue timestamps (`phaseAt` in `Pacing.h`, covered by the pacing
   test). On the even grid with no skip the phases are unchanged.
-- **hwflow** (off by default): on GPUs with `GL_QCOM_motion_estimation` and
-  8x8 blocks (Adreno 7xx), the half-resolution luma of both frames is copied
-  into textures padded to a multiple of 8, the GPU's motion engine gives a
-  vector per block in each direction, and one +-3 pixel search per block
-  refines it. That replaces the coarse pyramid levels and the +-22 pixel top
-  search. The extension does not say which way its y axis runs, so the
-  flipped vector is also a candidate. A GL error turns it off for the session
-  and our own search runs again. The first use logs the centre vectors.
 
 Host quality test (mean PSNR x4, 960x544, all three on vs all off; object
 PSNR in brackets): square line 37.98 to 38.40 (19.59 to 19.92), random

@@ -43,12 +43,6 @@ struct Switches {
     // Off until it is checked on the device: the host test has no display
     // timing, only the pacing unit test covers it.
     int realTime = 0;
-    // 1: where the GPU offers GL_QCOM_motion_estimation with 8x8 blocks, the
-    // motion search starts from the GPU's hardware motion vectors on the
-    // half-resolution luma: one +-3 pixel refinement per block replaces the
-    // coarse levels and the +-22 pixel top search. 0: our own search only.
-    // Off until it is checked on the device: the host has no such extension.
-    int hardwareFlow = 0;
 };
 
 namespace detail {
@@ -91,7 +85,6 @@ inline void refreshSwitches() {
     s.confidentMedian = detail::readSwitch("median", defaults.confidentMedian);
     s.localHold = detail::readSwitch("localhold", defaults.localHold);
     s.realTime = detail::readSwitch("realt", defaults.realTime);
-    s.hardwareFlow = detail::readSwitch("hwflow", defaults.hardwareFlow);
 }
 
 }  // namespace fgv2

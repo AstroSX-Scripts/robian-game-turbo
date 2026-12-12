@@ -36,6 +36,11 @@ void setOutputCap(float fps);
 // Pacing.h). Applies live to running sessions.
 void setMode(int mode);
 
+// Hardware motion search: where the GPU offers GL_QCOM_motion_estimation with
+// 8x8 blocks (Adreno 7xx), the motion search starts from the GPU's hardware
+// motion vectors instead of our coarse levels. Off by default; applies live.
+void setHardwareMotion(bool on);
+
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();
