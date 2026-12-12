@@ -117,6 +117,16 @@ private:
     int hwMotionBlockX_ = 0, hwMotionBlockY_ = 0;
     using ExtrapolateProc = void (*)(GLuint src1, GLuint src2, GLuint output, GLfloat scaleFactor);
     ExtrapolateProc hwExtrapolate_ = nullptr;
+    // Hardware motion vectors (Switches::hardwareFlow): both directions from
+    // GL_QCOM_motion_estimation, then one refinement pass per direction.
+    using EstimateProc = void (*)(GLuint ref, GLuint target, GLuint output);
+    EstimateProc hwEstimate_ = nullptr;
+    bool estimateHardware();
+    bool ensureHwFlowTargets();
+    bool hwFlowFailed_ = false, hwFlowLogged_ = false;
+    GLuint flowHardware_ = 0;  // kFlow with HWPREDICT
+    GLuint hwLuma_[2] = {}, hwLumaFbo_[2] = {}, hwVectors_[2] = {}, hwVectorFbo_[2] = {};
+    int hwLumaWidth_ = 0, hwLumaHeight_ = 0;
     GLuint vao_ = 0, vbo_ = 0;
     GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0;
     // In-between frames: still tiles once per real frame; per phase the tile

@@ -262,7 +262,7 @@ uniform float uLevelScale;  // full-resolution pixels per pixel of this level
 uniform int uForward;
 
 const int WIN = 8 + 2 * RADIUS;
-#ifdef PREDICT
+#if defined(PREDICT) || defined(HWPREDICT)
 const int CANDIDATES = 6;
 #else
 const int CANDIDATES = 2;
@@ -285,6 +285,14 @@ int lumaSource(ivec2 p) {
 int lumaTarget(ivec2 p) {
     return int(texelFetch(uTarget, clamp(p, ivec2(0), uSize - 1), 0).r * 255.0 + 0.5);
 }
+#ifdef HWPREDICT
+// GL_QCOM_motion_estimation vectors on this level's own 8x8 grid (pixels of
+// this level, from the source block into the target).
+ivec2 hardware(ivec2 p) {
+    vec2 v = texelFetch(uCoarse, clamp(p, ivec2(0), uCoarseGrid - 1), 0).xy;
+    return ivec2(floor(v + 0.5));
+}
+#endif
 #ifdef PREDICT
 ivec2 coarse(ivec2 p) {
     vec2 v = texelFetch(uCoarse, clamp(p, ivec2(0), uCoarseGrid - 1), 0).xy * 2.0;
@@ -309,6 +317,17 @@ void main() {
     candidates[1] = coarse(parent + ivec2(side.x, 0));
     candidates[2] = coarse(parent + ivec2(0, side.y));
     candidates[3] = coarse(parent + side);
+    candidates[4] = ivec2(0);
+    candidates[5] = ivec2(floor(camera / uLevelScale + 0.5));
+#elif defined(HWPREDICT)
+    // The hardware vector, the same with y flipped (the extension does not
+    // say which way its y axis runs), two neighbours' vectors, no motion and
+    // the camera model; the search below then refines around the best.
+    ivec2 own2 = hardware(block);
+    candidates[0] = own2;
+    candidates[1] = ivec2(own2.x, -own2.y);
+    candidates[2] = hardware(block + ivec2(1, 0));
+    candidates[3] = hardware(block + ivec2(0, 1));
     candidates[4] = ivec2(0);
     candidates[5] = ivec2(floor(camera / uLevelScale + 0.5));
 #else

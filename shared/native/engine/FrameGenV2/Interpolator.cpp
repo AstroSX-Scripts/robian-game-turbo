@@ -282,6 +282,12 @@ void Gpu::readHardware() {
     hwExtrapolate_ = has("GL_QCOM_frame_extrapolation")
                          ? reinterpret_cast<ExtrapolateProc>(eglGetProcAddress("glExtrapolateTex2DQCOM"))
                          : nullptr;
+    hwEstimate_ = hwMotion_ ? reinterpret_cast<EstimateProc>(eglGetProcAddress("glTexEstimateMotionQCOM")) : nullptr;
+    if (hwEstimate_ && interpolation_) {
+        flowHardware_ = computeProgram("#define RADIUS 3\n#define HWPREDICT 1\n", shaders::kCameraFunctions,
+                                       shaders::kFlow, "flow-hardware");
+        if (flowHardware_) samplers(flowHardware_, {"uSource", "uTarget", "uCoarse"});
+    }
     drainErrors();
     FGV2_LOG(ANDROID_LOG_INFO, "GPU hardware: motion estimation=%d (block %dx%d) frame extrapolation=%d",
              hwMotion_ ? 1 : 0, hwMotionBlockX_, hwMotionBlockY_, hwExtrapolate_ ? 1 : 0);
@@ -291,7 +297,7 @@ void Gpu::release() {
     freeSized();
     for (GLuint* program : {&ingest_, &blit_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
                             &decide_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                            &resolve_, &camera_})
+                            &resolve_, &camera_, &flowHardware_})
         deleteProgram(*program);
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
@@ -386,6 +392,13 @@ void Gpu::freeAnalysis() {
     for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &staticMask_, &tiles_,
                             &blocks_, &cameraTexture_})
         deleteTexture(*texture);
+    for (int i = 0; i < 2; ++i) {
+        deleteFramebuffer(hwLumaFbo_[i]);
+        deleteFramebuffer(hwVectorFbo_[i]);
+        deleteTexture(hwLuma_[i]);
+        deleteTexture(hwVectors_[i]);
+    }
+    hwLumaWidth_ = hwLumaHeight_ = 0;
     blockWidth_ = blockHeight_ = 0;
     if (keys_[0] || keys_[1]) glDeleteBuffers(2, keys_);
     keys_[0] = keys_[1] = 0;
@@ -478,15 +491,111 @@ void Gpu::estimate(int level, bool forward) {
     glDispatchCompute(GLuint(gridWidth_[level]), GLuint(gridHeight_[level]), 1);
 }
 
+bool Gpu::ensureHwFlowTargets() {
+    const int width = (levelWidth_[0] + 7) / 8 * 8, height = (levelHeight_[0] + 7) / 8 * 8;
+    if (hwLuma_[0] && width == hwLumaWidth_ && height == hwLumaHeight_) return true;
+    for (int i = 0; i < 2; ++i) {
+        deleteFramebuffer(hwLumaFbo_[i]);
+        deleteFramebuffer(hwVectorFbo_[i]);
+        deleteTexture(hwLuma_[i]);
+        deleteTexture(hwVectors_[i]);
+    }
+    hwLumaWidth_ = width;
+    hwLumaHeight_ = height;
+    for (int i = 0; i < 2; ++i) {
+        hwLuma_[i] = makeTexture(GL_R8, width, height, GL_NEAREST);
+        hwLumaFbo_[i] = makeFramebuffer(hwLuma_[i]);
+        hwVectors_[i] = makeTexture(GL_RGBA16F, width / 8, height / 8, GL_NEAREST);
+        hwVectorFbo_[i] = makeFramebuffer(hwVectors_[i]);  // only for the first-use readback; may be 0
+        if (!hwLumaFbo_[i]) return false;
+        glBindFramebuffer(GL_FRAMEBUFFER, hwLumaFbo_[i]);
+        glClearColor(0.f, 0.f, 0.f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return true;
+}
+
+// Level-0 flow from GL_QCOM_motion_estimation (Switches::hardwareFlow). The
+// extension needs R8 inputs whose size divides into its blocks, so the
+// half-resolution luma is copied into textures padded to a multiple of 8;
+// the vector grid is then the level-0 grid. False when the path is off or
+// failed, and the caller runs our own search.
+bool Gpu::estimateHardware() {
+    if (switches().hardwareFlow == 0 || !hwEstimate_ || !flowHardware_ || hwFlowFailed_) return false;
+    if (hwMotionBlockX_ != 8 || hwMotionBlockY_ != 8 || !ensureHwFlowTargets()) {
+        hwFlowFailed_ = true;
+        FGV2_LOG(ANDROID_LOG_WARN, "Hardware motion vectors unavailable (block %dx%d); using our own search",
+                 hwMotionBlockX_, hwMotionBlockY_);
+        return false;
+    }
+    const GLuint sources[2] = {frames_[previous_].lumaFbo[0], frames_[current_].lumaFbo[0]};
+    for (int i = 0; i < 2; ++i) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, sources[i]);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hwLumaFbo_[i]);
+        glBlitFramebuffer(0, 0, levelWidth_[0], levelHeight_[0], 0, 0, levelWidth_[0], levelHeight_[0],
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    drainErrors();
+    hwEstimate_(hwLuma_[0], hwLuma_[1], hwVectors_[0]);  // forward: previous -> current
+    hwEstimate_(hwLuma_[1], hwLuma_[0], hwVectors_[1]);  // backward
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        hwFlowFailed_ = true;
+        FGV2_LOG(ANDROID_LOG_WARN, "GL_QCOM_motion_estimation failed (0x%x); using our own search", error);
+        return false;
+    }
+    if (!hwFlowLogged_) {
+        hwFlowLogged_ = true;
+        // One readback of the centre vectors, so the log shows whether the
+        // hardware returns motion at all (it waits for the GPU once).
+        float f[4] = {}, b[4] = {};
+        for (int i = 0; i < 2 && hwVectorFbo_[i]; ++i) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, hwVectorFbo_[i]);
+            glReadPixels(hwLumaWidth_ / 16, hwLumaHeight_ / 16, 1, 1, GL_RGBA, GL_FLOAT, i == 0 ? f : b);
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        const GLenum readError = glGetError();
+        FGV2_LOG(ANDROID_LOG_INFO,
+                 "Motion search from GL_QCOM_motion_estimation: luma %dx%d padded %dx%d, centre vector forward "
+                 "(%.2f, %.2f) backward (%.2f, %.2f)%s",
+                 levelWidth_[0], levelHeight_[0], hwLumaWidth_, hwLumaHeight_, f[0], f[1], b[0], b[1],
+                 readError != GL_NO_ERROR || !hwVectorFbo_[0] ? " (readback unavailable)" : "");
+    }
+    for (int direction = 0; direction < 2; ++direction) {
+        const bool forward = direction == 0;
+        const Frame& source = frames_[forward ? previous_ : current_];
+        const Frame& target = frames_[forward ? current_ : previous_];
+        glUseProgram(flowHardware_);
+        bindTexture(0, source.luma[0]);
+        bindTexture(1, target.luma[0]);
+        bindTexture(2, hwVectors_[direction]);
+        bindCamera(flowHardware_);
+        glBindImageTexture(0, forward ? flowF_[0] : flowB_[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+        glUniform2i(at(flowHardware_, "uSize"), levelWidth_[0], levelHeight_[0]);
+        glUniform2i(at(flowHardware_, "uCoarseGrid"), hwLumaWidth_ / 8, hwLumaHeight_ / 8);
+        glUniform1i(at(flowHardware_, "uSubpixel"), 1);
+        glUniform1f(at(flowHardware_, "uLambda"), kLambda);
+        glUniform1f(at(flowHardware_, "uLevelScale"), 2.f);
+        glUniform1i(at(flowHardware_, "uForward"), forward ? 1 : 0);
+        glDispatchCompute(GLuint(gridWidth_[0]), GLuint(gridHeight_[0]), 1);
+    }
+    barrier();
+    return true;
+}
+
 void Gpu::analyze() {
     if (!hasPair()) return;
     refreshSwitches();
     if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
     if (!frames_[current_].pyramid) buildPyramid(frames_[current_]);
-    for (int level = levels_ - 1; level >= 0; --level) {
-        estimate(level, true);
-        estimate(level, false);
-        barrier();
+    if (!estimateHardware()) {
+        for (int level = levels_ - 1; level >= 0; --level) {
+            estimate(level, true);
+            estimate(level, false);
+            barrier();
+        }
     }
     const GLuint gx = GLuint(groups(gridWidth_[0], 8)), gy = GLuint(groups(gridHeight_[0], 8));
     glUseProgram(median_);
