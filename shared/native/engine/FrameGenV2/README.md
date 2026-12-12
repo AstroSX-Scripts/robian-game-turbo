@@ -280,6 +280,18 @@ axis runs, so the flipped vector is also a candidate. Elsewhere, or after a
 GL error (logged once, for the rest of the session), our own search runs.
 The first use logs the centre vectors.
 
+## Force generation
+
+A Force generation switch under frame generation (in the app and the
+in-game panel), saved as `VIRTUAL_FRAMEGEN_FORCE` and applied live
+(`setForceGeneration`), off by default. While it is on, every real frame
+gets the full multiplier within the output cap: the phase budget (skipped
+real frames), the load guard and Game first (its measuring pauses, its steps
+down and its batch cuts) are all skipped. The game's frame rate is then no
+longer protected: if the presenter cannot keep up, real frames are skipped
+and the game can slow down. The 5 second log shows `forced` after the
+multiplier. The display still shows at most its refresh rate.
+
 ## Debug switches (complex motion, phase 1)
 
 Four changes from `docs/framegen-complex-motion-plan.md` (phase 1) sit behind

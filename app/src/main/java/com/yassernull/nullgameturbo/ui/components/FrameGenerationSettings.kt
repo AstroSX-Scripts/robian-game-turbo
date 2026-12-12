@@ -48,6 +48,9 @@ private const val MODE_KEY = "VIRTUAL_FRAMEGEN_MODE"
 // Hardware motion search (FrameGenV2 setHardwareMotion): "true" or absent.
 private const val HW_MOTION_KEY = "VIRTUAL_FRAMEGEN_HW_MOTION"
 
+// Force generation (FrameGenV2 setForceGeneration): "true" or absent.
+private const val FORCE_KEY = "VIRTUAL_FRAMEGEN_FORCE"
+
 private val MODES = listOf(
     "quality" to R.string.frame_generation_mode_quality,
     "gamefirst" to R.string.frame_generation_mode_game_first,
@@ -99,6 +102,14 @@ fun frameGenerationSettings(
             saved = values[HW_MOTION_KEY],
             title = R.string.frame_generation_hw_motion,
             note = R.string.frame_generation_hw_motion_note,
+            enabled = enabled,
+            onSettingChange = onSettingChange,
+        )
+        frameGenerationToggle(
+            key = FORCE_KEY,
+            saved = values[FORCE_KEY],
+            title = R.string.frame_generation_force,
+            note = R.string.frame_generation_force_note,
             enabled = enabled,
             onSettingChange = onSettingChange,
         )

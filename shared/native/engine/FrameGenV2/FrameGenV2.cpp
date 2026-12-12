@@ -15,6 +15,7 @@ std::atomic<int64_t> gSourceCapNs{0};
 std::atomic<float> gOutputCapFps{120.f};
 std::atomic<int> gMode{0};
 std::atomic<bool> gHardwareMotion{false};
+std::atomic<bool> gForce{false};
 std::atomic<void (*)()> gGenerated{nullptr};
 thread_local bool gPresenterThread = false;
 std::atomic<int> gLiveSessions{0};
@@ -58,7 +59,8 @@ const Ndk& ndk() {
 Pacing pacing() {
     return {gMultiplier.load(std::memory_order_relaxed), gDisplayHz.load(std::memory_order_relaxed),
             gSourceCapNs.load(std::memory_order_relaxed), gOutputCapFps.load(std::memory_order_relaxed),
-            gMode.load(std::memory_order_relaxed), gHardwareMotion.load(std::memory_order_relaxed)};
+            gMode.load(std::memory_order_relaxed), gHardwareMotion.load(std::memory_order_relaxed),
+            gForce.load(std::memory_order_relaxed)};
 }
 
 void notifyGenerated() {
@@ -112,6 +114,10 @@ void setMode(int mode) {
 
 void setHardwareMotion(bool on) {
     if (gHardwareMotion.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Hardware motion search %s", on ? "on" : "off");
+}
+
+void setForceGeneration(bool on) {
+    if (gForce.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Force generation %s", on ? "on" : "off");
 }
 
 // A presenter thread is recognised by its flag and also by its name: a second

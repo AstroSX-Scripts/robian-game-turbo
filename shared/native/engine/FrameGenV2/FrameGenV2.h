@@ -41,6 +41,12 @@ void setMode(int mode);
 // motion vectors instead of our coarse levels. Off by default; applies live.
 void setHardwareMotion(bool on);
 
+// Force generation: every real frame gets the full multiplier (within the
+// output cap) even when the presenter falls behind or generation slows the
+// game. The phase budget, the load guard and Game first's steps and batch
+// cuts are skipped. Off by default; applies live.
+void setForceGeneration(bool on);
+
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();

@@ -627,7 +627,9 @@ void Session::processFrame(AImage* image, int fence) {
     const PhasePlan plan = planPhases(settings.multiplier, period_, settings.sourceCapNs, gpu_.hasPair());
     // Only as many in-between frames as the presenter keeps up with: a
     // skipped real frame makes the next pair too far apart to interpolate.
-    int phases = plan.phases > 1 ? budget_.update(plan.phases, skipped_) : 1;
+    // Force generation keeps the full multiplier regardless.
+    const bool force = settings.force;
+    int phases = plan.phases > 1 ? (force ? plan.phases : budget_.update(plan.phases, skipped_)) : 1;
     // Output cap: the game's frames plus the in-between frames stay within
     // it; the game's own rate is never limited.
     if (phases > 1) {
@@ -641,7 +643,9 @@ void Session::processFrame(AImage* image, int fence) {
         lastMode_ = settings.mode;
         gameFirst_.reset();
     }
-    const bool gameFirst = settings.mode == kModeGameFirst;
+    // Force generation also skips Game first and the load guard: nothing
+    // takes in-between frames away below the multiplier and the cap.
+    const bool gameFirst = settings.mode == kModeGameFirst && !force;
     if (phases > 1 && gameFirst) {
         // Game first watches the game's rate against its own baseline and
         // takes the load guard's place.
@@ -657,7 +661,7 @@ void Session::processFrame(AImage* image, int fence) {
             FGV2_LOG(ANDROID_LOG_INFO, "Game first: game at %.1f fps (%.1f without generation), now x%d",
                      1e9 / period_, gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, now.phases);
         }
-    } else if (phases > 1) {
+    } else if (phases > 1 && !force) {
         const int wanted = phases, trips = loadGuard_.trips;
         phases = loadGuard_.update(phases, period_);
         if (loadGuard_.trips != trips)
@@ -793,9 +797,10 @@ void Session::run() {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
             FGV2_LOG(ANDROID_LOG_INFO,
-                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d (keeping up with x%d, cap %s, none under the cap %.1f fps), "
+                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s (keeping up with x%d, cap %s, none under the cap %.1f fps), "
                      "vsync-aligned %.0f%%, display %.0f Hz",
                      framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
+                     current.force ? " forced" : "",
                      current.multiplier > 1 ? std::clamp(budget_.budget, 1, current.multiplier) : 1,
                      current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
                      framesCapped_ / seconds,
@@ -816,7 +821,7 @@ void Session::run() {
                      perReal > 0 ? double(busyNs_) / perReal : 0.0, perReal > 0 ? double(swapNs_) / perReal : 0.0,
                      perReal > 0 ? double(fenceNs_) / perReal : 0.0,
                      gpu[GpuTimer::Ingest], gpu[GpuTimer::Analyze], gpu[GpuTimer::Phase], gpu[GpuTimer::Current]);
-            if (current.mode == kModeGameFirst) {
+            if (current.mode == kModeGameFirst && !current.force) {
                 const GameFirst::Plan level = GameFirst::planFor(gameFirst_.step, current.multiplier);
                 FGV2_LOG(ANDROID_LOG_INFO,
                          "mode Game first: baseline %.1f fps, now up to x%d, steps down %d up %d, "

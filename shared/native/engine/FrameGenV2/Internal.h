@@ -63,6 +63,7 @@ struct Pacing {
     float outputCapFps;  // real + generated frames a second, 0 = no cap
     int mode;            // Mode in Pacing.h
     bool hardwareMotion; // setHardwareMotion
+    bool force;          // setForceGeneration
 };
 Pacing pacing();
 void notifyGenerated();

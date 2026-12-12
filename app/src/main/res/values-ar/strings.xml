@@ -122,6 +122,8 @@
     <string name="frame_generation_mode_game_first">اللعبة أولًا</string>
     <string name="frame_generation_hw_motion">بحث الحركة بالعتاد</string>
     <string name="frame_generation_hw_motion_note">تجريبي، لمعالجات رسوميات Adreno 7xx بس. محرك الحركة اللي داخل الـ GPU يحسب كيف تحركت الصورة، فمولد الفريمات يصرف وقت GPU أقل على هالحساب. التغيير يتطبق واللعبة شغالة. على غيرها ما يسوي شي.</string>
+    <string name="frame_generation_force">فرض التوليد</string>
+    <string name="frame_generation_force_note">كل فريم من اللعبة ياخذ مستوى التوليد كامل، لين حد أقصى fps المولّد، حتى لو التوليد تأخر أو بطّأ اللعبة. ويتجاوز وضع اللعبة أولًا بعد. التغيير يتطبق واللعبة شغالة. الشاشة ما تعرض فريمات بالثانية أكثر من معدل تحديثها.</string>
     <string name="frame_generation_mode_note">التغيير يتطبق واللعبة شغالة. الفريمات المولّدة تبقى دايمًا بالدقة الكاملة. اللعبة أولًا يحافظ على فريمات اللعبة نفسها: يوقف التوليد نص ثانية كل شوي عشان يقيسها، ويولّد فريمات أقل (لين x2) إذا التوليد بطّأ اللعبة.</string>
     <string name="motion_blur_strength">قوة التأثير (0–8)</string>
     <string name="motion_blur_exposure">التعريض (1–50 مللي ثانية)</string>
