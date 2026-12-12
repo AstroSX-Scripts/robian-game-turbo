@@ -5,6 +5,7 @@
 #include "Shaders.h"
 #include "Switches.h"
 #include <algorithm>
+#include <cstring>
 #include <initializer_list>
 #include <string>
 
@@ -255,9 +256,35 @@ bool Gpu::init(bool compute) {
         }
     }
     glUseProgram(0);
+    readHardware();
     FGV2_LOG(ANDROID_LOG_INFO, "GPU ready: interpolation=%d ingest=%s", interpolation_ ? 1 : 0,
              legacyIngest_ ? "essl1" : "essl3");
     return true;
+}
+
+void Gpu::readHardware() {
+    const char* list = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    const auto has = [list](const char* name) {
+        if (!list) return false;
+        const size_t length = std::strlen(name);
+        for (const char* at = list; (at = std::strstr(at, name)) != nullptr; at += length) {
+            if ((at == list || at[-1] == ' ') && (at[length] == '\0' || at[length] == ' ')) return true;
+        }
+        return false;
+    };
+    hwMotion_ = has("GL_QCOM_motion_estimation");
+    hwMotionBlockX_ = hwMotionBlockY_ = 0;
+    if (hwMotion_) {
+        // MOTION_ESTIMATION_SEARCH_BLOCK_X_QCOM / _Y_QCOM
+        glGetIntegerv(0x8C90, &hwMotionBlockX_);
+        glGetIntegerv(0x8C91, &hwMotionBlockY_);
+    }
+    hwExtrapolate_ = has("GL_QCOM_frame_extrapolation")
+                         ? reinterpret_cast<ExtrapolateProc>(eglGetProcAddress("glExtrapolateTex2DQCOM"))
+                         : nullptr;
+    drainErrors();
+    FGV2_LOG(ANDROID_LOG_INFO, "GPU hardware: motion estimation=%d (block %dx%d) frame extrapolation=%d",
+             hwMotion_ ? 1 : 0, hwMotionBlockX_, hwMotionBlockY_, hwExtrapolate_ ? 1 : 0);
 }
 
 void Gpu::release() {
