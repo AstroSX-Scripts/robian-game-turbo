@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <deque>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -116,6 +117,9 @@ private:
     // Puts back the GL state every pass relies on (init() sets it once). A
     // driver call such as ExtrapolateTex2DQCOM may leave its own behind.
     void restoreState();
+    // Diagnostics of the hardware path: three pixels (centre and two
+    // diagonal points) of a framebuffer, as "r,g,b,a r,g,b,a r,g,b,a".
+    std::string samplePixels(GLuint framebuffer, int width, int height);
 
     bool interpolation_ = false, sizeInterpolates_ = false, legacyIngest_ = false;
     bool hwMotion_ = false;
@@ -125,7 +129,10 @@ private:
     // The current pair's in-between frames come from the hardware path; set
     // in analyze() so a switch flip never mixes paths within one pair.
     bool hwThisPair_ = false, hwFailed_ = false, hwLogged_ = false;
-    GLuint hwOutput_ = 0;
+    GLuint hwOutput_ = 0, hwOutputFbo_ = 0;
+    // Hardware calls and real frames since it was first used; every
+    // kHwSampleEvery-th of each logs pixel samples.
+    int hwCalls_ = 0, hwRealFrames_ = 0;
     GLuint vao_ = 0, vbo_ = 0;
     GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0;
     // In-between frames: still tiles once per real frame; per phase the tile

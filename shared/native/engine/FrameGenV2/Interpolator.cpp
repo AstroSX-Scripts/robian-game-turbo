@@ -5,6 +5,7 @@
 #include "Shaders.h"
 #include "Switches.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <string>
@@ -31,6 +32,9 @@ constexpr int kHoldCluster = 5;
 // The motion decision runs per block of this many source pixels square (1/16
 // of the pixels); the final pass refines motion edges per pixel.
 constexpr float kBlock = 4.f;
+// Pixel samples of the hardware path (Switches::hardwareFrames): every this
+// many hardware calls, and every this many real frames once it has run.
+constexpr int kHwSampleEvery = 120;
 // A tile is uniform when both fields of it and its 8 neighbours agree within
 // this many pixels.
 constexpr float kUniformTolerance = 0.75f;
@@ -395,7 +399,9 @@ void Gpu::freeAnalysis() {
 
 void Gpu::freeSized() {
     freeAnalysis();
+    deleteFramebuffer(hwOutputFbo_);
     deleteTexture(hwOutput_);
+    hwCalls_ = hwRealFrames_ = 0;
     for (Frame& frame : frames_) {
         deleteFramebuffer(frame.colorFbo);
         deleteTexture(frame.color);
@@ -655,11 +661,17 @@ void Gpu::drawHardwarePhase(float t, int outputWidth, int outputHeight) {
     const Frame& previous = frames_[previous_];
     const Frame& current = frames_[current_];
     GLuint source = t < 0.5f ? previous.color : current.color;
-    if (!hwOutput_) hwOutput_ = makeTexture(GL_RGBA8, width_, height_, GL_LINEAR);
-    drainErrors();
+    if (!hwOutput_) {
+        hwOutput_ = makeTexture(GL_RGBA8, width_, height_, GL_LINEAR);
+        hwOutputFbo_ = makeFramebuffer(hwOutput_);
+    }
+    const bool sample = hwCalls_++ % kHwSampleEvery == 0;
+    int pending = 0;
+    while (pending < 16 && glGetError() != GL_NO_ERROR) ++pending;
     // A scale of -1 aims at the earlier frame and 0 at the later one, so
     // t - 1 is phase t between them (0 itself is not allowed).
-    hwExtrapolate_(previous.color, current.color, hwOutput_, std::min(t - 1.f, -1e-3f));
+    const float scale = std::min(t - 1.f, -1e-3f);
+    hwExtrapolate_(previous.color, current.color, hwOutput_, scale);
     const GLenum error = glGetError();
     // On the phone the screen went black with this call: every later pass,
     // the real frames included, drew nothing visible. Put back everything the
@@ -676,6 +688,41 @@ void Gpu::drawHardwarePhase(float t, int outputWidth, int outputHeight) {
     bindTexture(0, source);
     glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
     drawTriangle();
+    if (sample || error != GL_NO_ERROR) {
+        // Reading pixels waits for the GPU, so it runs only now and then.
+        const std::string out = samplePixels(hwOutputFbo_, width_, height_);
+        const std::string prev = samplePixels(previous.colorFbo, width_, height_);
+        const std::string cur = samplePixels(current.colorFbo, width_, height_);
+        const std::string window = samplePixels(0, outputWidth, outputHeight);
+        FGV2_LOG(ANDROID_LOG_INFO,
+                 "hw call %d: scale %.3f, errors before %d, error 0x%x, frames %dx%d tex %u %u -> %u (fbo %u), "
+                 "window %dx%d | pixels out [%s] prev [%s] cur [%s] window [%s]",
+                 hwCalls_, scale, pending, error, width_, height_, previous.color, current.color, hwOutput_,
+                 hwOutputFbo_, outputWidth, outputHeight, out.c_str(), prev.c_str(), cur.c_str(), window.c_str());
+    }
+}
+
+std::string Gpu::samplePixels(GLuint framebuffer, int width, int height) {
+    if (width <= 0 || height <= 0) return "none";
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    std::string text;
+    const int points[3][2] = {{width / 2, height / 2}, {width / 4, height / 4}, {width * 3 / 4, height * 3 / 4}};
+    for (const auto& point : points) {
+        GLubyte rgba[4] = {};
+        glReadPixels(point[0], point[1], 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        char item[32];
+        std::snprintf(item, sizeof(item), "%s%u,%u,%u,%u", text.empty() ? "" : " ", rgba[0], rgba[1], rgba[2],
+                      rgba[3]);
+        text += item;
+    }
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        char item[32];
+        std::snprintf(item, sizeof(item), " (read error 0x%x)", error);
+        text += item;
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    return text;
 }
 
 void Gpu::restoreState() {
@@ -706,6 +753,14 @@ void Gpu::drawCurrent(int outputWidth, int outputHeight) {
     bindTexture(0, frames_[current_].color);
     glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
     drawTriangle();
+    // Once the hardware path has run, the real frames are sampled too, to see
+    // whether they still reach the window.
+    if (hwLogged_ && hwRealFrames_++ % kHwSampleEvery == 0) {
+        const std::string cur = samplePixels(frames_[current_].colorFbo, width_, height_);
+        const std::string window = samplePixels(0, outputWidth, outputHeight);
+        FGV2_LOG(ANDROID_LOG_INFO, "real frame %d (hardware path %s): pixels cur [%s] window [%s]", hwRealFrames_,
+                 hwFailed_ ? "failed" : "on", cur.c_str(), window.c_str());
+    }
 }
 
 }  // namespace fgv2
