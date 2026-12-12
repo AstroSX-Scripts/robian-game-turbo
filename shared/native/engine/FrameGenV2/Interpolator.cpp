@@ -661,6 +661,10 @@ void Gpu::drawHardwarePhase(float t, int outputWidth, int outputHeight) {
     // t - 1 is phase t between them (0 itself is not allowed).
     hwExtrapolate_(previous.color, current.color, hwOutput_, std::min(t - 1.f, -1e-3f));
     const GLenum error = glGetError();
+    // On the phone the screen went black with this call: every later pass,
+    // the real frames included, drew nothing visible. Put back everything the
+    // driver may have changed so our own passes draw again.
+    restoreState();
     if (error == GL_NO_ERROR) {
         source = hwOutput_;
     } else {
@@ -672,6 +676,27 @@ void Gpu::drawHardwarePhase(float t, int outputWidth, int outputHeight) {
     bindTexture(0, source);
     glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
     drawTriangle();
+}
+
+void Gpu::restoreState() {
+    glBindVertexArray(vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DITHER);
+    glDisable(GL_RASTERIZER_DISCARD);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    // A sampler object on a unit overrides the texture's own filtering; with
+    // a mipmap filter our single-level textures would read as black.
+    for (GLuint unit = 0; unit < 8; ++unit) glBindSampler(unit, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    drainErrors();
 }
 
 void Gpu::drawCurrent(int outputWidth, int outputHeight) {

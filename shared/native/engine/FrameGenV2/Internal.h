@@ -113,6 +113,9 @@ private:
     void readHardware();
     // An in-between frame from GL_QCOM_frame_extrapolation (Switches::hardwareFrames).
     void drawHardwarePhase(float t, int outputWidth, int outputHeight);
+    // Puts back the GL state every pass relies on (init() sets it once). A
+    // driver call such as ExtrapolateTex2DQCOM may leave its own behind.
+    void restoreState();
 
     bool interpolation_ = false, sizeInterpolates_ = false, legacyIngest_ = false;
     bool hwMotion_ = false;
