@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -82,8 +83,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.yassernull.nullgameturbo.R
+import com.yassernull.nullgameturbo.core.PermissionManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 import kotlin.math.round
 
@@ -165,6 +169,10 @@ fun gameHome(
     )
     val taps = rememberTapRippleState()
     val homeScope = rememberCoroutineScope()
+    // Whether the root module is on, shown at the bottom left once known.
+    val rootModuleEnabled by produceState<Boolean?>(null) {
+        value = withContext(Dispatchers.IO) { PermissionManager.isRootModuleEnabled() }
+    }
     // The background turns a little as the phone moves.
     val tilt by rememberDeviceTilt()
     // Where the home screen and the carousel are laid out, to put the fabric's
@@ -225,6 +233,24 @@ fun gameHome(
                     ),
                     color = colors.onBackground,
                     maxLines = 1,
+                )
+            }
+        }
+        // The root module's state at the bottom left in either language, right
+        // above the navigation bar and as close to the side as the top bar.
+        rootModuleEnabled?.let { enabled ->
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    stringResource(if (enabled) R.string.root_module_enabled else R.string.root_module_disabled),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                    ),
+                    color = colors.onBackground.copy(alpha = .75f),
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomStart)
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                        .padding(horizontal = TOP_BAR_MARGIN)
+                        .graphicsLayer { alpha = 1f - entering },
                 )
             }
         }
