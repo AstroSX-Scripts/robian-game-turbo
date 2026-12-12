@@ -399,8 +399,9 @@ void Gpu::freeAnalysis() {
 
 void Gpu::freeSized() {
     freeAnalysis();
-    deleteFramebuffer(hwOutputFbo_);
-    deleteTexture(hwOutput_);
+    for (GLuint* fbo : {&hwOutputFbo_, &hwPrevFbo_, &hwCurFbo_}) deleteFramebuffer(*fbo);
+    for (GLuint* texture : {&hwOutput_, &hwPrev_, &hwCur_}) deleteTexture(*texture);
+    hwWidth_ = hwHeight_ = 0;
     hwCalls_ = hwRealFrames_ = 0;
     for (Frame& frame : frames_) {
         deleteFramebuffer(frame.colorFbo);
@@ -489,9 +490,26 @@ void Gpu::analyze() {
     if (!hasPair()) return;
     refreshSwitches();
     hwThisPair_ = switches().hardwareFrames != 0 && hwExtrapolate_ && !hwFailed_;
+    if (hwThisPair_ && !ensureHwTargets()) {
+        hwFailed_ = true;
+        hwThisPair_ = false;
+        FGV2_LOG(ANDROID_LOG_WARN, "Cannot allocate %dx%d hardware frame textures; using the shaders", hwWidth_,
+                 hwHeight_);
+    }
     if (hwThisPair_) {
-        if (!hwLogged_) FGV2_LOG(ANDROID_LOG_INFO, "In-between frames from GL_QCOM_frame_extrapolation");
+        if (!hwLogged_)
+            FGV2_LOG(ANDROID_LOG_INFO, "In-between frames from GL_QCOM_frame_extrapolation, padded %dx%d to %dx%d",
+                     width_, height_, hwWidth_, hwHeight_);
         hwLogged_ = true;
+        // The pair into the padded copies (the padding stays black).
+        const GLuint sources[2] = {frames_[previous_].colorFbo, frames_[current_].colorFbo};
+        const GLuint targets[2] = {hwPrevFbo_, hwCurFbo_};
+        for (int i = 0; i < 2; ++i) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, sources[i]);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targets[i]);
+            glBlitFramebuffer(0, 0, width_, height_, 0, 0, width_, height_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return;  // the driver does its own motion search
     }
     if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
@@ -657,48 +675,62 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     drawTriangle();
 }
 
-void Gpu::drawHardwarePhase(float t, int outputWidth, int outputHeight) {
-    const Frame& previous = frames_[previous_];
-    const Frame& current = frames_[current_];
-    GLuint source = t < 0.5f ? previous.color : current.color;
-    if (!hwOutput_) {
-        hwOutput_ = makeTexture(GL_RGBA8, width_, height_, GL_LINEAR);
-        hwOutputFbo_ = makeFramebuffer(hwOutput_);
+bool Gpu::ensureHwTargets() {
+    const int width = (width_ + 63) / 64 * 64, height = (height_ + 63) / 64 * 64;
+    if (hwOutput_ && width == hwWidth_ && height == hwHeight_) return true;
+    for (GLuint* fbo : {&hwOutputFbo_, &hwPrevFbo_, &hwCurFbo_}) deleteFramebuffer(*fbo);
+    for (GLuint* texture : {&hwOutput_, &hwPrev_, &hwCur_}) deleteTexture(*texture);
+    hwWidth_ = width;
+    hwHeight_ = height;
+    hwOutput_ = makeTexture(GL_RGBA8, width, height, GL_LINEAR);
+    hwPrev_ = makeTexture(GL_RGBA8, width, height, GL_LINEAR);
+    hwCur_ = makeTexture(GL_RGBA8, width, height, GL_LINEAR);
+    hwOutputFbo_ = makeFramebuffer(hwOutput_);
+    hwPrevFbo_ = makeFramebuffer(hwPrev_);
+    hwCurFbo_ = makeFramebuffer(hwCur_);
+    if (!hwOutputFbo_ || !hwPrevFbo_ || !hwCurFbo_) return false;
+    for (GLuint fbo : {hwOutputFbo_, hwPrevFbo_, hwCurFbo_}) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glClearColor(0.f, 0.f, 0.f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT);
     }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return true;
+}
+
+void Gpu::drawHardwarePhase(float t, int outputWidth, int outputHeight) {
     const bool sample = hwCalls_++ % kHwSampleEvery == 0;
     int pending = 0;
     while (pending < 16 && glGetError() != GL_NO_ERROR) ++pending;
     // A scale of -1 aims at the earlier frame and 0 at the later one, so
     // t - 1 is phase t between them (0 itself is not allowed).
     const float scale = std::min(t - 1.f, -1e-3f);
-    hwExtrapolate_(previous.color, current.color, hwOutput_, scale);
+    hwExtrapolate_(hwPrev_, hwCur_, hwOutput_, scale);
     const GLenum error = glGetError();
-    // On the phone the screen went black with this call: every later pass,
-    // the real frames included, drew nothing visible. Put back everything the
-    // driver may have changed so our own passes draw again.
+    // Put back everything the driver may have changed so our own passes draw.
     restoreState();
-    if (error == GL_NO_ERROR) {
-        source = hwOutput_;
-    } else {
+    GLuint sourceFbo = hwOutputFbo_;
+    if (error != GL_NO_ERROR) {
         hwFailed_ = true;  // back to our shaders from the next pair on
+        sourceFbo = t < 0.5f ? frames_[previous_].colorFbo : frames_[current_].colorFbo;
         FGV2_LOG(ANDROID_LOG_WARN, "GL_QCOM_frame_extrapolation failed (0x%x); using the shaders", error);
     }
+    // Only the frame's own corner of the padded output, flipped like kBlit.
     bindTarget(0, outputWidth, outputHeight);
-    glUseProgram(blit_);
-    bindTexture(0, source);
-    glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
-    drawTriangle();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, sourceFbo);
+    glBlitFramebuffer(0, 0, width_, height_, 0, outputHeight, outputWidth, 0, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     if (sample || error != GL_NO_ERROR) {
         // Reading pixels waits for the GPU, so it runs only now and then.
         const std::string out = samplePixels(hwOutputFbo_, width_, height_);
-        const std::string prev = samplePixels(previous.colorFbo, width_, height_);
-        const std::string cur = samplePixels(current.colorFbo, width_, height_);
+        const std::string prev = samplePixels(hwPrevFbo_, width_, height_);
+        const std::string cur = samplePixels(hwCurFbo_, width_, height_);
         const std::string window = samplePixels(0, outputWidth, outputHeight);
         FGV2_LOG(ANDROID_LOG_INFO,
-                 "hw call %d: scale %.3f, errors before %d, error 0x%x, frames %dx%d tex %u %u -> %u (fbo %u), "
-                 "window %dx%d | pixels out [%s] prev [%s] cur [%s] window [%s]",
-                 hwCalls_, scale, pending, error, width_, height_, previous.color, current.color, hwOutput_,
-                 hwOutputFbo_, outputWidth, outputHeight, out.c_str(), prev.c_str(), cur.c_str(), window.c_str());
+                 "hw call %d: scale %.3f, errors before %d, error 0x%x, frames %dx%d padded %dx%d, window %dx%d | "
+                 "pixels out [%s] prev [%s] cur [%s] window [%s]",
+                 hwCalls_, scale, pending, error, width_, height_, hwWidth_, hwHeight_, outputWidth, outputHeight,
+                 out.c_str(), prev.c_str(), cur.c_str(), window.c_str());
     }
 }
 

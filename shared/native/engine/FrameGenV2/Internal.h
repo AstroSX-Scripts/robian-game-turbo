@@ -129,7 +129,12 @@ private:
     // The current pair's in-between frames come from the hardware path; set
     // in analyze() so a switch flip never mixes paths within one pair.
     bool hwThisPair_ = false, hwFailed_ = false, hwLogged_ = false;
-    GLuint hwOutput_ = 0, hwOutputFbo_ = 0;
+    // The hardware path works on copies padded to whole 64-pixel blocks: on
+    // the phone a 1320x600 pair faulted the GPU, and the related motion
+    // estimation extension needs sizes that divide into its blocks.
+    bool ensureHwTargets();
+    GLuint hwOutput_ = 0, hwOutputFbo_ = 0, hwPrev_ = 0, hwPrevFbo_ = 0, hwCur_ = 0, hwCurFbo_ = 0;
+    int hwWidth_ = 0, hwHeight_ = 0;
     // Hardware calls and real frames since it was first used; every
     // kHwSampleEvery-th of each logs pixel samples.
     int hwCalls_ = 0, hwRealFrames_ = 0;
