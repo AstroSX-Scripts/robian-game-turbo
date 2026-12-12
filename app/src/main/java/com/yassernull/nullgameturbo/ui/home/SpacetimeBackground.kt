@@ -23,6 +23,7 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.sin
 
 // One full loop of the background's slow motion, in milliseconds.
@@ -63,9 +64,10 @@ private const val WELL_RADIUS = 1.5f
  * There the fabric sinks into a gravity well, as deep as [gravity] says:
  * 0 is flat, 1 is a full well.
  *
- * The camera also turns with the phone, as [tilt] says (x a turn to the side
- * and y a tip forward or back, in radians), so the fabric moves like a scene
- * seen through a window.
+ * The camera also circles the selected game as the phone moves, as [tilt]
+ * says, in radians: x takes it around the game to either side and y higher
+ * or lower over it, always looking at the game, so the game stays in place
+ * while the fabric turns around it.
  */
 @Composable
 fun spacetimeBackground(
@@ -95,8 +97,12 @@ fun spacetimeBackground(
         val cy = if (center.isSpecified) center.y else size.height / 2f
         val pull = gravity().coerceIn(0f, 1.5f)
         val well = pull * WELL_DEPTH
+        // The camera circles the center: higher or lower over it, still looking at it.
         val turn = tilt()
         val pitch = atan2(CAMERA_HEIGHT, CAMERA_DISTANCE) + turn.y
+        val cameraRange = hypot(CAMERA_HEIGHT, CAMERA_DISTANCE)
+        val cameraHeight = cameraRange * sin(pitch)
+        val cameraDistance = cameraRange * cos(pitch)
         val sinPitch = sin(pitch)
         val cosPitch = cos(pitch)
         val yaw = sin(time * 2f * PI.toFloat()) * SWAY_DEGREES * PI.toFloat() / 180f + turn.x
@@ -113,8 +119,8 @@ fun spacetimeBackground(
         fun project(x: Float, z: Float, y: Float): Offset? {
             val rx = x * cosYaw - z * sinYaw
             val rz = x * sinYaw + z * cosYaw
-            val py = y - CAMERA_HEIGHT
-            val pz = rz + CAMERA_DISTANCE
+            val py = y - cameraHeight
+            val pz = rz + cameraDistance
             val depth = pz * cosPitch - py * sinPitch
             if (depth < NEAR_PLANE) return null
             val up = py * cosPitch + pz * sinPitch
