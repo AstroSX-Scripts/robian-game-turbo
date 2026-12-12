@@ -104,7 +104,7 @@ void setOutputCap(float fps) {
 }
 
 void setMode(int mode) {
-    static const char* const kNames[] = {"Quality", "Balanced", "Performance", "Game first"};
+    static const char* const kNames[] = {"Quality", "Game first"};
     const int value = mode >= 0 && mode < kModes ? mode : kModeQuality;
     if (gMode.exchange(value) != value) FGV2_LOG(ANDROID_LOG_INFO, "Mode %s", kNames[value]);
 }

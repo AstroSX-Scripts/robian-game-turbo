@@ -41,12 +41,12 @@ private const val CAP_KEY = "VIRTUAL_FRAMEGEN_MAX_FPS"
 private const val CAP_MAX_POSITION = 23
 
 // Frame generation mode, applied live by the running game (FrameGenV2
-// setMode): saved as one of these values, absent = quality.
+// setMode): saved as one of these values, absent = quality. Every mode keeps
+// the generated frames at full resolution; a value saved by an older build
+// (balanced, performance) runs as quality.
 private const val MODE_KEY = "VIRTUAL_FRAMEGEN_MODE"
 private val MODES = listOf(
     "quality" to R.string.frame_generation_mode_quality,
-    "balanced" to R.string.frame_generation_mode_balanced,
-    "performance" to R.string.frame_generation_mode_performance,
     "gamefirst" to R.string.frame_generation_mode_game_first,
 )
 

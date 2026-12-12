@@ -148,29 +148,11 @@ int main() {
     assert(updatePeriod(16000000.0, 1000, 1000 + 500000000, 250000000) == 16000000.0);  // pause ignored
     assert(updatePeriod(16000000.0, 2000, 1000, 250000000) == 16000000.0);              // out of order
 
-    // Compose size: small windows untouched, large ones capped, same aspect.
-    assert(composeSize(1280, 720).width == 1280 && composeSize(1280, 720).height == 720);
-    const Size big = composeSize(2376, 1080);
-    assert(big.width < 2376 && big.height < 1080);
-    assert(double(big.width) * big.height <= kComposePixels * 1.01);
-    assert(std::abs(double(big.width) / big.height - 2376.0 / 1080.0) < 0.01);
-    assert(composeSize(0, 0).width == 0);
-    // A smaller pixel count per mode; quality keeps the default.
-    for (int mode = 0; mode < kModes; ++mode) {
-        const double limit = modePixels(mode, 0);
-        const Size sized = composeSize(2376, 1080, limit);
-        assert(double(sized.width) * sized.height <= limit * 1.01);
-    }
-    assert(modePixels(kModeQuality, 3) == kComposePixels);
-    assert(modePixels(kModePerformance, 0) < modePixels(kModeBalanced, 0));
-    assert(modePixels(kModeBalanced, 0) < modePixels(kModeQuality, 0));
-    assert(modePixels(kModeGameFirst, 99) == kGameFirstPixels[kGameFirstPixelSteps - 1]);
-
-    // Game first. A game at 60 fps on its own that frame generation slows to
-    // `slowed` fps at the highest quality, and by less at each step down.
+    // Game first. A game at 60 fps on its own that frame generation slows,
+    // by less with each in-between frame fewer.
     {
         auto run = [](GameFirst& first, int wanted, int frames, auto gamePeriod) {
-            GameFirst::Plan last{0, 0};
+            GameFirst::Plan last{0};
             for (int i = 0; i < frames; ++i) last = first.update(wanted, gamePeriod(last));
             return last;
         };
@@ -183,13 +165,12 @@ int main() {
         // No slowdown: full quality stays.
         GameFirst calm;
         GameFirst::Plan plan = run(calm, 4, 1000, [&](GameFirst::Plan) { return own; });
-        assert(plan.phases == 4 && plan.pixelStep == 0 && calm.stepsDown == 0);
-        // Generation costs the game in proportion to the pixels composed and
-        // the in-between frames: it steps down until the game is within 8%.
+        assert(plan.phases == 4 && calm.stepsDown == 0);
+        // Generation costs the game in proportion to the in-between frames:
+        // it steps down until the game is within 8%.
         auto cost = [&](GameFirst::Plan p) {
             if (p.phases <= 1) return own;
-            const double share = kGameFirstPixels[p.pixelStep] / kGameFirstPixels[0] * (p.phases - 1) / 3.0;
-            return own * (1.0 + 0.5 * share);  // x4 at full size: 1.5 times slower
+            return own * (1.0 + 0.05 * (p.phases - 1));  // x4: 15% slower, x2: 5%
         };
         GameFirst slowed;
         plan = run(slowed, 4, 1700, cost);
@@ -203,7 +184,7 @@ int main() {
         // Never below x2, however slow.
         GameFirst heavy;
         plan = run(heavy, 8, 3000, [&](GameFirst::Plan p) { return p.phases > 1 ? own * 3.0 : own; });
-        assert(plan.phases == 2 && plan.pixelStep == kGameFirstPixelSteps - 1);
+        assert(plan.phases == 2);
         // The baseline is measured again after kReprobeFrames real frames.
         GameFirst again;
         run(again, 4, GameFirst::kProbeFrames + GameFirst::kReprobeFrames - 1, [&](GameFirst::Plan) { return own; });

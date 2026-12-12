@@ -128,7 +128,7 @@ void applyConfig(std::istream& input) {
     // Real + generated frames a second: 0 (or absent) = the default 120,
     // "max" = no cap.
     float frameGenCap = 120.f;
-    // Frame generation mode: quality (or absent), balanced, performance, gamefirst.
+    // Frame generation mode: quality (or absent, or a retired mode), gamefirst.
     int frameGenMode = 0;
     auto options = virtual_blur::settings();
     // VIRTUAL_ANTI_ALIASING wins; before it, VIRTUAL_FXAA=true meant FXAA.
@@ -154,7 +154,7 @@ void applyConfig(std::istream& input) {
             frameGenLevel = level >= 1 ? std::min(level, fgv2::kMaxMultiplier) : 2;
         }
         else if (key == "VIRTUAL_FRAMEGEN_MODE")
-            frameGenMode = value == "balanced" ? 1 : value == "performance" ? 2 : value == "gamefirst" ? 3 : 0;
+            frameGenMode = value == "gamefirst" ? 1 : 0;
         else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
             if (value == "max" || value == "Max") frameGenCap = 0.f;
             else {

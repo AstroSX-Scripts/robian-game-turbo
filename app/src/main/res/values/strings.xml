@@ -122,10 +122,8 @@
     <string name="frame_generation_max_fps_note">The most frames a second, the game\'s and the generated ones together. The game\'s own frames are never limited: generated frames fill what is left, up to the level above. A game at 60 FPS under 120 gets x2, at 30 FPS x4. Max removes the limit.</string>
     <string name="frame_generation_mode">Mode</string>
     <string name="frame_generation_mode_quality">Quality</string>
-    <string name="frame_generation_mode_balanced">Balanced</string>
-    <string name="frame_generation_mode_performance">Performance</string>
     <string name="frame_generation_mode_game_first">Game first</string>
-    <string name="frame_generation_mode_note">Changes apply while the game runs. Balanced and Performance build the generated frames at a lower resolution, so they cost the GPU less. Game first keeps the game\'s own frame rate: it pauses generation for half a second now and then to measure that rate, and lowers resolution, then the level, when generation slows the game.</string>
+    <string name="frame_generation_mode_note">Changes apply while the game runs. Generated frames always keep the full resolution. Game first keeps the game\'s own frame rate: it pauses generation for half a second now and then to measure that rate, and generates fewer frames (down to x2) when generation slows the game.</string>
     <string name="motion_blur_strength">Strength (0–8)</string>
     <string name="motion_blur_exposure">Exposure (1–50 ms)</string>
     <string name="motion_blur_quality">History scale</string>

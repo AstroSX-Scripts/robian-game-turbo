@@ -78,44 +78,11 @@ struct PhaseBudget {
     }
 };
 
-// Size the in-between frames are composed at before the compositor-free
-// upscale to the window. The per-pixel pass is the bulk of a generated
-// frame's GPU time, and the game shares that GPU: at 2376x1080 each
-// generated frame cost the game about 15 ms (Minecraft through Starling: 30
-// real frames a second at x1, 20 at x2, 6.6 at x8). Above kComposePixels the
-// pass runs at that many pixels, same aspect; the real frames keep full size.
-constexpr double kComposePixels = 1.3e6;
-
-struct Size {
-    int width, height;
-};
-
-inline Size composeSize(int width, int height, double limit = kComposePixels) {
-    const double pixels = double(width) * double(height);
-    if (width <= 0 || height <= 0 || limit <= 0.0 || pixels <= limit) return {width, height};
-    const double scale = std::sqrt(limit / pixels);
-    return {std::max(1, int(std::lround(width * scale))), std::max(1, int(std::lround(height * scale)))};
-}
-
 // Frame generation modes, chosen in the app and changed while a game runs.
-//  * Quality: in-between frames composed at up to kComposePixels.
-//  * Balanced, Performance: composed at fewer pixels, for less GPU time per
-//    in-between frame (and some detail lost in motion).
+// Every mode shows the in-between frames at the window's full resolution.
+//  * Quality: every in-between frame the multiplier and the cap allow.
 //  * Game first: GameFirst below keeps the game's own frame rate.
-enum Mode { kModeQuality = 0, kModeBalanced = 1, kModePerformance = 2, kModeGameFirst = 3, kModes };
-
-// Game first composes at these pixel counts, one step at a time.
-constexpr double kGameFirstPixels[] = {1.3e6, 0.9e6, 0.6e6, 0.4e6};
-constexpr int kGameFirstPixelSteps = int(sizeof(kGameFirstPixels) / sizeof(kGameFirstPixels[0]));
-
-inline double modePixels(int mode, int gameFirstStep) {
-    switch (mode) {
-        case kModeBalanced: return 0.9e6;
-        case kModePerformance: return 0.5e6;
-        case kModeGameFirst: return kGameFirstPixels[std::clamp(gameFirstStep, 0, kGameFirstPixelSteps - 1)];
-        default: return kComposePixels;
-    }
-}
+enum Mode { kModeQuality = 0, kModeGameFirst = 1, kModes };
 
 // Game first: keeps the game running at the rate it has without frame
 // generation. In-between frames share the GPU with the game; at render
@@ -129,12 +96,12 @@ inline double modePixels(int mode, int gameFirstStep) {
 //    as the scene changes the game's own rate.
 //  * Every kCheckFrames real frames the game's frame period over those
 //    frames is compared with the baseline. More than kSlowdown slower takes
-//    one step down: in-between frames composed at fewer pixels
-//    (kGameFirstPixels), then fewer in-between frames, never below x2.
-//    Within kRoom of the baseline for `raiseChecks` checks in a row takes one
-//    step back up. A step down at the first check after a step up doubles
-//    `raiseChecks` (up to kMaxRaiseChecks), so the level settles instead of
-//    swinging; kCalmChecks checks without a step down reset it.
+//    one step down: one in-between frame fewer, never below x2. The
+//    resolution never changes. Within kRoom of the baseline for
+//    `raiseChecks` checks in a row takes one step back up. A step down at
+//    the first check after a step up doubles `raiseChecks` (up to
+//    kMaxRaiseChecks), so the level settles instead of swinging; kCalmChecks
+//    checks without a step down reset it.
 struct GameFirst {
     static constexpr int kProbeFrames = 30;
     static constexpr int kProbeSettle = 12;
@@ -147,8 +114,7 @@ struct GameFirst {
     static constexpr int kCalmChecks = 20;
 
     struct Plan {
-        int phases;       // phases to draw for this real frame (1 while probing)
-        int pixelStep;    // index into kGameFirstPixels
+        int phases;  // phases to draw for this real frame (1 while probing)
     };
 
     int step = 0;              // 0 = full quality; higher = cheaper
@@ -168,15 +134,10 @@ struct GameFirst {
 
     void reset() { *this = GameFirst{}; }
 
-    // Highest step: the pixel steps, then one in-between frame fewer per
-    // step down to x2.
-    static int maxStep(int wanted) { return kGameFirstPixelSteps - 1 + std::max(0, wanted - 2); }
+    // Highest step: one in-between frame fewer per step, down to x2.
+    static int maxStep(int wanted) { return std::max(0, wanted - 2); }
 
-    static Plan planFor(int step, int wanted) {
-        const int pixelStep = std::min(step, kGameFirstPixelSteps - 1);
-        const int fewer = std::max(0, step - (kGameFirstPixelSteps - 1));
-        return {std::max(std::min(2, wanted), wanted - fewer), pixelStep};
-    }
+    static Plan planFor(int step, int wanted) { return {std::max(std::min(2, wanted), wanted - step)}; }
 
     // Once per real frame. |wanted| is the phases the other limits allow
     // (> 1), |periodNs| the game's own frame period, smoothed.
@@ -202,7 +163,7 @@ struct GameFirst {
                 windowCount = 0;
                 ++probes;
             }
-            return {1, std::min(step, kGameFirstPixelSteps - 1)};
+            return {1};
         }
         if (periodNs > 0.0) {
             windowSum += periodNs;
