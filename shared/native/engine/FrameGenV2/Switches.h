@@ -43,6 +43,13 @@ struct Switches {
     // Off until it is checked on the device: the host test has no display
     // timing, only the pacing unit test covers it.
     int realTime = 0;
+    // 1: in-between frames come from Qualcomm's GL_QCOM_frame_extrapolation
+    // (ExtrapolateTex2DQCOM with a negative scale, which aims between the two
+    // real frames) instead of our motion search and shaders, where the GPU
+    // offers it. The driver's own algorithm decides the quality; the point is
+    // to compare its GPU ms and look with ours on the phone. 0: our shaders.
+    // Off until it is checked on the device: the host has no such extension.
+    int hardwareFrames = 0;
 };
 
 namespace detail {
@@ -85,6 +92,7 @@ inline void refreshSwitches() {
     s.confidentMedian = detail::readSwitch("median", defaults.confidentMedian);
     s.localHold = detail::readSwitch("localhold", defaults.localHold);
     s.realTime = detail::readSwitch("realt", defaults.realTime);
+    s.hardwareFrames = detail::readSwitch("hwframes", defaults.hardwareFrames);
 }
 
 }  // namespace fgv2

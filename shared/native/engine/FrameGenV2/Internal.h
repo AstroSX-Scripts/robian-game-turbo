@@ -111,12 +111,18 @@ private:
     // Qualcomm's hardware frame extensions on this GPU, read once in init()
     // (GL_QCOM_motion_estimation, GL_QCOM_frame_extrapolation).
     void readHardware();
+    // An in-between frame from GL_QCOM_frame_extrapolation (Switches::hardwareFrames).
+    void drawHardwarePhase(float t, int outputWidth, int outputHeight);
 
     bool interpolation_ = false, sizeInterpolates_ = false, legacyIngest_ = false;
     bool hwMotion_ = false;
     int hwMotionBlockX_ = 0, hwMotionBlockY_ = 0;
     using ExtrapolateProc = void (*)(GLuint src1, GLuint src2, GLuint output, GLfloat scaleFactor);
     ExtrapolateProc hwExtrapolate_ = nullptr;
+    // The current pair's in-between frames come from the hardware path; set
+    // in analyze() so a switch flip never mixes paths within one pair.
+    bool hwThisPair_ = false, hwFailed_ = false, hwLogged_ = false;
+    GLuint hwOutput_ = 0;
     GLuint vao_ = 0, vbo_ = 0;
     GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0;
     // In-between frames: still tiles once per real frame; per phase the tile

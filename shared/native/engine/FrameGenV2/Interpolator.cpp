@@ -395,6 +395,7 @@ void Gpu::freeAnalysis() {
 
 void Gpu::freeSized() {
     freeAnalysis();
+    deleteTexture(hwOutput_);
     for (Frame& frame : frames_) {
         deleteFramebuffer(frame.colorFbo);
         deleteTexture(frame.color);
@@ -481,6 +482,12 @@ void Gpu::estimate(int level, bool forward) {
 void Gpu::analyze() {
     if (!hasPair()) return;
     refreshSwitches();
+    hwThisPair_ = switches().hardwareFrames != 0 && hwExtrapolate_ && !hwFailed_;
+    if (hwThisPair_) {
+        if (!hwLogged_) FGV2_LOG(ANDROID_LOG_INFO, "In-between frames from GL_QCOM_frame_extrapolation");
+        hwLogged_ = true;
+        return;  // the driver does its own motion search
+    }
     if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
     if (!frames_[current_].pyramid) buildPyramid(frames_[current_]);
     for (int level = levels_ - 1; level >= 0; --level) {
@@ -552,6 +559,10 @@ void Gpu::analyze() {
 }
 
 void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
+    if (hwThisPair_) {
+        drawHardwarePhase(t, outputWidth, outputHeight);
+        return;
+    }
     if (!hasPair()) {
         drawCurrent(outputWidth, outputHeight);
         return;
@@ -637,6 +648,29 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1f(at(compose_, "uHoldFraction"), kHoldFraction);
     glUniform1f(at(compose_, "uCameraTrust"), kCameraTrust);
     glUniform1i(at(compose_, "uLocalHold"), switches().localHold);
+    drawTriangle();
+}
+
+void Gpu::drawHardwarePhase(float t, int outputWidth, int outputHeight) {
+    const Frame& previous = frames_[previous_];
+    const Frame& current = frames_[current_];
+    GLuint source = t < 0.5f ? previous.color : current.color;
+    if (!hwOutput_) hwOutput_ = makeTexture(GL_RGBA8, width_, height_, GL_LINEAR);
+    drainErrors();
+    // A scale of -1 aims at the earlier frame and 0 at the later one, so
+    // t - 1 is phase t between them (0 itself is not allowed).
+    hwExtrapolate_(previous.color, current.color, hwOutput_, std::min(t - 1.f, -1e-3f));
+    const GLenum error = glGetError();
+    if (error == GL_NO_ERROR) {
+        source = hwOutput_;
+    } else {
+        hwFailed_ = true;  // back to our shaders from the next pair on
+        FGV2_LOG(ANDROID_LOG_WARN, "GL_QCOM_frame_extrapolation failed (0x%x); using the shaders", error);
+    }
+    bindTarget(0, outputWidth, outputHeight);
+    glUseProgram(blit_);
+    bindTexture(0, source);
+    glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
     drawTriangle();
 }
 
