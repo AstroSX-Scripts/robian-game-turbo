@@ -265,10 +265,17 @@ class VirtualOverlayService : Service() {
         }
     }
 
-    // The screen turned: keep a docked icon on its edge of the new width.
+    // The screen turned (a game can run in portrait): an open menu is resized to
+    // fit and moved back on screen, and a docked icon stays on its edge of the new width.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!::bubbleParams.isInitialized || panel != null) return
+        if (!::bubbleParams.isInitialized) return
+        if (panel != null) {
+            bubbleParams.y = bubbleParams.y.coerceIn(0, (resources.displayMetrics.heightPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0))
+            sizePanelParams()
+            updatePanelPosition()
+            return
+        }
         bubbleParams.x = dockedX(right = getSharedPreferences("virtual_overlay", 0).getBoolean("docked_right", false))
         bubbleParams.y = bubbleParams.y.coerceIn(0, (resources.displayMetrics.heightPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0))
         bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
@@ -520,6 +527,14 @@ class VirtualOverlayService : Service() {
         }
     }
 
+    // Square: the same width and height, as large as fits the screen up to PANEL_SIZE_DP.
+    private fun sizePanelParams() {
+        val metrics = resources.displayMetrics
+        val side = minOf(dp(PANEL_SIZE_DP), metrics.widthPixels - dp(16), metrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
+        panelParams.width = side
+        panelParams.height = side
+    }
+
     private fun positionPanelParams() {
         val metrics = resources.displayMetrics
         val maxX = (metrics.widthPixels - panelParams.width).coerceAtLeast(0)
@@ -626,11 +641,7 @@ class VirtualOverlayService : Service() {
                 }
             }
         }
-        // Square: the same width and height, as large as fits the screen up to PANEL_SIZE_DP.
-        val metrics = resources.displayMetrics
-        val side = minOf(dp(PANEL_SIZE_DP), metrics.widthPixels - dp(16), metrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
-        panelParams.width = side
-        panelParams.height = side
+        sizePanelParams()
         positionPanelParams()
         dialog.setContentView(compose)
         dialog.setCanceledOnTouchOutside(false)

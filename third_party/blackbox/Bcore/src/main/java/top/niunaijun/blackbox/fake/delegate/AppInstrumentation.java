@@ -116,7 +116,24 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         if (info.theme != 0) {
             activity.getTheme().applyStyle(info.theme, true);
         }
-        ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
+        ActivityManagerCompat.setActivityOrientation(activity, guestOrientation(info.screenOrientation));
+    }
+
+    /**
+     * The host's own screens are landscape only. A game that does not fix its
+     * orientation (or takes it from the screen behind it) follows the phone
+     * instead, so it can run in portrait; one that asks for portrait or
+     * landscape keeps it.
+     */
+    private static int guestOrientation(int declared) {
+        switch (declared) {
+            case ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED:
+            case ActivityInfo.SCREEN_ORIENTATION_BEHIND:
+            case ActivityInfo.SCREEN_ORIENTATION_USER:
+                return ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
+            default:
+                return declared;
+        }
     }
 
     @Override
