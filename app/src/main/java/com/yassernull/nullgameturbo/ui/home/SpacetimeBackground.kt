@@ -62,6 +62,10 @@ private const val WELL_RADIUS = 1.5f
  * icon in this background's coordinates (the screen's middle when unknown).
  * There the fabric sinks into a gravity well, as deep as [gravity] says:
  * 0 is flat, 1 is a full well.
+ *
+ * The camera also turns with the phone, as [tilt] says (x a turn to the side
+ * and y a tip forward or back, in radians), so the fabric moves like a scene
+ * seen through a window.
  */
 @Composable
 fun spacetimeBackground(
@@ -69,6 +73,7 @@ fun spacetimeBackground(
     scroll: () -> Float = { 0f },
     focus: () -> Offset = { Offset.Unspecified },
     gravity: () -> Float = { 0f },
+    tilt: () -> Offset = { Offset.Zero },
 ) {
     val colors = MaterialTheme.colorScheme
     val base = colors.background
@@ -90,10 +95,11 @@ fun spacetimeBackground(
         val cy = if (center.isSpecified) center.y else size.height / 2f
         val pull = gravity().coerceIn(0f, 1.5f)
         val well = pull * WELL_DEPTH
-        val pitch = atan2(CAMERA_HEIGHT, CAMERA_DISTANCE)
+        val turn = tilt()
+        val pitch = atan2(CAMERA_HEIGHT, CAMERA_DISTANCE) + turn.y
         val sinPitch = sin(pitch)
         val cosPitch = cos(pitch)
-        val yaw = sin(time * 2f * PI.toFloat()) * SWAY_DEGREES * PI.toFloat() / 180f
+        val yaw = sin(time * 2f * PI.toFloat()) * SWAY_DEGREES * PI.toFloat() / 180f + turn.x
         val sinYaw = sin(yaw)
         val cosYaw = cos(yaw)
         // The grid slides one cell sideways per game in the carousel, and drifts toward the viewer.
