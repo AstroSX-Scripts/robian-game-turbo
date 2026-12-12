@@ -473,7 +473,7 @@ class VirtualOverlayService : Service() {
     private fun onScreenX(right: Boolean): Int =
         if (right) (resources.displayMetrics.widthPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0) else 0
 
-    // Slides the icon into the nearest side edge, half outside the screen, and grays it.
+    // Slides the icon into the nearest side edge, half outside the screen, and fades it.
     private fun dockBubble() {
         val view = bubble ?: return
         val right = nearestRight()
@@ -497,9 +497,9 @@ class VirtualOverlayService : Service() {
         }
     }
 
-    // A docked icon is gray and partly see-through; touching it brings back its colors.
+    // A docked icon is faded and a little see-through; touching it brings back its colors.
     private fun setDocked(view: ImageView, docked: Boolean, animate: Boolean) {
-        view.colorFilter = if (docked) ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) else null
+        view.colorFilter = if (docked) ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(DOCKED_SATURATION) }) else null
         val alpha = if (docked) DOCKED_ALPHA else 1f
         if (animate) view.animate().alpha(alpha).setDuration(BUBBLE_SNAP_MS).start() else view.alpha = alpha
     }
@@ -738,7 +738,9 @@ class VirtualOverlayService : Service() {
         const val PANEL_SIZE_DP = 360
         const val BUBBLE_SIZE_DP = 48
         const val BUBBLE_SNAP_MS = 220L
-        const val DOCKED_ALPHA = .6f
+        const val DOCKED_ALPHA = .8f
+        // How much color a docked icon keeps: 0 is fully gray, 1 is full color.
+        const val DOCKED_SATURATION = .5f
         const val COLOR_CONFIG_DEBOUNCE_MS = 100L
         const val VISIBILITY_STALE_MS = 3_500L
         const val EXTRA_GAME = "rgt_game"
