@@ -293,6 +293,4 @@
     <string name="overlay_permission_message">Please allow display over other apps so the floating settings menu can appear inside the selected app.</string>
     <string name="files_permission_title">Files permission</string>
     <string name="files_permission_message">The app needs files permission.</string>
-    <string name="root_module_enabled" translatable="false">Root Module is Enabled</string>
-    <string name="root_module_disabled" translatable="false">Root Module is Disabled</string>
 </resources>

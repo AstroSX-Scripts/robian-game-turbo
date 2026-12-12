@@ -4,18 +4,8 @@ import android.content.Context
 import java.io.InputStream
 
 object PermissionManager {
-    // Where the root manager (Magisk, KernelSU or APatch) keeps the app's root module.
-    private const val ROOT_MODULE_DIR = "/data/adb/modules/zygisk-next-module-test"
-
     fun isRootAvailable(): Boolean = try {
         ProcessBuilder("which", "su").start().waitFor() == 0
-    } catch (_: Exception) {
-        false
-    }
-
-    // True when the root module is installed and not turned off. Asks for root, so call it off the main thread.
-    fun isRootModuleEnabled(): Boolean = try {
-        ProcessBuilder("su", "-c", "test -d $ROOT_MODULE_DIR && test ! -f $ROOT_MODULE_DIR/disable").start().waitFor() == 0
     } catch (_: Exception) {
         false
     }
