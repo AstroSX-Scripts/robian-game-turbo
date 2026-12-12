@@ -9,6 +9,7 @@
     <string name="virtual_apps_title">البيئة الافتراضية</string>
     <string name="virtual_mode_title">الوضع الافتراضي</string>
     <string name="virtual_mode_summary">شغّل التطبيقات المحددة داخل البيئة الافتراضية دون وحدة Magisk.</string>
+    <string name="virtual_mode_locked">يبقى مفعّلًا ما دامت الوحدة غير مثبتة.</string>
     <string name="virtual_apps_note">تُنسخ التطبيقات إلى BlackBox وتُشغّل ضمن عمليته الافتراضية.</string>
     <string name="virtual_app_start">نسخ وتشغيل</string>
     <string name="virtual_app_launch">بدأ</string>

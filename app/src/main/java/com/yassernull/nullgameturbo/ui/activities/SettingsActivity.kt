@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.nullgameturbo.R
 import com.yassernull.nullgameturbo.core.Preferences
 import com.yassernull.nullgameturbo.core.ShizukuFileProxy
+import com.yassernull.nullgameturbo.core.VirtualMode
 import com.yassernull.nullgameturbo.core.VirtualSessionLog
 import com.yassernull.nullgameturbo.ui.components.DiagnosticText
 import com.yassernull.nullgameturbo.ui.components.traceRulesSettings
@@ -67,12 +68,13 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         currentLanguage = Preferences.getSettings(this).language
-        currentVirtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
+        currentVirtualMode = VirtualMode.isOn(this)
         super.onCreate(savedInstanceState)
         setContent {
             nullGameTurboTheme {
                 var language by remember { mutableStateOf(Preferences.getSettings(this).language) }
                 var virtualMode by remember { mutableStateOf(currentVirtualMode) }
+                val moduleFound = remember { VirtualMode.isModulePresent(this) }
                 var showLanguagePicker by remember { mutableStateOf(false) }
                 var showThemePicker by remember { mutableStateOf(false) }
                 val themeMode = ThemeSetting.mode(this)
@@ -94,13 +96,15 @@ class SettingsActivity : ComponentActivity() {
                         Text(stringResource(R.string.virtual_mode_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.virtual_mode_title)) },
-                            supportingContent = { Text(stringResource(R.string.virtual_mode_summary)) },
+                            supportingContent = {
+                                Text(stringResource(if (moduleFound) R.string.virtual_mode_summary else R.string.virtual_mode_locked))
+                            },
                             trailingContent = {
-                                Switch(checked = virtualMode, onCheckedChange = { enabled ->
+                                // Without the root module, virtual mode stays on and its switch is gray.
+                                Switch(checked = virtualMode, enabled = moduleFound, onCheckedChange = { enabled ->
                                     virtualMode = enabled
                                     currentVirtualMode = enabled
-                                    getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE)
-                                        .edit().putBoolean("virtual_mode_enabled", enabled).apply()
+                                    VirtualMode.setEnabled(this@SettingsActivity, enabled)
                                 })
                             },
                         )
@@ -272,7 +276,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshShizukuStatus?.invoke()
-        val virtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
+        val virtualMode = VirtualMode.isOn(this)
         if (Preferences.getSettings(this).language != currentLanguage || virtualMode != currentVirtualMode) recreate()
     }
 

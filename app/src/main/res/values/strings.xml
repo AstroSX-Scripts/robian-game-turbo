@@ -12,6 +12,7 @@
     <string name="virtual_apps_title">Virtual environment</string>
     <string name="virtual_mode_title">Virtual mode</string>
     <string name="virtual_mode_summary">Run selected apps through the virtual environment without the Magisk module.</string>
+    <string name="virtual_mode_locked">Always on while the root module isn\'t installed.</string>
     <string name="virtual_apps_note">Apps are cloned into BlackBox and launched in its virtual process.</string>
     <string name="virtual_app_start">Clone &amp; start</string>
     <string name="virtual_app_launch">Start</string>

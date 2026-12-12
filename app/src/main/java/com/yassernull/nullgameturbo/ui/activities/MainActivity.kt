@@ -105,6 +105,7 @@ import com.yassernull.nullgameturbo.core.Preferences
 import com.yassernull.nullgameturbo.core.Upscaler
 import com.yassernull.nullgameturbo.core.VirtualAppLauncher
 import com.yassernull.nullgameturbo.core.VirtualCpuInfo
+import com.yassernull.nullgameturbo.core.VirtualMode
 import com.yassernull.nullgameturbo.core.VirtualPermissionGate
 import com.yassernull.nullgameturbo.core.VirtualSessionLog
 import com.yassernull.nullgameturbo.core.shareVirtualDiagnostics
@@ -153,9 +154,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         currentLanguage = Preferences.getSettings(this).language
-        currentVirtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
+        currentVirtualMode = VirtualMode.isOn(this)
         super.onCreate(savedInstanceState)
         virtualPermissionGate = VirtualPermissionGate(this)
+        // Virtual mode follows the root module: always on without it, turned off once it shows up.
+        Thread {
+            if (VirtualMode.refreshModuleState(applicationContext)) runOnUiThread { if (!isDestroyed) recreate() }
+        }.start()
         setContent {
             nullGameTurboTheme {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
@@ -192,7 +197,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        val virtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
+        val virtualMode = VirtualMode.isOn(this)
         if (Preferences.getSettings(this).language != currentLanguage || virtualMode != currentVirtualMode) {
             recreate()
             return
@@ -231,7 +236,7 @@ private fun mainScreen(
     var virtualAppStarting by remember { mutableStateOf(false) }
     var virtualAppError by remember { mutableStateOf<String?>(null) }
     var sessionLog by remember { mutableStateOf<String?>(null) }
-    val virtualMode = prefs.getBoolean("virtual_mode_enabled", false)
+    val virtualMode = VirtualMode.isOn(context)
     var menuOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
     var appSearch by remember { mutableStateOf("") }

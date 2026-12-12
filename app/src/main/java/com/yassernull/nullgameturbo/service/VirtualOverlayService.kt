@@ -45,6 +45,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.nullgameturbo.R
+import com.yassernull.nullgameturbo.core.VirtualMode
 import com.yassernull.nullgameturbo.ui.components.ColorCorrectionValues
 import com.yassernull.nullgameturbo.ui.components.FLOATING_PANEL_BLUR
 import com.yassernull.nullgameturbo.ui.components.FLOATING_PANEL_MAX_BLUR_DP
@@ -674,7 +675,7 @@ class VirtualOverlayService : Service() {
         gamePackage?.let { return File(File(filesDir, "config"), it) }
         val virtual = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null)
         val selected = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getString("active_package", null)
-        val virtualMode = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getBoolean("virtual_mode_enabled", false)
+        val virtualMode = VirtualMode.isOn(this)
         return (if (virtualMode) virtual ?: selected else selected ?: virtual)?.let { File(File(filesDir, "config"), it) }
     }
     private fun readGameColorSettings(): ColorCorrectionValues {
