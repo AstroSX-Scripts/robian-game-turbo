@@ -299,15 +299,6 @@ the environment variables `FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD` and
 - **localhold**: when 30% or more of the blocks find no match, only tiles
   where at least 5 of the 3x3 cells failed show the nearer real frame; the
   rest is interpolated. Scene cuts still hold the whole frame.
-- **hwframes** (off by default, not part of the measurements below): where
-  the GPU offers `GL_QCOM_frame_extrapolation`, each in-between frame comes
-  from Qualcomm's `ExtrapolateTex2DQCOM` with scale `t - 1` (a negative scale
-  aims between the two real frames) and our motion search and shaders are
-  skipped. The driver's algorithm decides the look, so this is for comparing
-  its GPU ms and quality with ours on the phone: `adb shell setprop
-  debug.rgt.fgv2.hwframes 1`. The log line `GPU hardware: ...` at start says
-  whether the extension is there; if the call fails once, frame generation
-  goes back to the shaders.
 - **realt**: each in-between frame's phase comes from when it will be shown
   (after vsync alignment) and, when the pair spans skipped game frames, from
   the pair's queue timestamps (`phaseAt` in `Pacing.h`, covered by the pacing
