@@ -25,7 +25,6 @@ internal class VirtualPermissionGate(private val activity: ComponentActivity) {
 
     private var pending: Pending? = null
     private var waitingForSettings: String? = null
-    private var shizukuAsked = false
     private val runtimeLauncher = activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val request = pending ?: return@registerForActivityResult
         val denied = request.runtime.filterNot(::granted)
@@ -95,7 +94,6 @@ internal class VirtualPermissionGate(private val activity: ComponentActivity) {
             onError(activity.getString(R.string.virtual_permission_missing, unsupported))
             return
         }
-        shizukuAsked = false
         pending = Pending(
             runtime = runtime.filter { it in hostPermissions },
             backgroundLocation = Build.VERSION.SDK_INT >= 29 && Manifest.permission.ACCESS_BACKGROUND_LOCATION in requested,
@@ -128,18 +126,6 @@ internal class VirtualPermissionGate(private val activity: ComponentActivity) {
                 openSettings(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             } else {
                 backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-            }
-            return
-        }
-        if (!shizukuAsked && ShizukuFileProxy.isEnabled(activity) && ShizukuFileProxy.isAvailable() && !ShizukuFileProxy.hasPermission()) {
-            shizukuAsked = true
-            ShizukuFileProxy.requestPermission { granted ->
-                activity.runOnUiThread {
-                    if (!granted) {
-                        android.util.Log.w("VirtualPermissionGate", "Shizuku permission was not granted; external data proxy disabled")
-                    }
-                    requestNext()
-                }
             }
             return
         }

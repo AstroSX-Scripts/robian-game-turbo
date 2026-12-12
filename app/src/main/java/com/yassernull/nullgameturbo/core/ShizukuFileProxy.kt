@@ -137,8 +137,24 @@ internal object ShizukuFileProxy {
         lastError = null
     }
 
+    /**
+     * Starts the proxy for [packageName]. When it can't (Shizuku off, not
+     * running or not allowed, or the proxy failing), it removes any config left
+     * from an earlier session, so the game starts normally, without Shizuku
+     * features, instead of looking for a proxy that isn't there.
+     */
     fun ensureStarted(context: Context, packageName: String): Boolean {
         val ctx = context.applicationContext
+        val started = tryStart(ctx, packageName)
+        if (!started) {
+            val reason = lastError
+            stop(ctx)
+            lastError = reason
+        }
+        return started
+    }
+
+    private fun tryStart(ctx: Context, packageName: String): Boolean {
         appContext = ctx
         if (!isEnabled(ctx)) {
             stop(ctx)
