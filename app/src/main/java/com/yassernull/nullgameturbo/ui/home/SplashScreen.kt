@@ -33,9 +33,11 @@ import kotlinx.coroutines.launch
  * The splash screen: the app icon fades in on pure black (#000000), then the
  * app comes in, fading in and growing into place. It plays once when the app
  * opens, not when the screen is rebuilt (after a language change, for example).
+ * [content] is told when the app has fully come in (true from the start when
+ * the splash already played).
  */
 @Composable
-fun appEntrance(content: @Composable () -> Unit) {
+fun appEntrance(content: @Composable (entered: Boolean) -> Unit) {
     var played by rememberSaveable { mutableStateOf(false) }
     val iconAlpha = remember { Animatable(0f) }
     val enter = remember { Animatable(if (played) 1f else 0f) }
@@ -56,7 +58,7 @@ fun appEntrance(content: @Composable () -> Unit) {
                 scaleX = scale
                 scaleY = scale
             },
-        ) { content() }
+        ) { content(played) }
         if (!played) {
             val context = LocalContext.current
             val icon = remember(context) {

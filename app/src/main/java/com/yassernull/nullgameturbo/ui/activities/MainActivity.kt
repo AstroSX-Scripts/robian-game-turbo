@@ -123,6 +123,7 @@ import com.yassernull.nullgameturbo.ui.components.textureQualitySettings
 import com.yassernull.nullgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.nullgameturbo.ui.components.upscalerSettings
 import com.yassernull.nullgameturbo.ui.components.virtualCrashDialog
+import com.yassernull.nullgameturbo.ui.dialogs.startupPermissionDialogs
 import com.yassernull.nullgameturbo.ui.home.HomeGame
 import com.yassernull.nullgameturbo.ui.home.appEntrance
 import com.yassernull.nullgameturbo.ui.home.gameHome
@@ -158,7 +159,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             nullGameTurboTheme {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
-                appEntrance {
+                appEntrance { entered ->
                     mainScreen(
                         onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                         onVirtualApps = { startActivity(Intent(this, VirtualAppsActivity::class.java)) },
@@ -168,6 +169,8 @@ class MainActivity : ComponentActivity() {
                         onShareDiagnostics = { shareVirtualDiagnostics(this) },
                         onExit = { finishAndRemoveTask() },
                     )
+                    // Once the home screen is in, ask for the permissions the app still needs.
+                    startupPermissionDialogs(ready = entered)
                 }
                 pendingVirtualCrash?.let { report ->
                     virtualCrashDialog(

@@ -288,4 +288,9 @@
     <string name="home_cannot_launch">This game can\'t be opened</string>
     <string name="more_options">More options</string>
     <string name="system_apps">System apps</string>
+    <string name="action_no">No</string>
+    <string name="overlay_permission_title">Display over other apps</string>
+    <string name="overlay_permission_message">Please allow display over other apps so the floating settings menu can appear inside the selected app.</string>
+    <string name="files_permission_title">Files permission</string>
+    <string name="files_permission_message">The app needs files permission.</string>
 </resources>
