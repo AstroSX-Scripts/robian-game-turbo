@@ -1,0 +1,21 @@
+// The presenter-side functions Interpolator.cpp calls, without a presenter.
+#include "Internal.h"
+#include "engine_stubs.h"
+#include <chrono>
+
+namespace fgtest {
+bool gHardwareMotion = false;
+}  // namespace fgtest
+
+namespace fgv2 {
+Pacing pacing() {
+    return {2, 120.f, 0, 120.f, kModeQuality, fgtest::gHardwareMotion, false};
+}
+void notifyGenerated() {}
+void markPresenterThread() {}
+bool onPresenterThread() { return true; }
+int64_t nowNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+}  // namespace fgv2
