@@ -8,10 +8,14 @@
 ./gradlew buildModule -PmoduleAbi=armeabi-v7a
 ./gradlew buildModuleDebug           # module zip, debug
 ./gradlew test                       # unit tests (JVM)
+tests/device/run.sh                  # on the phone (Termux): frame generation tests on its GPU, no app
 ```
 
 `buildModule` runs `module/build.py` (needs Python 3, Android SDK/NDK, cmake, ninja; SDK from
 `ANDROID_HOME` or `local.properties`).
+
+Tests that must run on the phone itself live in `tests/device/` (CMake, label `device`; Gradle task
+`framegenDeviceTests`, group `device`). See `tests/device/README.md`.
 
 ## Architecture
 

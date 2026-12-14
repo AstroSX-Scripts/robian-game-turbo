@@ -240,6 +240,10 @@ Earlier, a scene cut was checked to be held exactly.
 
 Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.
 
+`tests/device/framegen/` runs these scenes, GPU timings per pass, frame drops
+at 60/90/120 Hz, the pacing code against measured costs and long runs on the
+phone's own GPU, in Termux with no app (`tests/device/run.sh`).
+
 ## Modes
 
 The app's frame generation settings (and the in-game panel) have a Mode

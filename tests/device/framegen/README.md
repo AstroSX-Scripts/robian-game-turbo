@@ -1,0 +1,99 @@
+# Frame generation tests on the phone
+
+`framegen_device_test` runs `Interpolator.cpp` (the engine's GPU work,
+unchanged) on the phone's GPU through a headless EGL context, the way the
+presenter thread runs it, with no game, no app and no window. Game frames
+come from AHardwareBuffers imported with `EGL_ANDROID_get_native_client_buffer`,
+as the presenter imports the game's buffers. `framegen_pacing_test` is the
+engine's pacing unit test (`Pacing.h`), built for the phone too.
+
+How to build and run: [`../README.md`](../README.md). Options of the test
+binary (after `run.sh`, or on the binary directly):
+
+| Option | Default | |
+|---|---|---|
+| `--group=a,b` | all | `driver quality perf pacing stability thermal report` |
+| `--only=text` / `--skip=text` | | tests whose name contains the text |
+| `--size=WxH` | 1920x864 | size of the timing runs |
+| `--quality-size=WxH` | 960x544 | size of the picture tests (the documented scores are at 960x544) |
+| `--frames=N` | 120 | real frames per timing run |
+| `--long=N` | 1800 | real frames of the long run |
+| `--fail-hz=60\|90\|120` | 120 | display rate whose budget fails a timing test |
+| `--max-drops=P` | 2 | % of real frames allowed over budget |
+| `--no-perf-fail` | | timing budgets only report |
+| `--save=FILE` / `--baseline=FILE` | | numbers of this run / compare with a saved run |
+| `--tolerance=P` | 10 | % worse than the baseline that fails |
+| `--source=ahb\|gltex` | ahb | how frames reach the engine |
+
+`FGTEST_VERBOSE=1` shows the engine's own log lines. `FGTEST_CPU_TIMES=1`
+times stages on the CPU instead of with GPU timer queries.
+
+## The tests
+
+**driver**: the system EGL/GLES driver loads from `/system` or `/vendor`
+(not Termux's Mesa) and is not a software renderer; GLES 3.1 compute limits;
+the extensions the presenter needs (image import, native buffers) and those
+it can use (timer queries, `GL_QCOM_motion_estimation`, high context
+priority); all engine programs build, and how long that takes; a frame
+imported from an AHardwareBuffer comes out with the right colour; the Vulkan
+loader lists the GPU.
+
+**quality**: one test per synthetic scene with a known true in-between
+frame (the scenes of `Bcore/src/test/cpp/framegen_v2_quality`: pans, objects
+crossing, camera turns from 3 to 30 degrees a frame, grain, random shapes,
+objects at the edge during a turn; plus a slow pan, a vertical pan, a zoom, a
+still picture and a scene cut). Each prints the PSNR at t = 0.25, 0.5, 0.75
+against plain blending and the nearest real frame, and fails when:
+
+- the in-between frames score below repeating the nearest real frame by more
+  than 1 dB;
+- a scene with a score in `FrameGenV2/README.md` scores more than 2 dB below
+  it (the documented scores come from llvmpipe at full precision; the phone's
+  GPU may compute some passes at lower precision);
+- the static HUD or the real frame is not kept exactly, a still picture
+  changes, or a scene cut is blended instead of held.
+
+Also: every phase from 1/16 to 15/16, the same pair giving the same result
+twice, an AHardwareBuffer frame and a GL texture frame giving the same
+result, and four scenes with the GPU's hardware motion estimation.
+
+**perf**: GPU ms of each pass (ingest, analysis, in-between frames,
+present) per real frame at x2, x3 and x4: average, p50, p99, worst. A game at
+`hz / multiplier` fps gives frame generation `multiplier` refreshes per real
+frame; a real frame whose work takes longer is a dropped frame (the
+presenter is still busy when the next one comes), and an in-between frame
+not ready one refresh after the real one shows late. Both are reported at
+60, 90 and 120 Hz, with the share of the GPU left to the game, and fail
+above `--max-drops` at `--fail-hz`. Also the cost per kind of picture (pan,
+turn, many objects, grain, still), per size from 960x544 to 2400x1080, the
+hardware motion search, the hitch when generation starts and when the game
+changes resolution, and the CPU time per frame.
+
+**pacing**: the engine's pacing code (`PhaseBudget`, `capPhases`,
+`planPhases`) fed with this phone's measured costs, for 60 fps x2 at 120 Hz,
+45 x2 at 90, 30 x2 at 60, 30 x4 at 120, 40 x3 at 120 and 60 x4 at 120 (capped
+to x2). When the work fits a real frame, no real frame may be skipped, the
+multiplier must hold and the output must reach its rate; when it does not
+fit, the multiplier must settle instead of switching back and forth.
+
+**stability**: a long run (`--long` frames) checked for frames getting
+slower, spikes over twice the median, memory growth and GL errors; a slowdown
+while the GPU clock drops or the kernel reports throttling is reported as
+heat, not as a failure. 50 set-up and tear-down cycles (no leak), size
+changes back and forth, and odd sizes.
+
+**thermal**: the GPU clock, its limit, load, kgsl thermal level and the
+GPU and CPU temperatures (`/sys/class/kgsl/kgsl-3d0`, root needed on most
+phones).
+
+**report**: `--baseline` comparison of this run's numbers with a saved run.
+
+## Limits
+
+- The timings measure frame generation alone on an idle GPU. In a game the
+  GPU is shared with the game's own rendering, so the share of GPU time left
+  to the game matters as much as the drop count.
+- The pacing tests simulate time; they do not present to the screen.
+- Thresholds that are not documented scores (the 1 dB to the nearest frame,
+  spikes, memory growth) are first estimates; adjust them after the first
+  runs on the phone if they prove too strict or too loose.

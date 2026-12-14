@@ -1,0 +1,63 @@
+# Tests that must run on the phone
+
+Everything here runs on the phone itself, in Termux, with no app installed:
+the tests open the phone's own GPU driver and need no window. They cannot
+give real results on a computer (a computer has another GPU, or none).
+
+| Suite | What it covers |
+|---|---|
+| [`framegen/`](framegen/README.md) | Frame generation (`shared/native/engine/FrameGenV2`): driver, picture quality, GPU ms per frame, frame drops at 60/90/120 Hz, pacing, long runs, throttling |
+
+## Set up Termux once
+
+```sh
+pkg install git clang cmake ninja
+pkg install vulkan-headers   # optional: lets driver.vulkan_loads list the GPU
+```
+
+The EGL and GLES headers come with Termux's compiler (the NDK sysroot). If
+the build says `EGL/egl.h` is missing, `pkg install ndk-sysroot`.
+
+## Build and run
+
+From the repository root:
+
+```sh
+tests/device/run.sh                 # build, then run every test
+tests/device/run.sh --list          # list the tests
+tests/device/run.sh --group=perf    # one group
+tests/device/run.sh --root          # as root: adds the GPU clock and temperature
+tests/device/run.sh --compare       # fail on numbers worse than the previous run
+```
+
+With Gradle on the phone the same runs as `./gradlew framegenDeviceTests`
+(group `device`), arguments in `-PdeviceTestArgs="--group=perf"`.
+
+CMake and ctest work too (`ctest -L device` runs every suite):
+
+```sh
+cmake -S tests/device -B build/device -G Ninja
+cmake --build build/device --target device_tests
+```
+
+The build uses Termux's own toolchain and environment. Only the test binary
+is started with `LD_LIBRARY_PATH=/system/lib64:$PREFIX/lib`; the tests open
+`/system/lib64/libEGL.so` and `libGLESv3.so` by full path in any case, so
+Termux's Mesa libraries are never used, and `driver.egl_loads` fails if they
+were.
+
+## Results
+
+`run.sh` prints one line per test (`[  OK  ]`, `[ FAIL ]` with the file,
+line and reason, `[ SKIP ]` with the reason) and exits non-zero when any test
+fails. Each run keeps its output and its numbers (ms, drops, dB) in
+`build/device/runs/`. `--compare` checks this run's numbers against the
+previous run's: an increase in ms or drops over 10% (`--tolerance=N`), or a
+picture score lower by more than 0.3 dB, fails `report.baseline`. Compare runs
+of the same phone, plugged in or not the same way, with the phone cool.
+
+## Adding a suite
+
+Add a directory with its own `CMakeLists.txt`, call `add_subdirectory()` in
+`tests/device/CMakeLists.txt`, add its binaries to `DEVICE_TEST_TARGETS` and
+give its ctest entries the label `device`.
