@@ -1,0 +1,251 @@
+// What the in-between frames look like, against scenes whose true in-between
+// frame is known: one test per scene of the host quality check, plus still
+// pictures, a scene cut, the HUD and the real frame, which must come out
+// exactly. Scores are PSNR in dB (higher is closer to the truth).
+#include "cpu_scenes.h"
+#include "engine_stubs.h"
+#include "env.h"
+#include "fgtest.h"
+#include "pipeline.h"
+#include "source.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+using namespace fgtest;
+
+namespace {
+
+// Llvmpipe computes in full precision; the phone's GPU may not (mediump), so
+// the documented host scores get this much slack.
+constexpr double kDocumentedSlack = 2.0;
+// Generated frames may not score below showing the nearest real frame again
+// (what the engine's hold does) by more than this.
+constexpr double kNearestSlack = 1.0;
+// An exact copy, allowing for the 8-bit rounding of a sampled texel.
+constexpr double kExact = 45.0;
+
+struct Run {
+    int width = 0, height = 0;
+    Image f0, f1;
+    bool flip = false;  // engine output is bottom row first
+};
+
+struct Engine {
+    Env& env;
+    fgv2::Gpu gpu;
+    std::unique_ptr<FrameSource> source;
+    bool ready = false;
+    explicit Engine(Env& e) : env(e) {}
+    ~Engine() {
+        if (ready) gpu.release();
+    }
+};
+
+void startEngine(Context& ctx, Engine& engine, int width, int height) {
+    std::string error;
+    FG_REQUIRE(engine.env.ensureSurface(width, height), "no %dx%d pbuffer", width, height);
+    FG_REQUIRE(engine.gpu.init(true) && engine.gpu.interpolationAvailable(), "Gpu::init(true) failed");
+    engine.ready = true;
+    engine.source = FrameSource::create(engine.env, ctx.options.source, width, height, error);
+    FG_REQUIRE(engine.source, "frame source: %s", error.c_str());
+}
+
+// Feeds the pair and estimates motion; finds the output's row order.
+void feed(Context& ctx, Engine& engine, Run& run) {
+    engine.source->upload(run.f0);
+    FG_REQUIRE(engine.gpu.ingest(engine.source->external(), run.width, run.height), "ingest of frame 0 failed");
+    engine.source->upload(run.f1);
+    FG_REQUIRE(engine.gpu.ingest(engine.source->external(), run.width, run.height), "ingest of frame 1 failed");
+    FG_REQUIRE(engine.gpu.hasPair(), "no pair after two frames (size %dx%d not interpolated)", run.width, run.height);
+    engine.gpu.drawCurrent(run.width, run.height);
+    const Image out = engine.env.read(run.width, run.height);
+    run.flip = psnr(run.f1, out, run.width, run.height, true) > psnr(run.f1, out, run.width, run.height, false);
+    engine.gpu.analyze();
+}
+
+Image phase(Engine& engine, const Run& run, float t) {
+    engine.gpu.drawPhase(t, run.width, run.height);
+    return engine.env.read(run.width, run.height);
+}
+
+std::string slug(const std::string& name) {
+    std::string words, s;
+    for (char c : name) words += c == '+' ? std::string(" and ") : std::string(1, c);
+    for (char c : words) {
+        if (std::isalnum(static_cast<unsigned char>(c))) s += char(std::tolower(static_cast<unsigned char>(c)));
+        else if (!s.empty() && s.back() != '_') s += '_';
+    }
+    while (!s.empty() && s.back() == '_') s.pop_back();
+    return s;
+}
+
+void sceneTest(Context& ctx, const std::string& name, bool hardwareMotion) {
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    Scene scene;
+    for (const Scene& s : qualityScenes(W, H))
+        if (s.name == name) scene = s;
+    if (hardwareMotion && !env.hasGl("GL_QCOM_motion_estimation"))
+        ctx.skip("GL_QCOM_motion_estimation not offered by this GPU");
+    gHardwareMotion = hardwareMotion;
+    struct Reset {
+        ~Reset() { gHardwareMotion = false; }
+    } reset;
+
+    Engine engine(env);
+    startEngine(ctx, engine, W, H);
+    Run run{W, H, render(scene, 0.f, W, H), render(scene, 1.f, W, H)};
+    feed(ctx, engine, run);
+    const auto hud = hudMask(W, H);
+
+    const int phases = 4;  // x4, as the host check
+    double sum = 0, sumBlend = 0, sumNearest = 0, sumObject = 0, worstHud = 99;
+    int objectPhases = 0;
+    for (int p = 1; p < phases; ++p) {
+        const float t = float(p) / phases;
+        const Image out = phase(engine, run, t);
+        const Image& nearest = t < 0.5f ? run.f0 : run.f1;
+        if (scene.cut) {
+            // A cut is held: the nearer real frame, not a cross-fade.
+            const double q = psnr(nearest, out, W, H, run.flip);
+            ctx.info("t=%.2f nearest real frame %.2f dB", t, q);
+            FG_CHECK(q >= kExact, "scene cut at t=%.2f: not held (%.2f dB from the nearer real frame, want >= %.0f)",
+                     t, q, kExact);
+            sum += q;
+            continue;
+        }
+        const Image truth = render(scene, t, W, H);
+        const double q = psnr(truth, out, W, H, run.flip);
+        const double b = psnr(truth, blend(run.f0, run.f1, t), W, H, false);
+        const double n = psnr(truth, nearest, W, H, false);
+        sum += q;
+        sumBlend += b;
+        sumNearest += n;
+        if (!scene.objects.empty()) {
+            const auto mask = objectMask(scene, t, W, H);
+            const double o = psnr(truth, out, W, H, run.flip, &mask);
+            if (o >= 0) {
+                sumObject += o;
+                ++objectPhases;
+            }
+        }
+        if (scene.hud) worstHud = std::min(worstHud, psnr(truth, out, W, H, run.flip, &hud));
+        ctx.info("t=%.2f %6.2f dB (blend %6.2f, nearest %6.2f)", t, q, b, n);
+    }
+    const double mean = sum / (phases - 1);
+    const std::string key = hardwareMotion ? "psnr_hw" : "psnr";
+    ctx.metric(key, mean, "dB", false);
+    if (scene.cut) return;
+
+    const double nearest = sumNearest / (phases - 1), blended = sumBlend / (phases - 1);
+    ctx.info("mean %.2f dB (blend %.2f, nearest %.2f)%s", mean, blended, nearest,
+             objectPhases ? (", objects " + std::to_string(sumObject / objectPhases).substr(0, 5) + " dB").c_str() : "");
+    if (objectPhases) ctx.metric(key + "_objects", sumObject / objectPhases, "dB", false);
+
+    if (name == "still") {
+        FG_CHECK(mean >= kExact, "a still picture changed: %.2f dB from itself (want >= %.0f)", mean, kExact);
+    } else {
+        FG_CHECK(mean >= nearest - kNearestSlack,
+                 "in-between frames score %.2f dB, worse than repeating the nearest real frame (%.2f dB)", mean,
+                 nearest);
+    }
+    if (scene.documented > 0 && W == 960 && H == 544 && !hardwareMotion) {
+        FG_CHECK(mean >= scene.documented - kDocumentedSlack,
+                 "%.2f dB, below the documented %.2f dB (allowed down to %.2f)", mean, scene.documented,
+                 scene.documented - kDocumentedSlack);
+    }
+    if (scene.hud)
+        FG_CHECK(worstHud >= kExact, "the static HUD was not kept exactly: %.2f dB (want >= %.0f)", worstHud, kExact);
+
+    // The real frame is presented unchanged.
+    engine.gpu.drawCurrent(W, H);
+    const double real = psnr(run.f1, env.read(W, H), W, H, run.flip);
+    FG_CHECK(real >= kExact, "the real frame was changed when presented: %.2f dB", real);
+}
+
+// One test per scene, in the scene list's order.
+const bool registered = [] {
+    for (const Scene& s : qualityScenes(960, 544)) {
+        const std::string name = s.name;
+        add("quality", slug(name), "in-between frames of \"" + name + "\" against the true frames",
+            [name](Context& ctx) { sceneTest(ctx, name, false); });
+    }
+    for (const char* name : {"pan+object+HUD", "fast pan", "turn 6 deg/frame", "random shapes 20"}) {
+        const std::string n = name;
+        add("quality", "hw_motion_" + slug(n), "\"" + n + "\" with the GPU's hardware motion estimation",
+            [n](Context& ctx) { sceneTest(ctx, n, true); });
+    }
+    return true;
+}();
+
+}  // namespace
+
+FG_TEST(quality, phase_sweep, "every phase from 1/16 to 15/16 beats or matches the nearest real frame, both ways alike") {
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    const Scene scene = qualityScenes(W, H)[0];  // pan + object + HUD
+    Engine engine(env);
+    startEngine(ctx, engine, W, H);
+    Run run{W, H, render(scene, 0.f, W, H), render(scene, 1.f, W, H)};
+    feed(ctx, engine, run);
+    std::vector<double> scores(16, 0.0);
+    double worst = 99;
+    for (int p = 1; p < 16; ++p) {
+        const float t = p / 16.f;
+        const Image truth = render(scene, t, W, H);
+        const double q = psnr(truth, phase(engine, run, t), W, H, run.flip);
+        const double n = psnr(truth, t < 0.5f ? run.f0 : run.f1, W, H, false);
+        scores[size_t(p)] = q;
+        worst = std::min(worst, q);
+        ctx.info("t=%5.3f %6.2f dB (nearest %6.2f)", t, q, n);
+        FG_CHECK(q >= n - kNearestSlack, "t=%.3f: %.2f dB, below the nearest real frame (%.2f dB)", t, q, n);
+    }
+    for (int p = 1; p < 8; ++p)
+        FG_CHECK(std::fabs(scores[size_t(p)] - scores[size_t(16 - p)]) <= 3.0,
+                 "t=%d/16 and t=%d/16 differ by %.2f dB: motion is not split evenly between the two frames", p,
+                 16 - p, std::fabs(scores[size_t(p)] - scores[size_t(16 - p)]));
+    ctx.metric("worst_psnr", worst, "dB", false);
+}
+
+FG_TEST(quality, repeated_pair, "the same pair gives the same in-between frame every time (no state left over)") {
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    const Scene scene = qualityScenes(W, H)[1];  // fast pan
+    Engine engine(env);
+    startEngine(ctx, engine, W, H);
+    Run run{W, H, render(scene, 0.f, W, H), render(scene, 1.f, W, H)};
+    feed(ctx, engine, run);
+    const Image first = phase(engine, run, 0.5f);
+    for (int i = 0; i < 3; ++i) {
+        feed(ctx, engine, run);
+        const Image again = phase(engine, run, 0.5f);
+        const double q = psnr(first, again, W, H, false);
+        FG_CHECK(q >= kExact, "run %d differs from the first: %.2f dB", i + 2, q);
+    }
+}
+
+FG_TEST(quality, sources_agree, "an AHardwareBuffer frame and a GL texture frame give the same in-between frame") {
+    Env& env = ctx.gl();
+#ifndef __ANDROID__
+    ctx.skip("AHardwareBuffer is Android only");
+#endif
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    const Scene scene = qualityScenes(W, H)[0];
+    Image results[2];
+    int i = 0;
+    for (const char* kind : {"gltex", "ahb"}) {
+        Engine engine(env);
+        std::string error;
+        FG_REQUIRE(env.ensureSurface(W, H) && engine.gpu.init(true), "Gpu::init failed");
+        engine.ready = true;
+        engine.source = FrameSource::create(env, kind, W, H, error);
+        FG_REQUIRE(engine.source, "%s: %s", kind, error.c_str());
+        Run run{W, H, render(scene, 0.f, W, H), render(scene, 1.f, W, H)};
+        feed(ctx, engine, run);
+        results[i++] = phase(engine, run, 0.5f);
+    }
+    const double q = psnr(results[0], results[1], W, H, false);
+    ctx.info("gltex vs ahb: %.2f dB", q);
+    FG_CHECK(q >= 40.0, "the frame source changes the result: %.2f dB apart", q);
+}
