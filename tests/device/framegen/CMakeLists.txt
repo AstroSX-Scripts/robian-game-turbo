@@ -31,6 +31,7 @@ add_executable(framegen_device_test
     tests/driver.cpp
     tests/quality.cpp
     tests/thermal.cpp
+    tests/perf.cpp
     "${ENGINE_DIR}/Interpolator.cpp")
 # stub/common shadows <android/log.h> so the engine's log lines go to the
 # terminal; stub/host adds the Android headers a Linux host lacks.
@@ -56,10 +57,10 @@ set(DEVICE_TEST_TARGETS ${DEVICE_TEST_TARGETS} framegen_device_test framegen_pac
 
 # One ctest entry per group, so a failure points at the group.
 add_test(NAME framegen.pacing_unit COMMAND framegen_pacing_test)
-foreach(group driver quality thermal)
+foreach(group driver quality perf thermal)
     add_test(NAME framegen.${group} COMMAND framegen_device_test --group=${group})
 endforeach()
 set_tests_properties(framegen.pacing_unit PROPERTIES LABELS "device;framegen")
-foreach(group driver quality thermal)
+foreach(group driver quality perf thermal)
     set_tests_properties(framegen.${group} PROPERTIES LABELS "device;framegen" TIMEOUT 3600)
 endforeach()
