@@ -71,6 +71,26 @@ fun registerModuleTask(taskName: String, buildType: String) = tasks.register<Exe
 registerModuleTask("buildModule", "release")
 registerModuleTask("buildModuleDebug", "debug")
 
+// Tests that must run on the phone itself (tests/device): they use the phone's
+// own GPU driver and need no app. Run Gradle on the phone (Termux), or run
+// tests/device/run.sh directly, which this calls.
+//   ./gradlew framegenDeviceTests
+//   ./gradlew framegenDeviceTests -PdeviceTestArgs="--group=perf --root"
+tasks.register<Exec>("framegenDeviceTests") {
+    group = "device"
+    description = "Builds and runs the frame generation tests on this phone's GPU (Termux, no app)"
+    workingDir = layout.projectDirectory.asFile
+    val extra = providers.gradleProperty("deviceTestArgs").orElse("").get()
+        .split(" ").filter { it.isNotBlank() }
+    commandLine(listOf("bash", "tests/device/run.sh") + extra)
+    val onPhone = java.io.File("/system/build.prop").exists()
+    doFirst {
+        if (!onPhone) {
+            throw GradleException("framegenDeviceTests must run on the phone (Termux); this machine is not Android")
+        }
+    }
+}
+
 tasks.named<Delete>("clean") {
     delete(layout.buildDirectory)
 
