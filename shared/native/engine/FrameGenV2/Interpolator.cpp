@@ -197,12 +197,14 @@ bool Gpu::init(bool compute) {
         legacyIngest_ = ingest_ != 0;
     }
     blit_ = graphics(shaders::kVertex, shaders::kBlit, "blit");
-    if (!ingest_ || !blit_) {
+    mix_ = graphics(shaders::kVertex, shaders::kMix, "mix");
+    if (!ingest_ || !blit_ || !mix_) {
         release();
         return false;
     }
     samplers(ingest_, {"uSource"});
     samplers(blit_, {"uSource"});
+    samplers(mix_, {"uPrevious", "uCurrent"});
 
     if (compute) {
         luma_ = graphics(shaders::kVertex, shaders::kLuma, "luma");
@@ -295,7 +297,7 @@ void Gpu::readHardware() {
 
 void Gpu::release() {
     freeSized();
-    for (GLuint* program : {&ingest_, &blit_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
+    for (GLuint* program : {&ingest_, &blit_, &mix_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
                             &decide_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
                             &resolve_, &camera_, &flowHardware_})
         deleteProgram(*program);
@@ -619,16 +621,22 @@ void Gpu::analyze() {
     // Camera model of this pair from the median-filtered flow. Written in
     // place: the flow pass of this pair has already read the previous model,
     // and the next pair's flow pass will read this one.
-    glUseProgram(camera_);
-    glUniform2i(at(camera_, "uGrid"), gridWidth_[0], gridHeight_[0]);
-    glUniform2f(at(camera_, "uSize"), float(width_), float(height_));
-    glUniform1f(at(camera_, "uMaxCost"), kCameraMaxCost);
-    glUniform1i(at(camera_, "uMinInliers"), kCameraMinInliers);
-    bindTexture(0, smoothF_);
-    bindTexture(1, smoothB_);
-    glBindImageTexture(0, cameraTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
-    glDispatchCompute(1, 1, 1);
-    barrier();
+    if (switches().cameraModel != 0) {
+        glUseProgram(camera_);
+        glUniform2i(at(camera_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+        glUniform2f(at(camera_, "uSize"), float(width_), float(height_));
+        glUniform1f(at(camera_, "uMaxCost"), kCameraMaxCost);
+        glUniform1i(at(camera_, "uMinInliers"), kCameraMinInliers);
+        bindTexture(0, smoothF_);
+        bindTexture(1, smoothB_);
+        glBindImageTexture(0, cameraTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+        glDispatchCompute(1, 1, 1);
+        barrier();
+    } else {
+        const float zeros[28] = {};
+        glBindTexture(GL_TEXTURE_2D, cameraTexture_);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 7, 1, GL_RGBA, GL_FLOAT, zeros);
+    }
     glUseProgram(stats_);
     glUniform2i(at(stats_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(stats_, "uThreshold"), kSceneCutCost);
@@ -725,6 +733,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1f(at(decide_, "uBlock"), kBlock);
     glUniform1f(at(decide_, "uT"), t);
     glUniform1i(at(decide_, "uCameraCandidate"), switches().cameraCandidate);
+    glUniform1i(at(decide_, "uOneSided"), switches().oneSided);
     glDispatchCompute(GLuint(groups(blockWidth_, 8)), GLuint(groups(blockHeight_, 8)), 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
@@ -746,6 +755,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1f(at(compose_, "uHoldFraction"), kHoldFraction);
     glUniform1f(at(compose_, "uCameraTrust"), kCameraTrust);
     glUniform1i(at(compose_, "uLocalHold"), switches().localHold);
+    glUniform1i(at(compose_, "uOneSided"), switches().oneSided);
     drawTriangle();
 }
 
@@ -755,6 +765,20 @@ void Gpu::drawCurrent(int outputWidth, int outputHeight) {
     glUseProgram(blit_);
     bindTexture(0, frames_[current_].color);
     glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    drawTriangle();
+}
+
+void Gpu::drawMix(float t, int outputWidth, int outputHeight) {
+    if (!hasPair()) {
+        drawCurrent(outputWidth, outputHeight);
+        return;
+    }
+    bindTarget(0, outputWidth, outputHeight);
+    glUseProgram(mix_);
+    bindTexture(0, frames_[previous_].color);
+    bindTexture(1, frames_[current_].color);
+    glUniform2f(at(mix_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    glUniform1f(at(mix_, "uT"), t);
     drawTriangle();
 }
 

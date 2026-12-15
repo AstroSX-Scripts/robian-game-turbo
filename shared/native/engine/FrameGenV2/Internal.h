@@ -90,6 +90,7 @@ public:
     // Draws to the bound window: an in-between frame at phase t, or the real frame.
     void drawPhase(float t, int outputWidth, int outputHeight);
     void drawCurrent(int outputWidth, int outputHeight);
+    void drawMix(float t, int outputWidth, int outputHeight);
 
 private:
     static constexpr int kMaxLevels = 5;
@@ -130,7 +131,7 @@ private:
     GLuint hwLuma_[2] = {}, hwLumaFbo_[2] = {}, hwVectors_[2] = {}, hwVectorFbo_[2] = {};
     int hwLumaWidth_ = 0, hwLumaHeight_ = 0;
     GLuint vao_ = 0, vbo_ = 0;
-    GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0;
+    GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0, mix_ = 0;
     // In-between frames: still tiles once per real frame; per phase the tile
     // classes, the per-block motion decision and the light final pass.
     GLuint staticTiles_ = 0, classify_ = 0, decide_ = 0, compose_ = 0;
@@ -158,6 +159,18 @@ private:
 // GPU time of the presenter's passes (GL_EXT_disjoint_timer_query). Results
 // are read a few frames later and never waited on; a busy query slot drops
 // its sample.
+struct Stat {
+    double sum = 0.0, max = 0.0;
+    uint64_t count = 0;
+    void add(double ms) {
+        sum += ms;
+        max = ms > max ? ms : max;
+        ++count;
+    }
+    double mean() const { return count ? sum / double(count) : 0.0; }
+    void clear() { *this = Stat{}; }
+};
+
 class GpuTimer {
 public:
     enum Stage { Ingest, Analyze, Phase, Current, kStages };
@@ -269,6 +282,7 @@ private:
     std::deque<EGLuint64KHR> pendingFrames_;
     int64_t vsyncRef_ = 0, lastTarget_ = 0;
     int capPhases_ = 0;
+    uint64_t framesCrossFaded_ = 0, lastQueued_ = 0;
     uint64_t framesCapped_ = 0;  // real frames the output cap left without in-between frames
     uint64_t framesAligned_ = 0;
     std::vector<Import> imports_;
@@ -306,8 +320,13 @@ private:
     GpuTimer timer_;
     // Presenter wall time per real frame: busy in total, blocked in swaps.
     int64_t busyNs_ = 0, swapNs_ = 0, fenceNs_ = 0;
+    Stat busyStat_, swapStat_, gapStat_;  // ms: one frame processed, one swap, between two frames processed
+    int64_t lastProcessStartNs_ = 0;
+    uint64_t phaseHistogram_[17] = {};  // real frames by phases shown (index 16 = more)
+    uint64_t framesBudgetCut_ = 0, framesGuardCut_ = 0;  // real frames with fewer phases than the cap allowed
     // Game side, written by the game's thread.
     std::atomic<int64_t> gameAcquireNs_{0}, gamePresentNs_{0}, gameFrames_{0}, gameLastNs_{0}, gameIntervalNs_{0};
+    std::atomic<int64_t> gameGapSumNs_{0}, gameGapMaxNs_{0}, gameGapCount_{0};
 };
 
 }  // namespace fgv2

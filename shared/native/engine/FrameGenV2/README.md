@@ -296,27 +296,24 @@ longer protected: if the presenter cannot keep up, real frames are skipped
 and the game can slow down. The 5 second log shows `forced` after the
 multiplier. The display still shows at most its refresh rate.
 
-## Debug switches (complex motion, phase 1)
+## Switches (complex motion, phase 1)
 
-Four changes from `docs/framegen-complex-motion-plan.md` (phase 1) sit behind
-switches in `Switches.h`. `camedge`, `median` and `localhold` are on by
-default after the host quality test below; `realt` stays off until it is
-checked on the device. None of them has run on a phone yet. Each is a system
-property, read again every 60 real frames, so it can be flipped while a game
-runs:
+Six switches in `Switches.h` turn individual changes on and off. The app's
+frame generation test screen (three taps at the bottom right of the home
+screen, then the gear) sets them live as buttons; they travel in the profile
+text as `VIRTUAL_FRAMEGEN_CAMERA_MODEL`, `_CAMERA_EDGE`, `_MEDIAN`,
+`_LOCAL_HOLD`, `_REAL_TIME` and `_ONE_SIDED` (`true` or `false`), so the
+module reads them too. A game that does not set them runs the defaults:
+everything on except `realt`. None of them has run on a phone yet. On the
+host the same switches are the environment variables `FGV2_CAMMODEL`,
+`FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD`, `FGV2_REALT` and
+`FGV2_ONESIDE`.
 
-```bash
-adb shell setprop debug.rgt.fgv2.camedge 1    # camera model as one candidate per block
-adb shell setprop debug.rgt.fgv2.median 1     # median keeps a well-matched minority vector
-adb shell setprop debug.rgt.fgv2.localhold 1  # fast motion holds only failing tiles
-adb shell setprop debug.rgt.fgv2.realt 1      # phase of each in-between frame from its display time
-```
-
-`0` turns a change off and gives the earlier behaviour; unset keeps the
-default. On the host the same switches are
-the environment variables `FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD` and
-`FGV2_REALT`.
-
+- **cammodel**: off, the camera model (a homography fitted to the whole frame
+  pair) is never used: not for the search start, the occlusion fill, the block
+  decision or the final pass.
+- **oneside**: off, content a vector carries off screen blends both real
+  frames instead of taking one alone.
 - **camedge**: at the screen edges during a turn, a block keeps a flow
   vector instead of the camera model when that vector moves at least 2 px
   unlike the camera and matches closely in both frames (an object on its own

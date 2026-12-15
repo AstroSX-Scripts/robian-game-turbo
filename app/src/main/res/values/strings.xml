@@ -296,4 +296,34 @@
     <string name="overlay_permission_message">Please allow display over other apps so the floating settings menu can appear inside the selected app.</string>
     <string name="files_permission_title">Files permission</string>
     <string name="files_permission_message">The app needs files permission.</string>
+    <string name="frame_test_back">Back</string>
+    <string name="frame_test_settings">Test settings</string>
+    <string name="frame_test_fps">Frame rate</string>
+    <string name="frame_test_fps_max">Max</string>
+    <string name="frame_test_cpu">CPU load</string>
+    <string name="frame_test_cpu_value" formatted="false">%d%%</string>
+    <string name="frame_test_fps_label">FPS</string>
+    <string name="frame_test_ms_label">MS</string>
+    <string name="frame_test_motion_section">Motion search tests</string>
+    <string name="frame_test_camera_model">Camera model</string>
+    <string name="frame_test_camera_edge">Camera edge</string>
+    <string name="frame_test_median">Confident median</string>
+    <string name="frame_test_local_hold">Local hold</string>
+    <string name="frame_test_real_time">Real-time phase</string>
+    <string name="frame_test_one_sided">One-sided pixels</string>
+    <string name="frame_test_gpu_wait">GPU-side frame wait</string>
+    <string name="frame_test_close">Close</string>
+    <string name="frame_test_benchmark">Benchmark test</string>
+    <string name="frame_test_benchmark_running" formatted="false">Benchmark %1$d / %2$d</string>
+    <string name="frame_test_benchmark_cancel">Cancel</string>
+    <string name="frame_test_benchmark_results">Benchmark results</string>
+    <string name="frame_test_benchmark_best">Best overall</string>
+    <string name="frame_test_benchmark_apply">Apply best</string>
+    <string name="frame_test_benchmark_note">Compares speed only, not picture quality. Each option runs 5 seconds at 0%, 50% and 100% CPU load.</string>
+    <string name="frame_test_benchmark_row" formatted="false">%1$s: %2$d FPS (real %3$d)</string>
+    <string name="frame_test_benchmark_load" formatted="false">CPU load %d%%</string>
+    <string name="frame_test_variant_off">Without frame generation</string>
+    <string name="frame_test_variant_default">Default options</string>
+    <string name="frame_test_variant_on" formatted="false">%s on</string>
+    <string name="frame_test_variant_option_off" formatted="false">%s off</string>
 </resources>

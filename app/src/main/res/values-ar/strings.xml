@@ -296,4 +296,34 @@
     <string name="overlay_permission_message">يرجى منح صلاحية العرض فوق التطبيقات الأخرى لكي تظهر قائمة الإعدادات العائمة داخل التطبيق المحدد</string>
     <string name="files_permission_title">صلاحية الملفات</string>
     <string name="files_permission_message">يحتاج التطبيق إلى صلاحية الملفات</string>
+    <string name="frame_test_back">رجوع</string>
+    <string name="frame_test_settings">إعدادات الاختبار</string>
+    <string name="frame_test_fps">معدل الإطارات</string>
+    <string name="frame_test_fps_max">الأقصى</string>
+    <string name="frame_test_cpu">ضغط المعالج</string>
+    <string name="frame_test_cpu_value" formatted="false">%d%%</string>
+    <string name="frame_test_fps_label">FPS</string>
+    <string name="frame_test_ms_label">MS</string>
+    <string name="frame_test_motion_section">اختبارات تقدير الحركة</string>
+    <string name="frame_test_camera_model">نموذج الكاميرا</string>
+    <string name="frame_test_camera_edge">حافة الكاميرا</string>
+    <string name="frame_test_median">الوسيط الواثق</string>
+    <string name="frame_test_local_hold">التثبيت المحلي</string>
+    <string name="frame_test_real_time">طور الوقت الحقيقي</string>
+    <string name="frame_test_one_sided">بكسلات من جهة واحدة</string>
+    <string name="frame_test_gpu_wait">انتظار الفريم على الـ GPU</string>
+    <string name="frame_test_close">إغلاق</string>
+    <string name="frame_test_benchmark">اختبار الأداء</string>
+    <string name="frame_test_benchmark_running" formatted="false">اختبار الأداء %1$d / %2$d</string>
+    <string name="frame_test_benchmark_cancel">إلغاء</string>
+    <string name="frame_test_benchmark_results">نتائج اختبار الأداء</string>
+    <string name="frame_test_benchmark_best">الأفضل إجمالاً</string>
+    <string name="frame_test_benchmark_apply">تطبيق الأفضل</string>
+    <string name="frame_test_benchmark_note">يقارن السرعة فقط وليس جودة الصورة. كل خيار يعمل 5 ثوان عند ضغط معالج 0% و50% و100%.</string>
+    <string name="frame_test_benchmark_row" formatted="false">%1$s: %2$d FPS (حقيقي %3$d)</string>
+    <string name="frame_test_benchmark_load" formatted="false">ضغط المعالج %d%%</string>
+    <string name="frame_test_variant_off">بدون مولد فريمات</string>
+    <string name="frame_test_variant_default">الخيارات الافتراضية</string>
+    <string name="frame_test_variant_on" formatted="false">%s: تشغيل</string>
+    <string name="frame_test_variant_option_off" formatted="false">%s: إيقاف</string>
 </resources>

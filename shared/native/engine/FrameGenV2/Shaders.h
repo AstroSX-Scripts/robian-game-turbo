@@ -79,6 +79,21 @@ void main() {
 }
 )";
 
+// Cross-fade of two real frames, for game rates where the motion between them is tiny.
+inline constexpr const char* kMix = R"(#version 300 es
+precision mediump float;
+uniform sampler2D uPrevious;
+uniform sampler2D uCurrent;
+uniform highp vec2 uInvOutput;
+uniform float uT;
+out vec4 oColor;
+void main() {
+    highp vec2 uv = gl_FragCoord.xy * uInvOutput;
+    uv.y = 1.0 - uv.y;
+    oColor = vec4(mix(texture(uPrevious, uv).rgb, texture(uCurrent, uv).rgb, uT), 1.0);
+}
+)";
+
 // Camera model of a frame pair (written by kCamera, read by the passes that
 // include this source): a homography in normalised coordinates (frame centre
 // 0, half the frame width 1). A camera turning in a 3D scene moves the whole
@@ -1038,6 +1053,7 @@ uniform float uCell;
 uniform float uBlock;
 uniform float uT;
 uniform int uCameraCandidate;  // Switches::cameraCandidate
+uniform int uOneSided;         // Switches::oneSided
 
 // Sum of three luma differences above which no candidate explains the block.
 const float kOcclusionError = 0.08;
@@ -1116,7 +1132,7 @@ void main() {
             vec2 camera = cameraAt(x, uT);
             float edge = visibleSide(x, camera, uT);
             if (edge > 0.5 && zeroError > 0.02) {
-                imageStore(uBlocks, block, vec4(camera, edge, 2.0));
+                imageStore(uBlocks, block, vec4(camera, uOneSided != 0 ? edge : 0.0, 2.0));
                 return;
             }
             float e = matchError(x, camera) + 0.04 * (1.0 - cameraTrust());
@@ -1147,7 +1163,7 @@ void main() {
             // chance matches of the background replace the camera.
             if (edge > 0.5 && zeroError > 0.02 &&
                 !(bestError < kOwnPathError && distance(best, camera) > kOwnPathApart)) {
-                imageStore(uBlocks, block, vec4(camera, edge, 2.0));
+                imageStore(uBlocks, block, vec4(camera, uOneSided != 0 ? edge : 0.0, 2.0));
                 return;
             }
             // Elsewhere a tie goes to the camera model, as before.
@@ -1178,7 +1194,7 @@ void main() {
             }
         }
     }
-    if (side < 0.5) side = visibleSide(x, best, uT);
+    if (side < 0.5 && uOneSided != 0) side = visibleSide(x, best, uT);
     imageStore(uBlocks, block, vec4(best, side, kind));
 }
 )";
@@ -1223,6 +1239,7 @@ uniform float uT;
 uniform float uHoldFraction;
 uniform float uCameraTrust;
 uniform int uLocalHold;  // Switches::localHold
+uniform int uOneSided;   // Switches::oneSided
 flat in int vCamRot;
 flat in vec4 vStats;
 flat in mat3 vRotPrev;
@@ -1298,8 +1315,8 @@ void main() {
             cameraRotationSide(p, cpos, eside);
             vec3 a = texture(uPrev, p * uInvSource).rgb;
             vec3 b = texture(uCur, cpos * uInvSource).rgb;
-            if (eside > 1.5) oColor = vec4(b, 1.0);
-            else if (eside > 0.5) oColor = vec4(a, 1.0);
+            if (uOneSided != 0 && eside > 1.5) oColor = vec4(b, 1.0);
+            else if (uOneSided != 0 && eside > 0.5) oColor = vec4(a, 1.0);
             else oColor = vec4(mix(a, b, uT), 1.0);
             return;
         }
@@ -1320,7 +1337,7 @@ void main() {
     if (side < 0.5 && best > kUnexplained && cameraValid()) {
         vec2 camera = cameraAt(x, uT);
         float e = matchError(x, camera);
-        if (e < best) { best = e; v = camera; side = visibleSide(x, v, uT); }
+        if (e < best) { best = e; v = camera; side = uOneSided != 0 ? visibleSide(x, v, uT) : 0.0; }
     }
     if (side < 0.5 && best > kUnexplained) side = uT < 0.5 ? 1.0 : 2.0;
     oColor = vec4(warp(x, v, side), 1.0);

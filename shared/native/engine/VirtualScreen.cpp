@@ -6,6 +6,7 @@
 #include "MotionBlur/MotionBlur.h"
 #include "MotionBlur/FrameRateLimits.h"
 #include "FrameGenV2/FrameGenV2.h"
+#include "FrameGenV2/Switches.h"
 #include "Hook.h"
 #include <android/log.h>
 #include <android/native_window.h>
@@ -136,6 +137,7 @@ void applyConfig(std::istream& input) {
     int antiAliasing = -1; bool legacyFxaa = false; int smaaQuality = 2;
     float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
     bool frameBlend = false; float frameBlendShutter = 1.f;
+    fgv2::Switches switches;
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
         auto key = line.substr(0, split), value = line.substr(split + 1);
@@ -158,6 +160,13 @@ void applyConfig(std::istream& input) {
             frameGenMode = value == "gamefirst" ? 1 : 0;
         else if (key == "VIRTUAL_FRAMEGEN_HW_MOTION") hardwareMotion = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_FORCE") forceGeneration = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_CAMERA_MODEL") switches.cameraModel = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_CAMERA_EDGE") switches.cameraCandidate = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_MEDIAN") switches.confidentMedian = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_LOCAL_HOLD") switches.localHold = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_REAL_TIME") switches.realTime = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_ONE_SIDED") switches.oneSided = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_GPU_WAIT") switches.gpuWait = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
             if (value == "max" || value == "Max") frameGenCap = 0.f;
             else {
@@ -215,6 +224,7 @@ void applyConfig(std::istream& input) {
     fgv2::setMode(frameGenMode);
     fgv2::setHardwareMotion(hardwareMotion);
     fgv2::setForceGeneration(forceGeneration);
+    fgv2::setSwitches(switches);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
@@ -1973,6 +1983,13 @@ void setLiveConfigPath(const std::string& path) {
 #endif
 
 void installHooks() { installVirtualPresentationHooks(); }
+
+void startFrameGenerationOutput() {
+    fgv2::setGeneratedFrameCallback(recordGeneratedFrame);
+    fgv2::setOutputEffects(presenterEffects, presenterEffectsRelease);
+}
+
+void recordNativeFrame() { recordFps(false); }
 }  // namespace rgt::engine
 
 void initializeVirtualShortHooks() {

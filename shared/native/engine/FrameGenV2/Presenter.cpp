@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdio>
+#include <iterator>
 #include <cstring>
 #include <poll.h>
 #include <string>
@@ -27,6 +29,9 @@ constexpr uint64_t kUsageColorOutput = 1ULL << 9;               // AHARDWAREBUFF
 // frame generation on (Minecraft through Starling).
 constexpr int32_t kReaderImages = 2;
 constexpr size_t kInFlight = 2;
+// Above about 250 fps the motion between two game frames is a pixel or two and a
+// cross-fade replaces the optical flow, which costs more than such a game frame.
+constexpr double kCrossFadePeriodNs = 4e6;
 // How long one wait for a frame's fence lasts before newly queued frames
 // are taken in.
 constexpr int kFencePollMs = 2;
@@ -130,6 +135,13 @@ void Session::queued() {
     const int64_t previous = gameQueuedAt_.exchange(now);
     const double period = updatePeriod(double(gamePeriodNs_.load()), previous, now, kMaxSourcePeriodNs);
     gamePeriodNs_.store(int64_t(period));
+    if (previous > 0 && now - previous < 1000000000LL) {
+        const int64_t gap = now - previous;
+        gameGapSumNs_.fetch_add(gap);
+        gameGapCount_.fetch_add(1);
+        int64_t seen = gameGapMaxNs_.load();
+        while (gap > seen && !gameGapMaxNs_.compare_exchange_weak(seen, gap)) {}
+    }
 }
 
 void Session::gameWaits(int64_t acquireNs, int64_t presentNs) {
@@ -401,13 +413,15 @@ void Session::waitFence(int fence) {
     // here, not on the GPU, keeps the presenter's queue free of the game's
     // frame: a GPU-side wait held every later pass and swap behind it.
     const int64_t start = nowNs();
-    pollfd ready{fence, POLLIN, 0};
-    int polled;
-    while ((polled = poll(&ready, 1, 1000)) < 0 && errno == EINTR) {}
-    fenceNs_ += nowNs() - start;
-    if (polled > 0) {
-        close(fence);
-        return;
+    if (switches().gpuWait == 0) {
+        pollfd ready{fence, POLLIN, 0};
+        int polled;
+        while ((polled = poll(&ready, 1, 1000)) < 0 && errno == EINTR) {}
+        fenceNs_ += nowNs() - start;
+        if (polled > 0) {
+            close(fence);
+            return;
+        }
     }
     if (nativeFence_) {
         const EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence, EGL_NONE};
@@ -475,7 +489,9 @@ bool Session::present(int64_t when) {
     }
     const int64_t swapStart = nowNs();
     const EGLBoolean swapped = eglSwapBuffers(display_, surface_);
-    swapNs_ += nowNs() - swapStart;
+    const int64_t swapTook = nowNs() - swapStart;
+    swapNs_ += swapTook;
+    swapStat_.add(double(swapTook) / 1e6);
     if (swapped == EGL_TRUE) return true;
     const EGLint error = eglGetError();
     if (error == EGL_BAD_SURFACE || error == EGL_BAD_NATIVE_WINDOW || error == EGL_CONTEXT_LOST) {
@@ -668,6 +684,11 @@ void Session::processFrame(AImage* image, int fence) {
             FGV2_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
                      phases, loadGuard_.held);
     }
+    ++phaseHistogram_[std::min(phases, 16)];
+    if (plan.phases > 1 && phases < std::min(plan.phases, capPhases_ > 0 ? capPhases_ : plan.phases)) {
+        if (gameFirst) ++framesGuardCut_;
+        else ++framesBudgetCut_;
+    }
     pollVsync();
 
     EGLint outputWidth = 0, outputHeight = 0;
@@ -697,9 +718,13 @@ void Session::processFrame(AImage* image, int fence) {
     const bool aligned = settings.displayHz > 0.f && period_ > 0.0 &&
                          double(phases) * 1e9 / period_ <= double(settings.displayHz) * kCapSlack;
     if (!aligned) lastTarget_ = 0;
-    timer_.begin(GpuTimer::Analyze);
-    gpu_.analyze();
-    timer_.end();
+    const bool crossFade = period_ > 0.0 && period_ < kCrossFadePeriodNs;
+    if (crossFade) ++framesCrossFaded_;
+    if (!crossFade) {
+        timer_.begin(GpuTimer::Analyze);
+        gpu_.analyze();
+        timer_.end();
+    }
     // When each frame of the batch will be queued for (after vsync
     // alignment), so each in-between frame shows the content of its own
     // display time (Switches::realTime, phaseAt in Pacing.h).
@@ -724,7 +749,8 @@ void Session::processFrame(AImage* image, int fence) {
                                            batchShown_[size_t(phases - 1)], prevStamp, stamp, kMaxSourcePeriodNs)
                                  : float(phase) / float(phases);
         timer_.begin(GpuTimer::Phase);
-        gpu_.drawPhase(t, outputWidth, outputHeight);
+        if (crossFade) gpu_.drawMix(t, outputWidth, outputHeight);
+        else gpu_.drawPhase(t, outputWidth, outputHeight);
         timer_.end();
         if (!presentAt(base + step * (phase - 1), aligned)) return;
         ++framesGenerated_;
@@ -773,7 +799,8 @@ void Session::run() {
         consumed(count);
         if (inflight_.empty()) continue;
         const int64_t waitStart = nowNs();
-        const int done = pollFence(inflight_.front().fence, kFencePollMs);
+        const bool gpuWait = switches().gpuWait != 0 && nativeFence_;
+        const int done = gpuWait ? 1 : pollFence(inflight_.front().fence, kFencePollMs);
         fenceNs_ += nowNs() - waitStart;
         if (!done) continue;  // still rendering: take in new frames meanwhile
         // Behind the game: when a later frame has finished too, go to it.
@@ -786,13 +813,16 @@ void Session::run() {
         AImage* image = inflight_.front().image;
         const int fence = inflight_.front().fence;
         inflight_.pop_front();
-        if (fence >= 0) close(fence);
+        if (fence >= 0 && !gpuWait) close(fence);
         skipped_ = pendingSkipped_;
         pendingSkipped_ = 0;
         const int64_t busyStart = nowNs();
-        processFrame(image, -1);
+        processFrame(image, gpuWait ? fence : -1);
         const int64_t now = nowNs();
         busyNs_ += now - busyStart;
+        busyStat_.add(double(now - busyStart) / 1e6);
+        if (lastProcessStartNs_ > 0) gapStat_.add(double(busyStart - lastProcessStartNs_) / 1e6);
+        lastProcessStartNs_ = busyStart;
         if (now >= reportAt_) {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
@@ -806,6 +836,43 @@ void Session::run() {
                      framesCapped_ / seconds,
                      framesIn_ + framesGenerated_ > 0 ? 100.0 * double(framesAligned_) / double(framesIn_ + framesGenerated_) : 0.0,
                      current.displayHz);
+            const uint64_t queuedNow = queued_.load();
+            const double presents = double(framesIn_ + framesGenerated_);
+            FGV2_LOG(ANDROID_LOG_INFO,
+                     "rates: game queues %.1f fps, presenter takes %.1f fps, output %.1f fps, cross-fade %.0f%% of real frames, "
+                     "swap %.2f ms per present, presenter busy %.0f%%",
+                     double(queuedNow - lastQueued_) / seconds, framesIn_ / seconds, presents / seconds,
+                     framesIn_ > 0 ? 100.0 * double(framesCrossFaded_) / double(framesIn_) : 0.0,
+                     presents > 0 ? double(swapNs_) / 1e6 / presents : 0.0,
+                     100.0 * double(busyNs_) / (seconds * 1e9));
+            const int64_t gapCount = gameGapCount_.exchange(0);
+            const int64_t gapSum = gameGapSumNs_.exchange(0), gapMax = gameGapMaxNs_.exchange(0);
+            const uint64_t queuedDelta = queuedNow - lastQueued_;
+            const uint64_t unseen = queuedDelta > framesIn_ + framesSkipped_ ? queuedDelta - framesIn_ - framesSkipped_ : 0;
+            FGV2_LOG(ANDROID_LOG_INFO,
+                     "deep: game gap mean %.2f max %.2f ms; frames replaced in the queue %.1f/s; presenter frame "
+                     "mean %.2f max %.2f ms, gap between frames mean %.2f max %.2f ms; swap mean %.2f max %.2f ms; "
+                     "phases cut by budget %.1f/s by Game first %.1f/s by cap %.1f/s",
+                     gapCount > 0 ? double(gapSum) / double(gapCount) / 1e6 : 0.0, double(gapMax) / 1e6,
+                     double(unseen) / seconds, busyStat_.mean(), busyStat_.max, gapStat_.mean(), gapStat_.max,
+                     swapStat_.mean(), swapStat_.max, framesBudgetCut_ / seconds, framesGuardCut_ / seconds,
+                     framesCapped_ / seconds);
+            std::string histogram;
+            for (int phases = 1; phases <= 16; ++phases) {
+                if (phaseHistogram_[phases] == 0) continue;
+                char entry[48];
+                std::snprintf(entry, sizeof(entry), " x%d%s:%.0f%%", phases, phases == 16 ? "+" : "",
+                              framesIn_ > 0 ? 100.0 * double(phaseHistogram_[phases]) / double(framesIn_) : 0.0);
+                histogram += entry;
+            }
+            FGV2_LOG(ANDROID_LOG_INFO, "deep: phases shown per real frame:%s", histogram.c_str());
+            busyStat_.clear();
+            swapStat_.clear();
+            gapStat_.clear();
+            std::fill(std::begin(phaseHistogram_), std::end(phaseHistogram_), 0);
+            framesBudgetCut_ = framesGuardCut_ = 0;
+            lastQueued_ = queuedNow;
+            framesCrossFaded_ = 0;
             double gpu[GpuTimer::kStages];
             timer_.take(gpu);
             const int64_t gameFrames = gameFrames_.exchange(0);
