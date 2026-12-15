@@ -1,5 +1,6 @@
 package com.yassernull.nullgameturbo.ui.home
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -13,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +73,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -116,6 +119,10 @@ private val CAROUSEL_LIFT = 36.dp
 // Gap between the top bar and the screen's sides.
 private val TOP_BAR_MARGIN = 8.dp
 
+private const val TEST_TAPS = 3
+private const val TEST_TAP_WINDOW_MS = 700L
+private val TEST_TAP_AREA = 72.dp
+
 // How much larger the centered game grows while it starts.
 private const val LAUNCH_ZOOM = .2f
 
@@ -143,6 +150,7 @@ fun gameHome(
     onGameSettings: (String?) -> Unit,
     onAddGames: () -> Unit,
     onExit: () -> Unit,
+    onTestScreen: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var scroll by remember { mutableFloatStateOf(0f) }
@@ -247,6 +255,23 @@ fun gameHome(
                     onGameSettings, onExit,
                 )
             }
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(TEST_TAP_AREA).pointerInput(onTestScreen) {
+                    var taps = 0
+                    var last = 0L
+                    detectTapGestures {
+                        val now = SystemClock.uptimeMillis()
+                        taps = if (now - last <= TEST_TAP_WINDOW_MS) taps + 1 else 1
+                        last = now
+                        if (taps >= TEST_TAPS) {
+                            taps = 0
+                            onTestScreen()
+                        }
+                    }
+                },
+            )
         }
     }
 }

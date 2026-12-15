@@ -52,4 +52,11 @@ void setMsaa(int samples);
 void setTextureSettings(float lodBias, int filtering, int anisotropy);
 void installHooks();
 
+// Frame generation without the hooks, for a surface the app renders itself
+// (the test screen): frame blending and the generated-frame counter go
+// through the same output path as a game's. recordNativeFrame counts one
+// frame the app queued.
+void startFrameGenerationOutput();
+void recordNativeFrame();
+
 }  // namespace rgt::engine

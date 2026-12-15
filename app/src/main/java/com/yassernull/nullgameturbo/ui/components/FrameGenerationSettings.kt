@@ -38,13 +38,14 @@ private const val VIRTUAL_MAX_LEVEL = 16
 // Slider positions: 0 = Default (120), 1..22 = 30..240 in steps of 10, 23 = Max
 // (no cap). Saved as "0", the number, or "max".
 private const val CAP_KEY = "VIRTUAL_FRAMEGEN_MAX_FPS"
-private const val CAP_MAX_POSITION = 23
+internal const val CAP_MAX_POSITION = 23
 
 // Frame generation mode, applied live by the running game (FrameGenV2
 // setMode): saved as one of these values, absent = quality. Every mode keeps
 // the generated frames at full resolution; a value saved by an older build
 // (balanced, performance) runs as quality.
 private const val MODE_KEY = "VIRTUAL_FRAMEGEN_MODE"
+
 // Hardware motion search (FrameGenV2 setHardwareMotion): "true" or absent.
 private const val HW_MOTION_KEY = "VIRTUAL_FRAMEGEN_HW_MOTION"
 
@@ -63,7 +64,7 @@ private fun capPosition(saved: String?): Int {
     return ((fps.coerceIn(30, 240) - 30 + 5) / 10 + 1).coerceIn(1, CAP_MAX_POSITION - 1)
 }
 
-private fun capValue(position: Int): String = when {
+internal fun capValue(position: Int): String = when {
     position <= 0 -> "0"
     position >= CAP_MAX_POSITION -> "max"
     else -> (30 + (position - 1) * 10).toString()

@@ -40,6 +40,7 @@ fun rememberDeviceTilt(): State<Offset> {
     DisposableEffect(context, orientation) {
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val gyroscope = sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+
         @Suppress("DEPRECATION")
         val rotation = (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.rotation ?: Surface.ROTATION_0
         var last = 0L

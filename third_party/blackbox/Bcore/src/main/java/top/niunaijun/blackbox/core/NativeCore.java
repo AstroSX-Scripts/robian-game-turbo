@@ -106,6 +106,17 @@ public class NativeCore {
     public static native void setVirtualMsaa(int maxSamples);
     public static native void setVirtualDisplayMaxRefreshRate(float fps);
     public static native void setVirtualLiveConfig(String path);
+    /** Profile text (key=value lines) applied at once, without a file. */
+    public static native void applyVirtualConfig(String text);
+    /** Black hole scene on the surface through frame generation (the app's test screen). */
+    public static native boolean startVirtualTestScene(android.view.Surface surface, int width, int height);
+    public static native void stopVirtualTestScene();
+    /** Camera orbit around the black hole, in radians. */
+    public static native void setVirtualTestCamera(float yaw, float pitch);
+    /** Frame cap of the scene (0 = none) and a CPU load of 0..100 that makes each frame slower. */
+    public static native void setVirtualTestLoad(int fps, int cpuPercent);
+    /** {real fps, generated fps, tenths of a millisecond between real frames}. */
+    public static native int[] getVirtualTestStats();
     public static native void setVirtualMotionBlur(boolean enabled);
     public static native void setVirtualMotionBlurSettings(float strength, float exposureMs, int historyScale, int timeoutMs, int memoryMb, boolean debug, boolean log);
 

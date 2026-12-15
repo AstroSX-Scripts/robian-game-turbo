@@ -95,9 +95,11 @@ class VirtualOverlayService : Service() {
     private val colorConfigWriter = Runnable { persistPendingColorSettings() }
     private var serviceStartedAt = 0L
     private var overlayAllowed = true
+
     // Set when the Magisk module's companion opened the controls for a game.
     private var gamePackage: String? = null
     private var lastGuestForegroundAt: Long? = null
+
     // The home screen opened the game: without word from the module, the game
     // counts as shown while this app is off screen.
     private var launchedByApp = false
@@ -468,8 +470,7 @@ class VirtualOverlayService : Service() {
         panelLifecycleOwner = null
     }
 
-    private fun nearestRight(): Boolean =
-        bubbleParams.x + dp(BUBBLE_SIZE_DP) / 2 > resources.displayMetrics.widthPixels / 2
+    private fun nearestRight(): Boolean = bubbleParams.x + dp(BUBBLE_SIZE_DP) / 2 > resources.displayMetrics.widthPixels / 2
 
     // Docked: half the icon is past the screen edge.
     private fun dockedX(right: Boolean): Int {
@@ -478,8 +479,7 @@ class VirtualOverlayService : Service() {
     }
 
     // Fully on screen, touching the edge, while the menu is open.
-    private fun onScreenX(right: Boolean): Int =
-        if (right) (resources.displayMetrics.widthPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0) else 0
+    private fun onScreenX(right: Boolean): Int = if (right) (resources.displayMetrics.widthPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0) else 0
 
     // Slides the icon into the nearest side edge, half outside the screen, and fades it.
     private fun dockBubble() {
@@ -751,6 +751,7 @@ class VirtualOverlayService : Service() {
         const val BUBBLE_SIZE_DP = 48
         const val BUBBLE_SNAP_MS = 220L
         const val DOCKED_ALPHA = .8f
+
         // How much color a docked icon keeps: 0 is fully gray, 1 is full color.
         const val DOCKED_SATURATION = .5f
         const val COLOR_CONFIG_DEBOUNCE_MS = 100L

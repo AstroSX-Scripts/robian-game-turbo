@@ -48,7 +48,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
@@ -140,7 +139,6 @@ import java.util.Locale
 import java.util.Properties
 
 private data class InstalledApp(val packageName: String, val label: String, val icon: Drawable, val system: Boolean)
-
 
 class MainActivity : ComponentActivity() {
     private lateinit var virtualPermissionGate: VirtualPermissionGate
@@ -418,6 +416,7 @@ private fun mainScreen(
                 showPicker = true
             },
             onExit = onExit,
+            onTestScreen = { context.startActivity(Intent(context, FrameGenTestActivity::class.java)) },
         )
     } else {
         // Without a selected game the game settings are shown grayed and cannot be
@@ -528,29 +527,29 @@ private fun mainScreen(
                                 }
                             },
                         )
-                    if (!virtualMode) {
-                        configDropdownRow(
-                            label = stringResource(R.string.cpu_governor),
-                            value = settingValues["CPU_GOVERNOR"].orEmpty().ifBlank { "Default" },
-                            options = listOf("Default") + cpuTuningOptions.governors,
-                            dividerAfterFirst = true,
-                            onSelect = { saveSetting("CPU_GOVERNOR", it) },
-                        )
-                        configDropdownRow(
-                            label = stringResource(R.string.cpu_min_frequency),
-                            value = settingValues["CPU_MIN_FREQUENCY"].orEmpty().ifBlank { "Default" },
-                            options = listOf("Default") + cpuTuningOptions.frequencies,
-                            dividerAfterFirst = true,
-                            onSelect = { saveSetting("CPU_MIN_FREQUENCY", it) },
-                        )
-                        configDropdownRow(
-                            label = stringResource(R.string.cpu_max_frequency),
-                            value = settingValues["CPU_MAX_FREQUENCY"].orEmpty().ifBlank { "Default" },
-                            options = listOf("Default") + cpuTuningOptions.frequencies,
-                            dividerAfterFirst = true,
-                            onSelect = { saveSetting("CPU_MAX_FREQUENCY", it) },
-                        )
-                    }
+                        if (!virtualMode) {
+                            configDropdownRow(
+                                label = stringResource(R.string.cpu_governor),
+                                value = settingValues["CPU_GOVERNOR"].orEmpty().ifBlank { "Default" },
+                                options = listOf("Default") + cpuTuningOptions.governors,
+                                dividerAfterFirst = true,
+                                onSelect = { saveSetting("CPU_GOVERNOR", it) },
+                            )
+                            configDropdownRow(
+                                label = stringResource(R.string.cpu_min_frequency),
+                                value = settingValues["CPU_MIN_FREQUENCY"].orEmpty().ifBlank { "Default" },
+                                options = listOf("Default") + cpuTuningOptions.frequencies,
+                                dividerAfterFirst = true,
+                                onSelect = { saveSetting("CPU_MIN_FREQUENCY", it) },
+                            )
+                            configDropdownRow(
+                                label = stringResource(R.string.cpu_max_frequency),
+                                value = settingValues["CPU_MAX_FREQUENCY"].orEmpty().ifBlank { "Default" },
+                                options = listOf("Default") + cpuTuningOptions.frequencies,
+                                dividerAfterFirst = true,
+                                onSelect = { saveSetting("CPU_MAX_FREQUENCY", it) },
+                            )
+                        }
                     }
                     Text(stringResource(R.string.section_gpu), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     configDropdownRow(
@@ -967,7 +966,6 @@ private fun mainScreen(
             onDismiss = { showPicker = false },
         )
     }
-
 }
 
 @Composable

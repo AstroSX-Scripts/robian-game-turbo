@@ -46,8 +46,7 @@ object ThemeSetting {
     // Shared by every screen and the in-game floating menu, so a change shows at once.
     private val current = mutableStateOf<String?>(null)
 
-    fun mode(context: Context): String =
-        current.value ?: Preferences.getTheme(context).also { current.value = it }
+    fun mode(context: Context): String = current.value ?: Preferences.getTheme(context).also { current.value = it }
 
     fun set(context: Context, mode: String) {
         val value = mode.takeIf { it in modes } ?: SYSTEM

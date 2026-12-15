@@ -165,6 +165,11 @@
             android:label="@string/virtual_apps_title"
             android:theme="@style/Theme.NullGameTurbo" />
         <activity
+            android:name=".ui.activities.FrameGenTestActivity"
+            android:screenOrientation="sensorLandscape"
+            android:exported="false"
+            android:theme="@style/Theme.NullGameTurbo" />
+        <activity
             android:name=".ui.activities.SizePositionActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="false"

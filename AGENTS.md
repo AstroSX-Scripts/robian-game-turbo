@@ -1,5 +1,40 @@
 # AGENTS.md
 
+## Engineering, Reasoning & Innovation Protocol
+
+Core rule: **Verify before coding → Doubt & innovate before designing → Classify & prove before implementing → Test to certainty before shipping.**
+
+### 1. Verification & Anti-Hallucination
+- **Understand First:** Never write code before defining inputs, outputs, constraints, and the real goal.
+- **Source Grounding:** Rely strictly on repo source files, official docs, and actual build/test output. Never trust unverified claims or benchmarks without their exact environment and conditions.
+- **Abstain When Uncertain:** If you have not verified a symbol, API, file path, or behavior in the codebase/docs, state **"Unverified / requires check."** Never guess or fabricate APIs.
+- **Classify Knowledge:** Separate **Verified** (observed in code/output), **Assumed** (needs testing), and **Unknown** (needs inspection).
+
+### 2. Methodical Doubt & Innovation
+- **Reframe the Problem:** Challenge hidden assumptions in the task first—is this the root cause or just a symptom?
+- **Divergent Ideation (Invent):** For non-trivial design problems, generate 3 distinct approaches before choosing:
+  1. Conventional, safe, direct.
+  2. Cross-domain analogy (graphics, OS, math, etc.).
+  3. Inverse approach that breaks the default constraint.
+  Compare logically, then pick or synthesize the strongest one.
+- **Isolate Variables:** Never generalize a test or performance result across targets (`VIRTUAL` vs `MAGISK`) or devices without stating exact conditions.
+
+### 3. Analysis, Architecture & Proof
+- **Normalize & Bound:** Identify edge cases early. Validate and normalize unexpected inputs/configs into predictable canonical forms.
+- **Solid Foundation:** Keep core logic decoupled from target hosts, honor explicit interfaces (`Engine.h`, `Hook.h`), and **fail loudly** on errors instead of swallowing them.
+- **Scratchpad:** Before complex changes, outline in brief bullets: assumptions, numbered steps, and failure risks.
+- **Pre-Code Proof:** Verify mentally before editing: Does it cover both targets and all edge cases? Does it terminate? What is its runtime/memory impact?
+
+### 4. Execution, Reasoning & Certainty
+- **Triangulate:** Align **Logic** (design) + **Empirical** (build/test) + **Code/Docs** (specs). If theory conflicts with build/runtime output, trust empirical output and investigate.
+- **Inductive Scaling:** Implement and verify from the base case upward: minimal → complex → realistic → extreme/concurrent cases.
+- **Reject Over-Engineering:** Never force unnecessary abstractions or patterns where simpler code works; optimize for correctness and maintainability.
+- **Adversarial Review:** Attack your own diff for edge cases (null/empty, race conditions, target-macro leaks, ABI differences) and verify with builds/tests until certainty.
+
+### 5. Conciseness & Documentation
+- **High Signal, Zero Fluff:** Be concise and direct.
+- **Document the "Why":** Briefly record the rationale behind non-obvious architectural decisions and invariants, not just what the code does.
+
 ## Build & Run
 
 ```bash

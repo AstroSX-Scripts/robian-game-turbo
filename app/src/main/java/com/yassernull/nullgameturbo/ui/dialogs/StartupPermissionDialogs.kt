@@ -87,12 +87,11 @@ private fun permissionDialog(title: String, message: String, onOk: () -> Unit, o
 
 private fun canDrawOverApps(context: Context): Boolean = Settings.canDrawOverlays(context)
 
-private fun hasFilesAccess(context: Context): Boolean =
-    if (Build.VERSION.SDK_INT >= 30) {
-        Environment.isExternalStorageManager()
-    } else {
-        context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-    }
+private fun hasFilesAccess(context: Context): Boolean = if (Build.VERSION.SDK_INT >= 30) {
+    Environment.isExternalStorageManager()
+} else {
+    context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+}
 
 // Opens a permission screen in system settings, for this app when [withPackage]; false if it can't be opened.
 private fun openSettings(context: Context, action: String, withPackage: Boolean = true): Boolean = runCatching {
