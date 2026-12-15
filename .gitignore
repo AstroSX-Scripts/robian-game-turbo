@@ -3,3 +3,9 @@ local.properties
 build/
 */build
 **/build
+
+*.log
+module/release/*.zip
+module/my_build/
+graphify-out/
+.claude/
