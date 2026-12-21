@@ -300,7 +300,8 @@ multiplier. The display still shows at most its refresh rate.
 
 Six switches in `Switches.h` turn individual changes on and off. The app's
 frame generation test screen (three taps at the bottom right of the home
-screen, then the gear) sets them live as buttons; they travel in the profile
+screen, then the gear) and, while frame generation is on, the in-game panel
+set them live as buttons; they travel in the profile
 text as `VIRTUAL_FRAMEGEN_CAMERA_MODEL`, `_CAMERA_EDGE`, `_MEDIAN`,
 `_LOCAL_HOLD`, `_REAL_TIME` and `_ONE_SIDED` (`true` or `false`), so the
 module reads them too. A game that does not set them runs the defaults:
