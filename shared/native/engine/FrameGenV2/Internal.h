@@ -64,6 +64,7 @@ struct Pacing {
     int mode;            // Mode in Pacing.h
     bool hardwareMotion; // setHardwareMotion
     bool force;          // setForceGeneration
+    int scale = 100;     // setGeneratedScale
 };
 Pacing pacing();
 void notifyGenerated();
@@ -154,6 +155,11 @@ private:
     // phase). blocks_: per 4x4-pixel block, motion and side (per phase).
     GLuint staticMask_ = 0, tiles_ = 0, blocks_ = 0;
     int blockWidth_ = 0, blockHeight_ = 0;
+    // In-between frames below full resolution are composed here, then scaled
+    // to the window.
+    GLuint composeTexture_ = 0, composeFbo_ = 0;
+    int composeWidth_ = 0, composeHeight_ = 0;
+    void freeCompose();
 };
 
 // GPU time of the presenter's passes (GL_EXT_disjoint_timer_query). Results

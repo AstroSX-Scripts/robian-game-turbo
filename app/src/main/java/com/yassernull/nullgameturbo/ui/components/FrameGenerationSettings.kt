@@ -62,6 +62,12 @@ private const val HW_MOTION_KEY = "VIRTUAL_FRAMEGEN_HW_MOTION"
 // Force generation (FrameGenV2 setForceGeneration): "true" or absent.
 private const val FORCE_KEY = "VIRTUAL_FRAMEGEN_FORCE"
 
+// Resolution of the generated frames (FrameGenV2 setGeneratedScale): percent
+// of the window, absent = 100.
+private const val SCALE_KEY = "VIRTUAL_FRAMEGEN_SCALE"
+private const val SCALE_MIN = 50
+private const val SCALE_STEP = 10
+
 private class MotionOption(val key: String, val title: Int, val default: Boolean)
 
 // Defaults must match fgv2::Switches (FrameGenV2/Switches.h): an absent key runs the engine's default.
@@ -192,6 +198,29 @@ fun frameGenerationSettings(
         )
         settingNote(
             stringResource(R.string.frame_generation_max_fps_note),
+        )
+        var scaleSlider by remember(values[SCALE_KEY]) {
+            mutableFloatStateOf((values[SCALE_KEY]?.toIntOrNull() ?: 100).coerceIn(SCALE_MIN, 100).toFloat())
+        }
+        val scale = (scaleSlider / SCALE_STEP).roundToInt() * SCALE_STEP
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.frame_generation_resolution),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Text("$scale%", style = MaterialTheme.typography.titleMedium)
+        }
+        Slider(
+            value = scaleSlider,
+            onValueChange = { scaleSlider = it },
+            onValueChangeFinished = { onSettingChange(SCALE_KEY, scale.toString()) },
+            valueRange = SCALE_MIN.toFloat()..100f,
+            steps = (100 - SCALE_MIN) / SCALE_STEP - 1,
+            enabled = enabled,
+        )
+        settingNote(
+            stringResource(R.string.frame_generation_resolution_note),
         )
         Text(
             stringResource(R.string.frame_generation_how_it_works),

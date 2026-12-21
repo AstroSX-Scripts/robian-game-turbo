@@ -47,6 +47,11 @@ void setHardwareMotion(bool on);
 // cuts are skipped. Off by default; applies live.
 void setForceGeneration(bool on);
 
+// Width and height of the in-between frames, in percent of the window (50 to
+// 100). Below 100 they are composed smaller and scaled up; real frames keep
+// full size. 100 by default; applies live.
+void setGeneratedScale(int percent);
+
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();

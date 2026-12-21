@@ -132,6 +132,7 @@ void applyConfig(std::istream& input) {
     // Frame generation mode: quality (or absent, or a retired mode), gamefirst.
     int frameGenMode = 0;
     bool hardwareMotion = false, forceGeneration = false;
+    int frameGenScale = 100;
     auto options = virtual_blur::settings();
     // VIRTUAL_ANTI_ALIASING wins; before it, VIRTUAL_FXAA=true meant FXAA.
     int antiAliasing = -1; bool legacyFxaa = false; int smaaQuality = 2;
@@ -160,6 +161,10 @@ void applyConfig(std::istream& input) {
             frameGenMode = value == "gamefirst" ? 1 : 0;
         else if (key == "VIRTUAL_FRAMEGEN_HW_MOTION") hardwareMotion = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_FORCE") forceGeneration = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_SCALE") {
+            const int percent = std::atoi(value.c_str());
+            frameGenScale = percent > 0 ? percent : 100;
+        }
         else if (key == "VIRTUAL_FRAMEGEN_CAMERA_MODEL") switches.cameraModel = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_CAMERA_EDGE") switches.cameraCandidate = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_MEDIAN") switches.confidentMedian = value == "true";
@@ -224,6 +229,7 @@ void applyConfig(std::istream& input) {
     fgv2::setMode(frameGenMode);
     fgv2::setHardwareMotion(hardwareMotion);
     fgv2::setForceGeneration(forceGeneration);
+    fgv2::setGeneratedScale(frameGenScale);
     fgv2::setSwitches(switches);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||

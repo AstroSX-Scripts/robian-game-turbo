@@ -248,8 +248,11 @@ phone's own GPU, in Termux with no app (`tests/device/run.sh`).
 
 The app's frame generation settings (and the in-game panel) have a Mode
 drop-down, saved as `VIRTUAL_FRAMEGEN_MODE` and applied live like the level
-and the cap (`setMode` and `Mode` in `Pacing.h`). In every mode the
-in-between frames are composed at the window's full resolution.
+and the cap (`setMode` and `Mode` in `Pacing.h`). Neither mode changes the
+resolution of the in-between frames. That is the Generated frame resolution
+slider (`VIRTUAL_FRAMEGEN_SCALE`, 50 to 100 percent of the window's width
+and height, 100 by default, `setGeneratedScale`): below 100 the in-between
+frames are composed smaller and scaled up; real frames keep full size.
 
 - **Quality** (default, the key absent, or a value from an older build):
   every in-between frame the multiplier and the cap allow.

@@ -16,6 +16,7 @@ std::atomic<float> gOutputCapFps{120.f};
 std::atomic<int> gMode{0};
 std::atomic<bool> gHardwareMotion{false};
 std::atomic<bool> gForce{false};
+std::atomic<int> gScale{100};
 std::atomic<void (*)()> gGenerated{nullptr};
 thread_local bool gPresenterThread = false;
 std::atomic<int> gLiveSessions{0};
@@ -60,7 +61,7 @@ Pacing pacing() {
     return {gMultiplier.load(std::memory_order_relaxed), gDisplayHz.load(std::memory_order_relaxed),
             gSourceCapNs.load(std::memory_order_relaxed), gOutputCapFps.load(std::memory_order_relaxed),
             gMode.load(std::memory_order_relaxed), gHardwareMotion.load(std::memory_order_relaxed),
-            gForce.load(std::memory_order_relaxed)};
+            gForce.load(std::memory_order_relaxed), gScale.load(std::memory_order_relaxed)};
 }
 
 void notifyGenerated() {
@@ -118,6 +119,11 @@ void setHardwareMotion(bool on) {
 
 void setForceGeneration(bool on) {
     if (gForce.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Force generation %s", on ? "on" : "off");
+}
+
+void setGeneratedScale(int percent) {
+    const int value = std::clamp(percent, 50, 100);
+    if (gScale.exchange(value) != value) FGV2_LOG(ANDROID_LOG_INFO, "Generated frame resolution %d%%", value);
 }
 
 // A presenter thread is recognised by its flag and also by its name: a second

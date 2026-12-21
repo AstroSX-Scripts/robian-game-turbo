@@ -408,8 +408,15 @@ void Gpu::freeAnalysis() {
     sizeInterpolates_ = false;
 }
 
+void Gpu::freeCompose() {
+    deleteFramebuffer(composeFbo_);
+    deleteTexture(composeTexture_);
+    composeWidth_ = composeHeight_ = 0;
+}
+
 void Gpu::freeSized() {
     freeAnalysis();
+    freeCompose();
     for (Frame& frame : frames_) {
         deleteFramebuffer(frame.colorFbo);
         deleteTexture(frame.color);
@@ -737,8 +744,32 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glDispatchCompute(GLuint(groups(blockWidth_, 8)), GLuint(groups(blockHeight_, 8)), 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
-    // Composed straight into the window at its full resolution.
-    bindTarget(0, outputWidth, outputHeight);
+    // Full resolution composes straight into the window.
+    const int percent = pacing().scale;
+    int composeWidth = std::max(1, (outputWidth * percent + 50) / 100);
+    int composeHeight = std::max(1, (outputHeight * percent + 50) / 100);
+    bool scaled = composeWidth != outputWidth || composeHeight != outputHeight;
+    if (!scaled) freeCompose();
+    else if (composeWidth != composeWidth_ || composeHeight != composeHeight_ || !composeFbo_) {
+        freeCompose();
+        drainErrors();
+        composeTexture_ = makeTexture(GL_RGBA8, composeWidth, composeHeight, GL_LINEAR);
+        composeFbo_ = makeFramebuffer(composeTexture_);
+        if (composeFbo_ && glGetError() == GL_NO_ERROR) {
+            composeWidth_ = composeWidth;
+            composeHeight_ = composeHeight;
+            FGV2_LOG(ANDROID_LOG_INFO, "In-between frames composed at %dx%d for a %dx%d window", composeWidth,
+                     composeHeight, outputWidth, outputHeight);
+        } else {
+            freeCompose();
+        }
+    }
+    if (scaled && !composeFbo_) {
+        scaled = false;
+        composeWidth = outputWidth;
+        composeHeight = outputHeight;
+    }
+    bindTarget(scaled ? composeFbo_ : 0, composeWidth, composeHeight);
     glUseProgram(compose_);
     bindCamera(compose_);
     const GLuint units[] = {previous.color, current.color, previous.luma[0], current.luma[0],
@@ -746,7 +777,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     for (int unit = 0; unit < 7; ++unit) bindTexture(unit, units[unit]);
     glUniform2f(at(compose_, "uSourceSize"), float(width_), float(height_));
     glUniform2f(at(compose_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
-    glUniform2f(at(compose_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    glUniform2f(at(compose_, "uInvOutput"), 1.f / float(composeWidth), 1.f / float(composeHeight));
     glUniform2i(at(compose_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform2i(at(compose_, "uBlockGrid"), blockWidth_, blockHeight_);
     glUniform1f(at(compose_, "uCell"), kCell);
@@ -757,6 +788,13 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1i(at(compose_, "uLocalHold"), switches().localHold);
     glUniform1i(at(compose_, "uOneSided"), switches().oneSided);
     drawTriangle();
+    if (!scaled) return;
+    // Both framebuffers have their origin bottom-left: a straight scaled copy.
+    bindTarget(0, outputWidth, outputHeight);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, composeFbo_);
+    glBlitFramebuffer(0, 0, composeWidth, composeHeight, 0, 0, outputWidth, outputHeight, GL_COLOR_BUFFER_BIT,
+                      GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 }
 
 void Gpu::drawCurrent(int outputWidth, int outputHeight) {
