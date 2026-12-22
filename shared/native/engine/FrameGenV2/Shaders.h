@@ -348,7 +348,8 @@ uniform float uLambda;
 uniform float uLevelScale;  // full-resolution pixels per pixel of this level
 uniform int uForward;
 
-const int WIN = 8 + 2 * RADIUS;
+// First pixels of the quads the search window needs, per side.
+const int WIN = 7 + 2 * RADIUS;
 #if defined(PREDICT) || defined(HWPREDICT)
 const int CANDIDATES = 6;
 #else
@@ -357,10 +358,13 @@ const int CANDIDATES = 2;
 const int SPAN = 2 * RADIUS + 1;
 const int POSITIONS = SPAN * SPAN;
 
-shared int sBlock[64];
-shared int sWindow[WIN * WIN];
+// Lumas are kept as 2x2 quads, so one shared read gives four of them: the
+// block's 16, and the window's quad at every pixel, packed into one word.
+shared ivec4 sBlock[16];
+shared uint sWindow[WIN * WIN];
 shared int sCost[POSITIONS];
-shared int sCandidate[CANDIDATES * 64];
+shared int sCandidate[CANDIDATES * 4];
+shared int sCenterScore;
 shared int sBestScore[64];
 shared int sBestIndex[64];
 shared ivec2 sCenter;
@@ -371,8 +375,16 @@ shared ivec2 sPrediction;
 ivec4 quad(highp sampler2D source, ivec2 p) {
     return ivec4(textureGather(source, (vec2(p) + 1.0) / vec2(uSize)) * 255.0 + 0.5).wzxy;
 }
-// Pixel n of a quad whose first pixel is at q of a square of the given width.
-int quadCell(ivec2 q, int n, int width) { return (q.y + n / 2) * width + q.x + n % 2; }
+uint packQuad(ivec4 q) { return uint(q.x) | uint(q.y) << 8 | uint(q.z) << 16 | uint(q.w) << 24; }
+ivec4 unpackQuad(uint w) { return ivec4(uvec4(w) >> uvec4(0u, 8u, 16u, 24u)) & 255; }
+int sum(ivec4 v) { return v.x + v.y + v.z + v.w; }
+// Difference of two pixel rows of the block (row 0..3) at a window position.
+int rowCost(ivec2 offset, int row) {
+    int first = (offset.y + row * 2) * WIN + offset.x;
+    int cost = 0;
+    for (int x = 0; x < 4; ++x) cost += sum(abs(sBlock[row * 4 + x] - unpackQuad(sWindow[first + x * 2])));
+    return cost;
+}
 #ifdef HWPREDICT
 // GL_QCOM_motion_estimation vectors on this level's own 8x8 grid (pixels of
 // this level, from the source block into the target).
@@ -392,11 +404,7 @@ void main() {
     ivec2 block = ivec2(gl_WorkGroupID.xy);
     int index = int(gl_LocalInvocationIndex);
     ivec2 origin = block * 8;
-    if (index < 16) {
-        ivec2 q = ivec2(index % 4, index / 4) * 2;
-        ivec4 own = quad(uSource, origin + q);
-        for (int n = 0; n < 4; ++n) sBlock[quadCell(q, n, 8)] = own[n];
-    }
+    if (index < 16) sBlock[index] = quad(uSource, origin + ivec2(index % 4, index / 4) * 2);
     vec2 centre = (vec2(origin) + 4.0) * uLevelScale;
     vec2 camera = uForward != 0 ? cameraForward(centre) : cameraBackward(centre);
     ivec2 candidates[CANDIDATES];
@@ -424,40 +432,31 @@ void main() {
     candidates[0] = ivec2(0);
     candidates[1] = ivec2(floor(camera / uLevelScale + 0.5));
 #endif
-    // Candidate costs by a tree sum (exact for integers, in any order)
-    // rather than 64 atomic adds per candidate on one shared word.
     memoryBarrierShared();
     barrier();
-    for (int i = index; i < CANDIDATES * 16; i += 64) {
-        int k = i / 16;
-        ivec2 q = ivec2(i % 4, (i / 4) % 4) * 2;
-        ivec4 other = quad(uTarget, origin + q + candidates[k]);
-        for (int n = 0; n < 4; ++n) {
-            int cell = quadCell(q, n, 8);
-            sCandidate[k * 64 + cell] = abs(sBlock[cell] - other[n]);
-        }
+    // A quarter of a candidate's cost per invocation.
+    if (index < CANDIDATES * 4) {
+        ivec2 at = origin + candidates[index / 4];
+        int row = index % 4;
+        int cost = 0;
+        for (int x = 0; x < 4; ++x) cost += sum(abs(sBlock[row * 4 + x] - quad(uTarget, at + ivec2(x, row) * 2)));
+        sCandidate[index] = cost;
     }
     memoryBarrierShared();
     barrier();
-    for (int stride = 32; stride > 0; stride >>= 1) {
-        if (index < stride)
-            for (int k = 0; k < CANDIDATES; ++k) sCandidate[k * 64 + index] += sCandidate[k * 64 + index + stride];
-        memoryBarrierShared();
-        barrier();
-    }
     if (index == 0) {
         int best = 0;
         int bestCost = 0x7fffffff;
         for (int k = 0; k < CANDIDATES; ++k) {
+            int cost = sCandidate[k * 4] + sCandidate[k * 4 + 1] + sCandidate[k * 4 + 2] + sCandidate[k * 4 + 3];
 #ifdef PREDICT
             ivec2 delta = abs(candidates[k] - candidates[0]);
-            int cost = sCandidate[k * 64] + int(uLambda * float(delta.x + delta.y));
-#else
-            int cost = sCandidate[k * 64];
+            cost += int(uLambda * float(delta.x + delta.y));
 #endif
             if (cost < bestCost) { bestCost = cost; best = k; }
         }
         sCenter = candidates[best];
+        sCenterScore = bestCost;
 #ifdef PREDICT
         sPrediction = candidates[0];
 #else
@@ -468,49 +467,68 @@ void main() {
     barrier();
     ivec2 center = sCenter;
     ivec2 windowOrigin = origin + center - RADIUS;
-    for (int i = index; i < WIN / 2 * (WIN / 2); i += 64) {
-        ivec2 q = ivec2(i % (WIN / 2), i / (WIN / 2)) * 2;
-        ivec4 other = quad(uTarget, windowOrigin + q);
-        for (int n = 0; n < 4; ++n) sWindow[quadCell(q, n, WIN)] = other[n];
-    }
+    for (int i = index; i < WIN * WIN; i += 64)
+        sWindow[i] = packQuad(quad(uTarget, windowOrigin + ivec2(i % WIN, i / WIN)));
     memoryBarrierShared();
     barrier();
-    for (int i = index; i < POSITIONS; i += 64) {
-        ivec2 offset = ivec2(i % SPAN, i / SPAN);
-        int sad = 0;
-        for (int y = 0; y < 8; ++y) {
-            int row = (y + offset.y) * WIN + offset.x;
-            for (int x = 0; x < 8; ++x) sad += abs(sBlock[y * 8 + x] - sWindow[row + x]);
-        }
-        sCost[i] = sad;
-    }
-    memoryBarrierShared();
-    barrier();
-    // Lowest score, the lowest position on a tie (the order of a serial
-    // scan): each thread scans its share, then a tree picks among threads.
+    // Lowest score, the lowest position on a tie. Each invocation searches its
+    // share, starting from the centre, whose score is known.
     {
         ivec2 prediction = sPrediction;
         int best = (POSITIONS - 1) / 2;
-        int bestScore = 0x7fffffff;
-        for (int i = index; i < POSITIONS; i += 64) {
-            ivec2 delta = abs(center + ivec2(i % SPAN, i / SPAN) - RADIUS - prediction);
-            int score = sCost[i] + int(uLambda * float(delta.x + delta.y));
-            if (score < bestScore) { bestScore = score; best = i; }
+        int bestScore = sCenterScore;
+#if RADIUS > 8
+        // A position is left as soon as it cannot win. One flat loop, so an
+        // invocation moves on without waiting for the others of its wave.
+        int i = index, row = 0, cost = 0;
+        while (i < POSITIONS) {
+            ivec2 offset = ivec2(i % SPAN, i / SPAN);
+            ivec2 delta = abs(center + offset - RADIUS - prediction);
+            cost += rowCost(offset, row);
+            ++row;
+            int score = cost + int(uLambda * float(delta.x + delta.y));
+            if (row == 4 || (score > bestScore && uSubpixel == 0)) {
+                sCost[i] = cost;
+                if (row == 4 && (score < bestScore || (score == bestScore && i < best))) {
+                    bestScore = score;
+                    best = i;
+                }
+                i += 64;
+                row = 0;
+                cost = 0;
+            }
         }
+#else
+        if (index < POSITIONS) {
+            ivec2 offset = ivec2(index % SPAN, index / SPAN);
+            ivec2 delta = abs(center + offset - RADIUS - prediction);
+            int cost = rowCost(offset, 0) + rowCost(offset, 1) + rowCost(offset, 2) + rowCost(offset, 3);
+            sCost[index] = cost;
+            int score = cost + int(uLambda * float(delta.x + delta.y));
+            if (score < bestScore || (score == bestScore && index < best)) {
+                bestScore = score;
+                best = index;
+            }
+        }
+#endif
         sBestScore[index] = bestScore;
         sBestIndex[index] = best;
     }
-    memoryBarrierShared();
-    barrier();
-    for (int stride = 32; stride > 0; stride >>= 1) {
-        if (index < stride) {
-            int a = sBestScore[index], b = sBestScore[index + stride];
-            int ia = sBestIndex[index], ib = sBestIndex[index + stride];
-            if (b < a || (b == a && ib < ia)) { sBestScore[index] = b; sBestIndex[index] = ib; }
-        }
+    // The best of 64 in two steps of eight.
+    for (int stride = 1; stride < 64; stride *= 8) {
         memoryBarrierShared();
         barrier();
+        if (index % (stride * 8) == 0) {
+            for (int n = 1; n < 8; ++n) {
+                int other = index + n * stride;
+                int a = sBestScore[index], b = sBestScore[other];
+                int ia = sBestIndex[index], ib = sBestIndex[other];
+                if (b < a || (b == a && ib < ia)) { sBestScore[index] = b; sBestIndex[index] = ib; }
+            }
+        }
     }
+    memoryBarrierShared();
+    barrier();
     if (index == 0) {
         int best = sBestIndex[0];
         ivec2 offset = ivec2(best % SPAN, best / SPAN);
