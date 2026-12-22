@@ -1451,8 +1451,12 @@ void main() {
             if (e + 0.005 < best) { best = e; v = u; side = other.z; }
         }
     }
-    float still = matchError(x, vec2(0.0));
-    if (still + 0.02 < best) { best = still; v = vec2(0.0); side = 0.0; }
+    // Standing still wins only by more than 0.02: not worth its reads when the
+    // vector already matches that closely.
+    if (best > 0.02) {
+        float still = matchError(x, vec2(0.0));
+        if (still + 0.02 < best) { best = still; v = vec2(0.0); side = 0.0; }
+    }
     if (side < 0.5 && best > kUnexplained && cameraValid()) {
         vec2 camera = cameraAt(x, uT);
         float e = matchError(x, camera);
