@@ -359,6 +359,10 @@ to 46 to 55 dB, an object fading in 46.2 to 57.1 dB, many fading shapes 43.3 to
 52.1 dB; the straight square over a flat background is unchanged. Not yet run on
 a phone.
 
+Cost, on every real pair: the histograms read pyramid level 3 (1/16 of the half
+resolution), and the previous frame's pyramid is drawn a second time, fade or
+not. Not measured on a phone.
+
 ## Limits
 
 - Android 8.0+ (AImageReader with usage flags).

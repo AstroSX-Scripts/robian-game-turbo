@@ -493,7 +493,7 @@ void Gpu::buildPyramid(Frame& frame, bool faded) {
 // so every later pass compares like with like; the colours stay as they are and
 // the final blend carries the fade. The previous frame is in no later pair.
 void Gpu::matchFade() {
-    const int level = std::min(1, levels_ - 1);
+    const int level = std::min(3, levels_ - 1);
     glUseProgram(fade_);
     bindTexture(0, frames_[previous_].luma[level]);
     bindTexture(1, frames_[current_].luma[level]);
