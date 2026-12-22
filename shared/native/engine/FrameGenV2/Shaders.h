@@ -675,6 +675,8 @@ shared vec4 sPoint[256];
 shared float sWeight[256];
 shared float sNormal[44];
 shared float sModel[8];
+shared float sMatrix[72];  // the 8 equations being solved, 9 columns each
+shared int sPivot;
 shared uint sInliers;
 shared uint sInliersR;
 
@@ -743,38 +745,56 @@ void main() {
         memoryBarrierShared();
         barrier();
         if (index == 0) {
-            float a[8][9];
             float trace = 0.0;
             int i = 0;
             for (int r = 0; r < 8; ++r) {
                 for (int k = r; k < 8; ++k) {
-                    a[r][k] = sNormal[i];
-                    a[k][r] = sNormal[i];
+                    sMatrix[r * 9 + k] = sNormal[i];
+                    sMatrix[k * 9 + r] = sNormal[i];
                     ++i;
                 }
-                trace += a[r][r];
+                trace += sMatrix[r * 10];
             }
             for (int r = 0; r < 8; ++r) {
-                a[r][8] = sNormal[36 + r];
-                a[r][r] += 1e-3 * trace / 8.0 + 1e-6;
+                sMatrix[r * 9 + 8] = sNormal[36 + r];
+                sMatrix[r * 10] += 1e-3 * trace / 8.0 + 1e-6;
             }
-            for (int col = 0; col < 8; ++col) {
+        }
+        // Gauss-Jordan elimination, one invocation per matrix entry: done by a
+        // single one, the rest of the group waited for it.
+        for (int col = 0; col < 8; ++col) {
+            memoryBarrierShared();
+            barrier();
+            if (index == 0) {
                 int pivot = col;
-                for (int r = col + 1; r < 8; ++r) if (abs(a[r][col]) > abs(a[pivot][col])) pivot = r;
-                for (int k = 0; k < 9; ++k) {
-                    float t = a[col][k];
-                    a[col][k] = a[pivot][k];
-                    a[pivot][k] = t;
-                }
-                float d = a[col][col];
-                if (abs(d) < 1e-12) d = 1e-12;
-                for (int r = 0; r < 8; ++r) {
-                    if (r == col) continue;
-                    float f = a[r][col] / d;
-                    for (int k = col; k < 9; ++k) a[r][k] -= f * a[col][k];
-                }
+                for (int r = col + 1; r < 8; ++r)
+                    if (abs(sMatrix[r * 9 + col]) > abs(sMatrix[pivot * 9 + col])) pivot = r;
+                sPivot = pivot;
             }
-            for (int r = 0; r < 8; ++r) sModel[r] = a[r][8] / (abs(a[r][r]) < 1e-12 ? 1e-12 : a[r][r]);
+            memoryBarrierShared();
+            barrier();
+            if (index < 9) {
+                float t = sMatrix[col * 9 + index];
+                sMatrix[col * 9 + index] = sMatrix[sPivot * 9 + index];
+                sMatrix[sPivot * 9 + index] = t;
+            }
+            memoryBarrierShared();
+            barrier();
+            // Column col itself is not read again, so it is left as it is and
+            // every invocation can take its row's factor from it.
+            int row = index / 9, k = index % 9;
+            if (index < 72 && row != col && k > col) {
+                float d = sMatrix[col * 10];
+                if (abs(d) < 1e-12) d = 1e-12;
+                float f = sMatrix[row * 9 + col] / d;
+                sMatrix[index] -= f * sMatrix[col * 9 + k];
+            }
+        }
+        memoryBarrierShared();
+        barrier();
+        if (index < 8) {
+            float d = sMatrix[index * 10];
+            sModel[index] = sMatrix[index * 9 + 8] / (abs(d) < 1e-12 ? 1e-12 : d);
         }
         memoryBarrierShared();
         barrier();
