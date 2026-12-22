@@ -50,6 +50,10 @@ constexpr float kKeepCost = 6.f;
 constexpr float kKeepRatio = 1.5f;
 constexpr float kKeepMargin = 1.5f;
 
+// Switches::fades: whole-picture histograms closer than this many luma steps on
+// average (0..255) are the same brightness.
+constexpr float kFadeMinDistance = 1.5f;
+
 GLuint compileShader(GLenum type, const std::string& source, const char* name) {
     GLuint shader = glCreateShader(type);
     if (!shader) return 0;
@@ -229,17 +233,19 @@ bool Gpu::init(bool compute) {
         stats_ = computeProgram("", "", shaders::kStats, "stats");
         occlusion_ = computeProgram("", shaders::kCameraFunctions, shaders::kOcclusion, "occlusion");
         camera_ = computeProgram("", "", shaders::kCamera, "camera");
+        fade_ = computeProgram("", "", shaders::kFade, "fade");
         clear_ = computeProgram("", "", shaders::kClear, "clear");
         splat_ = computeProgram("", "", shaders::kSplat, "splat");
         resolve_ = computeProgram("", "", shaders::kResolve, "resolve");
         interpolation_ = luma_ && downsample_ && compose_ && staticTiles_ && classify_ && decide_ &&
                          flowTop_ && flowRefine_ && median_ && stats_ && occlusion_ && clear_ && splat_ &&
-                         resolve_ && camera_;
+                         resolve_ && camera_ && fade_;
         if (interpolation_) {
-            samplers(luma_, {"uSource"});
+            samplers(luma_, {"uSource", "uFade"});
+            samplers(fade_, {"uPrevLuma", "uCurLuma"});
             samplers(downsample_, {"uSource"});
             samplers(compose_, {"uPrev", "uCur", "uPrevLuma", "uCurLuma", "uTiles", "uBlocks", "uStats"});
-            samplers(staticTiles_, {"uPrevLuma", "uCurLuma"});
+            samplers(staticTiles_, {"uPrevLuma", "uCurLuma", "uFlowF", "uFlowB"});
             samplers(classify_, {"uFieldF", "uFieldB", "uStatic", "uSmoothF", "uSmoothB"});
             samplers(decide_, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles"});
             samplers(flowTop_, {"uSource", "uTarget", "uCoarse"});
@@ -253,7 +259,7 @@ bool Gpu::init(bool compute) {
         } else {
             for (GLuint* program : {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_,
                                     &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                                    &resolve_, &camera_})
+                                    &resolve_, &camera_, &fade_})
                 deleteProgram(*program);
         }
     }
@@ -299,7 +305,7 @@ void Gpu::release() {
     freeSized();
     for (GLuint* program : {&ingest_, &blit_, &mix_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
                             &decide_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                            &resolve_, &camera_, &flowHardware_})
+                            &resolve_, &camera_, &fade_, &flowHardware_})
         deleteProgram(*program);
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
@@ -359,6 +365,7 @@ bool Gpu::allocateAnalysis() {
     fieldF_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     fieldB_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     statsTexture_ = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
+    fadeTexture_ = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
     // Camera model: 7x1 RGBA32F. Explicitly zeroed so valid = 0 for the first
     // pair (the flow pass of that pair has no previous model to predict from).
     cameraTexture_ = makeTexture(GL_RGBA32F, 7, 1, GL_NEAREST);
@@ -392,7 +399,7 @@ void Gpu::freeAnalysis() {
         deleteTexture(flowB_[level]);
     }
     for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &staticMask_, &tiles_,
-                            &blocks_, &cameraTexture_})
+                            &blocks_, &cameraTexture_, &fadeTexture_})
         deleteTexture(*texture);
     for (int i = 0; i < 2; ++i) {
         deleteFramebuffer(hwLumaFbo_[i]);
@@ -462,9 +469,11 @@ bool Gpu::ingest(GLuint externalTexture, int width, int height) {
     return true;
 }
 
-void Gpu::buildPyramid(Frame& frame) {
+void Gpu::buildPyramid(Frame& frame, bool faded) {
     glUseProgram(luma_);
     bindTexture(0, frame.color);
+    bindTexture(1, faded ? fadeTexture_ : 0);
+    glUniform1i(at(luma_, "uFaded"), faded ? 1 : 0);
     bindTarget(frame.lumaFbo[0], levelWidth_[0], levelHeight_[0]);
     glUniform2f(at(luma_, "uScale"), 2.f / float(width_), 2.f / float(height_));
     drawTriangle();
@@ -476,7 +485,24 @@ void Gpu::buildPyramid(Frame& frame) {
                     2.f / float(levelHeight_[level - 1]));
         drawTriangle();
     }
-    frame.pyramid = true;
+    // The next analysis of this frame starts from its own luma again.
+    frame.pyramid = !faded;
+}
+
+// During a fade the previous frame's luma gets the current frame's brightness,
+// so every later pass compares like with like; the colours stay as they are and
+// the final blend carries the fade. The previous frame is in no later pair.
+void Gpu::matchFade() {
+    const int level = std::min(1, levels_ - 1);
+    glUseProgram(fade_);
+    bindTexture(0, frames_[previous_].luma[level]);
+    bindTexture(1, frames_[current_].luma[level]);
+    glBindImageTexture(0, fadeTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    glUniform2i(at(fade_, "uSize"), levelWidth_[level], levelHeight_[level]);
+    glUniform1f(at(fade_, "uMinDistance"), kFadeMinDistance);
+    glDispatchCompute(1, 1, 1);
+    barrier();
+    buildPyramid(frames_[previous_], true);
 }
 
 void Gpu::estimate(int level, bool forward) {
@@ -599,6 +625,7 @@ void Gpu::analyze() {
     refreshSwitches();
     if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
     if (!frames_[current_].pyramid) buildPyramid(frames_[current_]);
+    if (switches().fades != 0) matchFade();
     if (!estimateHardware()) {
         for (int level = levels_ - 1; level >= 0; --level) {
             estimate(level, true);
@@ -669,6 +696,9 @@ void Gpu::analyze() {
     glUseProgram(staticTiles_);
     bindTexture(0, frames_[previous_].luma[0]);
     bindTexture(1, frames_[current_].luma[0]);
+    bindTexture(2, smoothF_);
+    bindTexture(3, smoothB_);
+    glUniform1i(at(staticTiles_, "uFades"), switches().fades);
     glBindImageTexture(0, staticMask_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
     glUniform2i(at(staticTiles_, "uSize"), levelWidth_[0], levelHeight_[0]);
     glDispatchCompute(GLuint(gridWidth_[0]), GLuint(gridHeight_[0]), 1);

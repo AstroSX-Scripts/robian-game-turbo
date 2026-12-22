@@ -51,10 +51,82 @@ inline constexpr const char* kLuma = R"(#version 300 es
 precision mediump float;
 uniform sampler2D uSource;
 uniform highp vec2 uScale;
+uniform highp sampler2D uFade;  // kFade
+uniform int uFaded;             // 1: apply it (the previous frame of a pair)
 out vec4 oLuma;
 void main() {
     vec3 color = texture(uSource, gl_FragCoord.xy * uScale).rgb;
-    oLuma = vec4(dot(color, vec3(0.299, 0.587, 0.114)));
+    highp float luma = dot(color, vec3(0.299, 0.587, 0.114));
+    if (uFaded != 0) {
+        highp vec2 fade = texelFetch(uFade, ivec2(0), 0).xy;
+        luma = luma * fade.x + fade.y;
+    }
+    oLuma = vec4(luma);
+}
+)";
+
+// Brightness change of the whole picture between the two frames, as a gain and
+// an offset (1, 0 = none). Matching assumes that content keeps its brightness;
+// during a fade nothing matches and the pair looks like a scene cut. The gain
+// and offset come from the mean and spread of the two histograms, and count
+// only when they bring the histograms at least four times as close: content that
+// moves in or out changes a histogram in ways no gain explains.
+inline constexpr const char* kFade = R"(
+precision highp float;
+precision highp int;
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+uniform highp sampler2D uPrevLuma;
+uniform highp sampler2D uCurLuma;
+layout(rgba32f, binding = 0) writeonly uniform highp image2D uOut;
+uniform ivec2 uSize;
+uniform float uMinDistance;  // histograms closer than this (0..255) count as equal
+shared uint sPrev[256];
+shared uint sCur[256];
+
+int faded(int value, float gain, float offset) {
+    return clamp(int(float(value) * gain + offset + 0.5), 0, 255);
+}
+
+void main() {
+    int index = int(gl_LocalInvocationIndex);
+    sPrev[index] = 0u;
+    sCur[index] = 0u;
+    memoryBarrierShared();
+    barrier();
+    int count = uSize.x * uSize.y;
+    for (int i = index; i < count; i += 256) {
+        ivec2 p = ivec2(i % uSize.x, i / uSize.x);
+        atomicAdd(sPrev[int(texelFetch(uPrevLuma, p, 0).r * 255.0 + 0.5)], 1u);
+        atomicAdd(sCur[int(texelFetch(uCurLuma, p, 0).r * 255.0 + 0.5)], 1u);
+    }
+    memoryBarrierShared();
+    barrier();
+    if (index != 0) return;
+    float total = float(max(count, 1));
+    vec2 mean = vec2(0.0), square = vec2(0.0);
+    for (int i = 0; i < 256; ++i) {
+        vec2 n = vec2(float(sPrev[i]), float(sCur[i])) / total;
+        mean += n * float(i);
+        square += n * float(i * i);
+    }
+    vec2 spread = sqrt(max(square - mean * mean, vec2(0.0)));
+    float gain = spread.x > 1.0 ? clamp(spread.y / spread.x, 0.1, 10.0) : 1.0;
+    float offset = mean.y - gain * mean.x;
+    // Distance of two histograms: the area between their running sums.
+    float plain = 0.0, matched = 0.0, sumPrev = 0.0, sumCur = 0.0, sumFaded = 0.0;
+    int from = 0;
+    for (int i = 0; i < 256; ++i) {
+        sumPrev += float(sPrev[i]);
+        sumCur += float(sCur[i]);
+        while (from < 256 && faded(from, gain, offset) <= i) {
+            sumFaded += float(sPrev[from]);
+            ++from;
+        }
+        plain += abs(sumPrev - sumCur);
+        matched += abs(sumFaded - sumCur);
+    }
+    bool fade = plain > uMinDistance * total && matched * 4.0 < plain;
+    imageStore(uOut, ivec2(0), fade ? vec4(gain, offset / 255.0, 1.0, 0.0) : vec4(1.0, 0.0, 0.0, 0.0));
 }
 )";
 
@@ -935,23 +1007,55 @@ precision highp int;
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 uniform highp sampler2D uPrevLuma;
 uniform highp sampler2D uCurLuma;
+uniform highp sampler2D uFlowF;
+uniform highp sampler2D uFlowB;
 layout(r32f, binding = 0) writeonly uniform highp image2D uStatic;
 uniform ivec2 uSize;
+uniform int uFades;  // Switches::fades
 shared uint sMoved;
+shared vec2 sLuma[64];
+
+// Content that changed colour where it stands (a menu, an effect or an object
+// fading in or out) finds no match in either direction, yet the same place
+// explains it better than any motion does: the new luma is the old one with
+// another contrast and brightness. A tile like that is still: its two frames
+// are blended. An uncovered or covered tile is not: the content that left it
+// or came to it matches elsewhere in one direction.
+bool changedInPlace(ivec2 tile) {
+    float cost = min(texelFetch(uFlowF, tile, 0).z, texelFetch(uFlowB, tile, 0).z);
+    if (cost < 1.5) return false;
+    vec2 mean = vec2(0.0), square = vec2(0.0);
+    float product = 0.0;
+    for (int i = 0; i < 64; ++i) {
+        vec2 v = sLuma[i];
+        mean += v;
+        square += v * v;
+        product += v.x * v.y;
+    }
+    mean /= 64.0;
+    vec2 variance = max(square / 64.0 - mean * mean, vec2(0.0));
+    float covariance = product / 64.0 - mean.x * mean.y;
+    if (covariance < 0.0) return false;
+    // What is left of the new luma after the best contrast and brightness.
+    float rest = sqrt(max(variance.y - covariance * covariance / max(variance.x, 0.01), 0.0));
+    return rest < 0.7 * cost && rest * rest <= 0.3 * variance.y + 4.0;
+}
 
 void main() {
     if (gl_LocalInvocationIndex == 0u) sMoved = 0u;
     memoryBarrierShared();
     barrier();
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    if (p.x < uSize.x && p.y < uSize.y &&
-        abs(texelFetch(uCurLuma, p, 0).r - texelFetch(uPrevLuma, p, 0).r) > 0.5 / 255.0) {
-        atomicOr(sMoved, 1u);
-    }
+    ivec2 p = min(ivec2(gl_GlobalInvocationID.xy), uSize - 1);
+    vec2 luma = vec2(texelFetch(uPrevLuma, p, 0).r, texelFetch(uCurLuma, p, 0).r) * 255.0;
+    sLuma[gl_LocalInvocationIndex] = luma;
+    if (abs(luma.y - luma.x) > 0.5) atomicOr(sMoved, 1u);
     memoryBarrierShared();
     barrier();
-    if (gl_LocalInvocationIndex == 0u)
-        imageStore(uStatic, ivec2(gl_WorkGroupID.xy), vec4(sMoved == 0u ? 1.0 : 0.0));
+    if (gl_LocalInvocationIndex == 0u) {
+        ivec2 tile = ivec2(gl_WorkGroupID.xy);
+        bool still = sMoved == 0u || (uFades != 0 && changedInPlace(tile));
+        imageStore(uStatic, tile, vec4(still ? 1.0 : 0.0));
+    }
 }
 )";
 

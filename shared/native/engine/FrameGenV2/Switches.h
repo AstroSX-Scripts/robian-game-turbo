@@ -35,11 +35,15 @@ struct Switches {
     // 1: the presenter takes a game frame before it has finished rendering
     // and makes its own GPU work wait for it, instead of waiting on the CPU.
     int gpuWait = 0;
+    // 1: a brightness change of the whole picture is taken out before the
+    // search, and tiles that change colour in place blend their two frames.
+    // 0: fades are treated like motion that finds no match.
+    int fades = 1;
 };
 
 namespace detail {
 inline std::atomic<uint32_t>& bits() {
-    static std::atomic<uint32_t> value{0b101111};
+    static std::atomic<uint32_t> value{0b10101111};
     return value;
 }
 }  // namespace detail
@@ -54,6 +58,7 @@ inline Switches switches() {
     s.realTime = (value >> 4) & 1;
     s.oneSided = (value >> 5) & 1;
     s.gpuWait = (value >> 6) & 1;
+    s.fades = (value >> 7) & 1;
     return s;
 }
 
@@ -61,7 +66,8 @@ inline void setSwitches(const Switches& s) {
     const uint32_t value = uint32_t(s.cameraModel != 0) | uint32_t(s.cameraCandidate != 0) << 1 |
                            uint32_t(s.confidentMedian != 0) << 2 | uint32_t(s.localHold != 0) << 3 |
                            uint32_t(s.realTime != 0) << 4 | uint32_t(s.oneSided != 0) << 5 |
-                           uint32_t(s.gpuWait != 0) << 6;
+                           uint32_t(s.gpuWait != 0) << 6 |
+                           uint32_t(s.fades != 0) << 7;
     detail::bits().store(value, std::memory_order_relaxed);
 }
 
@@ -92,6 +98,7 @@ inline void refreshSwitches() {
     s.realTime = detail::readSwitch("realt", s.realTime);
     s.oneSided = detail::readSwitch("oneside", s.oneSided);
     s.gpuWait = detail::readSwitch("gpuwait", s.gpuWait);
+    s.fades = detail::readSwitch("fades", s.fades);
     setSwitches(s);
 #endif
 }

@@ -105,7 +105,8 @@ private:
     bool allocateAnalysis();
     void freeAnalysis();
     void freeSized();
-    void buildPyramid(Frame& frame);
+    void buildPyramid(Frame& frame, bool faded = false);
+    void matchFade();
     void estimate(int level, bool forward);
     void barrier();
     void drawTriangle();
@@ -139,6 +140,8 @@ private:
     GLuint flowTop_ = 0, flowRefine_ = 0, median_ = 0, stats_ = 0, occlusion_ = 0, clear_ = 0, splat_ = 0, resolve_ = 0;
     // Camera model of the last pair (7x1 RGBA32F); see kCamera in Shaders.h.
     GLuint camera_ = 0;
+    // Brightness change of the pair (1x1 RGBA32F); see kFade in Shaders.h.
+    GLuint fade_ = 0, fadeTexture_ = 0;
 
     int width_ = 0, height_ = 0, levels_ = 0;
     int levelWidth_[kMaxLevels] = {}, levelHeight_[kMaxLevels] = {};

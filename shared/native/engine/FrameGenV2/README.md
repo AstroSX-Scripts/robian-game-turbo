@@ -343,6 +343,22 @@ edge object 24.56 to 24.70, fast pan 33.41 to 33.36, every other scene within
 and no scene loses more than 0.02 dB. With all switches off the output
 matches the code before them exactly.
 
+## Fades and things that appear
+
+A change of brightness breaks block matching, so a fade used to jump from one
+real frame to the other. Switch **fades** (on by default,
+`VIRTUAL_FRAMEGEN_FADES`, `FGV2_FADES`) does two things:
+
+- the previous frame's luma gets the current frame's brightness (one gain and
+  offset for the whole picture, from the two histograms) before the search;
+- a tile that changed colour where it stands, with no match in either
+  direction, blends its two frames.
+
+Host quality test, mean PSNR x4, 960x544, off to on: screen fades 21 to 26 dB
+to 46 to 55 dB, an object fading in 46.2 to 57.1 dB, many fading shapes 43.3 to
+52.1 dB; the straight square over a flat background is unchanged. Not yet run on
+a phone.
+
 ## Limits
 
 - Android 8.0+ (AImageReader with usage flags).
