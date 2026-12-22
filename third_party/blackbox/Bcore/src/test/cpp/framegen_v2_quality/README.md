@@ -43,4 +43,10 @@ Current mean PSNR (x4, 960x544) for the turning scenes: 3 deg 37.73,
 `shared/native/engine/FrameGenV2/RESEARCH-camera-turn.md` for the method and
 the before/after tables.
 
+Repeated patterns (thin lines, a grid, an object over still lines) and
+brightness changes (objects and the whole picture fading) have their own
+scenes. The scored pair follows the pair one frame before it, as in a game.
+`SHARD=i/n` keeps every n-th scene so parts can run side by side, and
+`TIMES=0` skips the timing runs.
+
 The `stub` directory stands in for the two Android headers the code includes.

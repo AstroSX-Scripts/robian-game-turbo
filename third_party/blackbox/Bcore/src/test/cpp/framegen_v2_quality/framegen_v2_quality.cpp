@@ -30,7 +30,8 @@ static void texel(float x, float y, int seed, float out[3]) {
     out[0] = n; out[1] = 0.6f * n + 0.4f * noise(x / 40.f, y / 40.f, seed + 3); out[2] = 1.f - n;
 }
 // seed < 0: a flat colour (no texture), like a plain moving square.
-struct Obj { float x, y, w, h, vx, vy; int seed; };
+// alpha at phase 0 and its change per frame: an object fading in or out.
+struct Obj { float x, y, w, h, vx, vy; int seed; float alpha = 1.f, fade = 0.f; };
 static void objectColour(const Obj& o, float u, float v, float c[3]) {
     if (o.seed >= 0) { texel(u, v, o.seed, c); return; }
     c[0] = hashf(o.seed, 1, 3); c[1] = hashf(o.seed, 2, 3); c[2] = hashf(o.seed, 3, 3);
@@ -48,12 +49,25 @@ static std::vector<Obj> randomShapes(int count, float speed, int seed) {
     }
     return objects;
 }
+// Shapes appearing and disappearing in place, each at its own point of the fade.
+static std::vector<Obj> fadingShapes(int count) {
+    std::vector<Obj> objects = randomShapes(count, 0.f, 9);
+    for (int i = 0; i < count; ++i) {
+        objects[i].alpha = 0.2f + 0.6f * hashf(i, 7, 9);
+        objects[i].fade = i % 2 ? 0.2f : -0.2f;
+    }
+    return objects;
+}
 // yaw/pitch (degrees per frame) turn a pinhole camera (90 degree horizontal
 // field of view) inside a textured sphere: a game camera turning, where the
 // screen edges move up to twice as fast as the centre and rows bend. noise is
 // a per-frame temporal sensor/grain amplitude that makes most blocks fail the
 // match test (forcing the global hold) without moving the geometry.
-struct Scene { const char* name; float bvx, bvy; std::vector<Obj> objects; bool hud; float yaw = 0.f, pitch = 0.f; float noise = 0.f; bool flatBackground = false; float noiseWidth = 1.f; };
+struct Scene { const char* name; float bvx, bvy; std::vector<Obj> objects; bool hud; float yaw = 0.f, pitch = 0.f; float noise = 0.f; bool flatBackground = false; float noiseWidth = 1.f;
+    int lines = 0;          // 1: thin vertical lines, 2: a grid, moving with bvx, bvy
+    float period = 0.f;     // pixels from one line to the next
+    float gain = 1.f, gainStep = 0.f;  // brightness of the whole picture at phase 0, change per frame
+};
 static void sphere(const Scene& sc, float px, float py, float s, float c[3]) {
     const float f = 0.5f * W;
     const float x = px - 0.5f * W, y = py - 0.5f * H;
@@ -77,14 +91,28 @@ static std::vector<unsigned char> render(const Scene& sc, float s) {
         if (sc.hud && px > 24 && px < 330 && py > 24 && py < 70) {  // static HUD: stripes
             float v = (int(px) / 3 + int(py) / 9) % 2 ? 0.95f : 0.1f; c[0] = c[1] = c[2] = v; done = true;
         }
+        float over[3] = {}, left = 1.f;  // translucent objects in front, and what still shows behind them
         for (int i = int(sc.objects.size()) - 1; i >= 0 && !done; --i) {
             const Obj& o = sc.objects[i];
             float ox = o.x + o.vx * s, oy = o.y + o.vy * s;
-            if (px >= ox && px < ox + o.w && py >= oy && py < oy + o.h) { objectColour(o, px - ox, py - oy, c); done = true; }
+            if (px < ox || px >= ox + o.w || py < oy || py >= oy + o.h) continue;
+            objectColour(o, px - ox, py - oy, c);
+            const float alpha = std::clamp(o.alpha + o.fade * s, 0.f, 1.f);
+            if (alpha >= 1.f) { done = true; break; }
+            for (int k = 0; k < 3; ++k) over[k] += left * alpha * c[k];
+            left *= 1.f - alpha;
         }
         if (!done && (sc.yaw != 0.f || sc.pitch != 0.f)) { sphere(sc, px, py, s, c); done = true; }
+        if (!done && sc.lines) {
+            const auto line = [&](float at) { return at - sc.period * std::floor(at / sc.period) < 2.f; };
+            const bool on = line(px + sc.bvx * s) || (sc.lines == 2 && line(py + sc.bvy * s));
+            c[0] = c[1] = c[2] = on ? 0.9f : 0.15f; done = true;
+        }
         if (!done && sc.flatBackground) { c[0] = 0.2f; c[1] = 0.25f; c[2] = 0.3f; done = true; }
         if (!done) texel(px + sc.bvx * s, py + sc.bvy * s, 7, c);
+        if (left < 1.f) for (int k = 0; k < 3; ++k) c[k] = over[k] + left * c[k];
+        if (sc.gainStep != 0.f || sc.gain != 1.f)
+            for (int k = 0; k < 3; ++k) c[k] *= std::clamp(sc.gain + sc.gainStep * s, 0.f, 1.f);
         static const float noiseOverride = getenv("NOISE") ? float(atof(getenv("NOISE"))) : -1.f;
         const float noise = noiseOverride >= 0.f ? noiseOverride : sc.noise;
         if (noise > 0.f && px < sc.noiseWidth * W) {
@@ -253,29 +281,50 @@ int main() {
         // global hold freezes the trackable part too.
         {"pan + grain on left 45%", 12.f, 4.f, {{560, 240, 120, 90, 20, -6, 11}}, true, 0.f, 0.f, 0.3f, false, 0.45f},
         {"pan + grain on left 70%", 12.f, 4.f, {{640, 240, 120, 90, 20, -6, 11}}, true, 0.f, 0.f, 0.3f, false, 0.7f},
+        // Repeated patterns: every line looks like its neighbours, so many
+        // positions match equally well. The object breaks the pattern.
+        {"lines 24 px", 9.f, 0.f, {}, false, 0.f, 0.f, 0.f, false, 1.f, 1, 24.f},
+        {"lines 10 px", 4.f, 0.f, {}, false, 0.f, 0.f, 0.f, false, 1.f, 1, 10.f},
+        {"grid 32 px + object", 11.f, 7.f, {{400, 220, 120, 90, 24, -9, 11}}, false, 0.f, 0.f, 0.f, false, 1.f, 2, 32.f},
+        {"object over still lines", 0.f, 0.f, {{300, 200, 90, 90, 22, 8, -5}}, false, 0.f, 0.f, 0.f, false, 1.f, 1, 16.f},
+        // Appearing and disappearing: brightness changes, position may not.
+        {"object fades in", 0.f, 0.f, {{380, 200, 180, 140, 0, 0, -5, 0.3f, 0.25f}}, false},
+        {"moving object fades out", 0.f, 0.f, {{300, 200, 180, 140, 16, 6, 11, 0.7f, -0.25f}}, false},
+        {"many fading shapes", 0.f, 0.f, fadingShapes(24), false},
+        {"screen fades, still", 0.f, 0.f, {}, false, 0.f, 0.f, 0.f, false, 1.f, 0, 0.f, 0.8f, -0.12f},
+        {"screen fades fast, still", 0.f, 0.f, {}, false, 0.f, 0.f, 0.f, false, 1.f, 0, 0.f, 0.7f, -0.3f},
+        {"screen fades, pan", 14.f, -6.f, {}, false, 0.f, 0.f, 0.f, false, 1.f, 0, 0.f, 0.8f, -0.12f},
     };
     if (getenv("ONLY")) {
         std::vector<Scene> kept;
         for (const Scene& sc : scenes) if (std::strstr(sc.name, getenv("ONLY"))) kept.push_back(sc);
         scenes = kept;
     }
+    // SHARD=i/n keeps every n-th scene from the i-th, to run parts side by side.
+    int shard = 0, shards = 1;
+    if (getenv("SHARD") && sscanf(getenv("SHARD"), "%d/%d", &shard, &shards) == 2 && shards > 1) {
+        std::vector<Scene> kept;
+        for (size_t i = size_t(shard); i < scenes.size(); i += size_t(shards)) kept.push_back(scenes[i]);
+        scenes = kept;
+    }
+    const bool timed = !getenv("TIMES") || atoi(getenv("TIMES")) != 0;
     const int phases = 4;  // x4: t = 0.25, 0.5, 0.75
     double totalPhaseMs = 0, totalAnalyzeMs = 0; int phaseCount = 0, analyzeCount = 0;
     for (const Scene& sc : scenes) {
         fgv2::Gpu gpu;
         if (!gpu.init(true) || !gpu.interpolationAvailable()) { printf("gpu init failed\n"); return 1; }
-        auto f0 = render(sc, 0.f), f1 = render(sc, 1.f);
-        GLuint ext[2];
-        for (int i = 0; i < 2; ++i) {
+        const auto before = render(sc, -1.f), f0 = render(sc, 0.f), f1 = render(sc, 1.f);
+        GLuint ext[3];
+        for (int i = 0; i < 3; ++i) {
             GLuint tex; glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, (i ? f1 : f0).data());
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, (i == 0 ? f0 : i == 1 ? f1 : before).data());
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             EGLImageKHR img = createImage(dpy, ctx, EGL_GL_TEXTURE_2D_KHR, (EGLClientBuffer)(uintptr_t)tex, nullptr);
             glGenTextures(1, &ext[i]); glBindTexture(GL_TEXTURE_EXTERNAL_OES, ext[i]); imageTarget(GL_TEXTURE_EXTERNAL_OES, img);
         }
         // Warm-up (shader JIT), then timed runs.
-        gpu.ingest(ext[0], W, H); gpu.ingest(ext[1], W, H); gpu.analyze(); gpu.drawPhase(0.5f, W, H); glFinish();
-        for (int rep = 0; rep < 3; ++rep) {
+        if (timed) { gpu.ingest(ext[0], W, H); gpu.ingest(ext[1], W, H); gpu.analyze(); gpu.drawPhase(0.5f, W, H); glFinish(); }
+        for (int rep = 0; timed && rep < 3; ++rep) {
             gpu.ingest(ext[0], W, H);
             gpu.ingest(ext[1], W, H);
             glFinish();
@@ -288,6 +337,12 @@ int main() {
                 totalPhaseMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); ++phaseCount;
             }
         }
+        // The scored pair follows the pair before it, as in a game: what the
+        // engine keeps from pair to pair comes from other frames, not these.
+        gpu.release();
+        if (!gpu.init(true)) { printf("gpu init failed\n"); return 1; }
+        gpu.ingest(ext[2], W, H); gpu.ingest(ext[0], W, H); gpu.analyze();
+        gpu.ingest(ext[1], W, H); gpu.analyze();
         std::vector<unsigned char> out(W * H * 4);
         gpu.drawCurrent(W, H); glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
         const bool flip = psnr(f1, out, true) > psnr(f1, out, false);
@@ -325,7 +380,7 @@ int main() {
         }
         gpu.release();
     }
-    printf("analysis %.1f ms per real frame, %.1f ms per in-between frame (llvmpipe, CPU-rendered: relative only)\n",
+    if (timed) printf("analysis %.1f ms per real frame, %.1f ms per in-between frame (llvmpipe, CPU-rendered: relative only)\n",
            totalAnalyzeMs / analyzeCount, totalPhaseMs / phaseCount);
     return 0;
 }
