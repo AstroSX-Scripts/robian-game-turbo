@@ -674,6 +674,7 @@ uniform int uMinInliers;
 shared vec4 sPoint[256];
 shared float sWeight[256];
 shared float sNormal[44];
+shared float sPartial[220];  // each entry of sNormal in five parts
 shared float sModel[8];
 shared float sMatrix[72];  // the 8 equations being solved, 9 columns each
 shared int sPivot;
@@ -723,25 +724,31 @@ void main() {
     for (int round = 0; round < 4; ++round) {
         memoryBarrierShared();
         barrier();
-        if (index < 44) {
+        int cell = index % 44;
+        if (index < 220) {
             int r = 0, k = 0;
-            if (index < 36) {
-                int i = index;
+            if (cell < 36) {
+                int i = cell;
                 for (r = 0; r < 8 && i >= 8 - r; ++r) i -= 8 - r;
                 k = r + i;
             } else {
-                r = index - 36;
+                r = cell - 36;
                 k = 8;
             }
             float sum = 0.0;
-            for (int j = 0; j < 256; ++j) {
+            for (int j = index / 44; j < 256; j += 5) {
                 float w = sWeight[j];
                 if (w <= 0.0) continue;
                 vec4 q = sPoint[j];
                 sum += w * (entry(r, 0, q) * entry(k, 0, q) + entry(r, 1, q) * entry(k, 1, q));
             }
-            sNormal[index] = sum;
+            sPartial[index] = sum;
         }
+        memoryBarrierShared();
+        barrier();
+        if (index < 44)
+            sNormal[index] = sPartial[index] + sPartial[index + 44] + sPartial[index + 88] + sPartial[index + 132] +
+                             sPartial[index + 176];
         memoryBarrierShared();
         barrier();
         if (index == 0) {
