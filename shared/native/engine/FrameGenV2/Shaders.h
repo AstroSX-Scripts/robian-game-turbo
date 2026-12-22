@@ -366,12 +366,13 @@ shared int sBestIndex[64];
 shared ivec2 sCenter;
 shared ivec2 sPrediction;
 
-int lumaSource(ivec2 p) {
-    return int(texelFetch(uSource, clamp(p, ivec2(0), uSize - 1), 0).r * 255.0 + 0.5);
+// The four lumas of the 2x2 quad at p in one read, in the order p, p + (1, 0),
+// p + (0, 1), p + (1, 1). The textures clamp to their edges.
+ivec4 quad(highp sampler2D source, ivec2 p) {
+    return ivec4(textureGather(source, (vec2(p) + 1.0) / vec2(uSize)) * 255.0 + 0.5).wzxy;
 }
-int lumaTarget(ivec2 p) {
-    return int(texelFetch(uTarget, clamp(p, ivec2(0), uSize - 1), 0).r * 255.0 + 0.5);
-}
+// Pixel n of a quad whose first pixel is at q of a square of the given width.
+int quadCell(ivec2 q, int n, int width) { return (q.y + n / 2) * width + q.x + n % 2; }
 #ifdef HWPREDICT
 // GL_QCOM_motion_estimation vectors on this level's own 8x8 grid (pixels of
 // this level, from the source block into the target).
@@ -389,11 +390,13 @@ ivec2 coarse(ivec2 p) {
 
 void main() {
     ivec2 block = ivec2(gl_WorkGroupID.xy);
-    ivec2 local = ivec2(gl_LocalInvocationID.xy);
     int index = int(gl_LocalInvocationIndex);
     ivec2 origin = block * 8;
-    int own = lumaSource(origin + local);
-    sBlock[index] = own;
+    if (index < 16) {
+        ivec2 q = ivec2(index % 4, index / 4) * 2;
+        ivec4 own = quad(uSource, origin + q);
+        for (int n = 0; n < 4; ++n) sBlock[quadCell(q, n, 8)] = own[n];
+    }
     vec2 centre = (vec2(origin) + 4.0) * uLevelScale;
     vec2 camera = uForward != 0 ? cameraForward(centre) : cameraBackward(centre);
     ivec2 candidates[CANDIDATES];
@@ -423,8 +426,17 @@ void main() {
 #endif
     // Candidate costs by a tree sum (exact for integers, in any order)
     // rather than 64 atomic adds per candidate on one shared word.
-    for (int k = 0; k < CANDIDATES; ++k)
-        sCandidate[k * 64 + index] = abs(own - lumaTarget(origin + local + candidates[k]));
+    memoryBarrierShared();
+    barrier();
+    for (int i = index; i < CANDIDATES * 16; i += 64) {
+        int k = i / 16;
+        ivec2 q = ivec2(i % 4, (i / 4) % 4) * 2;
+        ivec4 other = quad(uTarget, origin + q + candidates[k]);
+        for (int n = 0; n < 4; ++n) {
+            int cell = quadCell(q, n, 8);
+            sCandidate[k * 64 + cell] = abs(sBlock[cell] - other[n]);
+        }
+    }
     memoryBarrierShared();
     barrier();
     for (int stride = 32; stride > 0; stride >>= 1) {
@@ -456,8 +468,11 @@ void main() {
     barrier();
     ivec2 center = sCenter;
     ivec2 windowOrigin = origin + center - RADIUS;
-    for (int i = index; i < WIN * WIN; i += 64)
-        sWindow[i] = lumaTarget(windowOrigin + ivec2(i % WIN, i / WIN));
+    for (int i = index; i < WIN / 2 * (WIN / 2); i += 64) {
+        ivec2 q = ivec2(i % (WIN / 2), i / (WIN / 2)) * 2;
+        ivec4 other = quad(uTarget, windowOrigin + q);
+        for (int n = 0; n < 4; ++n) sWindow[quadCell(q, n, WIN)] = other[n];
+    }
     memoryBarrierShared();
     barrier();
     for (int i = index; i < POSITIONS; i += 64) {
