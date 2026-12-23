@@ -62,6 +62,9 @@ private const val HW_MOTION_KEY = "VIRTUAL_FRAMEGEN_HW_MOTION"
 // Force generation (FrameGenV2 setForceGeneration): "true" or absent.
 private const val FORCE_KEY = "VIRTUAL_FRAMEGEN_FORCE"
 
+// Follow the finger (FrameGenV2 setFollowFinger): "true" or absent.
+private const val FOLLOW_KEY = "VIRTUAL_FRAMEGEN_FOLLOW"
+
 // Resolution of the generated frames (FrameGenV2 setGeneratedScale): percent
 // of the window, absent = 100.
 private const val SCALE_KEY = "VIRTUAL_FRAMEGEN_SCALE"
@@ -145,6 +148,14 @@ fun frameGenerationSettings(
             onSettingChange = onSettingChange,
         )
         if (showMotionOptions) {
+            frameGenerationToggle(
+                key = FOLLOW_KEY,
+                saved = values[FOLLOW_KEY],
+                title = R.string.frame_test_follow_finger,
+                note = R.string.frame_generation_follow_note,
+                enabled = enabled && generationEnabled,
+                onSettingChange = onSettingChange,
+            )
             // Kept outside AnimatedVisibility, which drops its state while the buttons are hidden.
             val states = remember(values) {
                 MOTION_OPTIONS.map { mutableStateOf(values[it.key]?.toBoolean() ?: it.default) }
