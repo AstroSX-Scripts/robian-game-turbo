@@ -1,4 +1,5 @@
 VirtualScreen.cpp
+LaunchSettings.cpp
 VirtualGpu.cpp
 MotionBlur/Gles.cpp
 MotionBlur/Vulkan.cpp

@@ -1,0 +1,95 @@
+// Settings the engine reads once, before the game draws, from the profile text.
+#include "Engine.h"
+#include <cmath>
+#include <cstdlib>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace rgt::engine {
+namespace {
+// Profiles are stored by java.util.Properties, which escapes ':' '=' '#' '!'
+// and backslashes. Undo it so the engine sees the values as they were set.
+std::string unescape(const std::string& value) {
+    std::string out;
+    for (size_t i = 0; i < value.size(); ++i) {
+        if (value[i] != '\\' || i + 1 == value.size()) { out += value[i]; continue; }
+        const char next = value[++i];
+        switch (next) {
+            case 't': out += '\t'; break;
+            case 'n': out += '\n'; break;
+            case 'r': out += '\r'; break;
+            case 'f': out += '\f'; break;
+            case 'u':
+                if (i + 4 < value.size()) {
+                    const unsigned long code = std::strtoul(value.substr(i + 1, 4).c_str(), nullptr, 16);
+                    if (code < 0x80) out += char(code);
+                    else if (code < 0x800) { out += char(0xC0 | (code >> 6)); out += char(0x80 | (code & 0x3F)); }
+                    else { out += char(0xE0 | (code >> 12)); out += char(0x80 | ((code >> 6) & 0x3F)); out += char(0x80 | (code & 0x3F)); }
+                    i += 4;
+                    break;
+                }
+                out += next; break;
+            default: out += next; break;
+        }
+    }
+    return out;
+}
+std::string trimmed(const std::string& value) {
+    const size_t first = value.find_first_not_of(" \t");
+    if (first == std::string::npos) return {};
+    return value.substr(first, value.find_last_not_of(" \t") - first + 1);
+}
+std::vector<std::pair<std::string, std::string>> entries(const std::string& profile) {
+    std::vector<std::pair<std::string, std::string>> found;
+    for (size_t start = 0; start < profile.size();) {
+        size_t end = profile.find('\n', start);
+        if (end == std::string::npos) end = profile.size();
+        std::string line = profile.substr(start, end - start);
+        start = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t equal = line.find('=');
+        if (equal == std::string::npos || line[0] == '#') continue;
+        found.emplace_back(line.substr(0, equal), unescape(line.substr(equal + 1)));
+    }
+    return found;
+}
+}  // namespace
+
+std::string profileValue(const std::string& profile, const std::string& key) {
+    std::string value;
+    for (const auto& [name, raw] : entries(profile))
+        if (name == key) value = trimmed(raw);
+    return value;
+}
+
+// MSAA and texture quality are parsed as the app parses them (core/Msaa.kt,
+// core/TextureQuality.kt).
+void applyLaunchText(const std::string& profile) {
+    static constexpr const char* kGpuKeys[] = {"GPU_NAME", "GPU_VENDOR", "GPU_TYPE", "VENDOR_ID", "DEVICE_ID",
+        "OPENGL_ES_VERSION", "VULKAN_VERSION", "GLSL_VERSION", "EGL_VERSION", "DRIVER_VERSION", "DRIVER_NAME", "DRIVER_INFO"};
+    std::vector<std::pair<std::string, std::string>> gpu;
+    int samples = 0, filtering = 0, anisotropy = 0;
+    float bias = 0.f;
+    for (const auto& [key, raw] : entries(profile)) {
+        for (const char* wanted : kGpuKeys)
+            if (key == wanted) gpu.emplace_back(key, raw);
+        const std::string value = trimmed(raw);
+        if (key == "VIRTUAL_MSAA") samples = value == "1x" ? 1 : value == "2x" ? 2 : value == "4x" ? 4 : 0;
+        else if (key == "VIRTUAL_TEXTURE_FILTERING") filtering = value == "Balanced" ? 1 : value == "Performance" ? 2 : 0;
+        else if (key == "VIRTUAL_ANISOTROPY") {
+            char* end = nullptr;
+            const long level = std::strtol(value.c_str(), &end, 10);
+            const bool known = level == 1 || level == 2 || level == 4 || level == 8 || level == 16;
+            anisotropy = *end == 0 && known ? int(level) : 0;
+        } else if (key == "VIRTUAL_LOD_BIAS") {
+            char* end = nullptr;
+            const float parsed = std::strtof(value.c_str(), &end);
+            bias = end != value.c_str() && *end == 0 && std::isfinite(parsed) ? std::fmax(-4.f, std::fmin(4.f, parsed)) : 0.f;
+        }
+    }
+    setGpuConfig(gpu);
+    setTextureSettings(bias, filtering, anisotropy);
+    setMsaa(samples);
+}
+}  // namespace rgt::engine

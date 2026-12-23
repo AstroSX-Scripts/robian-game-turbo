@@ -36,6 +36,11 @@ void touched(TouchAction action, int pointer, float x, float y, int64_t timeNs);
 // Profile text (key=value lines) as written by the app. The virtual target also
 // re-reads a file; the module applies text it received from its companion.
 void applyConfigText(const std::string& text);
+// The keys of the same text that are read once at launch: GPU identity, MSAA,
+// texture quality. Call before the hooks are installed.
+void applyLaunchText(const std::string& text);
+// A key's value in such a text, or an empty string.
+std::string profileValue(const std::string& text, const std::string& key);
 #if RGT_HAS_LIVE_CONFIG_FILE
 void setLiveConfigPath(const std::string& path);
 #endif
