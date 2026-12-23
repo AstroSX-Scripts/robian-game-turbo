@@ -1170,7 +1170,7 @@ void main() {
 //  * When even the best candidate disagrees, the block is being covered or
 //    uncovered: forward/backward consistency at both endpoints finds the
 //    candidate exactly one frame's flow confirms, and that frame alone is
-//    used. A block no candidate explains takes the nearer frame alone.
+//    used. A block no candidate explains blends both along its best vector.
 //  * The camera model at phase t is one more candidate. Where it carries the
 //    block out of one frame (screen edge of a turning camera) and zero does
 //    not explain the block (not a HUD), the camera model is taken from the
@@ -1319,7 +1319,6 @@ void main() {
     }
     float side = 0.0;
     if (bestError > kOcclusionError) {
-        side = uT < 0.5 ? 1.0 : 2.0;
         float oneSided = 1e9;
         for (int i = 0; i < 6; ++i) {
             if (candidates[i].w < 0.5) continue;
@@ -1358,9 +1357,10 @@ void main() {
 //    and zero.
 //  * Blocks decided for the camera model evaluate the homography per pixel at
 //    phase t, so the bending and edge stretch of a turning camera are followed.
-//  * A pixel nothing explains tries the camera model, then comes from the
-//    nearer frame alone: a blend of two mismatched images reads as a
-//    smeared double image.
+//  * A pixel nothing explains tries the camera model, then blends both frames
+//    along its best vector. Taking the nearer frame alone looks sharper in a
+//    still, but every such pixel then changes at t = 0.5 at once: one jump per
+//    real frame, which reads as the game's own rate.
 // Compiled after "#version 300 es" and kCameraFunctions.
 inline constexpr const char* kCompose = R"(
 precision highp float;
@@ -1484,7 +1484,6 @@ void main() {
         float e = matchError(x, camera);
         if (e < best) { best = e; v = camera; side = uOneSided != 0 ? visibleSide(x, v, uT) : 0.0; }
     }
-    if (side < 0.5 && best > kUnexplained) side = uT < 0.5 ? 1.0 : 2.0;
     oColor = vec4(warp(x, v, side), 1.0);
 }
 )";

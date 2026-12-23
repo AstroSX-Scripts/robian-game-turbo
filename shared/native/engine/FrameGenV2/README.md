@@ -72,8 +72,9 @@ These open-source frame generators were compared for use on Android:
      blended over the four nearest cells (overlapped block motion
      compensation, so pans and zooms have no 16-pixel block edges).
    - Occluded blocks take the side that sees them. A block no candidate
-     explains is taken from the nearer frame alone, never as a blend of two
-     mismatched images (a double image).
+     explains blends both frames along its best vector. Taking the nearer
+     frame alone changed all those blocks at t = 0.5 at once: one jump per
+     real frame.
    - The final full-resolution pass blends still tiles, warps uniform tiles
      with the tile's motion, and in complex tiles chooses per pixel between
      the block's decision, the most different neighbour block and zero, so
