@@ -236,17 +236,21 @@ constexpr float kDefaultCapFps = 120.f;
 // allowed it leaves out game frames from the start, up to kForcedSpanNs a
 // pair: the analysis of one pair costs as much as five frames, so half the
 // pairs make room for many more.
+// Extra frames also go when the game runs more than kSlowed slower than it did
+// without them: a game that waits for the GPU loses no frame, it draws fewer.
 // Every drop doubles the wait before the next raise; kCalmNs without one, much
 // longer than the longest wait, resets it.
 struct KeepUp {
     static constexpr int kMostExtra = 3;
     static constexpr int kMaxStride = 8;
-    static constexpr double kMaxSpanNs = 52e6, kForcedSpanNs = 40e6;
+    static constexpr double kMaxSpanNs = 58e6, kForcedSpanNs = 40e6;
     // Game frames lost, less kLeak for each one taken in. The few that wait
     // for the presenter come and go, so they never add up to kLost.
     static constexpr double kLost = 4.0, kLeak = 1.0 / 32;
     static constexpr double kFew = 2.0;  // fewer than this do not hold up a raise
     static constexpr double kRaiseNs = 0.6e9, kMaxRaiseNs = 40e9, kCalmNs = 160e9;
+    static constexpr double kSlowed = 1.2;
+    static constexpr int kSettle = 8, kMeasure = 24;  // frames taken in at a level: not measured yet, enough of them
 
     struct Plan {
         int phases;     // frames per game frame, the real one included, of the |phases| asked for
@@ -258,6 +262,12 @@ struct KeepUp {
     int level = 0;
     double lost = 0.0;
     double raiseNs = kRaiseNs, cleanNs = 0.0, sinceDropNs = 0.0;
+    int held = 0;                       // frames taken in at this level
+    double meanNs = 0.0, freeNs = 0.0;  // the game's frame period at this level, and without extra frames
+    // The period the strides follow: only a change of kChange moves it, or an
+    // uneven game would swing between two of them.
+    static constexpr double kChange = 0.1;
+    double slowNs = 0.0, strideNs = 0.0;
 
     static int halvings(int phases) {
         int count = 0;
@@ -266,7 +276,7 @@ struct KeepUp {
     }
     // A game as fast as the display gains nothing from fewer real frames.
     static int strides(int phases, double periodNs, double spanNs) {
-        return phases < 2 ? 1 : std::clamp(int(spanNs / std::max(1.0, periodNs)), 1, kMaxStride);
+        return phases < 2 || periodNs <= 0.0 ? 1 : std::clamp(int(spanNs / periodNs), 1, kMaxStride);
     }
     static int startStride(int phases, double periodNs, int highest, bool force) {
         return force && highest > 0 ? strides(phases, periodNs, kForcedSpanNs) : 1;
@@ -286,26 +296,35 @@ struct KeepUp {
         return {1, 1, 0, false};
     }
 
+    Plan plan(int phases, int highest, bool force) const { return planFor(level, phases, strideNs, highest, force); }
+
     // Once per game frame taken in. |lostFrames|: game frames since the last
     // one that were not left out on purpose; |phases|: frames per game frame
     // at level 0. True: a level down, start over with the newest real frame.
     bool update(int lostFrames, int phases, double periodNs, int highest, bool force) {
-        const int least = lowest(phases, periodNs, highest, force);
+        slowNs = slowNs > 0.0 ? slowNs + (periodNs - slowNs) / 16.0 : periodNs;
+        if (std::fabs(slowNs - strideNs) > kChange * strideNs) strideNs = slowNs;
+        const int least = lowest(phases, strideNs, highest, force);
         level = std::clamp(level, least, highest);
         lost = std::clamp(lost + lostFrames - kLeak, 0.0, kLost);
-        const double tookNs = periodNs * planFor(level, phases, periodNs, highest, force).stride;
+        const double tookNs = periodNs * plan(phases, highest, force).stride;
         if ((sinceDropNs += tookNs) >= kCalmNs) raiseNs = kRaiseNs;
-        if (lost >= kLost && level > least) {
+        if (++held > kSettle) meanNs = meanNs > 0.0 ? meanNs + (periodNs - meanNs) / 16.0 : periodNs;
+        if (level <= 0 && meanNs > 0.0) freeNs = meanNs;
+        const bool slowed = level > 0 && held >= kMeasure && freeNs > 0.0 && meanNs > kSlowed * freeNs;
+        if ((lost >= kLost && level > least) || slowed) {
             --level;
             raiseNs = std::min(raiseNs * 2.0, kMaxRaiseNs);
-            lost = cleanNs = sinceDropNs = 0.0;
+            lost = cleanNs = sinceDropNs = meanNs = 0.0;
+            held = 0;
             return true;
         }
         if (lost >= kFew) {
             cleanNs = 0.0;
-        } else if ((cleanNs += tookNs) >= raiseNs && level < highest) {
+        } else if ((cleanNs += tookNs) >= raiseNs && held >= kMeasure && level < highest) {
             ++level;
-            cleanNs = 0.0;
+            cleanNs = meanNs = 0.0;
+            held = 0;
         }
         return false;
     }

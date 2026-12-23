@@ -182,6 +182,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     KeepUp keep;
     const int displayed = int(std::lround(double(period) / double(R)));
     size_t seen = 0;
+    double measured = 0;  // the game's frame period, as Session measures it
     int taken = 0, pairs = 0, real = 0, generated = 0, changes = 0;
     double span = 0, delay = 0;
     while (now < kEnd) {
@@ -195,16 +196,17 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         const int64_t before = prev;
         prev = frame.stamp;
         const int lost = int(game.size() - seen) - 1 - leftOut;
-        seen = game.size();
+        for (; seen < game.size(); ++seen)
+            measured = updatePeriod(measured, seen > 0 ? game[seen - 1].stamp : 0, game[seen].stamp, 250000000LL);
         leftOut = 0;
         if (before == 0) continue;
         ++taken;
         const int level = keep.level, highest = uncapped ? KeepUp::kMostExtra : 0;
-        const bool startOver = control && keep.update(lost, displayed, double(period), highest, force);
+        const bool startOver = control && keep.update(lost, displayed, measured, highest, force);
         if (keep.level != level && now > kStart + 60000000000LL) ++changes;
-        const KeepUp::Plan plan = control ? KeepUp::planFor(keep.level, displayed, double(period), highest, force)
+        const KeepUp::Plan plan = control ? keep.plan(displayed, highest, force)
                                           : KeepUp::Plan{displayed, 1, highest, true};
-        apart = plan.stride > 1 ? int64_t((plan.stride - 0.5) * double(period)) : 0;
+        apart = plan.stride > 1 ? int64_t((plan.stride - 0.5) * measured) : 0;
         if (startOver || !plan.generate) {
             ++real;
             show(load.draw / 2);
@@ -658,8 +660,8 @@ int main() {
                         if (load.game <= 8) assert(after.generated > (fps > 30 ? 55 : 80));
                         // Force: more frames where the GPU has room for them,
                         // never real frames only, less late than without KeepUp.
-                        assert(forced.real < 0.05 && forced.delayMs < std::max(before.delayMs + 1, 75.0));
-                        if (uncapped && fps > 30 && load.game <= 3) assert(forced.generated > 1.8 * after.generated);
+                        assert(forced.game > 0.8 * after.game && forced.real < 0.05 && forced.delayMs < std::max(before.delayMs + 1, 75.0));
+                        if (uncapped && fps > 30 && load.game <= 3) assert(forced.generated > (load.draw < 2 ? 3 : 1.5) * after.generated);
                         // Room for extra frames: most of them stay.
                         if (uncapped && fps < 60 && load.game <= 3 && load.draw < 2) assert(after.generated > 0.95 * before.generated);
                     }
@@ -677,7 +679,7 @@ int main() {
                     std::printf("%s %2.0f fps %2.0f %.1f %d jitter %.1f: %.1f, taken %2.0f, apart %2.0f ms, delay %3.0f ms, generated %3.0f, real only %.0f%%\n",
                                 force ? "force" : "     ", fps, cost.game, cost.draw, first, jitter, kept.changes, kept.taken, kept.spanMs, kept.delayMs,
                                 kept.generated, 100 * kept.real);
-                    assert(kept.changes <= 8);
+                    assert(kept.changes <= 4);
                 }
             }
         }

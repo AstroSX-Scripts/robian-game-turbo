@@ -720,7 +720,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         const int level = keepUp_.level, each = std::min(phases, displayPhases_);
         const int highest = beyond ? KeepUp::kMostExtra : 0;
         const bool startOver = prevStamp > 0 && keepUp_.update(lost, each, period_, highest, force);
-        const KeepUp::Plan keep = KeepUp::planFor(keepUp_.level, each, period_, highest, force);
+        const KeepUp::Plan keep = keepUp_.plan(each, highest, force);
         if (keepUp_.level != level)
             FGV2_LOG(ANDROID_LOG_INFO, "Keep up: level %d, %d frames per game frame, 1 of %d game frames, %d extra a refresh%s",
                      keepUp_.level, keep.phases, keep.stride, keep.extra, keep.generate ? "" : ", real frames only");

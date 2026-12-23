@@ -132,8 +132,9 @@ These open-source frame generators were compared for use on Android:
      pairs 130 to 180 ms apart, touch 220 ms late). Game frames lost, not GPU
      timers, which miss most of the work on an Adreno 750, set the load:
      extra frames go first, then every second and third game frame while a
-     pair spans 52 ms at most, then every other in-between frame down to x2,
-     then real frames only. It climbs back a step at a time, after a wait that
+     pair spans 58 ms at most, then every other in-between frame down to x2,
+     then real frames only. Extra frames also go when they slow the game itself
+     by more than 20%. It climbs back a step at a time, after a wait that
      doubles with every drop. In the pacing test, where the game and the engine
      share the GPU, a 60 fps game that needs 3 ms a frame goes from 17 frames
      taken in a second to 33 and from 194 ms of delay to 62. The log says
