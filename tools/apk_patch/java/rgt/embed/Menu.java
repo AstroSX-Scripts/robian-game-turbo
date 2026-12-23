@@ -336,7 +336,7 @@ final class Menu {
     private WindowManager.LayoutParams window(int width, int height) {
         WindowManager.LayoutParams where = new WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         where.gravity = Gravity.TOP | Gravity.LEFT;
         where.token = activity.getWindow().getDecorView().getWindowToken();

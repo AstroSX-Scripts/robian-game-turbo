@@ -121,12 +121,13 @@ def inspect(names: list[str], manifest: axml.Manifest) -> None:
 
 def game_processes(manifest: axml.Manifest) -> list[str]:
     """The processes the game shows activities in; '' is the application's own."""
-    own = manifest.value(manifest.first(APPLICATION), "process") or ""
+    package = manifest.value(manifest.first("manifest"), "package")
+    own = manifest.value(manifest.first(APPLICATION), "process") or package
     found = [""]
     for position, path in manifest.elements():
         if path == APPLICATION + "/activity":
-            process = manifest.value(position, "process") or ""
-            if process and process != own and process not in found:
+            process = manifest.value(position, "process") or own
+            if process != own and process not in found:
                 found.append(process)
     return found
 

@@ -41,5 +41,7 @@ game's activity. Neither needs a permission.
   the engine needs Android 7.
 - A game that checks its own signature may refuse to start. This tool does not
   get around that.
+- At a lower resolution, touches of games that read them from their views are
+  scaled by the size the engine sees the game draw at. Not tried in a game yet.
 - Not in the menu, as they are the app's: device and GPU identity, DPI, touch
   sensitivity.

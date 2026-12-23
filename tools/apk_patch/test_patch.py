@@ -68,6 +68,10 @@ class ManifestTest(unittest.TestCase):
                 ids = [after.ids[node.u32(at + 4)] for at in after._attributes(node)]
                 self.assertEqual(ids, sorted(ids), "Android searches attributes by id")
 
+    def test_the_package_name_is_the_main_process(self):
+        raw = manifest(True, ["", "com.example.\u0644\u0639\u0628\u0629", ":game"])
+        self.assertEqual(patch_apk.game_processes(axml.Manifest(raw)), ["", ":game"])
+
     def test_native_games_get_code(self):
         after = axml.Manifest(patch_apk.patch_manifest(manifest(True, [""], has_code=False))[0])
         self.assertEqual(after.value(after.first("manifest/application"), "hasCode"), axml.NONE)
