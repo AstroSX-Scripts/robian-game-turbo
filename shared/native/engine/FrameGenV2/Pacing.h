@@ -218,6 +218,36 @@ inline int capPhases(int previous, float capFps, double periodNs) {
     return phases;
 }
 
+// Frames beyond one per refresh, drawn when the output cap is above both this
+// and the display's rate, or off.
+constexpr float kDefaultCapFps = 120.f;
+
+// The display shows none of them, so they get the GPU time that is left: with
+// the analysis and the frames shown, |share| of the time the batch covers and
+// of each refresh. More would make the next pair late.
+struct Extras {
+    static constexpr int kMostPerRefresh = 4;
+    static constexpr double kShare = 0.5, kForcedShare = 0.85;
+    int count = 0;  // in the whole batch
+    int most = 1;   // frames of one refresh, the one shown included
+
+    // |wanted|: frames allowed beyond the |shown| ones, the real one included.
+    static Extras plan(int wanted, int shown, double refreshMs, double analysisMs, double drawMs, double share) {
+        if (wanted <= 0 || shown <= 1 || drawMs <= 0.0) return {};
+        const int fit = int((share * refreshMs * shown - analysisMs) / drawMs) - (shown - 1);
+        return {std::clamp(fit, 0, wanted), std::clamp(int(share * refreshMs / drawMs), 1, kMostPerRefresh)};
+    }
+
+    // Frames to draw for refresh |frame| (from 1) of |shown|; the last is the
+    // real frame's. The first gets no extra ones unless it is the only one:
+    // the analysis ran just before it.
+    int frames(int frame, int shown) const {
+        const int others = shown > 2 ? shown - 2 : 1, place = shown > 2 ? frame - 1 : frame;
+        if (count <= 0 || frame >= shown || place < 1) return 1;
+        return 1 + std::min(most - 1, count * place / others - count * (place - 1) / others);
+    }
+};
+
 // Keeps frame generation from slowing the game it runs over. In-between
 // frames share the GPU with the game; when the output cap lets more of them
 // in as the game slows down, they can slow it further, and so on: Minecraft

@@ -23,7 +23,7 @@ struct Shown {
 // most, one more waiting that the next one replaces, and a compositor that
 // decides |ahead| refreshes before each one.
 Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, double phase, double ahead, bool burst,
-           double take = 0) {
+           double take = 0, int multiplier = 0, double share = 0) {
     struct Frame { int64_t queued, done, desired; double content; };
     const int64_t R = 8333333;
     Playout playout;
@@ -73,17 +73,20 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
         }
         gpu = std::max(gpu, now) + int64_t(analysis);
         const Playout::Batch batch = playout.plan(stamps[n - 1], stamps[n], ready, now, R, R);
+        const Extras extras = Extras::plan(multiplier - batch.refreshes, batch.refreshes, double(R) / 1e6, analysis / 1e6,
+                                           phase / 1e6, share);
         for (int slot = 1; slot <= batch.refreshes; ++slot) {
+            const int parts = extras.frames(slot, batch.refreshes);
             const int64_t target = batch.realNs - (batch.refreshes - slot) * R;
             if (!burst) now = std::max(now, target - Playout::kAheadRefreshes * R);
             now += 400000;
             if (slot < batch.refreshes && now > target - R) continue;
-            gpu = std::max(gpu, now) + int64_t(phase);
+            gpu = std::max(gpu, now) + int64_t(phase) * parts;
             if (slot == 1) firsts.push_back({frames.size(), target});
             frames.push_back({now, gpu, target - R / 2,
                               double(stamps[n - 1]) + double(stamps[n] - stamps[n - 1]) * slot / batch.refreshes});
             shownAt.push_back(0);
-            if (slot < batch.refreshes) ++generated;
+            if (slot < batch.refreshes) generated += parts;
         }
     }
     display(now);
@@ -399,7 +402,34 @@ int main() {
                             fast.generated, half.generated);
                 assert(fast.generated > 55 && half.generated > 85);
             }
+            // Frames beyond the display's rate, x16: more are drawn and no
+            // refresh loses its picture for them, also on a slower GPU.
+            for (double draw : {1.8e6, 3e6}) {
+                for (const auto* game : {&steady15, &steady30, &steady60}) {
+                    const Shown plain = play(*game, 12e6, 9e6, draw, ahead, false);
+                    const Shown some = play(*game, 12e6, 9e6, draw, ahead, false, 0, 16, Extras::kShare);
+                    const Shown forced = play(*game, 12e6, 9e6, draw, ahead, false, 0, 16, Extras::kForcedShare);
+                    std::printf("%.1f ms a frame: generated %.0f/s, extra %.0f/s, forced %.0f/s; new %.0f%%, %.0f%%, %.0f%%\n",
+                                draw / 1e6, plain.generated, some.generated, forced.generated, 100 * plain.fresh,
+                                100 * some.fresh, 100 * forced.fresh);
+                    assert(plain.generated <= some.generated && some.generated <= forced.generated);
+                    assert(some.fresh > plain.fresh - 0.03 && forced.fresh > plain.fresh - 0.03);
+                    assert(game == &steady60 || forced.generated > 150);
+                }
+            }
         }
+
+        // Extra frames: none asked for, no room or one refresh; never on the
+        // first refresh while others can take them, nor on the real frame's.
+        assert(Extras::plan(0, 8, 8.33, 9, 1.8, 0.85).count == 0);
+        assert(Extras::plan(8, 1, 8.33, 9, 1.8, 0.85).count == 0);
+        assert(Extras::plan(8, 2, 8.33, 9, 1.8, 0.5).count == 0);
+        const Extras extras = Extras::plan(7, 9, 8.33, 9, 1.8, 0.85);
+        int drawn = 0;
+        for (int frame = 1; frame <= 9; ++frame) drawn += extras.frames(frame, 9);
+        assert(extras.count == 7 && drawn == 16);
+        assert(extras.frames(1, 9) == 1 && extras.frames(9, 9) == 1);
+        assert((Extras{3, 4}.frames(1, 2) == 4 && Extras{9, 4}.frames(1, 2) == 4));
 
         // A pause starts over and leaves no extra delay behind.
         const int64_t R = 8333333;

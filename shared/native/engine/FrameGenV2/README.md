@@ -111,11 +111,16 @@ These open-source frame generators were compared for use on Android:
    - A pair taken in late still starts on the next free refresh, down to two
      refreshes ahead (`kLeadRefreshes`): its first frame may come late, but no
      refresh is given up in advance.
-   - No more frames are drawn than the display has refreshes, whatever the
-     multiplier and also with Force: the rest would never be seen. Drawing
-     them for frame blending to merge took the GPU time of the next pair (new
-     pictures on 80% of the refreshes instead of 98% at 24 fps in the pacing
-     test), so frame blending has nothing to merge while frames are generated.
+   - With a cap up to 120 or the display's rate, no more frames are drawn than
+     the display has refreshes. With a higher cap, or none, the rest of the
+     multiplier is drawn too (`Extras` in `Pacing.h`), up to four frames a
+     refresh. The display shows one picture a refresh whatever is drawn: with
+     frame blending on the frames of a refresh are averaged into it, over the
+     part of the refresh its shutter sets; with it off only the last one is
+     seen. They get half of the GPU time the batch covers, analysis included,
+     85% with Force, by the measured cost of a frame, and none on a pair's
+     first refresh, so no refresh loses its picture for them in the pacing
+     test.
    - Output cap ("Max generated fps", `VIRTUAL_FRAMEGEN_MAX_FPS`): real and
      generated frames together stay within it, 120 by default, 30 to 240,
      or no cap (`max`). The game's own rate is never limited; in-between
@@ -144,7 +149,8 @@ These open-source frame generators were compared for use on Android:
    the display, not by when it was drawn. They do not run on the game's
    frames while a session is active: a blurred or blended source would
    smear the images the motion is estimated from. Frame blending merges
-   frames that come faster than the display into the one it shows.
+   frames that come faster than the display into the one it shows; the
+   presenter does that itself for frames it generates (9).
 
 ## Changes from the reference
 
@@ -303,7 +309,7 @@ The first use logs the centre vectors.
 A Force generation switch under frame generation (in the app and the
 in-game panel), saved as `VIRTUAL_FRAMEGEN_FORCE` and applied live
 (`setForceGeneration`), off by default. While it is on, every real frame
-gets the full multiplier within the output cap and the display's rate: the
+gets the full multiplier within the output cap: the
 phase budget (skipped real frames), the load guard and Game first (its
 measuring pauses and its steps down) are all skipped. The game's frame rate is then no
 longer protected: if the presenter cannot keep up, real frames are skipped

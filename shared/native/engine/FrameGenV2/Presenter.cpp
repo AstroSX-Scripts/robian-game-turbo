@@ -200,7 +200,9 @@ void GpuTimer::collect() {
             result64_(queries_[stage][slot], GL_QUERY_RESULT, &elapsed);
             pending_[stage][slot] = false;
             if (disjoint) continue;
-            sum_[stage] += double(elapsed) / 1e6;
+            const double ms = double(elapsed) / 1e6;
+            sum_[stage] += ms;
+            recent_[stage] = recent_[stage] > 0.0 ? recent_[stage] + 0.1 * (ms - recent_[stage]) : ms;
             ++count_[stage];
         }
     }
@@ -660,8 +662,8 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const bool force = settings.force;
     int phases = plan.phases > 1 ? (force ? plan.phases : budget_.update(plan.phases, skipped_)) : 1;
     // Output cap: the game's frames plus the in-between frames stay within
-    // it; the game's own rate is never limited. Nor do more frames go out than
-    // the display has refreshes: they would replace each other unseen.
+    // it; the game's own rate is never limited. More frames than the display
+    // has refreshes are drawn only for a cap above its rate.
     const float displayHz = settings.displayHz > 0.f ? settings.displayHz : 60.f;
     const int64_t refresh = int64_t(1e9 / double(displayHz));
     if (phases > 1) {
@@ -670,7 +672,9 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         displayPhases_ = std::max(capPhases(displayPhases_, displayHz, period_), period_ > (displayPhases_ > 1 ? 1.15 : 1.25) * double(refresh) ? 2 : 1);
         if (phases <= 1) ++framesCapped_;
     }
-    phases = std::min(phases, displayPhases_);
+    const bool beyond = settings.outputCapFps <= 0.f || settings.outputCapFps > std::max(displayHz, kDefaultCapFps);
+    const int allowed = beyond ? plan.phases : std::min(plan.phases, displayPhases_);
+    phases = std::min(phases, allowed);
     // A newly chosen mode starts Game first over: a new baseline of the
     // game's own rate.
     if (settings.mode != lastMode_) {
@@ -702,7 +706,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
             FGV2_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
                      phases, loadGuard_.held);
     }
-    if (plan.phases > 1 && phases < std::min({plan.phases, displayPhases_, capPhases_ > 0 ? capPhases_ : plan.phases})) {
+    if (plan.phases > 1 && phases < std::min(allowed, capPhases_ > 0 ? capPhases_ : allowed)) {
         if (gameFirst) ++framesGuardCut_;
         else ++framesBudgetCut_;
     }
@@ -739,6 +743,11 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const bool everyRefresh = phases >= displayPhases_;
     const int shown = everyRefresh ? batch.refreshes : std::min(phases, batch.refreshes);
     ++phaseHistogram_[std::min(shown, 16)];
+    // Costs not measured yet, or never: near a Snapdragon 8 Gen 3's.
+    const double analysisMs = timer_.recent(GpuTimer::Analyze), drawMs = timer_.recent(GpuTimer::Phase);
+    const Extras extras = Extras::plan(everyRefresh ? phases - shown : 0, shown, double(refresh) / 1e6,
+                                       analysisMs > 0.0 ? analysisMs : 10.0, drawMs > 0.0 ? drawMs : 2.0,
+                                       force ? Extras::kForcedShare : Extras::kShare);
     for (int frame = 1; frame <= shown; ++frame) {
         const int slot = (frame * batch.refreshes + shown / 2) / shown;
         const int64_t target = batch.realNs - (batch.refreshes - slot) * refresh;
@@ -748,17 +757,27 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
             if (frame == 1) playout_.firstShown(true, refresh);
             continue;
         }
-        const float t = float(slot) / float(batch.refreshes);
-        timer_.begin(frame == shown ? GpuTimer::Current : GpuTimer::Phase);
-        if (frame == shown) gpu_.drawCurrent(outputWidth, outputHeight);
-        else if (crossFade) gpu_.drawMix(t, outputWidth, outputHeight);
-        else gpu_.drawPhase(t, outputWidth, outputHeight);
-        timer_.end();
+        // Merged frames lie evenly around their refresh's time, so its picture
+        // does not move; otherwise the last one drawn is the one shown.
+        const int parts = extras.frames(frame, shown);
+        const float step = 1.f / float(batch.refreshes);
+        for (int part = 1; part <= parts; ++part) {
+            const float offset = settings.shutter > 0.f ? settings.shutter * ((float(part) - 0.5f) / float(parts) - 0.5f)
+                                                        : float(part - parts) / float(parts);
+            const float t = (float(slot) + offset) * step;
+            timer_.begin(frame == shown ? GpuTimer::Current : GpuTimer::Phase);
+            gpu_.setWeight(settings.shutter > 0.f ? 1.f / float(part) : 1.f);
+            if (frame == shown) gpu_.drawCurrent(outputWidth, outputHeight);
+            else if (crossFade) gpu_.drawMix(t, outputWidth, outputHeight);
+            else gpu_.drawPhase(t, outputWidth, outputHeight);
+            timer_.end();
+        }
+        gpu_.setWeight(1.f);
         if (!present(target, refresh, frame == 1)) return;
         pollVsync();
         if (frame == shown) break;
-        ++framesGenerated_;
-        notifyGenerated();
+        framesGenerated_ += parts;
+        for (int part = 0; part < parts; ++part) notifyGenerated();
     }
 }
 

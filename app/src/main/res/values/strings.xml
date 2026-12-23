@@ -119,7 +119,7 @@
     <string name="frame_generation_max_fps">Max generated fps</string>
     <string name="frame_generation_max_fps_default">Default (120)</string>
     <string name="frame_generation_max_fps_unlimited">Max (no limit)</string>
-    <string name="frame_generation_max_fps_note">The most frames a second, the game\'s and the generated ones together. The game\'s own frames are never limited: generated frames fill what is left, up to the level above. A game at 60 FPS under 120 gets x2, at 30 FPS x4. Max removes the limit.</string>
+    <string name="frame_generation_max_fps_note">The most frames a second, the game\'s and the generated ones together. The game\'s own frames are never limited: generated frames fill what is left, up to the level above. A game at 60 FPS under 120 gets x2, at 30 FPS x4. Max removes the limit. Above the screen\'s refresh rate the extra frames use GPU time and only show with Frame Blending on, which merges them.</string>
     <string name="frame_generation_resolution">Generated frame resolution</string>
     <string name="frame_generation_resolution_note" formatted="false">Lower values make each generated frame cheaper to draw, leaving more GPU time for the game, but it looks softer. The game\'s own frames keep full resolution. Changes apply while the game runs.</string>
     <string name="frame_generation_mode">Mode</string>

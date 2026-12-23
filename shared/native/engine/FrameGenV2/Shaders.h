@@ -143,10 +143,11 @@ inline constexpr const char* kBlit = R"(#version 300 es
 precision mediump float;
 uniform sampler2D uSource;
 uniform highp vec2 uInvOutput;
+uniform int uUpright;  // 1: the source has the window's own orientation
 out vec4 oColor;
 void main() {
     highp vec2 uv = gl_FragCoord.xy * uInvOutput;
-    uv.y = 1.0 - uv.y;
+    if (uUpright == 0) uv.y = 1.0 - uv.y;
     oColor = vec4(texture(uSource, uv).rgb, 1.0);
 }
 )";

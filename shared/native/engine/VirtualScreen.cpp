@@ -229,6 +229,7 @@ void applyConfig(std::istream& input) {
     fgv2::setHardwareMotion(hardwareMotion);
     fgv2::setForceGeneration(forceGeneration);
     fgv2::setGeneratedScale(frameGenScale);
+    fgv2::setFrameBlending(options.frameBlend);
     fgv2::setSwitches(switches);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||

@@ -428,9 +428,22 @@ void Gpu::freeSized() {
     width_ = height_ = 0;
 }
 
+void Gpu::bindWindow(int width, int height) {
+    if (weight_ >= 1.f) {
+        bindTarget(0, width, height);
+        return;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width, height);
+    glEnable(GL_BLEND);
+    glBlendColor(0.f, 0.f, 0.f, weight_);
+    glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+}
+
 void Gpu::drawTriangle() {
     glBindVertexArray(vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (weight_ < 1.f) glDisable(GL_BLEND);
 }
 
 void Gpu::barrier() {
@@ -790,7 +803,8 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
         composeWidth = outputWidth;
         composeHeight = outputHeight;
     }
-    bindTarget(scaled ? composeFbo_ : 0, composeWidth, composeHeight);
+    if (scaled) bindTarget(composeFbo_, composeWidth, composeHeight);
+    else bindWindow(outputWidth, outputHeight);
     glUseProgram(compose_);
     bindCamera(compose_);
     const GLuint units[] = {previous.color, current.color, previous.luma[0], current.luma[0],
@@ -808,8 +822,17 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1i(at(compose_, "uOneSided"), switches().oneSided);
     drawTriangle();
     if (!scaled) return;
+    bindWindow(outputWidth, outputHeight);
+    if (weight_ < 1.f) {  // a blit does not blend
+        glUseProgram(blit_);
+        bindTexture(0, composeTexture_);
+        glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+        glUniform1i(at(blit_, "uUpright"), 1);
+        drawTriangle();
+        glUniform1i(at(blit_, "uUpright"), 0);
+        return;
+    }
     // Both framebuffers have their origin bottom-left: a straight scaled copy.
-    bindTarget(0, outputWidth, outputHeight);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, composeFbo_);
     glBlitFramebuffer(0, 0, composeWidth, composeHeight, 0, 0, outputWidth, outputHeight, GL_COLOR_BUFFER_BIT,
                       GL_LINEAR);
@@ -818,7 +841,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
 
 void Gpu::drawCurrent(int outputWidth, int outputHeight) {
     if (current_ < 0) return;
-    bindTarget(0, outputWidth, outputHeight);
+    bindWindow(outputWidth, outputHeight);
     glUseProgram(blit_);
     bindTexture(0, frames_[current_].color);
     glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
@@ -830,7 +853,7 @@ void Gpu::drawMix(float t, int outputWidth, int outputHeight) {
         drawCurrent(outputWidth, outputHeight);
         return;
     }
-    bindTarget(0, outputWidth, outputHeight);
+    bindWindow(outputWidth, outputHeight);
     glUseProgram(mix_);
     bindTexture(0, frames_[previous_].color);
     bindTexture(1, frames_[current_].color);

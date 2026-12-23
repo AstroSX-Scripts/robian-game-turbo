@@ -116,7 +116,7 @@
     <string name="frame_generation_max_fps">أقصى فريمات مع المولّد</string>
     <string name="frame_generation_max_fps_default">افتراضي (120)</string>
     <string name="frame_generation_max_fps_unlimited">Max (بلا حد)</string>
-    <string name="frame_generation_max_fps_note">أقصى عدد فريمات في الثانية: فريمات اللعبة والمولّدة مع بعض. فريمات اللعبة نفسها ما تتحدد أبدًا، والمولّد يكمّل الباقي لين المستوى اللي فوق. لعبة على 60 فريم مع حد 120 تاخذ x2، وعلى 30 فريم x4. Max يشيل الحد.</string>
+    <string name="frame_generation_max_fps_note">أقصى عدد فريمات في الثانية: فريمات اللعبة والمولّدة مع بعض. فريمات اللعبة نفسها ما تتحدد أبدًا، والمولّد يكمّل الباقي لين المستوى اللي فوق. لعبة على 60 فريم مع حد 120 تاخذ x2، وعلى 30 فريم x4. Max يشيل الحد. اللي فوق سرعة الشاشة ياخذ من الـ GPU، وما يبان إلا مع دمج الإطارات (Frame Blending).</string>
     <string name="frame_generation_resolution">دقة الفريم المولد</string>
     <string name="frame_generation_resolution_note" formatted="false">القيمة الأقل تخفف رسم كل فريم مولد وتترك للعبة وقتًا أكبر على الـ GPU، لكن صورته أنعم. فريمات اللعبة الأصلية تبقى بدقتها الكاملة. يتغير واللعبة شغالة.</string>
     <string name="frame_generation_mode">الوضع</string>

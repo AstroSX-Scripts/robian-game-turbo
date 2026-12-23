@@ -17,6 +17,7 @@ std::atomic<int> gMode{0};
 std::atomic<bool> gHardwareMotion{false};
 std::atomic<bool> gForce{false};
 std::atomic<int> gScale{100};
+std::atomic<float> gShutter{0.f};
 std::atomic<void (*)()> gGenerated{nullptr};
 thread_local bool gPresenterThread = false;
 std::atomic<int> gLiveSessions{0};
@@ -61,7 +62,8 @@ Pacing pacing() {
     return {gMultiplier.load(std::memory_order_relaxed), gDisplayHz.load(std::memory_order_relaxed),
             gSourceCapNs.load(std::memory_order_relaxed), gOutputCapFps.load(std::memory_order_relaxed),
             gMode.load(std::memory_order_relaxed), gHardwareMotion.load(std::memory_order_relaxed),
-            gForce.load(std::memory_order_relaxed), gScale.load(std::memory_order_relaxed)};
+            gForce.load(std::memory_order_relaxed), gScale.load(std::memory_order_relaxed),
+            gShutter.load(std::memory_order_relaxed)};
 }
 
 void notifyGenerated() {
@@ -76,6 +78,8 @@ void setOutputEffects(OutputEffect draw, OutputEffectRelease release) {
     gOutputEffectRelease.store(release);
     gOutputEffect.store(draw);
 }
+
+void setFrameBlending(float shutter) { gShutter.store(std::clamp(shutter, 0.f, 1.f), std::memory_order_relaxed); }
 
 void markPresenterThread() { gPresenterThread = true; }
 

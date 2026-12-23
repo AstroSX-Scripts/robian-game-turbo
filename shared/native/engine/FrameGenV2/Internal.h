@@ -65,6 +65,7 @@ struct Pacing {
     bool hardwareMotion; // setHardwareMotion
     bool force;          // setForceGeneration
     int scale = 100;     // setGeneratedScale
+    float shutter = 0.f; // setFrameBlending
 };
 Pacing pacing();
 void notifyGenerated();
@@ -92,6 +93,9 @@ public:
     void drawPhase(float t, int outputWidth, int outputHeight);
     void drawCurrent(int outputWidth, int outputHeight);
     void drawMix(float t, int outputWidth, int outputHeight);
+    // Draws to the window after this are mixed in at |weight| over what is
+    // there; 1, the default, replaces it.
+    void setWeight(float weight) { weight_ = weight; }
 
 private:
     static constexpr int kMaxLevels = 5;
@@ -109,7 +113,9 @@ private:
     void matchFade();
     void estimate(int level, bool forward);
     void barrier();
+    void bindWindow(int width, int height);
     void drawTriangle();
+    float weight_ = 1.f;
     // Binds the camera-model texture to unit 7 of |program| and its size uniform.
     void bindCamera(GLuint program);
 
@@ -189,6 +195,8 @@ public:
     void end();
     // Milliseconds per sample since the last call (-1 = none); resets.
     void take(double out[kStages]);
+    // Milliseconds of late, smoothed; 0 = never measured.
+    double recent(Stage stage) const { return recent_[stage]; }
 
 private:
     static constexpr int kRing = 8;
@@ -199,7 +207,7 @@ private:
     bool pending_[kStages][kRing] = {};
     int next_[kStages] = {};
     bool active_ = false;
-    double sum_[kStages] = {};
+    double sum_[kStages] = {}, recent_[kStages] = {};
     uint32_t count_[kStages] = {};
 };
 
