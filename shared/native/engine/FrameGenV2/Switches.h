@@ -1,8 +1,7 @@
 #pragma once
-// Switches for frame generation experiments. The app's frame generation test
-// screen sets them live through applyConfigText (VIRTUAL_FRAMEGEN_SWITCH_*);
-// a game starts with the defaults below. On the host the quality test reads
-// them from the environment variables FGV2_<NAME> (FGV2_CAMEDGE=0).
+// Switches for frame generation experiments. Games run the defaults below. On
+// the host the quality test reads the switches from the environment variables
+// FGV2_<NAME> (FGV2_CAMEDGE=0).
 #include <atomic>
 #include <cctype>
 #include <cstdint>

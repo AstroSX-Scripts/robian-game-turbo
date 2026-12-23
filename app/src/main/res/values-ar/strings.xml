@@ -310,14 +310,6 @@
     <string name="frame_test_cpu_value" formatted="false">%d%%</string>
     <string name="frame_test_fps_label">FPS</string>
     <string name="frame_test_ms_label">MS</string>
-    <string name="frame_test_motion_section">اختبارات تقدير الحركة</string>
-    <string name="frame_test_camera_model">نموذج الكاميرا</string>
-    <string name="frame_test_camera_edge">حافة الكاميرا</string>
-    <string name="frame_test_median">الوسيط الواثق</string>
-    <string name="frame_test_local_hold">التثبيت المحلي</string>
-    <string name="frame_test_real_time">طور الوقت الحقيقي</string>
-    <string name="frame_test_one_sided">بكسلات من جهة واحدة</string>
-    <string name="frame_test_gpu_wait">انتظار الفريم على الـ GPU</string>
     <string name="frame_test_close">إغلاق</string>
     <string name="frame_test_benchmark">اختبار الأداء</string>
     <string name="frame_test_benchmark_running" formatted="false">اختبار الأداء %1$d / %2$d</string>

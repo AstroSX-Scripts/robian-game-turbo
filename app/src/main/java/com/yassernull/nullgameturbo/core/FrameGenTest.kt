@@ -20,13 +20,6 @@ data class FrameGenTestSettings(
     val capPosition: Int = 0,
     val blending: Boolean = false,
     val shutter: Int = FrameBlending.DEFAULT_SHUTTER,
-    val cameraModel: Boolean = true,
-    val cameraEdge: Boolean = true,
-    val median: Boolean = true,
-    val localHold: Boolean = true,
-    val realTime: Boolean = false,
-    val oneSided: Boolean = true,
-    val gpuWait: Boolean = false,
     val scene: Int = TEST_SCENE_BLACK_HOLE,
 ) {
     fun configText(capValue: String): String = buildString {
@@ -39,13 +32,6 @@ data class FrameGenTestSettings(
         appendLine("VIRTUAL_FRAMEGEN_MAX_FPS=$capValue")
         appendLine("VIRTUAL_FRAME_BLENDING=$blending")
         appendLine("VIRTUAL_FRAME_BLENDING_SHUTTER=$shutter")
-        appendLine("VIRTUAL_FRAMEGEN_CAMERA_MODEL=$cameraModel")
-        appendLine("VIRTUAL_FRAMEGEN_CAMERA_EDGE=$cameraEdge")
-        appendLine("VIRTUAL_FRAMEGEN_MEDIAN=$median")
-        appendLine("VIRTUAL_FRAMEGEN_LOCAL_HOLD=$localHold")
-        appendLine("VIRTUAL_FRAMEGEN_REAL_TIME=$realTime")
-        appendLine("VIRTUAL_FRAMEGEN_ONE_SIDED=$oneSided")
-        appendLine("VIRTUAL_FRAMEGEN_GPU_WAIT=$gpuWait")
     }
 }
 

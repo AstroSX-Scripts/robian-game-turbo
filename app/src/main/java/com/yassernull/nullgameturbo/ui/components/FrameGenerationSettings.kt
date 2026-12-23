@@ -1,17 +1,9 @@
 package com.yassernull.nullgameturbo.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +19,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,19 +58,6 @@ private const val SCALE_KEY = "VIRTUAL_FRAMEGEN_SCALE"
 private const val SCALE_MIN = 50
 private const val SCALE_STEP = 10
 
-private class MotionOption(val key: String, val title: Int, val default: Boolean)
-
-// Defaults must match fgv2::Switches (FrameGenV2/Switches.h): an absent key runs the engine's default.
-private val MOTION_OPTIONS = listOf(
-    MotionOption("VIRTUAL_FRAMEGEN_CAMERA_MODEL", R.string.frame_test_camera_model, true),
-    MotionOption("VIRTUAL_FRAMEGEN_CAMERA_EDGE", R.string.frame_test_camera_edge, true),
-    MotionOption("VIRTUAL_FRAMEGEN_MEDIAN", R.string.frame_test_median, true),
-    MotionOption("VIRTUAL_FRAMEGEN_LOCAL_HOLD", R.string.frame_test_local_hold, true),
-    MotionOption("VIRTUAL_FRAMEGEN_REAL_TIME", R.string.frame_test_real_time, false),
-    MotionOption("VIRTUAL_FRAMEGEN_ONE_SIDED", R.string.frame_test_one_sided, true),
-    MotionOption("VIRTUAL_FRAMEGEN_GPU_WAIT", R.string.frame_test_gpu_wait, false),
-)
-
 private val MODES = listOf(
     "quality" to R.string.frame_generation_mode_quality,
     "gamefirst" to R.string.frame_generation_mode_game_first,
@@ -103,7 +80,6 @@ internal fun capValue(position: Int): String = when {
 fun frameGenerationSettings(
     values: Map<String, String>,
     enabled: Boolean = true,
-    showMotionOptions: Boolean = false,
     onSettingChange: (String, String) -> Unit,
 ) {
     val enabledKey = "VIRTUAL_FRAMEGEN_X2"
@@ -144,15 +120,6 @@ fun frameGenerationSettings(
             enabled = enabled,
             onSettingChange = onSettingChange,
         )
-        if (showMotionOptions) {
-            // Kept outside AnimatedVisibility, which drops its state while the buttons are hidden.
-            val states = remember(values) {
-                MOTION_OPTIONS.map { mutableStateOf(values[it.key]?.toBoolean() ?: it.default) }
-            }
-            AnimatedVisibility(generationEnabled, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                motionOptions(states, enabled, onSettingChange)
-            }
-        }
         // Shown while dragging; saved when the finger lifts.
         var sliderLevel by remember(values[levelKey]) { mutableFloatStateOf(configuredLevel.toFloat()) }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -233,32 +200,6 @@ fun frameGenerationSettings(
         settingNote(
             stringResource(R.string.frame_generation_virtual_note),
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun motionOptions(
-    states: List<MutableState<Boolean>>,
-    enabled: Boolean,
-    onSettingChange: (String, String) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Text(stringResource(R.string.frame_test_motion_section), style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MOTION_OPTIONS.forEachIndexed { index, option ->
-                var on by states[index]
-                FilterChip(
-                    selected = on,
-                    enabled = enabled,
-                    onClick = {
-                        on = !on
-                        onSettingChange(option.key, on.toString())
-                    },
-                    label = { Text(stringResource(option.title)) },
-                )
-            }
-        }
     }
 }
 

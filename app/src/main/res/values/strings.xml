@@ -310,14 +310,6 @@
     <string name="frame_test_cpu_value" formatted="false">%d%%</string>
     <string name="frame_test_fps_label">FPS</string>
     <string name="frame_test_ms_label">MS</string>
-    <string name="frame_test_motion_section">Motion search tests</string>
-    <string name="frame_test_camera_model">Camera model</string>
-    <string name="frame_test_camera_edge">Camera edge</string>
-    <string name="frame_test_median">Confident median</string>
-    <string name="frame_test_local_hold">Local hold</string>
-    <string name="frame_test_real_time">Real-time phase</string>
-    <string name="frame_test_one_sided">One-sided pixels</string>
-    <string name="frame_test_gpu_wait">GPU-side frame wait</string>
     <string name="frame_test_close">Close</string>
     <string name="frame_test_benchmark">Benchmark test</string>
     <string name="frame_test_benchmark_running" formatted="false">Benchmark %1$d / %2$d</string>

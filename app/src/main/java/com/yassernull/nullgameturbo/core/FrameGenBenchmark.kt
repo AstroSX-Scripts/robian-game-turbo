@@ -27,12 +27,6 @@ object FrameGenBenchmark {
         BenchmarkVariant(R.string.frame_generation_hw_motion, true) { it.copy(enabled = true, hardwareMotion = true) },
         BenchmarkVariant(R.string.frame_generation_force, true) { it.copy(enabled = true, force = true) },
         BenchmarkVariant(R.string.frame_blending_title, true) { it.copy(enabled = true, blending = true) },
-        BenchmarkVariant(R.string.frame_test_camera_model, false) { it.copy(enabled = true, cameraModel = false) },
-        BenchmarkVariant(R.string.frame_test_camera_edge, false) { it.copy(enabled = true, cameraEdge = false) },
-        BenchmarkVariant(R.string.frame_test_median, false) { it.copy(enabled = true, median = false) },
-        BenchmarkVariant(R.string.frame_test_local_hold, false) { it.copy(enabled = true, localHold = false) },
-        BenchmarkVariant(R.string.frame_test_real_time, true) { it.copy(enabled = true, realTime = true) },
-        BenchmarkVariant(R.string.frame_test_one_sided, false) { it.copy(enabled = true, oneSided = false) },
     )
 
     val total get() = variants.size * loads.size

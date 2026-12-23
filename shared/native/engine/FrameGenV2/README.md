@@ -340,16 +340,12 @@ second log shows `forced` after the multiplier.
 
 ## Switches (complex motion, phase 1)
 
-Four switches in `Switches.h` turn individual changes on and off. The app's
-frame generation test screen (three taps at the bottom right of the home
-screen, then the gear) and, while frame generation is on, the in-game panel
-set them live as buttons; they travel in the profile
-text as `VIRTUAL_FRAMEGEN_CAMERA_MODEL`, `_CAMERA_EDGE`, `_MEDIAN`,
-and `_ONE_SIDED` (`true` or `false`), so the
-module reads them too. A game that does not set them runs the defaults:
-everything on. None of them has run on a phone yet. On the
-host the same switches are the environment variables `FGV2_CAMMODEL`,
-`FGV2_CAMEDGE`, `FGV2_MEDIAN` and `FGV2_ONESIDE`.
+Four switches in `Switches.h` turn individual changes on and off in the host
+quality test: the environment variables `FGV2_CAMMODEL`, `FGV2_CAMEDGE`,
+`FGV2_MEDIAN` and `FGV2_ONESIDE`. Games always run with everything on: buttons
+for them were removed and values saved by those are ignored. Over 37 frame
+pairs from recorded games, on an Adreno 750, all on against all off was between
+-0.19 and +0.28 dB, +0.01 on average.
 
 - **cammodel**: off, the camera model (a homography fitted to the whole frame
   pair) is never used: not for the search start, the occlusion fill, the block
@@ -378,7 +374,7 @@ matches the code before them exactly.
 
 A change of brightness breaks block matching, so a fade used to jump from one
 real frame to the other. Switch **fades** (on by default,
-`VIRTUAL_FRAMEGEN_FADES`, `FGV2_FADES`) does two things:
+`FGV2_FADES`) does two things:
 
 - the previous frame's luma gets the current frame's brightness (one gain and
   offset for the whole picture, from the two histograms) before the search;

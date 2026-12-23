@@ -163,30 +163,6 @@ fun frameGenTestPanel(
                     onDone = { onChange(settings.copy(shutter = (shutter / 10f).roundToInt() * 10)) },
                 )
             }
-            sectionTitle(stringResource(R.string.frame_test_motion_section))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                toggle(stringResource(R.string.frame_test_camera_model), settings.cameraModel) {
-                    onChange(settings.copy(cameraModel = !settings.cameraModel))
-                }
-                toggle(stringResource(R.string.frame_test_camera_edge), settings.cameraEdge) {
-                    onChange(settings.copy(cameraEdge = !settings.cameraEdge))
-                }
-                toggle(stringResource(R.string.frame_test_median), settings.median) {
-                    onChange(settings.copy(median = !settings.median))
-                }
-                toggle(stringResource(R.string.frame_test_local_hold), settings.localHold) {
-                    onChange(settings.copy(localHold = !settings.localHold))
-                }
-                toggle(stringResource(R.string.frame_test_real_time), settings.realTime) {
-                    onChange(settings.copy(realTime = !settings.realTime))
-                }
-                toggle(stringResource(R.string.frame_test_one_sided), settings.oneSided) {
-                    onChange(settings.copy(oneSided = !settings.oneSided))
-                }
-                toggle(stringResource(R.string.frame_test_gpu_wait), settings.gpuWait) {
-                    onChange(settings.copy(gpuWait = !settings.gpuWait))
-                }
-            }
             Button(onClick = onBenchmark, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
                 Text(stringResource(R.string.frame_test_benchmark))
             }

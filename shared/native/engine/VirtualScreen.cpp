@@ -139,7 +139,6 @@ void applyConfig(std::istream& input) {
     int antiAliasing = -1; bool legacyFxaa = false; int smaaQuality = 2;
     float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
     bool frameBlend = false; float frameBlendShutter = 1.f;
-    fgv2::Switches switches;
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
         auto key = line.substr(0, split), value = line.substr(split + 1);
@@ -166,12 +165,6 @@ void applyConfig(std::istream& input) {
             const int percent = std::atoi(value.c_str());
             frameGenScale = percent > 0 ? percent : 100;
         }
-        else if (key == "VIRTUAL_FRAMEGEN_CAMERA_MODEL") switches.cameraModel = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_CAMERA_EDGE") switches.cameraCandidate = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_MEDIAN") switches.confidentMedian = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_ONE_SIDED") switches.oneSided = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_FADES") switches.fades = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_GPU_WAIT") switches.gpuWait = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
             if (value == "max" || value == "Max") frameGenCap = 0.f;
             else {
@@ -231,7 +224,6 @@ void applyConfig(std::istream& input) {
     fgv2::setForceGeneration(forceGeneration);
     fgv2::setGeneratedScale(frameGenScale);
     fgv2::setFrameBlending(options.frameBlend);
-    fgv2::setSwitches(switches);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
