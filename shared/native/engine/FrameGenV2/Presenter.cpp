@@ -654,6 +654,23 @@ void Session::learnTurn() {
     }
 }
 
+// The last frame goes on following the finger until the game has another one.
+// Returns the refresh it was shown on last.
+int64_t Session::followOn(int64_t stamp, Look newest, int64_t shownNs, int64_t refresh, int width, int height) {
+    while (nowNs() - stamp < kMaxSourcePeriodNs) {
+        const int64_t target = shownNs + refresh;
+        if (!waitUntil(target - (Playout::kAheadRefreshes - 1) * refresh)) break;
+        takeQueued();  // waitUntil takes none when it is late already
+        if (!inflight_.empty() && pollFence(inflight_.front().fence, 0)) break;
+        if (!followFinger() || !follower_.step(touches()) || nowNs() > target - refresh) break;
+        aim(newest);
+        gpu_.drawAgain(width, height);
+        if (!present(target, refresh)) break;
+        shownNs = target;
+    }
+    return shownNs;
+}
+
 void Session::logFollowing() {
     static const char* const kStates[] = {"waiting for a finger on the right half", "touches reach the game too late",
                                           "learning", "on", "paused, the camera does not answer the finger"};
@@ -807,6 +824,18 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         outputHeight = height;
     }
 
+    const bool crossFade = period_ > 0.0 && period_ < kCrossFadePeriodNs;
+    const auto analyze = [&] {
+        timer_.begin(GpuTimer::Analyze);
+        submitStart = nowNs();
+        float turn[9];
+        const Look by = follower_.turnBetween(touches(), prevStamp, stamp);
+        turnBack({by.x, by.y, lens_.tilt, lens_.focal}, turn);
+        gpu_.analyze(follow ? stamp : 0, moving && follower_.strength() > 0.9f && std::hypot(by.x, by.y) > 0.01 ? turn : nullptr);
+        glFlush();  // the GPU starts while this thread waits for the first refresh
+        submitNs_ += nowNs() - submitStart;
+        timer_.end();
+    };
     if (phases <= 1) {
         shown_ = newest;
         if (moving) aim(newest);
@@ -822,24 +851,17 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
             waitUntil(target - refresh);
         } else {
             present(0);
+            if (follow && !crossFade) analyze();  // for the learner and the buttons
+            // On the display with the refresh after next, at the soonest.
+            if (moving) followOn(stamp, newest, Playout::refreshAfter(nowNs(), vsyncRef_ > 0 ? vsyncRef_ : nowNs(), refresh) + refresh,
+                                 refresh, outputWidth, outputHeight);
         }
         playout_.restart();
         ++phaseHistogram_[1];
         return;
     }
-    const bool crossFade = period_ > 0.0 && period_ < kCrossFadePeriodNs;
     if (crossFade) ++framesCrossFaded_;
-    if (!crossFade) {
-        timer_.begin(GpuTimer::Analyze);
-        submitStart = nowNs();
-        float turn[9];
-        const Look by = follower_.turnBetween(touches(), prevStamp, stamp);
-        turnBack({by.x, by.y, lens_.tilt, lens_.focal}, turn);
-        gpu_.analyze(follow ? stamp : 0, moving && follower_.strength() > 0.9f && std::hypot(by.x, by.y) > 0.01 ? turn : nullptr);
-        glFlush();  // the GPU starts while this thread waits for the first refresh
-        submitNs_ += nowNs() - submitStart;
-        timer_.end();
-    }
+    if (!crossFade) analyze();
     const Playout::Batch batch = playout_.plan(prevStamp, stamp, readyNs, now, vsyncRef_, refresh);
     // Limited by the display alone, every refresh gets a frame, however many
     // this pair spans.
@@ -904,19 +926,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         slot = follow ? slot + 1 : slotOf(frame + 1);
         ++frame;
     }
-    // The game is late: its last frame goes on following the finger.
-    while (moving && nowNs() - stamp < kMaxSourcePeriodNs) {
-        const int64_t target = playout_.shownNs + refresh;
-        if (!waitUntil(target - (Playout::kAheadRefreshes - 1) * refresh)) return;
-        takeQueued();  // waitUntil takes none when it is late already
-        if (!inflight_.empty() && pollFence(inflight_.front().fence, 0)) return;
-        moving = followFinger() && follower_.step(touches());
-        if (!moving || nowNs() > target - refresh) return;
-        aim(newest);
-        gpu_.drawAgain(outputWidth, outputHeight);
-        if (!present(target, refresh)) return;
-        playout_.shownNs = target;
-    }
+    if (moving) playout_.shownNs = followOn(stamp, newest, playout_.shownNs, refresh, outputWidth, outputHeight);
 }
 
 void Session::run() {

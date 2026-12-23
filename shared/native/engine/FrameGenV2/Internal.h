@@ -284,6 +284,7 @@ private:
     // |shown_|, to the finger's camera now. |newest|: those the real frame shows.
     void learnTurn();
     void aim(Look newest);
+    int64_t followOn(int64_t stamp, Look newest, int64_t shownNs, int64_t refresh, int width, int height);
     void logFollowing();
     // Shows the frame drawn, at |when| (0 = now). |refreshNs|: |when| is a
     // refresh of the display, not a time; |first| marks the first frame of a
