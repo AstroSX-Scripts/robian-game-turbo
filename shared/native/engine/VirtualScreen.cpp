@@ -124,6 +124,7 @@ int parseUpscalerMode(const std::string& value) {
     if (value == "Nearest") return virtual_blur::UpscaleNearest;
     return virtual_blur::UpscaleOff;
 }
+// A new key also goes into settings.json, which patched games build their menu from.
 void applyConfig(std::istream& input) {
     std::string line; int upscaler = virtual_blur::UpscaleOff; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
     // Real + generated frames a second: 0 (or absent) = the default 120,
