@@ -1059,7 +1059,9 @@ void main() {
 
 // Once per real frame: a 16x16 tile whose half-resolution luma did not
 // change between the two frames (HUD, menus, static scenery) is marked still
-// (r = 1). Its in-between pixels are a plain blend and skip every other pass.
+// (r = 1, or 2 when it only changed colour in place). Its in-between pixels are
+// a plain blend and skip every other pass, unless kClassify finds that
+// something passes there. g = the share of its texels that are standing edges.
 // One 8x8 group per tile (its 8x8 half-resolution luma texels). A change the
 // luma misses is below about 2/255 per pixel, and a blend shows it correctly.
 inline constexpr const char* kStaticTiles = R"(
@@ -1070,10 +1072,11 @@ uniform highp sampler2D uPrevLuma;
 uniform highp sampler2D uCurLuma;
 uniform highp sampler2D uFlowF;
 uniform highp sampler2D uFlowB;
-layout(r32f, binding = 0) writeonly uniform highp image2D uStatic;
+layout(rgba16f, binding = 0) writeonly uniform highp image2D uStatic;
 uniform ivec2 uSize;
 uniform int uFades;  // Switches::fades
 shared uint sMoved;
+shared uint sEdges;
 shared vec2 sLuma[64];
 
 // Content that changed colour where it stands (a menu, an effect or an object
@@ -1103,7 +1106,7 @@ bool changedInPlace(ivec2 tile) {
 }
 
 void main() {
-    if (gl_LocalInvocationIndex == 0u) sMoved = 0u;
+    if (gl_LocalInvocationIndex == 0u) { sMoved = 0u; sEdges = 0u; }
     memoryBarrierShared();
     barrier();
     ivec2 p = min(ivec2(gl_GlobalInvocationID.xy), uSize - 1);
@@ -1112,10 +1115,18 @@ void main() {
     if (abs(luma.y - luma.x) > 0.5) atomicOr(sMoved, 1u);
     memoryBarrierShared();
     barrier();
+    // An edge stands still when both frames show it here.
+    if (abs(luma.y - luma.x) <= 0.5) {
+        uint i = gl_LocalInvocationIndex;
+        vec2 right = abs(sLuma[(i & 7u) < 7u ? i + 1u : i] - luma), below = abs(sLuma[i < 56u ? i + 8u : i] - luma);
+        if (max(min(right.x, right.y), min(below.x, below.y)) > 10.0) atomicAdd(sEdges, 1u);
+    }
+    memoryBarrierShared();
+    barrier();
     if (gl_LocalInvocationIndex == 0u) {
         ivec2 tile = ivec2(gl_WorkGroupID.xy);
-        bool still = sMoved == 0u || (uFades != 0 && changedInPlace(tile));
-        imageStore(uStatic, tile, vec4(still ? 1.0 : 0.0));
+        float still = sMoved == 0u ? 1.0 : uFades != 0 && changedInPlace(tile) ? 2.0 : 0.0;
+        imageStore(uStatic, tile, vec4(still, float(sEdges) / 64.0, 0.0, 0.0));
     }
 }
 )";
@@ -1123,7 +1134,7 @@ void main() {
 // Per in-between frame, per 16x16 tile: r = 0 still, 1 uniform motion (both
 // fields agree over the tile and its 8 neighbours; gb = that motion), 2
 // complex (motion boundaries, occlusion, disagreement). Only complex tiles
-// get the full search.
+// get the full search. a = 1: something may pass over still content here.
 inline constexpr const char* kClassify = R"(
 precision highp float;
 precision highp int;
@@ -1134,6 +1145,10 @@ uniform highp sampler2D uStatic;
 layout(rgba16f, binding = 0) writeonly uniform highp image2D uTiles;
 uniform ivec2 uGrid;
 uniform float uTolerance;
+
+// Share of a tile's half-resolution texels, summed over 3x3 tiles, that may be
+// edges standing still.
+const float kStillEdges = 0.12;
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -1155,6 +1170,18 @@ void main() {
                             distance(nf.xy, f.xy) <= uTolerance && distance(nb.xy, f.xy) <= uTolerance;
         }
         if (uniformMotion) tile = vec4(1.0, 0.5 * (f.xy + b.xy), 0.0);
+    }
+    // Something moves past here and nothing near that stands still has edges (a
+    // HUD does): what moves is in front, so still pixels are not surely still.
+    vec4 f = texelFetch(uFieldF, p, 0), b = texelFetch(uFieldB, p, 0);
+    if (max(dot(f.xy, f.xy), dot(b.xy, b.xy)) > 4.0) {
+        float edges = 0.0;
+        for (int i = 0; i < 9; ++i)
+            edges += texelFetch(uStatic, clamp(p + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), uGrid - 1), 0).g;
+        if (edges < kStillEdges) {
+            tile.a = 1.0;
+            if (tile.r < 0.5 && texelFetch(uStatic, p, 0).r < 1.5) tile.r = 2.0;
+        }
     }
     imageStore(uTiles, p, tile);
 }
@@ -1218,6 +1245,25 @@ float matchError(vec2 x, vec2 v) {
     return abs(textureLod(uPrevLuma, p, 0.0).r - textureLod(uCurLuma, c, 0.0).r)
          + abs(textureLod(uPrevLuma, p + a, 0.0).r - textureLod(uCurLuma, c + a, 0.0).r)
          + abs(textureLod(uPrevLuma, p + b, 0.0).r - textureLod(uCurLuma, c + b, 0.0).r);
+}
+
+// How badly |v| explains something that passes over still content at |x|: its
+// match error over its contrast with that content. What passes leaves both of
+// its places showing still content again; a background that moves behind a
+// still panel does not.
+float passing(vec2 x, vec2 v) {
+    float error = 0.0, contrast = 0.0, left = 0.0, reached = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        vec2 o = i == 0 ? vec2(0.0) : i == 1 ? vec2(2.5, 1.0) : vec2(-1.0, 2.5);
+        vec2 p = (x + o - uT * v) * uInvSource, c = (x + o + (1.0 - uT) * v) * uInvSource;
+        float still = textureLod(uPrevLuma, (x + o) * uInvSource, 0.0).r;
+        float from = textureLod(uPrevLuma, p, 0.0).r;
+        error += abs(from - textureLod(uCurLuma, c, 0.0).r);
+        contrast += abs(from - still);
+        left += abs(textureLod(uCurLuma, p, 0.0).r - still);
+        reached += abs(textureLod(uPrevLuma, c, 0.0).r - still);
+    }
+    return contrast < 0.02 || max(left, reached) > 0.5 * contrast ? 1.0 : error / contrast;
 }
 
 ivec2 cellOf(vec2 position) {
@@ -1318,6 +1364,19 @@ void main() {
             if (e <= bestError) { bestError = e; best = camera; kind = 2.0; }
         }
     }
+    // Nothing seems to move here, but something may pass between the two frames.
+    if (tile.a > 0.5 && dot(best, best) < 1.0) {
+        float over = 0.5;
+        for (int i = 0; i < 6; ++i) {
+            if (candidates[i].w < 0.5 || dot(candidates[i].xy, candidates[i].xy) < 4.0) continue;
+            float e = passing(x, candidates[i].xy) + (i == 2 || i == 3 ? 0.05 : 0.0);
+            if (e < over) { over = e; best = candidates[i].xy; }
+        }
+        if (over < 0.5) {
+            imageStore(uBlocks, block, vec4(best, 0.0, 1.0));
+            return;
+        }
+    }
     float side = 0.0;
     if (bestError > kOcclusionError) {
         float oneSided = 1e9;
@@ -1350,7 +1409,10 @@ void main() {
 //    follows the camera model: a fast camera turn is interpolated with it.
 //    Blocks without a match are interpolated with the vectors around them:
 //    holding them froze the picture at the game's own rate.
-//  * Still tiles and still pixels (HUD) are a plain blend, exact.
+//  * Still tiles and still pixels (HUD) are a plain blend, exact. Where
+//    something may pass, a pixel that is the same in both frames shows what
+//    crosses it in between: a line, a letter or a ring thinner than its own
+//    motion is over still content in both frames and would vanish.
 //  * Uniform tiles warp with the tile's motion, or zero where that fits the
 //    pixel clearly better (HUD over a moving scene).
 //  * Complex tiles choose per pixel between the block's decision, the most
@@ -1407,6 +1469,43 @@ vec3 warp(vec2 x, vec2 v, float side) {
                texture(uCur, (x + (1.0 - uT) * v) * uInvSource).rgb, uT);
 }
 
+float largest(vec3 c) { return max(c.r, max(c.g, c.b)); }
+
+// Something passes over a still pixel between the two frames: both ends of |v|
+// show the same thing, not what stands here, and each end shows what stands
+// here in the other frame (kDecide, passing()).
+void passes(vec2 x, vec2 v, vec3 still, inout vec3 color, inout float least) {
+    if (dot(v, v) < 4.0) return;
+    vec2 p = (x - uT * v) * uInvSource, c = (x + (1.0 - uT) * v) * uInvSource;
+    vec3 a = texture(uPrev, p).rgb, b = texture(uCur, c).rgb, moved = mix(a, b, uT);
+    float contrast = largest(abs(moved - still)), apart = largest(abs(a - b));
+    if (contrast < 4.0 / 255.0 || apart > 0.6 * contrast || apart > least) return;
+    if (max(largest(abs(texture(uCur, p).rgb - still)), largest(abs(texture(uPrev, c).rgb - still))) > 0.5 * contrast) return;
+    least = apart;
+    color = moved;
+}
+
+// The colour of a pixel that stands still, or of what passes over it.
+vec3 standing(vec2 x, vec4 tile, vec3 stillP, vec3 stillC) {
+    vec3 still = mix(stillP, stillC, uT), color = still;
+    if (tile.a < 0.5) return still;
+    float least = 1.0;
+    if (tile.r < 1.5) {
+        passes(x, tile.gb, still, color, least);
+        return color;
+    }
+    ivec2 b = clamp(ivec2(floor(x / uBlock)), ivec2(0), uBlockGrid - 1);
+    vec2 own = vec2(0.0);
+    for (int i = 0; i < 5; ++i) {
+        ivec2 o = i == 0 ? ivec2(0) : i == 1 ? ivec2(-1, 0) : i == 2 ? ivec2(1, 0) : i == 3 ? ivec2(0, -1) : ivec2(0, 1);
+        vec2 v = texelFetch(uBlocks, clamp(b + o, ivec2(0), uBlockGrid - 1), 0).xy;
+        if (i > 0 && distance(v, own) < 0.5) continue;
+        if (i == 0) own = v;
+        passes(x, v, still, color, least);
+    }
+    return color;
+}
+
 void main() {
     vec2 uv = gl_FragCoord.xy * uInvOutput;
     uv.y = 1.0 - uv.y;
@@ -1421,7 +1520,7 @@ void main() {
     vec3 stillP = texture(uPrev, uv).rgb;
     vec3 stillC = texture(uCur, uv).rgb;
     if (tile.r < 0.5 || all(lessThan(abs(stillC - stillP), vec3(1.5 / 255.0)))) {
-        oColor = vec4(mix(stillP, stillC, uT), 1.0);
+        oColor = vec4(standing(x, tile, stillP, stillC), 1.0);
         return;
     }
     vec2 v;
@@ -1485,7 +1584,7 @@ void main() {
         float e = matchError(x, camera);
         if (e < best) { best = e; v = camera; side = uOneSided != 0 ? visibleSide(x, v, uT) : 0.0; }
     }
-    oColor = vec4(warp(x, v, side), 1.0);
+    oColor = vec4(tile.a > 0.5 && side < 0.5 && dot(v, v) < 1.0 ? standing(x, tile, stillP, stillC) : warp(x, v, side), 1.0);
 }
 )";
 

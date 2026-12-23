@@ -268,6 +268,12 @@ int main() {
         {"square line", 0.f, 0.f, {{300, 200, 64, 64, 14, 6, -5}}, false},
         {"square line fast", 0.f, 0.f, {{200, 200, 64, 64, 44, 10, -5}}, false},
         {"square line flat bg", 0.f, 0.f, {{300, 200, 64, 64, 24, 0, -5}}, false, 0.f, 0.f, 0.f, true},
+        // Something passes over still content and is clear of it in both
+        // frames; and the opposite, still panels in front of a fast pan.
+        {"passes over flat bg", 0.f, 0.f, {{300, 200, 40, 40, 90, 20, 11}, {500, 300, 3, 160, 30, 0, -5}, {150, 350, 200, 3, 0, 24, -5}}, false, 0.f, 0.f, 0.f, true},
+        {"thin lines over flat", 0.f, 0.f, {{200, 60, 2, 400, 17, 0, -5}, {420, 60, 2, 400, 17, 0, -5}, {640, 60, 2, 400, 17, 0, -5}, {100, 260, 800, 2, 0, 13, -5}}, false, 0.f, 0.f, 0.f, true},
+        {"still panels, fast pan", 60.f, 8.f, {{200, 150, 56, 56, 0, 0, -5}, {420, 120, 90, 220, 0, 0, -5}, {680, 200, 30, 30, 0, 0, -5}, {760, 90, 90, 220, 0, 0, 11, 0.95f}}, true},
+        {"still panels, faster pan", 90.f, 0.f, {{200, 150, 56, 56, 0, 0, -5}, {420, 120, 90, 220, 0, 0, -5}, {680, 200, 30, 30, 0, 0, -5}, {760, 90, 90, 220, 0, 0, 11, 0.95f}}, true},
         // Independent motion: a small fast object over a pan, many random
         // shapes, and an object moving on its own near the screen edge
         // during a turn.

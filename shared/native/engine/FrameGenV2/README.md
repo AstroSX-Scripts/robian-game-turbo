@@ -82,7 +82,13 @@ These open-source frame generators were compared for use on Android:
    - Camera-decided blocks of a strongly turning frame sample the previous and
      current frames through the exact rotation arc, not the linear block
      vector.
-   - Static pixels (HUD) are copied exactly.
+   - Static pixels (HUD) are copied exactly, except where something passes over
+     them between the two frames. A line, a letter or the ring of the black hole
+     test that moves further than it is wide leaves both frames showing the same
+     background at its in-between place, and used to vanish there. Such a pixel
+     takes the passing content when both ends of the vector show the same thing,
+     it differs from the pixel, and each end shows the pixel's own colour in the
+     other frame. The last condition keeps a HUD in front of a moving scene.
    - Scene cuts show the nearer real frame: more than 65% of the blocks find
      no match (80 to 90% between unrelated frames of a driving game) and less
      than 35% of the sampled blocks follow the camera model.

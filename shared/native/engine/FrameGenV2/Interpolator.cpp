@@ -368,7 +368,7 @@ bool Gpu::allocateAnalysis() {
     const float zeros[28] = {};
     glBindTexture(GL_TEXTURE_2D, cameraTexture_);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 7, 1, GL_RGBA, GL_FLOAT, zeros);
-    staticMask_ = makeTexture(GL_R32F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
+    staticMask_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     tiles_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     blockWidth_ = groups(width_, int(kBlock));
     blockHeight_ = groups(height_, int(kBlock));
@@ -708,7 +708,7 @@ void Gpu::analyze() {
     bindTexture(2, smoothF_);
     bindTexture(3, smoothB_);
     glUniform1i(at(staticTiles_, "uFades"), switches().fades);
-    glBindImageTexture(0, staticMask_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    glBindImageTexture(0, staticMask_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glUniform2i(at(staticTiles_, "uSize"), levelWidth_[0], levelHeight_[0]);
     glDispatchCompute(GLuint(gridWidth_[0]), GLuint(gridHeight_[0]), 1);
     barrier();
