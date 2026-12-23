@@ -23,6 +23,14 @@ constexpr float kConfidenceScale = 1.f / 32.f;  // mean absolute difference at w
 // limit of 30% there made most in-between frames copies of real ones.
 constexpr float kSceneCutCost = 6.f;
 constexpr float kSceneCutFraction = 0.65f;
+// A turn too fast to follow keeps enough cheap chance matches (sky, road) to
+// stay below that limit. There the two directions disagree: with fewer than
+// kConfirmed of the vectors confirmed by the other direction the in-between
+// frames were worse than a plain blend, from 0.44 up they were better. Dark or
+// repeating scenes also confirm few vectors but match well, hence the second
+// condition, kLostFraction of the blocks without a match.
+constexpr float kLostFraction = 0.3f;
+constexpr float kConfirmed = 0.42f;
 constexpr float kFilledCost = 32.f;       // occlusion-filled blocks: zero splat confidence
 // The motion decision runs per block of this many source pixels square (1/16
 // of the pixels); the final pass refines motion edges per pixel.
@@ -684,6 +692,8 @@ void Gpu::analyze() {
     glUniform2i(at(stats_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(stats_, "uThreshold"), kSceneCutCost);
     glUniform1f(at(stats_, "uFraction"), kSceneCutFraction);
+    glUniform1f(at(stats_, "uLostFraction"), kLostFraction);
+    glUniform1f(at(stats_, "uConfirmed"), kConfirmed);
     bindTexture(0, smoothF_);
     bindTexture(1, smoothB_);
     glBindImageTexture(0, statsTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);

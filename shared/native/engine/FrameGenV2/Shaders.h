@@ -617,8 +617,10 @@ void main() {
 }
 )";
 
-// Frame statistics, one work group: r = scene change (most blocks found no
-// good match in either direction), gb = dominant motion of the forward flow
+// Frame statistics, one work group: r = no in-between frames for this pair
+// (a scene change: most blocks found no good match in either direction; or a
+// turn too fast to follow: many did not, and few vectors lead back to where
+// they came from), gb = dominant motion of the forward flow
 // (vector median of 256 blocks sampled on a grid; in games the camera's
 // motion, i.e. the background layer), a = fraction of blocks without a good
 // match (fast motion beyond what the flow tracks).
@@ -632,14 +634,23 @@ layout(rgba32f, binding = 0) writeonly uniform highp image2D uStats;
 uniform ivec2 uGrid;
 uniform float uThreshold;
 uniform float uFraction;
+uniform float uLostFraction;
+uniform float uConfirmed;
 shared uint sBad;
+shared uint sConfirmed;
 shared uint sBest;
 shared vec2 sSample[256];
+
+bool confirmed(vec2 v, ivec2 p, highp sampler2D opposite) {
+    ivec2 q = clamp(ivec2(floor((vec2(p) * 8.0 + 4.0 + v) / 8.0)), ivec2(0), uGrid - 1);
+    return length(texelFetch(opposite, q, 0).xy + v) <= 1.0 + 0.125 * length(v);
+}
 
 void main() {
     int index = int(gl_LocalInvocationIndex);
     if (index == 0) {
         sBad = 0u;
+        sConfirmed = 0u;
         sBest = 0xffffffffu;
     }
     ivec2 probe = clamp(ivec2((vec2(index % 16, index / 16) + 0.5) * vec2(uGrid) / 16.0), ivec2(0), uGrid - 1);
@@ -647,13 +658,16 @@ void main() {
     memoryBarrierShared();
     barrier();
     int count = uGrid.x * uGrid.y;
-    uint bad = 0u;
+    uint bad = 0u, agreed = 0u;
     for (int i = index; i < count; i += 256) {
         ivec2 p = ivec2(i % uGrid.x, i / uGrid.x);
-        float cost = min(texelFetch(uFlowF, p, 0).z, texelFetch(uFlowB, p, 0).z);
-        if (cost > uThreshold) bad += 1u;
+        vec3 f = texelFetch(uFlowF, p, 0).xyz, b = texelFetch(uFlowB, p, 0).xyz;
+        if (min(f.z, b.z) > uThreshold) bad += 1u;
+        if (confirmed(f.xy, p, uFlowB)) agreed += 1u;
+        if (confirmed(b.xy, p, uFlowF)) agreed += 1u;
     }
     atomicAdd(sBad, bad);
+    atomicAdd(sConfirmed, agreed);
     vec2 own = sSample[index];
     float distance = 0.0;
     for (int j = 0; j < 256; ++j) {
@@ -666,7 +680,8 @@ void main() {
     if (index == 0) {
         vec2 dominant = sSample[int(sBest & 255u)];
         float bad = float(sBad) / float(max(count, 1));
-        float cut = bad > uFraction ? 1.0 : 0.0;
+        float agreed = float(sConfirmed) / float(max(2 * count, 1));
+        float cut = bad > uFraction || (bad > uLostFraction && agreed < uConfirmed) ? 1.0 : 0.0;
         imageStore(uStats, ivec2(0), vec4(cut, dominant, bad));
     }
 }
@@ -1405,8 +1420,9 @@ void main() {
 )";
 
 // Final full-resolution pass, drawn straight to the window. Light per pixel:
-//  * Scene cuts show the nearer real frame, unless enough of the frame
-//    follows the camera model: a fast camera turn is interpolated with it.
+//  * Scene cuts and lost pairs (kStats) show the nearer real frame, unless
+//    enough of the frame follows the camera model: a fast camera turn is
+//    interpolated with it.
 //    Blocks without a match are interpolated with the vectors around them:
 //    holding them froze the picture at the game's own rate.
 //  * Still tiles and still pixels (HUD) are a plain blend, exact. Where

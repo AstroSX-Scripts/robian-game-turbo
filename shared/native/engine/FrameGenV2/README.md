@@ -92,7 +92,13 @@ These open-source frame generators were compared for use on Android:
    - Scene cuts show the nearer real frame: more than 65% of the blocks find
      no match (80 to 90% between unrelated frames of a driving game) and less
      than 35% of the sampled blocks follow the camera model.
-   - Blocks without a match below that limit are interpolated with the vectors
+   - So do pairs the search lost: more than 30% of the blocks find no match and
+     less than 42% of the vectors are confirmed by the other direction. In a
+     driving game at 7 to 14 fps the camera went from the side of the car to
+     its back within one pair (21% confirmed) and the in-between frames were
+     torn. Pairs that interpolate well confirm 44 to 88%. Such a turn then
+     shows the game's own rate, and its copies still count as generated.
+   - Blocks without a match below these limits are interpolated with the vectors
      around them. Showing the nearer real frame from 30% on turned most
      in-between frames of a game at 10 to 25 fps into copies of real ones
      (20 to 35% of its blocks find no match, up to 46% with a game frame
