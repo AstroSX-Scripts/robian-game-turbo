@@ -1,4 +1,4 @@
-// Black hole scene rendered through frame generation, for the app's test screen
+// Test scenes (black hole, moving squares) rendered through frame generation, for the app's test screen
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -108,6 +108,114 @@ void main() {
 }
 )";
 
+const char* kSquareVertex = R"(#version 300 es
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec3 aColor;
+out vec3 vColor;
+void main() {
+    vColor = aColor;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}
+)";
+
+const char* kSquareFragment = R"(#version 300 es
+precision mediump float;
+in vec3 vColor;
+out vec4 oColor;
+void main() {
+    oColor = vec4(vColor, 1.0);
+}
+)";
+
+constexpr int kSquareCount = 28;
+
+struct Square {
+    int motion;
+    float size, spin, phase, speed, extent, startX, startY, angle;
+    float color[3];
+};
+
+float unit(uint32_t& state) {
+    state = state * 1664525u + 1013904223u;
+    return float(state >> 8) / float(1u << 24);
+}
+
+float range(uint32_t& state, float low, float high) { return low + (high - low) * unit(state); }
+
+// Triangle wave: 0 to 1 and back, so a straight path bounces off the walls.
+float bounce(float value) {
+    const float whole = value - std::floor(value * 0.5f) * 2.f;
+    return whole > 1.f ? 2.f - whole : whole;
+}
+
+std::vector<Square> makeSquares() {
+    std::vector<Square> squares(kSquareCount);
+    uint32_t state = 20251216u;
+    for (int i = 0; i < kSquareCount; ++i) {
+        Square& s = squares[size_t(i)];
+        s.motion = i % 6;
+        s.size = range(state, 0.05f, 0.16f);
+        s.spin = range(state, -4.f, 4.f);
+        s.phase = range(state, 0.f, 6.2831853f);
+        s.speed = range(state, 0.25f, 1.1f);
+        s.extent = range(state, 0.15f, 0.7f);
+        s.startX = unit(state);
+        s.startY = unit(state);
+        s.angle = range(state, 0.f, 6.2831853f);
+        const float hue = unit(state);
+        s.color[0] = 0.35f + 0.65f * std::fabs(std::sin(hue * 6.2831853f));
+        s.color[1] = 0.35f + 0.65f * std::fabs(std::sin(hue * 6.2831853f + 2.094f));
+        s.color[2] = 0.35f + 0.65f * std::fabs(std::sin(hue * 6.2831853f + 4.188f));
+    }
+    return squares;
+}
+
+// Position in a box of half-size (aspect, 1), by how each square moves:
+// 0 straight line bouncing off the walls, 1 circle, 2 sine wave across the
+// screen, 3 spinning in place, 4 smooth wandering curve, 5 diagonal line
+// that also grows and shrinks.
+void squarePose(const Square& s, float time, float aspect, float& x, float& y, float& angle, float& size) {
+    const float t = time * s.speed;
+    size = s.size;
+    angle = s.angle + time * s.spin;
+    switch (s.motion) {
+        case 0: {
+            const float dx = std::cos(s.angle), dy = std::sin(s.angle);
+            x = (bounce(s.startX + dx * t * 0.6f) * 2.f - 1.f) * (aspect - s.size);
+            y = (bounce(s.startY + dy * t * 0.6f) * 2.f - 1.f) * (1.f - s.size);
+            break;
+        }
+        case 1: {
+            const float cx = (s.startX * 2.f - 1.f) * aspect * 0.5f, cy = (s.startY * 2.f - 1.f) * 0.4f;
+            x = cx + s.extent * std::cos(t * 1.4f + s.phase);
+            y = cy + s.extent * std::sin(t * 1.4f + s.phase);
+            break;
+        }
+        case 2: {
+            x = (bounce(s.startX + t * 0.35f) * 2.f - 1.f) * (aspect - s.size);
+            y = (s.startY * 2.f - 1.f) * 0.5f + s.extent * 0.5f * std::sin(t * 3.f + s.phase);
+            break;
+        }
+        case 3: {
+            x = (s.startX * 2.f - 1.f) * (aspect - s.size);
+            y = (s.startY * 2.f - 1.f) * (1.f - s.size);
+            angle = s.angle + time * s.spin * 2.f;
+            break;
+        }
+        case 4: {
+            x = (aspect - s.size) * (0.8f * std::sin(t * 0.9f + s.phase) + 0.2f * std::sin(t * 2.3f + s.angle));
+            y = (1.f - s.size) * (0.8f * std::sin(t * 1.3f + s.angle) + 0.2f * std::sin(t * 2.9f + s.phase));
+            break;
+        }
+        default: {
+            x = (bounce(s.startX + t * 0.5f) * 2.f - 1.f) * (aspect - s.size);
+            y = (bounce(s.startY + t * 0.5f) * 2.f - 1.f) * (1.f - s.size);
+            size = s.size * (0.7f + 0.5f * std::sin(t * 2.f + s.phase));
+            break;
+        }
+    }
+}
+
 int64_t nowNs() {
     timespec time{};
     clock_gettime(CLOCK_MONOTONIC, &time);
@@ -175,7 +283,7 @@ public:
     }
 
     std::atomic<float> yaw{0.f}, pitch{0.f};
-    std::atomic<int> fpsCap{0}, cpuLoad{0};
+    std::atomic<int> fpsCap{0}, cpuLoad{0}, kind{0};
 
 private:
     void run() {
@@ -220,6 +328,19 @@ private:
 
         const GLuint grid = program(kGridVertex, kGridFragment);
         const GLuint hole = program(kHoleVertex, kHoleFragment);
+        const GLuint squareProgram = program(kSquareVertex, kSquareFragment);
+        const std::vector<Square> squares = makeSquares();
+        std::vector<float> squareVertices(size_t(kSquareCount) * 6 * 5);
+        GLuint squareBuffer = 0, squareArray = 0;
+        glGenBuffers(1, &squareBuffer);
+        glBindBuffer(GL_ARRAY_BUFFER, squareBuffer);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(squareVertices.size() * sizeof(float)), nullptr, GL_DYNAMIC_DRAW);
+        glGenVertexArrays(1, &squareArray);
+        glBindVertexArray(squareArray);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), nullptr);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
         std::vector<float> lines;
         for (int row = kNearEdge; row <= kFarEdge; ++row)
             for (int i = 0; i < kHalfWidth * 2 * kSamplesPerCell; ++i) {
@@ -273,32 +394,58 @@ private:
             const float sinPitch = std::sin(pitchValue), cosPitch = std::cos(pitchValue);
 
             glViewport(0, 0, surfaceWidth, surfaceHeight);
-            glClearColor(0.f, 0.f, 0.f, 1.f);
-            glClear(GL_COLOR_BUFFER_BIT);
-            glUseProgram(grid);
-            glUniform4f(glGetUniformLocation(grid, "uView"), sinYaw, cosYaw, sinPitch, cosPitch);
-            glUniform3f(glGetUniformLocation(grid, "uCamera"), cameraHeight, cameraDistance, kWellDepth);
-            glUniform1f(glGetUniformLocation(grid, "uAspect"), aspect);
-            glBindVertexArray(arrays[0]);
-            glUniform2f(glGetUniformLocation(grid, "uShift"), 0.f, drift);
-            glDrawArrays(GL_LINES, 0, GLsizei(acrossVertices));
-            glUniform2f(glGetUniformLocation(grid, "uShift"), 0.f, 0.f);
-            glDrawArrays(GL_LINES, GLint(acrossVertices), GLsizei(lineVertices - acrossVertices));
+            if (kind.load() == 1) {
+                glClearColor(0.06f, 0.07f, 0.1f, 1.f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                size_t at = 0;
+                for (const Square& square : squares) {
+                    float x, y, angle, size;
+                    squarePose(square, time, aspect, x, y, angle, size);
+                    const float c = std::cos(angle) * size, s = std::sin(angle) * size;
+                    const float corners[4][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}};
+                    const int order[6] = {0, 1, 2, 0, 2, 3};
+                    for (int index : order) {
+                        const float u = corners[index][0], v = corners[index][1];
+                        squareVertices[at++] = (x + u * c - v * s) / aspect;
+                        squareVertices[at++] = y + u * s + v * c;
+                        squareVertices[at++] = square.color[0];
+                        squareVertices[at++] = square.color[1];
+                        squareVertices[at++] = square.color[2];
+                    }
+                }
+                glUseProgram(squareProgram);
+                glBindVertexArray(squareArray);
+                glBindBuffer(GL_ARRAY_BUFFER, squareBuffer);
+                glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(squareVertices.size() * sizeof(float)), squareVertices.data());
+                glDrawArrays(GL_TRIANGLES, 0, kSquareCount * 6);
+            } else {
+                glClearColor(0.f, 0.f, 0.f, 1.f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glUseProgram(grid);
+                glUniform4f(glGetUniformLocation(grid, "uView"), sinYaw, cosYaw, sinPitch, cosPitch);
+                glUniform3f(glGetUniformLocation(grid, "uCamera"), cameraHeight, cameraDistance, kWellDepth);
+                glUniform1f(glGetUniformLocation(grid, "uAspect"), aspect);
+                glBindVertexArray(arrays[0]);
+                glUniform2f(glGetUniformLocation(grid, "uShift"), 0.f, drift);
+                glDrawArrays(GL_LINES, 0, GLsizei(acrossVertices));
+                glUniform2f(glGetUniformLocation(grid, "uShift"), 0.f, 0.f);
+                glDrawArrays(GL_LINES, GLint(acrossVertices), GLsizei(lineVertices - acrossVertices));
 
-            const float py = -kWellDepth - cameraHeight;
-            const float depth = cameraDistance * cosPitch - py * sinPitch;
-            const float up = py * cosPitch + cameraDistance * sinPitch;
-            const float centerX = 0.f;
-            const float centerY = depth > 0.1f ? kFocal * up / depth : 0.f;
-            const float radius = depth > 0.1f ? kFocal * kWellRadius * 0.45f / depth : 0.f;
-            glUseProgram(hole);
-            glUniform2f(glGetUniformLocation(hole, "uCenter"), centerX, centerY);
-            glUniform1f(glGetUniformLocation(hole, "uRadius"), radius);
-            glUniform1f(glGetUniformLocation(hole, "uSquash"), std::fmax(0.25f, std::fabs(sinPitch)));
-            glUniform1f(glGetUniformLocation(hole, "uAspect"), aspect);
-            glUniform1f(glGetUniformLocation(hole, "uTime"), time);
-            glBindVertexArray(arrays[1]);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                const float py = -kWellDepth - cameraHeight;
+                const float depth = cameraDistance * cosPitch - py * sinPitch;
+                const float up = py * cosPitch + cameraDistance * sinPitch;
+                const float centerX = 0.f;
+                const float centerY = depth > 0.1f ? kFocal * up / depth : 0.f;
+                const float radius = depth > 0.1f ? kFocal * kWellRadius * 0.45f / depth : 0.f;
+                glUseProgram(hole);
+                glUniform2f(glGetUniformLocation(hole, "uCenter"), centerX, centerY);
+                glUniform1f(glGetUniformLocation(hole, "uRadius"), radius);
+                glUniform1f(glGetUniformLocation(hole, "uSquash"), std::fmax(0.25f, std::fabs(sinPitch)));
+                glUniform1f(glGetUniformLocation(hole, "uAspect"), aspect);
+                glUniform1f(glGetUniformLocation(hole, "uTime"), time);
+                glBindVertexArray(arrays[1]);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            }
 
             const int64_t swapStart = nowNs();
             const EGLBoolean swapped = eglSwapBuffers(display, surface);
@@ -338,7 +485,7 @@ private:
 
 std::unique_ptr<Scene> scene;
 std::atomic<float> cameraYaw{0.f}, cameraPitch{0.f};
-std::atomic<int> sceneFps{0}, sceneLoad{0};
+std::atomic<int> sceneFps{0}, sceneLoad{0}, sceneKind{0};
 }  // namespace
 
 extern "C" {
@@ -357,6 +504,7 @@ Java_top_niunaijun_blackbox_core_NativeCore_startVirtualTestScene(JNIEnv* env, j
     scene->pitch = cameraPitch.load();
     scene->fpsCap = sceneFps.load();
     scene->cpuLoad = sceneLoad.load();
+    scene->kind = sceneKind.load();
     scene->start();
     return JNI_TRUE;
 }
@@ -385,6 +533,12 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualTestLoad(JNIEnv*, jclass, 
         scene->fpsCap = fps;
         scene->cpuLoad = cpuPercent;
     }
+}
+
+JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualTestScene(JNIEnv*, jclass, jint kind) {
+    sceneKind = kind;
+    if (scene) scene->kind = kind;
 }
 
 JNIEXPORT jintArray JNICALL

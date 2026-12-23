@@ -115,6 +115,7 @@ public class NativeCore {
     public static native void setVirtualTestCamera(float yaw, float pitch);
     /** Frame cap of the scene (0 = none) and a CPU load of 0..100 that makes each frame slower. */
     public static native void setVirtualTestLoad(int fps, int cpuPercent);
+    public static native void setVirtualTestScene(int kind);
     /** {real fps, generated fps, tenths of a millisecond between real frames}. */
     public static native int[] getVirtualTestStats();
     public static native void setVirtualMotionBlur(boolean enabled);

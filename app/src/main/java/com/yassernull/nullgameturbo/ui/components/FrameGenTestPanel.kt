@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,18 +22,23 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +50,8 @@ import com.yassernull.nullgameturbo.R
 import com.yassernull.nullgameturbo.core.FrameBlending
 import com.yassernull.nullgameturbo.core.FrameGenTestSettings
 import com.yassernull.nullgameturbo.core.TEST_FPS_MAX
+import com.yassernull.nullgameturbo.core.TEST_SCENE_BLACK_HOLE
+import com.yassernull.nullgameturbo.core.TEST_SCENE_SQUARES
 import kotlin.math.roundToInt
 
 private const val FPS_MIN = 10f
@@ -75,6 +83,7 @@ fun frameGenTestPanel(
                     Icon(Icons.Default.Close, contentDescription = stringResource(R.string.frame_test_close))
                 }
             }
+            sceneDropdown(settings.scene) { onChange(settings.copy(scene = it)) }
             var fps by remember(settings.fps) { mutableFloatStateOf(settings.fps.toFloat()) }
             testSlider(
                 title = stringResource(R.string.frame_test_fps),
@@ -186,6 +195,32 @@ fun frameGenTestPanel(
                 color = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.padding(top = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun sceneDropdown(selected: Int, onSelect: (Int) -> Unit) {
+    val names = listOf(
+        TEST_SCENE_BLACK_HOLE to stringResource(R.string.frame_test_scene_black_hole),
+        TEST_SCENE_SQUARES to stringResource(R.string.frame_test_scene_squares),
+    )
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Text(stringResource(R.string.frame_test_scene), style = MaterialTheme.typography.titleSmall)
+        Box {
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(names.first { it.first == selected }.second, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                names.forEach { (id, name) ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = {
+                        open = false
+                        onSelect(id)
+                    })
+                }
+            }
         }
     }
 }

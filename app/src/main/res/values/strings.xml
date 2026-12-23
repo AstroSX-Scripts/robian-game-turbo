@@ -300,6 +300,9 @@
     <string name="files_permission_message">The app needs files permission.</string>
     <string name="frame_test_back">Back</string>
     <string name="frame_test_settings">Test settings</string>
+    <string name="frame_test_scene">Scene</string>
+    <string name="frame_test_scene_black_hole">Black hole</string>
+    <string name="frame_test_scene_squares">Moving squares</string>
     <string name="frame_test_fps">Frame rate</string>
     <string name="frame_test_fps_max">Max</string>
     <string name="frame_test_cpu">CPU load</string>

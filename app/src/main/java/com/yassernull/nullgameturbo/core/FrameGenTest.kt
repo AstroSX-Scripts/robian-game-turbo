@@ -5,6 +5,8 @@ import top.niunaijun.blackbox.core.NativeCore
 
 const val TEST_FPS_MAX = 125
 const val TEST_FPS_DEFAULT = 60
+const val TEST_SCENE_BLACK_HOLE = 0
+const val TEST_SCENE_SQUARES = 1
 
 data class FrameGenTestSettings(
     val fps: Int = TEST_FPS_DEFAULT,
@@ -24,6 +26,7 @@ data class FrameGenTestSettings(
     val realTime: Boolean = false,
     val oneSided: Boolean = true,
     val gpuWait: Boolean = false,
+    val scene: Int = TEST_SCENE_BLACK_HOLE,
 ) {
     fun configText(capValue: String): String = buildString {
         appendLine("VIRTUAL_FPS_OVERLAY=true")
@@ -48,6 +51,7 @@ data class FrameGenTestSettings(
 object FrameGenTest {
     fun apply(settings: FrameGenTestSettings, capValue: String) {
         NativeCore.applyVirtualConfig(settings.configText(capValue))
+        NativeCore.setVirtualTestScene(settings.scene)
         NativeCore.setVirtualTestLoad(if (settings.fps >= TEST_FPS_MAX) 0 else settings.fps, settings.cpuLoad)
     }
 }
