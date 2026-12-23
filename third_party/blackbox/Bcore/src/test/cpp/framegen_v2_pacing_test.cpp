@@ -23,7 +23,7 @@ struct Shown {
 // most, one more waiting that the next one replaces, and a compositor that
 // decides |ahead| refreshes before each one.
 Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, double phase, double ahead, bool burst,
-           double take = 0, int multiplier = 0, double share = 0) {
+           double take = 0, int multiplier = 0, int extra = 0) {
     struct Frame { int64_t queued, done, desired; double content; };
     const int64_t R = 8333333;
     Playout playout;
@@ -73,8 +73,7 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
         }
         gpu = std::max(gpu, now) + int64_t(analysis);
         const Playout::Batch batch = playout.plan(stamps[n - 1], stamps[n], ready, now, R, R);
-        const Extras extras = Extras::plan(multiplier - batch.refreshes, batch.refreshes, double(R) / 1e6, analysis / 1e6,
-                                           phase / 1e6, share);
+        const Extras extras = Extras::plan(multiplier - batch.refreshes, batch.refreshes, extra);
         for (int slot = 1; slot <= batch.refreshes; ++slot) {
             const int parts = extras.frames(slot, batch.refreshes);
             const int64_t target = batch.realNs - (batch.refreshes - slot) * R;
@@ -104,6 +103,125 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
     result.fresh /= count;
     result.delayMs /= count;
     return result;
+}
+
+struct Load {
+    double game, analysis, draw;  // GPU ms: a game frame, a pair, an in-between frame
+    bool first;                   // the engine's work goes before the game's
+};
+
+struct Kept {
+    double game, taken;  // game frames a second, those taken in
+    double spanMs, delayMs, generated;
+    double real;  // share of the frames taken in that got no in-between frames
+};
+
+// A 60 fps or slower game, Session's loop and the GPU they share, in steps of
+// 0.1 ms on a 120 Hz display. play() above gets every game frame; here they are
+// replaced as in the reader: two held, a third that newer ones replace.
+Kept keepUp(double fps, const Load& load, bool uncapped, bool control) {
+    constexpr int64_t kStep = 100000, R = 8333333, kStart = 1000000000LL, kEnd = kStart + 30000000000LL;
+    constexpr int kMultiplier = 16;
+    struct Job { int64_t left; int id; };
+    struct Game { int64_t stamp, done; };
+    std::deque<Job> ours, theirs;
+    std::vector<Game> game;
+    std::vector<int64_t> presented;  // when each present had been drawn, 0 = not yet
+    std::deque<int> held;
+    int waiting = -1, leftOut = 0;
+    int64_t now = kStart, nextGame = now, prev = 0, apart = 0;
+    const int64_t period = int64_t(1e9 / fps);
+    bool turn = false;
+    const auto take = [&](int id) {
+        const int64_t last = held.empty() ? prev : game[size_t(held.back())].stamp;
+        if (last > 0 && game[size_t(id)].stamp - last < apart) ++leftOut;
+        else held.push_back(id);
+    };
+    const auto step = [&] {
+        if (now >= nextGame && theirs.size() < 3) {
+            const int id = int(game.size());
+            game.push_back({now, 0});
+            theirs.push_back({int64_t(load.game * 1e6), id});
+            if (waiting < 0 && held.size() < 2) take(id);
+            else waiting = id;
+            nextGame = std::max(nextGame + period, now);
+        }
+        if (waiting >= 0 && held.size() < 2) { take(waiting); waiting = -1; }
+        now += kStep;
+        for (int64_t left = kStep; left > 0 && (!ours.empty() || !theirs.empty());) {
+            const bool mine = !ours.empty() && (load.first || theirs.empty() || turn);
+            std::deque<Job>& queue = mine ? ours : theirs;
+            const int64_t used = std::min(left, queue.front().left);
+            queue.front().left -= used;
+            left -= used;
+            if (queue.front().left > 0) continue;
+            const int id = queue.front().id;
+            if (!mine) game[size_t(id)].done = now;
+            else if (id >= 0) presented[size_t(id)] = now;
+            queue.pop_front();
+            turn = !mine;
+        }
+    };
+    const auto until = [&](int64_t time) { while (now < time) step(); };
+    // A swap waits while four frames are unfinished.
+    const auto show = [&](double ms) {
+        const size_t id = presented.size();
+        presented.push_back(0);
+        ours.push_back({int64_t(ms * 1e6), int(id)});
+        until(now + 300000);
+        while (id >= 4 && presented[id - 4] == 0) step();
+    };
+    Playout playout;
+    KeepUp keep;
+    const int displayed = int(std::lround(double(period) / double(R)));
+    size_t seen = 0;
+    int taken = 0, pairs = 0, real = 0, generated = 0;
+    double span = 0, delay = 0;
+    while (now < kEnd) {
+        while (held.empty() || game[size_t(held.front())].done == 0) step();
+        while (held.size() >= 2 && playout.missed(game[size_t(held.front())].stamp, now) && game[size_t(held[1])].done > 0)
+            held.pop_front();
+        const Game frame = game[size_t(held.front())];
+        held.pop_front();
+        until(now + 700000);
+        ours.push_back({800000, -1});
+        const int64_t before = prev;
+        prev = frame.stamp;
+        const int lost = int(game.size() - seen) - 1 - leftOut;
+        seen = game.size();
+        leftOut = 0;
+        if (before == 0) continue;
+        ++taken;
+        const bool startOver = control && keep.update(lost, displayed, double(period), uncapped ? KeepUp::kMostExtra : 0);
+        const KeepUp::Plan plan = control ? KeepUp::planFor(keep.level, displayed, double(period))
+                                          : KeepUp::Plan{displayed, 1, uncapped ? KeepUp::kMostExtra : 0, true};
+        apart = plan.stride > 1 ? int64_t((plan.stride - 0.5) * double(period)) : 0;
+        if (startOver || !plan.generate) {
+            ++real;
+            show(load.draw / 2);
+            playout.restart();
+            continue;
+        }
+        ours.push_back({int64_t(load.analysis * 1e6), -1});
+        const Playout::Batch batch = playout.plan(before, frame.stamp, frame.done, now, R, R);
+        const bool every = plan.phases >= displayed;
+        const int shown = every ? batch.refreshes : std::min(plan.phases, batch.refreshes);
+        const Extras extras = Extras::plan(every ? kMultiplier - shown : 0, shown, plan.extra);
+        for (int n = 1; n <= shown; ++n) {
+            const int64_t target = batch.realNs - (batch.refreshes - (n * batch.refreshes + shown / 2) / shown) * R;
+            until(target - Playout::kAheadRefreshes * R);
+            if (n < shown && now > target - R) continue;
+            const int parts = extras.frames(n, shown);
+            if (n < shown) generated += parts;
+            show(n == shown ? load.draw / 2 : load.draw * parts);
+        }
+        ++pairs;
+        span += double(frame.stamp - before) / 1e6;
+        delay += double(std::max(batch.realNs, now) - frame.stamp) / 1e6;
+    }
+    const double seconds = double(now - kStart) / 1e9;
+    return {double(game.size()) / seconds, taken / seconds, span / std::max(1, pairs), delay / std::max(1, pairs),
+            generated / seconds, double(real) / taken};
 }
 
 }  // namespace
@@ -402,29 +520,30 @@ int main() {
                             fast.generated, half.generated);
                 assert(fast.generated > 55 && half.generated > 85);
             }
-            // Frames beyond the display's rate, x16: more are drawn and no
-            // refresh loses its picture for them, also on a slower GPU.
+            // Frames beyond the display's rate, x16: more are drawn. Where the
+            // GPU has room no refresh loses its picture for them; KeepUp finds
+            // out where it has.
             for (double draw : {1.8e6, 3e6}) {
                 for (const auto* game : {&steady15, &steady30, &steady60}) {
                     const Shown plain = play(*game, 12e6, 9e6, draw, ahead, false);
-                    const Shown some = play(*game, 12e6, 9e6, draw, ahead, false, 0, 16, Extras::kShare);
-                    const Shown forced = play(*game, 12e6, 9e6, draw, ahead, false, 0, 16, Extras::kForcedShare);
-                    std::printf("%.1f ms a frame: generated %.0f/s, extra %.0f/s, forced %.0f/s; new %.0f%%, %.0f%%, %.0f%%\n",
-                                draw / 1e6, plain.generated, some.generated, forced.generated, 100 * plain.fresh,
-                                100 * some.fresh, 100 * forced.fresh);
-                    assert(plain.generated <= some.generated && some.generated <= forced.generated);
-                    assert(some.fresh > plain.fresh - 0.03 && forced.fresh > plain.fresh - 0.03);
-                    assert(game == &steady60 || forced.generated > 150);
+                    const Shown some = play(*game, 12e6, 9e6, draw, ahead, false, 0, 16, 1);
+                    const Shown most = play(*game, 12e6, 9e6, draw, ahead, false, 0, 16, KeepUp::kMostExtra);
+                    std::printf("%.1f ms a frame: generated %.0f/s, one extra %.0f/s, three %.0f/s; new %.0f%%, %.0f%%, %.0f%%\n",
+                                draw / 1e6, plain.generated, some.generated, most.generated, 100 * plain.fresh,
+                                100 * some.fresh, 100 * most.fresh);
+                    assert(plain.generated <= some.generated && some.generated <= most.generated);
+                    assert(game == &steady60 || some.fresh > plain.fresh - 0.03);
+                    assert(game == &steady60 || most.generated > 150);
                 }
             }
         }
 
         // Extra frames: none asked for, no room or one refresh; never on the
         // first refresh while others can take them, nor on the real frame's.
-        assert(Extras::plan(0, 8, 8.33, 9, 1.8, 0.85).count == 0);
-        assert(Extras::plan(8, 1, 8.33, 9, 1.8, 0.85).count == 0);
-        assert(Extras::plan(8, 2, 8.33, 9, 1.8, 0.5).count == 0);
-        const Extras extras = Extras::plan(7, 9, 8.33, 9, 1.8, 0.85);
+        assert(Extras::plan(0, 8, 3).count == 0);
+        assert(Extras::plan(8, 1, 3).count == 0);
+        assert(Extras::plan(8, 8, 0).count == 0);
+        const Extras extras = Extras::plan(7, 9, 3);
         int drawn = 0;
         for (int frame = 1; frame <= 9; ++frame) drawn += extras.frames(frame, 9);
         assert(extras.count == 7 && drawn == 16);
@@ -462,6 +581,58 @@ int main() {
             const auto batch = fast.plan(n * 5000000LL, (n + 1) * 5000000LL, (n + 1) * 5000000LL, (n + 1) * 5000000LL, 0, R);
             assert(batch.realNs > last);
             last = batch.realNs;
+        }
+    }
+
+    // KeepUp: the levels, and what a lost game frame does.
+    {
+        const auto plan = [](int level, int phases, double periodMs) { return KeepUp::planFor(level, phases, periodMs * 1e6); };
+        assert(plan(2, 4, 33.3).extra == 2 && plan(2, 4, 33.3).phases == 4);
+        assert(plan(-1, 8, 66.7).phases == 4 && plan(-2, 8, 66.7).phases == 2 && !plan(-3, 8, 66.7).generate);
+        assert(plan(-1, 4, 33.3).phases == 2 && !plan(-2, 4, 33.3).generate);
+        assert(plan(-1, 2, 16.7).stride == 2 && plan(-2, 2, 16.7).stride == 3 && !plan(-3, 2, 16.7).generate);
+        assert(!plan(-1, 1, 8.3).generate);  // as fast as the display
+
+        const double period = 1e9 / 60;
+        KeepUp keep;
+        int frames = 0;
+        while (keep.level < KeepUp::kMostExtra) { keep.update(0, 2, period, KeepUp::kMostExtra); ++frames; }
+        assert(std::fabs(frames * period - 3 * KeepUp::kRaiseNs) < 4 * period);
+        // Frames that wait for the presenter and are then taken in.
+        for (int i = 0; i < 1002; ++i) assert(!keep.update(i % 6 < 3 ? 1 : -1, 2, period, KeepUp::kMostExtra));
+        // Lost ones: extra frames go at once, then a level each time.
+        assert(!keep.update(3, 2, period, KeepUp::kMostExtra) && keep.update(3, 2, period, KeepUp::kMostExtra) && keep.level == 0);
+        assert(keep.update(6, 2, period, KeepUp::kMostExtra) && keep.level == -1);
+        assert(keep.raiseNs == 4 * KeepUp::kRaiseNs);
+        for (int i = 0; i < 20; ++i) keep.update(6, 2, period, KeepUp::kMostExtra);
+        assert(keep.level == -3 && !KeepUp::planFor(keep.level, 2, period).generate);
+        // A cap at the display's rate: no extra frames.
+        for (int i = 0; i < 100000; ++i) keep.update(0, 2, period, 0);
+        assert(keep.level == 0 && keep.raiseNs == KeepUp::kRaiseNs);
+    }
+    // The game shares the GPU: with every frame the cap allows the presenter
+    // falls behind it and interpolates between pictures far apart, late.
+    {
+        std::puts("fps, GPU ms (game, pair, frame), engine first: before / with KeepUp");
+        for (const bool first : {false, true}) {
+            for (const bool uncapped : {false, true}) {
+                for (const double fps : {60.0, 30.0, 15.0}) {
+                    for (const Load& cost : {Load{3, 9.5, 1.8, false}, Load{3, 9.5, 3, false}, Load{8, 9.5, 1.8, false}, Load{8, 9.5, 3, false}, Load{13, 9.5, 3, false}}) {
+                        const Load load{cost.game, cost.analysis, cost.draw, first};
+                        const Kept before = keepUp(fps, load, uncapped, false), after = keepUp(fps, load, uncapped, true);
+                        std::printf("%2.0f fps %2.0f %.1f %.1f %d cap %-4s: game %2.0f/%2.0f, taken %2.0f/%2.0f, apart %3.0f/%2.0f ms, delay %3.0f/%3.0f ms, "
+                                    "generated %3.0f/%3.0f, real only %.0f%%\n",
+                                    fps, load.game, load.analysis, load.draw, first, uncapped ? "none" : "120", before.game, after.game,
+                                    before.taken, after.taken, before.spanMs, after.spanMs, before.delayMs, after.delayMs,
+                                    before.generated, after.generated, 100 * after.real);
+                        assert(after.game > before.game - 1 && after.delayMs < std::max(before.delayMs + 1, 75.0));
+                        if (load.game <= 3) assert(after.game > 59.0 / 60 * fps && after.spanMs < 1.1e3 / std::min(fps, 30.0) && after.delayMs < 95);
+                        if (load.game <= 8) assert(after.generated > (fps > 30 ? 55 : 80));
+                        // Room for extra frames: most of them stay.
+                        if (uncapped && fps < 60 && load.game <= 3 && load.draw < 2) assert(after.generated > 0.95 * before.generated);
+                    }
+                }
+            }
         }
     }
     return 0;

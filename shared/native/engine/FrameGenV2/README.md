@@ -123,10 +123,21 @@ These open-source frame generators were compared for use on Android:
      refresh. The display shows one picture a refresh whatever is drawn: with
      frame blending on the frames of a refresh are averaged into it, over the
      part of the refresh its shutter sets; with it off only the last one is
-     seen. They get half of the GPU time the batch covers, analysis included,
-     85% with Force, by the measured cost of a frame, and none on a pair's
-     first refresh, so no refresh loses its picture for them in the pacing
-     test.
+     seen. They come one more a refresh at a time, none on a pair's first
+     refresh, as long as the presenter keeps up.
+   - Keeping up (`KeepUp` in `Pacing.h`), also with Force: a presenter behind
+     the game loses game frames before it takes them in, and then interpolates
+     between pictures far apart, late, while the game's own counter still shows
+     its full rate (Stardew Valley and Hollow Knight at x16 without a cap:
+     pairs 130 to 180 ms apart, touch 220 ms late). Game frames lost, not GPU
+     timers, which miss most of the work on an Adreno 750, set the load:
+     extra frames go first, then every other in-between frame down to x2, then
+     every second and third game frame while a pair spans 52 ms at most, then
+     real frames only. It climbs back a step at a time, after a wait that
+     doubles with every drop. In the pacing test, where the game and the engine
+     share the GPU, a 60 fps game that needs 3 ms a frame goes from 17 frames
+     taken in a second to 32 and from 194 ms of delay to 61. The log says
+     `Keep up:` at every change.
    - Output cap ("Max generated fps", `VIRTUAL_FRAMEGEN_MAX_FPS`): real and
      generated frames together stay within it, 120 by default, 30 to 240,
      or no cap (`max`). The game's own rate is never limited; in-between
@@ -138,15 +149,6 @@ These open-source frame generators were compared for use on Android:
      (`EGL_IMG_context_priority`), so its short passes run ahead of a
      game's long frame on a saturated GPU. The driver may grant less; the
      log reports the granted level.
-   - When the presenter falls behind, it takes the newest real frame and
-     skips the older ones. Three skips within 30 real frames lower the
-     number of in-between frames by one (`PhaseBudget`): a pair that spans
-     several game frames has too much motion to interpolate cleanly. A lone
-     skip is uneven game timing and changes nothing. The budget never goes
-     below x2 and rises by one after 20 real frames without a skip, up to
-     the multiplier (x1 to x16). A raise that is undone within 60 frames
-     doubles the wait before the next one (up to 160 frames), so the level
-     settles instead of swinging; 300 frames without a drop reset the wait.
    - When the presenter is behind, frames whose refresh has passed are left
      out; they are never queued as a catch-up burst.
 10. **Output effects.** Motion blur and frame blending (`../MotionBlur`) run on
@@ -314,13 +316,11 @@ The first use logs the centre vectors.
 
 A Force generation switch under frame generation (in the app and the
 in-game panel), saved as `VIRTUAL_FRAMEGEN_FORCE` and applied live
-(`setForceGeneration`), off by default. While it is on, every real frame
-gets the full multiplier within the output cap: the
-phase budget (skipped real frames), the load guard and Game first (its
-measuring pauses and its steps down) are all skipped. The game's frame rate is then no
-longer protected: if the presenter cannot keep up, real frames are skipped
-and the game can slow down. The 5 second log shows `forced` after the
-multiplier.
+(`setForceGeneration`), off by default. While it is on, the load guard and
+Game first (its measuring pauses and its steps down) are skipped: the game's
+frame rate is no longer protected and the game can slow down. `KeepUp` still
+applies, so a presenter that falls behind draws less. The 5 second log shows
+`forced` after the multiplier.
 
 ## Switches (complex motion, phase 1)
 

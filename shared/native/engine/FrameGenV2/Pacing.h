@@ -222,20 +222,92 @@ inline int capPhases(int previous, float capFps, double periodNs) {
 // and the display's rate, or off.
 constexpr float kDefaultCapFps = 120.f;
 
-// The display shows none of them, so they get the GPU time that is left: with
-// the analysis and the frames shown, |share| of the time the batch covers and
-// of each refresh. More would make the next pair late.
+// Keeps the presenter up with the game, also with Force generation. Behind it,
+// game frames are replaced before they are taken in: a 60 fps game was then
+// interpolated between pictures 130 to 180 ms apart, 220 ms late, while its
+// own counter still said 60. GPU timers cannot foresee that (on an Adreno 750
+// they miss most of the work), so the load follows from the game frames lost:
+//   above 0   that many extra frames a refresh (Extras)
+//   0         a frame for every refresh
+//   below 0   half the frames, then a quarter, down to x2; then every second
+//             game frame, every third, while a pair spans kMaxSpanNs at most;
+//             then real frames only
+// Every drop doubles the wait before the next raise; kMaxRaiseNs without one
+// resets it.
+struct KeepUp {
+    static constexpr int kMostExtra = 3;
+    static constexpr int kMaxStride = 8;
+    static constexpr double kMaxSpanNs = 52e6;
+    // Game frames lost, less kLeak for each one taken in. The few that wait
+    // for the presenter come and go, so they never add up to kLost.
+    static constexpr double kLost = 4.0, kLeak = 1.0 / 32;
+    static constexpr double kRaiseNs = 0.6e9, kMaxRaiseNs = 40e9;
+
+    struct Plan {
+        int phases;     // frames per game frame, the real one included
+        int stride;     // game frames from one taken in to the next
+        int extra;      // extra frames a refresh
+        bool generate;  // false: real frames only
+    };
+
+    int level = 0;
+    double lost = 0.0;
+    double raiseNs = kRaiseNs, cleanNs = 0.0, sinceDropNs = 0.0;
+
+    static int halvings(int phases) {
+        int count = 0;
+        for (; phases >= 4; phases /= 2) ++count;
+        return count;
+    }
+    // A game as fast as the display gains nothing from fewer real frames.
+    static int strides(int phases, double periodNs) {
+        return phases < 2 ? 1 : std::clamp(int(kMaxSpanNs / std::max(1.0, periodNs)), 1, kMaxStride);
+    }
+    static Plan planFor(int level, int phases, double periodNs) {
+        if (level >= 0) return {phases, 1, level, true};
+        const int half = halvings(phases), step = -level;
+        if (step <= half) return {phases >> step, 1, 0, true};
+        const int stride = 1 + step - half;
+        if (stride <= strides(phases, periodNs)) return {phases, stride, 0, true};
+        return {1, 1, 0, false};
+    }
+
+    // Once per game frame taken in. |lostFrames|: game frames since the last
+    // one that were not left out on purpose; |phases|: frames per game frame
+    // at level 0. True: a level down, start over with the newest real frame.
+    bool update(int lostFrames, int phases, double periodNs, int highest) {
+        const int lowest = -halvings(phases) - strides(phases, periodNs);
+        level = std::clamp(level, lowest, highest);
+        lost = std::max(0.0, lost + lostFrames - kLeak);
+        if ((sinceDropNs += periodNs) >= kMaxRaiseNs) raiseNs = kRaiseNs;
+        if (lost >= kLost && level > lowest) {
+            level = level > 0 ? 0 : level - 1;
+            raiseNs = std::min(raiseNs * 2.0, kMaxRaiseNs);
+            lost = cleanNs = sinceDropNs = 0.0;
+            return true;
+        }
+        if (lostFrames > 0) {
+            cleanNs = 0.0;
+        } else if ((cleanNs += periodNs) >= raiseNs && level < highest) {
+            ++level;
+            lost = cleanNs = 0.0;
+        }
+        return false;
+    }
+};
+
+// Frames beyond one per refresh, drawn when the output cap is above the
+// display's rate. The display shows none of them, so KeepUp allows them only
+// while no game frame is lost for them.
 struct Extras {
-    static constexpr int kMostPerRefresh = 4;
-    static constexpr double kShare = 0.5, kForcedShare = 0.85;
     int count = 0;  // in the whole batch
     int most = 1;   // frames of one refresh, the one shown included
 
     // |wanted|: frames allowed beyond the |shown| ones, the real one included.
-    static Extras plan(int wanted, int shown, double refreshMs, double analysisMs, double drawMs, double share) {
-        if (wanted <= 0 || shown <= 1 || drawMs <= 0.0) return {};
-        const int fit = int((share * refreshMs * shown - analysisMs) / drawMs) - (shown - 1);
-        return {std::clamp(fit, 0, wanted), std::clamp(int(share * refreshMs / drawMs), 1, kMostPerRefresh)};
+    // |each|: extra frames a refresh.
+    static Extras plan(int wanted, int shown, int each) {
+        if (wanted <= 0 || shown <= 1 || each <= 0) return {};
+        return {std::min(wanted, each * (shown > 2 ? shown - 2 : 1)), each + 1};
     }
 
     // Frames to draw for refresh |frame| (from 1) of |shown|; the last is the

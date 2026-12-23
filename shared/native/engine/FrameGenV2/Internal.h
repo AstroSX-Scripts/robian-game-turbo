@@ -195,8 +195,6 @@ public:
     void end();
     // Milliseconds per sample since the last call (-1 = none); resets.
     void take(double out[kStages]);
-    // Milliseconds of late, smoothed; 0 = never measured.
-    double recent(Stage stage) const { return recent_[stage]; }
 
 private:
     static constexpr int kRing = 8;
@@ -207,7 +205,7 @@ private:
     bool pending_[kStages][kRing] = {};
     int next_[kStages] = {};
     bool active_ = false;
-    double sum_[kStages] = {}, recent_[kStages] = {};
+    double sum_[kStages] = {};
     uint32_t count_[kStages] = {};
 };
 
@@ -322,14 +320,16 @@ private:
     double period_ = 0.0;
     float hintedHz_ = -1.f;
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;
-    PhaseBudget budget_;
+    KeepUp keepUp_;
+    uint64_t keepUpQueued_ = 0;  // queued_ at the last frame taken in
+    int leftOut_ = 0;            // game frames left out on purpose since then
+    int64_t apartNs_ = 0;        // least time between two frames taken in, 0 = every frame
     LoadGuard loadGuard_;
     // Game first mode (Pacing.h). Starts over, with a new baseline, each time
     // the mode is chosen.
     GameFirst gameFirst_;
     int lastMode_ = -1;
     uint64_t framesProbed_ = 0;  // real frames that paused generation to measure the game's own rate
-    int skipped_ = 0;  // real frames skipped before the one being processed
     struct InFlight {
         AImage* image;
         int fence;
@@ -337,7 +337,6 @@ private:
         int64_t readyNs;  // when it was seen to have finished rendering, 0 = not yet
     };
     std::deque<InFlight> inflight_;  // taken in, oldest first, rendering maybe unfinished
-    int pendingSkipped_ = 0;
     int64_t reportAt_ = 0;
     GpuTimer timer_;
     // Presenter wall time per real frame: busy in total, blocked in swaps.

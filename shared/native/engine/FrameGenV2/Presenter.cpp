@@ -202,7 +202,6 @@ void GpuTimer::collect() {
             if (disjoint) continue;
             const double ms = double(elapsed) / 1e6;
             sum_[stage] += ms;
-            recent_[stage] = recent_[stage] > 0.0 ? recent_[stage] + 0.1 * (ms - recent_[stage]) : ms;
             ++count_[stage];
         }
     }
@@ -546,7 +545,8 @@ void Session::sizeWindow(int width, int height) {
 // for one frame at a time let the game's next one be replaced in the
 // reader, and x2 showed every other game frame. Beyond kInFlight the
 // oldest goes back with its acquire fence as the release fence; with the
-// reader full, newer frames wait in its queue.
+// reader full, newer frames wait in its queue. Game frames KeepUp leaves out
+// go back at once, so none that is needed gets replaced.
 int Session::acquireAll() {
     const Ndk& api = ndk();
     int dropped = 0;
@@ -556,6 +556,13 @@ int Session::acquireAll() {
         if (api.acquireNext(reader_, &image, &fence) != 0 || !image) break;
         int64_t stamp = 0;
         api.imageTimestamp(image, &stamp);
+        const int64_t last = inflight_.empty() ? lastStamp_ : inflight_.back().stamp;
+        if (last > 0 && stamp > last && stamp - last < apartNs_) {
+            api.imageDelete(image, fence);
+            ++leftOut_;
+            ++dropped;
+            continue;
+        }
         inflight_.push_back({image, fence, stamp, 0});
         while (inflight_.size() > kInFlight) {
             api.imageDelete(inflight_.front().image, inflight_.front().fence);
@@ -579,9 +586,7 @@ int pollFence(int fence, int timeoutMs) {
 
 void Session::takeQueued() {
     const uint64_t count = queued_.load();
-    const int dropped = acquireAll();
-    pendingSkipped_ += dropped;
-    framesSkipped_ += uint64_t(dropped);
+    framesSkipped_ += uint64_t(acquireAll());
     consumed(count);
 }
 
@@ -656,11 +661,8 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const int64_t gamePeriod = gamePeriodNs_.load();
     if (gamePeriod > 0 && now - gameQueuedAt_.load() < kMaxSourcePeriodNs) period_ = double(gamePeriod);
     const PhasePlan plan = planPhases(settings.multiplier, period_, settings.sourceCapNs, gpu_.hasPair());
-    // Only as many in-between frames as the presenter keeps up with: a
-    // skipped real frame makes the next pair too far apart to interpolate.
-    // Force generation keeps the full multiplier regardless.
     const bool force = settings.force;
-    int phases = plan.phases > 1 ? (force ? plan.phases : budget_.update(plan.phases, skipped_)) : 1;
+    int phases = plan.phases;
     // Output cap: the game's frames plus the in-between frames stay within
     // it; the game's own rate is never limited. More frames than the display
     // has refreshes are drawn only for a cap above its rate.
@@ -681,8 +683,8 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         lastMode_ = settings.mode;
         gameFirst_.reset();
     }
-    // Force generation also skips Game first and the load guard: nothing
-    // takes in-between frames away below the multiplier and the cap.
+    // Force generation skips Game first and the load guard: the game may slow
+    // down for in-between frames.
     const bool gameFirst = settings.mode == kModeGameFirst && !force;
     if (phases > 1 && gameFirst) {
         // Game first watches the game's rate against its own baseline and
@@ -705,6 +707,27 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         if (loadGuard_.trips != trips)
             FGV2_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
                      phases, loadGuard_.held);
+    }
+    // With Force too: behind the game there are only pairs too far apart to
+    // interpolate, shown late.
+    const uint64_t queued = queued_.load();
+    const int lost = int(int64_t(queued - keepUpQueued_)) - 1 - leftOut_;
+    keepUpQueued_ = queued;
+    leftOut_ = 0;
+    apartNs_ = 0;
+    int stride = 1, extra = 0;
+    if (phases > 1) {
+        const int level = keepUp_.level, each = std::min(phases, displayPhases_);
+        const bool startOver =
+            prevStamp > 0 && keepUp_.update(lost, each, period_, beyond ? KeepUp::kMostExtra : 0);
+        const KeepUp::Plan keep = KeepUp::planFor(keepUp_.level, each, period_);
+        if (keepUp_.level != level)
+            FGV2_LOG(ANDROID_LOG_INFO, "Keep up: level %d, %d frames per game frame, 1 of %d game frames, %d extra a refresh%s",
+                     keepUp_.level, keep.phases, keep.stride, keep.extra, keep.generate ? "" : ", real frames only");
+        stride = keep.stride;
+        extra = keep.extra;
+        if (stride > 1) apartNs_ = int64_t((double(stride) - 0.5) * period_);
+        phases = startOver || !keep.generate ? 1 : keep.phases < each ? keep.phases : phases * stride;
     }
     if (plan.phases > 1 && phases < std::min(allowed, capPhases_ > 0 ? capPhases_ : allowed)) {
         if (gameFirst) ++framesGuardCut_;
@@ -740,14 +763,10 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const Playout::Batch batch = playout_.plan(prevStamp, stamp, readyNs, now, vsyncRef_, refresh);
     // Limited by the display alone, every refresh gets a frame, however many
     // this pair spans.
-    const bool everyRefresh = phases >= displayPhases_;
+    const bool everyRefresh = phases >= displayPhases_ * stride;
     const int shown = everyRefresh ? batch.refreshes : std::min(phases, batch.refreshes);
     ++phaseHistogram_[std::min(shown, 16)];
-    // Costs not measured yet, or never: near a Snapdragon 8 Gen 3's.
-    const double analysisMs = timer_.recent(GpuTimer::Analyze), drawMs = timer_.recent(GpuTimer::Phase);
-    const Extras extras = Extras::plan(everyRefresh ? phases - shown : 0, shown, double(refresh) / 1e6,
-                                       analysisMs > 0.0 ? analysisMs : 10.0, drawMs > 0.0 ? drawMs : 2.0,
-                                       force ? Extras::kForcedShare : Extras::kShare);
+    const Extras extras = Extras::plan(everyRefresh ? phases - shown : 0, shown, extra);
     for (int frame = 1; frame <= shown; ++frame) {
         const int slot = (frame * batch.refreshes + shown / 2) / shown;
         const int64_t target = batch.realNs - (batch.refreshes - slot) * refresh;
@@ -822,7 +841,6 @@ void Session::run() {
                pollFence(inflight_[1].fence, 0)) {
             ndk().imageDelete(inflight_.front().image, inflight_.front().fence);
             inflight_.pop_front();
-            ++pendingSkipped_;
             ++framesSkipped_;
         }
         AImage* image = inflight_.front().image;
@@ -830,8 +848,6 @@ void Session::run() {
         const int64_t readyNs = inflight_.front().readyNs;
         inflight_.pop_front();
         if (fence >= 0 && !gpuWait) close(fence);
-        skipped_ = pendingSkipped_;
-        pendingSkipped_ = 0;
         const int64_t busyStart = nowNs();
         waitedNs_ = 0;
         processFrame(image, gpuWait ? fence : -1, readyNs > 0 ? readyNs : busyStart);
@@ -844,11 +860,11 @@ void Session::run() {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
             FGV2_LOG(ANDROID_LOG_INFO,
-                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s (keeping up with x%d, cap %s, none under the cap %.1f fps), "
+                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s (keep up level %d, cap %s, none under the cap %.1f fps), "
                      "display %.0f Hz",
                      framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
                      current.force ? " forced" : "",
-                     current.multiplier > 1 ? std::clamp(budget_.budget, 1, current.multiplier) : 1,
+                     keepUp_.level,
                      current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
                      framesCapped_ / seconds,
                      current.displayHz);
