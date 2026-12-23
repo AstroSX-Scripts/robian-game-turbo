@@ -229,15 +229,19 @@ constexpr float kDefaultCapFps = 120.f;
 // they miss most of the work), so the load follows from the game frames lost:
 //   above 0   that many extra frames a refresh (Extras)
 //   0         a frame for every refresh
-//   below 0   half the frames, then a quarter, down to x2; then every second
-//             game frame, every third, while a pair spans kMaxSpanNs at most;
-//             then real frames only
+//   below 0   every second game frame, every third, while a pair spans
+//             kMaxSpanNs at most; then half the frames, a quarter, down to
+//             x2; then real frames only
+// Force never goes below a frame for every refresh. Where extra frames are
+// allowed it leaves out game frames from the start, up to kForcedSpanNs a
+// pair: the analysis of one pair costs as much as five frames, so half the
+// pairs make room for many more.
 // Every drop doubles the wait before the next raise; kCalmNs without one, much
 // longer than the longest wait, resets it.
 struct KeepUp {
     static constexpr int kMostExtra = 3;
     static constexpr int kMaxStride = 8;
-    static constexpr double kMaxSpanNs = 52e6;
+    static constexpr double kMaxSpanNs = 52e6, kForcedSpanNs = 40e6;
     // Game frames lost, less kLeak for each one taken in. The few that wait
     // for the presenter come and go, so they never add up to kLost.
     static constexpr double kLost = 4.0, kLeak = 1.0 / 32;
@@ -245,7 +249,7 @@ struct KeepUp {
     static constexpr double kRaiseNs = 0.6e9, kMaxRaiseNs = 40e9, kCalmNs = 160e9;
 
     struct Plan {
-        int phases;     // frames per game frame, the real one included
+        int phases;     // frames per game frame, the real one included, of the |phases| asked for
         int stride;     // game frames from one taken in to the next
         int extra;      // extra frames a refresh
         bool generate;  // false: real frames only
@@ -261,29 +265,38 @@ struct KeepUp {
         return count;
     }
     // A game as fast as the display gains nothing from fewer real frames.
-    static int strides(int phases, double periodNs) {
-        return phases < 2 ? 1 : std::clamp(int(kMaxSpanNs / std::max(1.0, periodNs)), 1, kMaxStride);
+    static int strides(int phases, double periodNs, double spanNs) {
+        return phases < 2 ? 1 : std::clamp(int(spanNs / std::max(1.0, periodNs)), 1, kMaxStride);
     }
-    static Plan planFor(int level, int phases, double periodNs) {
-        if (level >= 0) return {phases, 1, level, true};
-        const int half = halvings(phases), step = -level;
-        if (step <= half) return {phases >> step, 1, 0, true};
-        const int stride = 1 + step - half;
-        if (stride <= strides(phases, periodNs)) return {phases, stride, 0, true};
+    static int startStride(int phases, double periodNs, int highest, bool force) {
+        return force && highest > 0 ? strides(phases, periodNs, kForcedSpanNs) : 1;
+    }
+    static int lowest(int phases, double periodNs, int highest, bool force) {
+        const int left = strides(phases, periodNs, kMaxSpanNs) - startStride(phases, periodNs, highest, force);
+        return force ? -left : -left - halvings(phases) - 1;
+    }
+    // |highest|: the most extra frames a refresh.
+    static Plan planFor(int level, int phases, double periodNs, int highest, bool force) {
+        const int start = startStride(phases, periodNs, highest, force);
+        if (level >= 0) return {phases, start, level, true};
+        const int last = strides(phases, periodNs, kMaxSpanNs), stride = start - level;
+        if (stride <= last) return {phases, stride, 0, true};
+        const int halved = stride - last;
+        if (halved <= halvings(phases)) return {phases >> halved, last, 0, true};
         return {1, 1, 0, false};
     }
 
     // Once per game frame taken in. |lostFrames|: game frames since the last
     // one that were not left out on purpose; |phases|: frames per game frame
     // at level 0. True: a level down, start over with the newest real frame.
-    bool update(int lostFrames, int phases, double periodNs, int highest) {
-        const int lowest = -halvings(phases) - strides(phases, periodNs);
-        level = std::clamp(level, lowest, highest);
+    bool update(int lostFrames, int phases, double periodNs, int highest, bool force) {
+        const int least = lowest(phases, periodNs, highest, force);
+        level = std::clamp(level, least, highest);
         lost = std::clamp(lost + lostFrames - kLeak, 0.0, kLost);
-        const double tookNs = periodNs * planFor(level, phases, periodNs).stride;
+        const double tookNs = periodNs * planFor(level, phases, periodNs, highest, force).stride;
         if ((sinceDropNs += tookNs) >= kCalmNs) raiseNs = kRaiseNs;
-        if (lost >= kLost && level > lowest) {
-            level = level > 0 ? 0 : level - 1;
+        if (lost >= kLost && level > least) {
+            --level;
             raiseNs = std::min(raiseNs * 2.0, kMaxRaiseNs);
             lost = cleanNs = sinceDropNs = 0.0;
             return true;

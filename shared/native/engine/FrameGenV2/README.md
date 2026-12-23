@@ -131,9 +131,9 @@ These open-source frame generators were compared for use on Android:
      its full rate (Stardew Valley and Hollow Knight at x16 without a cap:
      pairs 130 to 180 ms apart, touch 220 ms late). Game frames lost, not GPU
      timers, which miss most of the work on an Adreno 750, set the load:
-     extra frames go first, then every other in-between frame down to x2, then
-     every second and third game frame while a pair spans 52 ms at most, then
-     real frames only. It climbs back a step at a time, after a wait that
+     extra frames go first, then every second and third game frame while a
+     pair spans 52 ms at most, then every other in-between frame down to x2,
+     then real frames only. It climbs back a step at a time, after a wait that
      doubles with every drop. In the pacing test, where the game and the engine
      share the GPU, a 60 fps game that needs 3 ms a frame goes from 17 frames
      taken in a second to 33 and from 194 ms of delay to 62. The log says
@@ -318,9 +318,13 @@ A Force generation switch under frame generation (in the app and the
 in-game panel), saved as `VIRTUAL_FRAMEGEN_FORCE` and applied live
 (`setForceGeneration`), off by default. While it is on, the load guard and
 Game first (its measuring pauses and its steps down) are skipped: the game's
-frame rate is no longer protected and the game can slow down. `KeepUp` still
-applies, so a presenter that falls behind draws less. The 5 second log shows
-`forced` after the multiplier.
+frame rate is no longer protected and the game can slow down. `KeepUp` never
+goes below a frame for every refresh. With a cap above the display's rate, or
+none, only every second frame of a 60 fps game is taken in (pairs up to 40 ms
+apart): the analysis saved goes to more frames. In the pacing test a 60 fps
+game that needs 3 ms a frame gets about 265 generated frames a second with
+Force and 70 without, at 1.8 ms a frame, for 16 to 45 ms more delay. The 5
+second log shows `forced` after the multiplier.
 
 ## Switches (complex motion, phase 1)
 

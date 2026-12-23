@@ -708,8 +708,8 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
             FGV2_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
                      phases, loadGuard_.held);
     }
-    // With Force too: behind the game there are only pairs too far apart to
-    // interpolate, shown late.
+    // Behind the game there are only pairs too far apart to interpolate, shown
+    // late.
     const uint64_t queued = queued_.load();
     const int lost = int(int64_t(queued - keepUpQueued_)) - 1 - leftOut_;
     keepUpQueued_ = queued;
@@ -718,9 +718,9 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     int stride = 1, extra = 0;
     if (phases > 1) {
         const int level = keepUp_.level, each = std::min(phases, displayPhases_);
-        const bool startOver =
-            prevStamp > 0 && keepUp_.update(lost, each, period_, beyond ? KeepUp::kMostExtra : 0);
-        const KeepUp::Plan keep = KeepUp::planFor(keepUp_.level, each, period_);
+        const int highest = beyond ? KeepUp::kMostExtra : 0;
+        const bool startOver = prevStamp > 0 && keepUp_.update(lost, each, period_, highest, force);
+        const KeepUp::Plan keep = KeepUp::planFor(keepUp_.level, each, period_, highest, force);
         if (keepUp_.level != level)
             FGV2_LOG(ANDROID_LOG_INFO, "Keep up: level %d, %d frames per game frame, 1 of %d game frames, %d extra a refresh%s",
                      keepUp_.level, keep.phases, keep.stride, keep.extra, keep.generate ? "" : ", real frames only");
