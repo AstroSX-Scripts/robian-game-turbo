@@ -742,6 +742,11 @@ struct Window {
             width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
             width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
     }
+    // A dialog, menu or toast of the Android UI over the game. Its frames are not
+    // the game's: not counted, not capped, and shown without effects.
+    bool overGame() const {
+        return !gameWindow && sourceWidth > 0 && sourceHeight > 0 && !coversScreen(sourceWidth, sourceHeight);
+    }
     // A GLES window resized or rotated since it was measured (a game that
     // creates its surface before turning to landscape, a dialog that grows):
     // the reduced size and the upscaler follow from the next frame on.
@@ -1632,9 +1637,13 @@ bool rotatedWindow(ANativeWindow* window) {
 
 template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (swapping || fgv2::onPresenterThread()) return call(false);
-    swapping = true;
     refreshLiveConfig();
     auto window = findEgl(d, s);
+    if (window && !window->gameWindow) {
+        window->followWindowSize();
+        if (window->overGame()) return call(false);
+    }
+    swapping = true;
     std::unique_lock<std::mutex> renderLock;
     if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
 
@@ -1825,7 +1834,7 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                          window->width, window->height, window->sourceWidth, window->sourceHeight, "Vulkan swapchain");
     if (result == VK_SUCCESS && info && out) {
         std::lock_guard<std::mutex> lock(registry);
-        if (window && window->frameGen) vkSwapchains[*out] = window;
+        if (window && (window->frameGen || window->overGame())) vkSwapchains[*out] = window;
         else vkSwapchains.erase(*out);
         if (window && window->upscaleEligible) vkUpscaleTargets[*out] = {window, upscaled};
         else vkUpscaleTargets.erase(*out);
@@ -1852,12 +1861,20 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     const int64_t presentStart = nowNs();
     refreshLiveConfig();
     std::shared_ptr<Pacer> pacer;
+    bool overGame = false;
     {
         std::lock_guard<std::mutex> lock(registry);
+        overGame = info && info->swapchainCount > 0;
+        for (uint32_t i = 0; overGame && i < info->swapchainCount; ++i) {
+            auto found = vkSwapchains.find(info->pSwapchains[i]);
+            auto window = found == vkSwapchains.end() ? nullptr : found->second.lock();
+            overGame = window && window->overGame();
+        }
         auto& entry = vkPacers[queue];
         if (!entry) entry = std::make_shared<Pacer>();
         pacer = entry;
     }
+    if (overGame) return presentVk(queue, info);
     pacer->wait();
     // A swapchain created full size keeps its pass when the upscaler is turned
     // off: Off then blits bilinearly, as the compositor would.
