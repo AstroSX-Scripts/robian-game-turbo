@@ -816,6 +816,12 @@ void drawFrameBlendGles(EGLDisplay display,EGLSurface surface,bool rotated,int64
     GLboolean feedback=GL_FALSE;glGetBooleanv(GL_TRANSFORM_FEEDBACK_ACTIVE,&feedback);if(feedback)return;
     for(int i=0;i<8&&glGetError()!=GL_NO_ERROR;++i){}
     std::lock_guard<std::mutex> lock(registry);
+    // As far apart as the shutter is long: nothing to merge, so no copy either.
+    if(intervalNs>0&&frameBlendWeight(options,intervalNs)>=.99f){
+        const auto alone=blendStates.find({context,surface});
+        if(alone!=blendStates.end())alone->second->valid=false;
+        return;
+    }
     auto pending=retiredBlendStates.equal_range(context);
     for(auto it=pending.first;it!=pending.second;++it)it->second->release();
     retiredBlendStates.erase(pending.first,pending.second);
