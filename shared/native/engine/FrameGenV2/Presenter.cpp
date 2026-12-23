@@ -472,17 +472,13 @@ void Session::hintFrameRate() {
     if (hz > 0.f) ndk().setFrameRate(window_, hz, 0);
 }
 
-void Session::drawEffects(int64_t when) {
+bool Session::present(int64_t when, int64_t refreshNs, bool first) {
     // Effects see the frames as the display does: |when| apart, not as
     // close together as they were drawn.
     const int64_t shown = when > 0 ? when : nowNs();
     const int64_t interval = lastShown_ > 0 && shown > lastShown_ ? shown - lastShown_ : 0;
     lastShown_ = shown;
     if (auto effect = outputEffect()) effect(display_, surface_, interval);
-}
-
-bool Session::present(int64_t when, int64_t refreshNs, bool first) {
-    drawEffects(when);
     // Half a refresh early, so jitter cannot push the frame to the next one.
     if (when > 0 && presentationTime_) presentationTime_(display_, surface_, when - refreshNs / 2);
     if (timestamps_) {
@@ -674,7 +670,6 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         displayPhases_ = std::max(capPhases(displayPhases_, displayHz, period_), period_ > (displayPhases_ > 1 ? 1.15 : 1.25) * double(refresh) ? 2 : 1);
         if (phases <= 1) ++framesCapped_;
     }
-    const int drawable = phases;
     phases = std::min(phases, displayPhases_);
     // A newly chosen mode starts Game first over: a new baseline of the
     // game's own rate.
@@ -744,11 +739,6 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const bool everyRefresh = phases >= displayPhases_;
     const int shown = everyRefresh ? batch.refreshes : std::min(phases, batch.refreshes);
     ++phaseHistogram_[std::min(shown, 16)];
-    // Frame blending merges the frames allowed beyond the display's rate into
-    // the one each refresh shows.
-    const int merged = settings.blending && everyRefresh ? std::max(1, drawable / shown) : 1;
-    int64_t last = batch.realNs - batch.refreshes * refresh;
-    float lastT = 0.f;
     for (int frame = 1; frame <= shown; ++frame) {
         const int slot = (frame * batch.refreshes + shown / 2) / shown;
         const int64_t target = batch.realNs - (batch.refreshes - slot) * refresh;
@@ -759,20 +749,13 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
             continue;
         }
         const float t = float(slot) / float(batch.refreshes);
-        for (int part = 1; part <= merged; ++part) {
-            const bool real = frame == shown && part == merged;
-            const float share = float(part) / float(merged);
-            timer_.begin(real ? GpuTimer::Current : GpuTimer::Phase);
-            if (real) gpu_.drawCurrent(outputWidth, outputHeight);
-            else if (crossFade) gpu_.drawMix(lastT + (t - lastT) * share, outputWidth, outputHeight);
-            else gpu_.drawPhase(lastT + (t - lastT) * share, outputWidth, outputHeight);
-            timer_.end();
-            if (part < merged) drawEffects(last + int64_t(double(target - last) * share));
-        }
+        timer_.begin(frame == shown ? GpuTimer::Current : GpuTimer::Phase);
+        if (frame == shown) gpu_.drawCurrent(outputWidth, outputHeight);
+        else if (crossFade) gpu_.drawMix(t, outputWidth, outputHeight);
+        else gpu_.drawPhase(t, outputWidth, outputHeight);
+        timer_.end();
         if (!present(target, refresh, frame == 1)) return;
         pollVsync();
-        last = target;
-        lastT = t;
         if (frame == shown) break;
         ++framesGenerated_;
         notifyGenerated();

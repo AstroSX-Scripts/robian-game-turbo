@@ -109,8 +109,10 @@ These open-source frame generators were compared for use on Android:
      uneven game frames do not show as uneven motion. The log line `playout`
      tells how many frames came on their refresh, late or never.
    - No more frames are drawn than the display has refreshes, whatever the
-     multiplier and also with Force: the rest would never be seen. With frame
-     blending on they are drawn and merged into the one each refresh shows.
+     multiplier and also with Force: the rest would never be seen. Drawing
+     them for frame blending to merge took the GPU time of the next pair (new
+     pictures on 80% of the refreshes instead of 98% at 24 fps in the pacing
+     test), so frame blending has nothing to merge while frames are generated.
    - Output cap ("Max generated fps", `VIRTUAL_FRAMEGEN_MAX_FPS`): real and
      generated frames together stay within it, 120 by default, 30 to 240,
      or no cap (`max`). The game's own rate is never limited; in-between
@@ -139,8 +141,7 @@ These open-source frame generators were compared for use on Android:
    the display, not by when it was drawn. They do not run on the game's
    frames while a session is active: a blurred or blended source would
    smear the images the motion is estimated from. Frame blending merges
-   frames that come faster than the display into the one it shows; it
-   never changes the number of in-between frames.
+   frames that come faster than the display into the one it shows.
 
 ## Changes from the reference
 

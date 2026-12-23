@@ -65,7 +65,6 @@ struct Pacing {
     bool hardwareMotion; // setHardwareMotion
     bool force;          // setForceGeneration
     int scale = 100;     // setGeneratedScale
-    bool blending = false;  // setFrameBlending
 };
 Pacing pacing();
 void notifyGenerated();
@@ -240,10 +239,9 @@ private:
     // when each has finished rendering. False when the session is stopping.
     bool waitUntil(int64_t untilNs);
     void processFrame(AImage* image, int fence, int64_t readyNs);
-    // The output effects on the frame drawn for |when| (0 = now), then the
-    // swap. |refreshNs|: |when| is a refresh of the display, not a time;
-    // |first| marks the first frame of a batch.
-    void drawEffects(int64_t when);
+    // Shows the frame drawn, at |when| (0 = now). |refreshNs|: |when| is a
+    // refresh of the display, not a time; |first| marks the first frame of a
+    // batch.
     bool present(int64_t when, int64_t refreshNs = 0, bool first = false);
     // Reads back when earlier presents reached the display
     // (EGL_ANDROID_get_frame_timestamps): a refresh on the display's vsync

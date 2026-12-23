@@ -56,10 +56,6 @@ void setGeneratedScale(int percent);
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();
 
-// Frame blending is on: frames beyond the display's rate are drawn and merged
-// into the one it shows. Otherwise they are not drawn at all.
-void setFrameBlending(bool on);
-
 // Counts frames the presenter generated (for the FPS overlay).
 void setGeneratedFrameCallback(void (*callback)());
 
