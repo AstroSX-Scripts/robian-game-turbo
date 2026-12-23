@@ -1441,152 +1441,92 @@ void main() {
 //    still, but every such pixel then changes at t = 0.5 at once: one jump per
 //    real frame, which reads as the game's own rate.
 // Compiled after "#version 300 es" and kCameraFunctions.
-inline constexpr const char* kCompose = R"(
+// The vector of every 2x2 pixels at phase t: kDecide's for their block, or a
+// neighbour's, no motion or the camera model where that matches better. The
+// lumas have half the resolution, so a test per pixel would tell no more; this
+// leaves the final pass four colour reads a pixel.
+// xy: motion. z: the frame that sees it (visibleSide). w: kPick* below.
+inline constexpr const char* kPick = R"(
 precision highp float;
 precision highp int;
-uniform highp sampler2D uPrev;
-uniform highp sampler2D uCur;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 uniform highp sampler2D uPrevLuma;
 uniform highp sampler2D uCurLuma;
 uniform highp sampler2D uTiles;
 uniform highp sampler2D uBlocks;
-uniform highp sampler2D uStats;
-uniform vec2 uSourceSize;
+layout(rgba16f, binding = 0) writeonly uniform highp image2D uPicks;
+uniform ivec2 uSize;
 uniform vec2 uInvSource;
-uniform vec2 uInvOutput;
 uniform ivec2 uGrid;
 uniform ivec2 uBlockGrid;
 uniform float uCell;
 uniform float uBlock;
 uniform float uT;
-uniform float uCameraTrust;
 uniform int uOneSided;   // Switches::oneSided
-flat in int vCamRot;
-flat in vec4 vStats;
-flat in mat3 vRotPrev;
-flat in mat3 vRotCur;
-out vec4 oColor;
 
-// Two luma differences above which a vector does not explain the pixel.
+// Two luma differences above which a vector does not explain the pixels.
 const float kUnexplained = 0.06;
 
 float matchError(vec2 x, vec2 v) {
     vec2 p = (x - uT * v) * uInvSource;
     vec2 c = (x + (1.0 - uT) * v) * uInvSource;
     vec2 a = vec2(2.5, 1.0) * uInvSource;
-    return abs(texture(uPrevLuma, p).r - texture(uCurLuma, c).r)
-         + abs(texture(uPrevLuma, p + a).r - texture(uCurLuma, c + a).r);
+    return abs(textureLod(uPrevLuma, p, 0.0).r - textureLod(uCurLuma, c, 0.0).r)
+         + abs(textureLod(uPrevLuma, p + a, 0.0).r - textureLod(uCurLuma, c + a, 0.0).r);
 }
 
-vec3 warp(vec2 x, vec2 v, float side) {
-    if (side > 1.5) return texture(uCur, (x + (1.0 - uT) * v) * uInvSource).rgb;
-    if (side > 0.5) return texture(uPrev, (x - uT * v) * uInvSource).rgb;
-    return mix(texture(uPrev, (x - uT * v) * uInvSource).rgb,
-               texture(uCur, (x + (1.0 - uT) * v) * uInvSource).rgb, uT);
-}
-
-float largest(vec3 c) { return max(c.r, max(c.g, c.b)); }
-
-// Something passes over a still pixel between the two frames: both ends of |v|
-// show the same thing, not what stands here, and each end shows what stands
-// here in the other frame (kDecide, passing()).
-void passes(vec2 x, vec2 v, vec3 still, inout vec3 color, inout float least) {
-    if (dot(v, v) < 4.0) return;
+// kDecide's passing() for one point.
+float passing(vec2 x, vec2 v, float still) {
     vec2 p = (x - uT * v) * uInvSource, c = (x + (1.0 - uT) * v) * uInvSource;
-    vec3 a = texture(uPrev, p).rgb, b = texture(uCur, c).rgb, moved = mix(a, b, uT);
-    float contrast = largest(abs(moved - still)), apart = largest(abs(a - b));
-    if (contrast < 4.0 / 255.0 || apart > 0.6 * contrast || apart > least) return;
-    if (max(largest(abs(texture(uCur, p).rgb - still)), largest(abs(texture(uPrev, c).rgb - still))) > 0.5 * contrast) return;
-    least = apart;
-    color = moved;
+    float from = textureLod(uPrevLuma, p, 0.0).r, to = textureLod(uCurLuma, c, 0.0).r;
+    float contrast = abs(from - still);
+    if (contrast < 0.01) return 1.0;
+    float left = max(abs(textureLod(uCurLuma, p, 0.0).r - still), abs(textureLod(uPrevLuma, c, 0.0).r - still));
+    return left > 0.5 * contrast ? 1.0 : abs(from - to) / contrast;
 }
 
-// The colour of a pixel that stands still, or of what passes over it.
-vec3 standing(vec2 x, vec4 tile, vec3 stillP, vec3 stillC) {
-    vec3 still = mix(stillP, stillC, uT), color = still;
-    if (tile.a < 0.5) return still;
-    float least = 1.0;
-    if (tile.r < 1.5) {
-        passes(x, tile.gb, still, color, least);
-        return color;
-    }
-    ivec2 b = clamp(ivec2(floor(x / uBlock)), ivec2(0), uBlockGrid - 1);
-    vec2 own = vec2(0.0);
-    for (int i = 0; i < 5; ++i) {
-        ivec2 o = i == 0 ? ivec2(0) : i == 1 ? ivec2(-1, 0) : i == 2 ? ivec2(1, 0) : i == 3 ? ivec2(0, -1) : ivec2(0, 1);
-        vec2 v = texelFetch(uBlocks, clamp(b + o, ivec2(0), uBlockGrid - 1), 0).xy;
-        if (i > 0 && distance(v, own) < 0.5) continue;
-        if (i == 0) own = v;
-        passes(x, v, still, color, least);
-    }
-    return color;
-}
+ivec2 around(int i) { return i == 0 ? ivec2(-1, 0) : i == 1 ? ivec2(1, 0) : i == 2 ? ivec2(0, -1) : ivec2(0, 1); }
 
 void main() {
-    vec2 uv = gl_FragCoord.xy * uInvOutput;
-    uv.y = 1.0 - uv.y;
-    vec4 stats = vStats;
-    vec2 x = uv * uSourceSize;
-    vec4 tile = texelFetch(uTiles, clamp(ivec2(floor(x / uCell)), ivec2(0), uGrid - 1), 0);
-    if (stats.r > 0.5 && cameraTrust() < uCameraTrust) {
-        if (uT < 0.5) oColor = vec4(texture(uPrev, uv).rgb, 1.0);
-        else oColor = vec4(texture(uCur, uv).rgb, 1.0);
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= uSize.x || pixel.y >= uSize.y) return;
+    vec2 x = vec2(pixel) * 2.0 + 1.0;
+    vec4 tile = texelFetch(uTiles, clamp(ivec2(x / uCell), ivec2(0), uGrid - 1), 0);
+    float pass = tile.a > 0.5 ? kPickPass : 0.0;
+    if (tile.r < 0.5) {
+        imageStore(uPicks, pixel, vec4(0.0, 0.0, 0.0, kPickStill));
         return;
     }
-    vec3 stillP = texture(uPrev, uv).rgb;
-    vec3 stillC = texture(uCur, uv).rgb;
-    if (tile.r < 0.5 || all(lessThan(abs(stillC - stillP), vec3(1.5 / 255.0)))) {
-        oColor = vec4(standing(x, tile, stillP, stillC), 1.0);
-        return;
-    }
-    vec2 v;
-    float side;
-    float best;
+    vec2 v = tile.gb;
+    float side = 0.0, best;
+    vec4 near[4];
+    vec4 own = vec4(v, 0.0, 1.0);
     if (tile.r < 1.5) {
-        v = tile.gb;
-        side = 0.0;
         best = matchError(x, v);
+        for (int i = 0; i < 4; ++i) near[i] = own;
     } else {
-        ivec2 b = clamp(ivec2(floor(x / uBlock)), ivec2(0), uBlockGrid - 1);
-        vec4 own = texelFetch(uBlocks, b, 0);
+        ivec2 b = clamp(ivec2(x / uBlock), ivec2(0), uBlockGrid - 1);
+        own = texelFetch(uBlocks, b, 0);
         vec4 other = own;
         float spread = 0.25;
         bool edge = false;
         for (int i = 0; i < 4; ++i) {
-            ivec2 o = i == 0 ? ivec2(-1, 0) : i == 1 ? ivec2(1, 0) : i == 2 ? ivec2(0, -1) : ivec2(0, 1);
-            vec4 n = texelFetch(uBlocks, clamp(b + o, ivec2(0), uBlockGrid - 1), 0);
-            vec2 d = n.xy - own.xy;
-            if (dot(d, d) > spread) { spread = dot(d, d); other = n; edge = true; }
+            near[i] = texelFetch(uBlocks, clamp(b + around(i), ivec2(0), uBlockGrid - 1), 0);
+            vec2 d = near[i].xy - own.xy;
+            if (dot(d, d) > spread) { spread = dot(d, d); other = near[i]; edge = true; }
         }
         // A camera-decided block of a rotation uses the exact arc per pixel;
         // its stored linear vector is only an approximation.
-        if (own.w > 1.5 && vCamRot != 0) {
-            float s = 0.5 * uCameraSize.x;
-            vec2 ctr = 0.5 * uCameraSize;
-            vec3 ut = vec3((x - ctr) / s, 1.0);
-            vec3 up = vRotPrev * ut;
-            vec3 uc = vRotCur * ut;
-            vec2 p = (up.xy / up.z) * s + ctr;
-            vec2 cpos = (uc.xy / uc.z) * s + ctr;
-            float eside;
-            cameraRotationSide(p, cpos, eside);
-            vec3 a = texture(uPrev, p * uInvSource).rgb;
-            vec3 b = texture(uCur, cpos * uInvSource).rgb;
-            if (uOneSided != 0 && eside > 1.5) oColor = vec4(b, 1.0);
-            else if (uOneSided != 0 && eside > 0.5) oColor = vec4(a, 1.0);
-            else oColor = vec4(mix(a, b, uT), 1.0);
+        if (own.w > 1.5 && cameraRotating()) {
+            imageStore(uPicks, pixel, vec4(own.xyz, kPickArc));
             return;
         }
-        // kDecide already stored a camera-decided block's phase-t vector (at
-        // its centre) in own.xy, so re-evaluating the homography per pixel for
-        // these 4x4 blocks only added cost.
         v = own.xy;
         side = own.z;
         best = matchError(x, v);
         if (edge) {
-            vec2 u = other.xy;
-            float e = matchError(x, u);
-            if (e + 0.005 < best) { best = e; v = u; side = other.z; }
+            float e = matchError(x, other.xy);
+            if (e + 0.005 < best) { best = e; v = other.xy; side = other.z; }
         }
     }
     // Standing still wins only by more than 0.02: not worth its reads when the
@@ -1600,7 +1540,96 @@ void main() {
         float e = matchError(x, camera);
         if (e < best) { best = e; v = camera; side = uOneSided != 0 ? visibleSide(x, v, uT) : 0.0; }
     }
-    oColor = vec4(tile.a > 0.5 && side < 0.5 && dot(v, v) < 1.0 ? standing(x, tile, stillP, stillC) : warp(x, v, side), 1.0);
+    if (side < 0.5 && dot(v, v) < 1.0 && pass > 0.0) {
+        // Still, unless something passes over: the vector it would have.
+        float still = textureLod(uPrevLuma, x * uInvSource, 0.0).r, over = 0.6;
+        vec2 found = vec2(0.0);
+        for (int i = -1; i < 4; ++i) {
+            vec2 u = i < 0 ? own.xy : near[i].xy;
+            if (dot(u, u) < 4.0 || (i >= 0 && distance(u, own.xy) < 0.5)) continue;
+            float e = passing(x, u, still);
+            if (e < over) { over = e; found = u; }
+        }
+        imageStore(uPicks, pixel, vec4(found, 0.0, over < 0.6 ? kPickStill + kPickPass : kPickStill));
+        return;
+    }
+    imageStore(uPicks, pixel, vec4(v, side, pass));
+}
+)";
+
+inline constexpr const char* kPickFlags = R"(
+const float kPickPass = 1.0;   // something may pass over what stands still here
+const float kPickStill = 2.0;  // stands still
+const float kPickArc = 4.0;    // on the arc of the turning camera
+)";
+
+inline constexpr const char* kCompose = R"(
+precision highp float;
+precision highp int;
+uniform mediump sampler2D uPrev;
+uniform mediump sampler2D uCur;
+uniform highp sampler2D uPicks;
+uniform highp sampler2D uStats;
+uniform vec2 uSourceSize;
+uniform vec2 uInvSource;
+uniform vec2 uInvOutput;
+uniform ivec2 uPickGrid;
+uniform float uT;
+uniform float uCameraTrust;
+uniform int uOneSided;   // Switches::oneSided
+flat in int vCamRot;
+flat in vec4 vStats;
+flat in mat3 vRotPrev;
+flat in mat3 vRotCur;
+out mediump vec4 oColor;
+
+mediump float largest(mediump vec3 c) { return max(c.r, max(c.g, c.b)); }
+
+// Something passes over a still pixel between the two frames: both ends of |v|
+// show the same thing, not what stands here, and each end shows what stands
+// here in the other frame (kDecide, passing()).
+mediump vec3 passes(vec2 x, vec2 v, mediump vec3 still) {
+    if (dot(v, v) < 4.0) return still;
+    vec2 p = (x - uT * v) * uInvSource, c = (x + (1.0 - uT) * v) * uInvSource;
+    mediump vec3 a = texture(uPrev, p).rgb, b = texture(uCur, c).rgb, moved = mix(a, b, uT);
+    mediump float contrast = largest(abs(moved - still)), apart = largest(abs(a - b));
+    if (contrast < 4.0 / 255.0 || apart > 0.6 * contrast) return still;
+    if (max(largest(abs(texture(uCur, p).rgb - still)), largest(abs(texture(uPrev, c).rgb - still))) > 0.5 * contrast) return still;
+    return moved;
+}
+
+void main() {
+    vec2 uv = gl_FragCoord.xy * uInvOutput;
+    uv.y = 1.0 - uv.y;
+    if (vStats.r > 0.5 && cameraTrust() < uCameraTrust) {
+        if (uT < 0.5) oColor = vec4(texture(uPrev, uv).rgb, 1.0);
+        else oColor = vec4(texture(uCur, uv).rgb, 1.0);
+        return;
+    }
+    vec2 x = uv * uSourceSize;
+    vec4 pick = texelFetch(uPicks, min(ivec2(x * 0.5), uPickGrid - 1), 0);
+    mediump vec3 a = texture(uPrev, uv).rgb;
+    mediump vec3 b = texture(uCur, uv).rgb;
+    int kind = int(pick.w + 0.5);
+    if ((kind & 2) != 0 || all(lessThan(abs(b - a), vec3(1.5 / 255.0)))) {
+        a = mix(a, b, uT);
+        oColor = vec4((kind & 1) != 0 ? passes(x, pick.xy, a) : a, 1.0);
+        return;
+    }
+    vec2 p = x - uT * pick.xy, c = x + (1.0 - uT) * pick.xy;
+    mediump float side = pick.z;
+    if ((kind & 4) != 0 && vCamRot != 0) {
+        float s = 0.5 * uCameraSize.x;
+        vec2 centre = 0.5 * uCameraSize;
+        vec3 at = vec3((x - centre) / s, 1.0), up = vRotPrev * at, uc = vRotCur * at;
+        p = (up.xy / up.z) * s + centre;
+        c = (uc.xy / uc.z) * s + centre;
+        cameraRotationSide(p, c, side);
+        if (uOneSided == 0) side = 0.0;
+    }
+    if (side < 1.5) a = texture(uPrev, p * uInvSource).rgb;
+    if (side < 0.5 || side > 1.5) b = texture(uCur, c * uInvSource).rgb;
+    oColor = vec4(side > 1.5 ? b : side > 0.5 ? a : mix(a, b, uT), 1.0);
 }
 )";
 

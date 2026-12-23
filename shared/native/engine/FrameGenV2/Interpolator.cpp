@@ -227,6 +227,7 @@ bool Gpu::init(bool compute) {
         staticTiles_ = computeProgram("", "", shaders::kStaticTiles, "static-tiles");
         classify_ = computeProgram("", "", shaders::kClassify, "classify");
         decide_ = computeProgram("", shaders::kCameraFunctions, shaders::kDecide, "decide");
+        pick_ = computeProgram(shaders::kPickFlags, shaders::kCameraFunctions, shaders::kPick, "pick");
         flowTop_ = computeProgram("#define RADIUS 22\n", shaders::kCameraFunctions, shaders::kFlow, "flow-top");
         // The upscaled parent vector is within about one pixel at the finer
         // level, so +-3 is ample: 49 positions instead of 81, the same
@@ -241,14 +242,15 @@ bool Gpu::init(bool compute) {
         clear_ = computeProgram("", "", shaders::kClear, "clear");
         splat_ = computeProgram("", "", shaders::kSplat, "splat");
         resolve_ = computeProgram("", "", shaders::kResolve, "resolve");
-        interpolation_ = luma_ && downsample_ && compose_ && staticTiles_ && classify_ && decide_ &&
+        interpolation_ = luma_ && downsample_ && compose_ && staticTiles_ && classify_ && decide_ && pick_ &&
                          flowTop_ && flowRefine_ && median_ && stats_ && occlusion_ && clear_ && splat_ &&
                          resolve_ && camera_ && fade_;
         if (interpolation_) {
             samplers(luma_, {"uSource", "uFade"});
             samplers(fade_, {"uPrevLuma", "uCurLuma"});
             samplers(downsample_, {"uSource"});
-            samplers(compose_, {"uPrev", "uCur", "uPrevLuma", "uCurLuma", "uTiles", "uBlocks", "uStats"});
+            samplers(compose_, {"uPrev", "uCur", "uPicks", "uStats"});
+            samplers(pick_, {"uPrevLuma", "uCurLuma", "uTiles", "uBlocks"});
             samplers(staticTiles_, {"uPrevLuma", "uCurLuma", "uFlowF", "uFlowB"});
             samplers(classify_, {"uFieldF", "uFieldB", "uStatic"});
             samplers(decide_, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles"});
@@ -261,7 +263,7 @@ bool Gpu::init(bool compute) {
             samplers(splat_, {"uFlowF", "uFlowB"});
             samplers(resolve_, {"uFlowF", "uFlowB"});
         } else {
-            for (GLuint* program : {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_,
+            for (GLuint* program : {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_, &pick_,
                                     &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
                                     &resolve_, &camera_, &fade_})
                 deleteProgram(*program);
@@ -308,7 +310,7 @@ void Gpu::readHardware() {
 void Gpu::release() {
     freeSized();
     for (GLuint* program : {&ingest_, &blit_, &mix_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
-                            &decide_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
+                            &decide_, &pick_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
                             &resolve_, &camera_, &fade_, &flowHardware_})
         deleteProgram(*program);
     if (vbo_) glDeleteBuffers(1, &vbo_);
@@ -381,6 +383,7 @@ bool Gpu::allocateAnalysis() {
     blockWidth_ = groups(width_, int(kBlock));
     blockHeight_ = groups(height_, int(kBlock));
     blocks_ = makeTexture(GL_RGBA16F, blockWidth_, blockHeight_, GL_NEAREST);
+    picks_ = makeTexture(GL_RGBA16F, groups(width_, 2), groups(height_, 2), GL_NEAREST);
     glGenBuffers(2, keys_);
     for (GLuint buffer : keys_) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
@@ -403,7 +406,7 @@ void Gpu::freeAnalysis() {
         deleteTexture(flowB_[level]);
     }
     for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &staticMask_, &tiles_,
-                            &blocks_, &cameraTexture_, &fadeTexture_})
+                            &blocks_, &picks_, &cameraTexture_, &fadeTexture_})
         deleteTexture(*texture);
     for (int i = 0; i < 2; ++i) {
         deleteFramebuffer(hwLumaFbo_[i]);
@@ -788,6 +791,24 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glDispatchCompute(GLuint(groups(blockWidth_, 8)), GLuint(groups(blockHeight_, 8)), 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
+    // The vector per 2x2 pixels.
+    const int pickWidth = groups(width_, 2), pickHeight = groups(height_, 2);
+    glUseProgram(pick_);
+    bindCamera(pick_);
+    const GLuint pickUnits[] = {previous.luma[0], current.luma[0], tiles_, blocks_};
+    for (int unit = 0; unit < 4; ++unit) bindTexture(unit, pickUnits[unit]);
+    glBindImageTexture(0, picks_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glUniform2i(at(pick_, "uSize"), pickWidth, pickHeight);
+    glUniform2f(at(pick_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
+    glUniform2i(at(pick_, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform2i(at(pick_, "uBlockGrid"), blockWidth_, blockHeight_);
+    glUniform1f(at(pick_, "uCell"), kCell);
+    glUniform1f(at(pick_, "uBlock"), kBlock);
+    glUniform1f(at(pick_, "uT"), t);
+    glUniform1i(at(pick_, "uOneSided"), switches().oneSided);
+    glDispatchCompute(GLuint(groups(pickWidth, 8)), GLuint(groups(pickHeight, 8)), 1);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+
     // Full resolution composes straight into the window.
     const int percent = pacing().scale;
     int composeWidth = std::max(1, (outputWidth * percent + 50) / 100);
@@ -817,16 +838,12 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     else bindWindow(outputWidth, outputHeight);
     glUseProgram(compose_);
     bindCamera(compose_);
-    const GLuint units[] = {previous.color, current.color, previous.luma[0], current.luma[0],
-                            tiles_, blocks_, statsTexture_};
-    for (int unit = 0; unit < 7; ++unit) bindTexture(unit, units[unit]);
+    const GLuint units[] = {previous.color, current.color, picks_, statsTexture_};
+    for (int unit = 0; unit < 4; ++unit) bindTexture(unit, units[unit]);
     glUniform2f(at(compose_, "uSourceSize"), float(width_), float(height_));
     glUniform2f(at(compose_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
     glUniform2f(at(compose_, "uInvOutput"), 1.f / float(composeWidth), 1.f / float(composeHeight));
-    glUniform2i(at(compose_, "uGrid"), gridWidth_[0], gridHeight_[0]);
-    glUniform2i(at(compose_, "uBlockGrid"), blockWidth_, blockHeight_);
-    glUniform1f(at(compose_, "uCell"), kCell);
-    glUniform1f(at(compose_, "uBlock"), kBlock);
+    glUniform2i(at(compose_, "uPickGrid"), pickWidth, pickHeight);
     glUniform1f(at(compose_, "uT"), t);
     glUniform1f(at(compose_, "uCameraTrust"), kCameraTrust);
     glUniform1i(at(compose_, "uOneSided"), switches().oneSided);

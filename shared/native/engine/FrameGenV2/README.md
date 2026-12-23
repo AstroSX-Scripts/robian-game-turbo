@@ -75,10 +75,13 @@ These open-source frame generators were compared for use on Android:
      explains blends both frames along its best vector. Taking the nearer
      frame alone changed all those blocks at t = 0.5 at once: one jump per
      real frame.
-   - The final full-resolution pass blends still tiles, warps uniform tiles
-     with the tile's motion, and in complex tiles chooses per pixel between
-     the block's decision, the most different neighbour block and zero, so
-     motion edges stay pixel-sharp.
+   - Every 2x2 pixels pick a vector (`kPick`): the tile's in uniform tiles,
+     in complex ones the block's decision, the most different neighbour
+     block's, zero or the camera model, whichever matches best. The lumas it
+     compares have half the resolution, so a pick per pixel told no more.
+   - The final full-resolution pass warps with the pick: four colour reads a
+     pixel, a pixel that is the same in both frames stays as it is. Picking in
+     this pass took 10 to 26 reads a pixel and most of the GPU time.
    - Camera-decided blocks of a strongly turning frame sample the previous and
      current frames through the exact rotation arc, not the linear block
      vector.
@@ -271,6 +274,24 @@ arc is evaluated only for camera-decided blocks of turning frames.
 
 The research, hypotheses, alternative approaches and sources are in
 `RESEARCH-camera-turn.md`.
+
+### What it costs the game
+
+Measured on an Adreno 750 at 2376x1080 with frames of recorded games, one real
+frame and four generated ones, every stage repeated to time it:
+
+| | Pick in the final pass | Pick per 2x2 pixels |
+|---|---|---|
+| Pick and final pass | 7.1 ms | 3.1 ms |
+| Everything | 10.6 ms (16.0 when hot) | 8.1 ms (11.8 when hot) |
+| A 27.3 fps game that fills the GPU, x5 | 18.3 fps | 19.7 fps |
+
+Mean over 46 recorded pairs: -0.01 dB, the worst -0.09. A game that fills the
+GPU always pays for generation. The largest part left is the search on the
+finest level (3.0 ms a real frame at any multiplier); a radius of 2 there saved
+4%. One submission a frame instead of six changed nothing, and composing at half
+the resolution gave the game back 1.4 fps. The GPU times in the `timing ms` log
+line are far too low on this GPU (0.24 ms for the analysis, which takes about 5).
 
 Earlier, a scene cut was checked to be held exactly.
 

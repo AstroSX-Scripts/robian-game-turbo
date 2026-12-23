@@ -142,7 +142,7 @@ private:
     GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0, mix_ = 0;
     // In-between frames: still tiles once per real frame; per phase the tile
     // classes, the per-block motion decision and the light final pass.
-    GLuint staticTiles_ = 0, classify_ = 0, decide_ = 0, compose_ = 0;
+    GLuint staticTiles_ = 0, classify_ = 0, decide_ = 0, pick_ = 0, compose_ = 0;
     GLuint flowTop_ = 0, flowRefine_ = 0, median_ = 0, stats_ = 0, occlusion_ = 0, clear_ = 0, splat_ = 0, resolve_ = 0;
     // Camera model of the last pair (7x1 RGBA32F); see kCamera in Shaders.h.
     GLuint camera_ = 0;
@@ -162,7 +162,8 @@ private:
     // staticMask_: per 16x16 tile, unchanged between the two frames (once per
     // real frame). tiles_: per tile, still / uniform motion / complex (per
     // phase). blocks_: per 4x4-pixel block, motion and side (per phase).
-    GLuint staticMask_ = 0, tiles_ = 0, blocks_ = 0;
+    // picks_: the same per 2x2 pixels, what the final pass draws.
+    GLuint staticMask_ = 0, tiles_ = 0, blocks_ = 0, picks_ = 0;
     int blockWidth_ = 0, blockHeight_ = 0;
     // In-between frames below full resolution are composed here, then scaled
     // to the window.
