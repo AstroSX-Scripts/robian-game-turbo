@@ -115,18 +115,25 @@ struct Kept {
     double spanMs, delayMs, generated;
     double real;     // share of the frames taken in that got no in-between frames
     double changes;  // of KeepUp's level a minute, after the first one
+    double last;     // in-between frames a second over the last |tail| seconds
+};
+
+struct Run {
+    double jitter = 0;    // frame times vary by this part of a period
+    int seconds = 30, tail = 10;
+    int forceAt = -1;     // second in which Force is switched on, -1 = as asked for
+    double hitchMs = 0;   // a game frame this long every 20 s
 };
 
 // A 60 fps or slower game, Session's loop and the GPU they share, in steps of
 // 0.1 ms on a 120 Hz display. play() above gets every game frame; here they are
 // replaced as in the reader: two held, a third that newer ones replace.
-// Frame times vary by |jitter| of a period.
-Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool force, double jitter = 0, int seconds = 30) {
+Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool force, const Run& run = {}) {
     constexpr int64_t kStep = 100000, R = 8333333, kStart = 1000000000LL;
-    const int64_t kEnd = kStart + seconds * 1000000000LL;
+    const int64_t kEnd = kStart + run.seconds * 1000000000LL;
     std::mt19937 random(7);
-    std::uniform_real_distribution<double> uneven(-jitter / 2, jitter / 2);
-    int64_t tick = kStart;
+    std::uniform_real_distribution<double> uneven(-run.jitter / 2, run.jitter / 2);
+    int64_t tick = kStart, hitch = kStart + 20000000000LL;
     constexpr int kMultiplier = 16;
     struct Job { int64_t left; int id; };
     struct Game { int64_t stamp, done; };
@@ -151,6 +158,11 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
             if (waiting < 0 && held.size() < 2) take(id);
             else waiting = id;
             tick = std::max(tick + period, now);
+            if (run.hitchMs > 0 && now >= hitch) {
+                tick += int64_t(run.hitchMs * 1e6);
+                theirs.push_back({int64_t(run.hitchMs * 1e6) / 2, -1});
+                hitch += 20000000000LL;
+            }
             nextGame = tick + int64_t(uneven(random) * double(period));
         }
         if (waiting >= 0 && held.size() < 2) { take(waiting); waiting = -1; }
@@ -163,7 +175,8 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
             left -= used;
             if (queue.front().left > 0) continue;
             const int id = queue.front().id;
-            if (!mine) game[size_t(id)].done = now;
+            if (!mine && id >= 0) game[size_t(id)].done = now;
+            else if (!mine) {}
             else if (id >= 0) presented[size_t(id)] = now;
             queue.pop_front();
             turn = !mine;
@@ -183,7 +196,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     const int displayed = int(std::lround(double(period) / double(R)));
     size_t seen = 0;
     double measured = 0;  // the game's frame period, as Session measures it
-    int taken = 0, pairs = 0, real = 0, generated = 0, changes = 0;
+    int taken = 0, pairs = 0, real = 0, generated = 0, changes = 0, last = 0;
     double span = 0, delay = 0;
     while (now < kEnd) {
         while (held.empty() || game[size_t(held.front())].done == 0) step();
@@ -202,6 +215,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         if (before == 0) continue;
         ++taken;
         const int level = keep.level, highest = uncapped ? KeepUp::kMostExtra : 0;
+        if (run.forceAt >= 0) force = now >= kStart + run.forceAt * 1000000000LL;
         const bool startOver = control && keep.update(lost, displayed, measured, highest, force);
         if (keep.level != level && now > kStart + 60000000000LL) ++changes;
         const KeepUp::Plan plan = control ? keep.plan(displayed, highest, force)
@@ -224,6 +238,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
             if (n < shown && now > target - R) continue;
             const int parts = extras.frames(n, shown);
             if (n < shown) generated += parts;
+            if (n < shown && now >= kEnd - run.tail * 1000000000LL) last += parts;
             show(n == shown ? load.draw / 2 : load.draw * parts);
         }
         ++pairs;
@@ -232,7 +247,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     }
     const double took = double(now - kStart) / 1e9;
     return {double(game.size()) / took, taken / took, span / std::max(1, pairs), delay / std::max(1, pairs),
-            generated / took, double(real) / taken, 60.0 * changes / std::max(1.0, took - 60)};
+            generated / took, double(real) / taken, 60.0 * changes / std::max(1.0, took - 60), double(last) / run.tail};
 }
 
 }  // namespace
@@ -675,7 +690,7 @@ int main() {
         for (const double fps : {60.0, 30.0}) {
             for (const double jitter : {0.1, 0.5}) {
                 for (const Load& cost : {Load{3, 9.5, 1.8, false}, Load{3, 9.5, 3, false}, Load{8, 9.5, 3, false}, Load{13, 9.5, 3, false}}) {
-                    const Kept kept = keepUp(fps, {cost.game, cost.analysis, cost.draw, first}, true, true, force, jitter, 300);
+                    const Kept kept = keepUp(fps, {cost.game, cost.analysis, cost.draw, first}, true, true, force, {jitter, 300});
                     std::printf("%s %2.0f fps %2.0f %.1f %d jitter %.1f: %.1f, taken %2.0f, apart %2.0f ms, delay %3.0f ms, generated %3.0f, real only %.0f%%\n",
                                 force ? "force" : "     ", fps, cost.game, cost.draw, first, jitter, kept.changes, kept.taken, kept.spanMs, kept.delayMs,
                                 kept.generated, 100 * kept.real);
@@ -683,6 +698,14 @@ int main() {
                 }
             }
         }
+    }
+    // Force switched on after two minutes works at once.
+    {
+        const Load light{3, 9.5, 1.8, false};
+        const Kept fresh = keepUp(60, light, true, true, true, {0.1, 8, 5});
+        const Kept switched = keepUp(60, light, true, true, false, {0.1, 128, 5, 120});
+        std::printf("Force from the start %.0f generated/s, switched on after two minutes %.0f\n", fresh.last, switched.last);
+        assert(switched.last > 0.9 * fresh.last);
     }
     return 0;
 }

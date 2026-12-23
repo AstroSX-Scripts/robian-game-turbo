@@ -239,7 +239,7 @@ constexpr float kDefaultCapFps = 120.f;
 // Extra frames also go when the game runs more than kSlowed slower than it did
 // without them: a game that waits for the GPU loses no frame, it draws fewer.
 // Every drop doubles the wait before the next raise; kCalmNs without one, much
-// longer than the longest wait, resets it.
+// longer than the longest wait, resets it. So does a new cap or Force setting.
 struct KeepUp {
     static constexpr int kMostExtra = 3;
     static constexpr int kMaxStride = 8;
@@ -262,6 +262,8 @@ struct KeepUp {
     int level = 0;
     double lost = 0.0;
     double raiseNs = kRaiseNs, cleanNs = 0.0, sinceDropNs = 0.0;
+    int lastHighest = -1;
+    bool lastForce = false;
     int held = 0;                       // frames taken in at this level
     double meanNs = 0.0, freeNs = 0.0;  // the game's frame period at this level, and without extra frames
     // The period the strides follow: only a change of kChange moves it, or an
@@ -302,6 +304,11 @@ struct KeepUp {
     // one that were not left out on purpose; |phases|: frames per game frame
     // at level 0. True: a level down, start over with the newest real frame.
     bool update(int lostFrames, int phases, double periodNs, int highest, bool force) {
+        if (highest != lastHighest || force != lastForce) {
+            *this = KeepUp{};
+            lastHighest = highest;
+            lastForce = force;
+        }
         slowNs = slowNs > 0.0 ? slowNs + (periodNs - slowNs) / 16.0 : periodNs;
         if (std::fabs(slowNs - strideNs) > kChange * strideNs) strideNs = slowNs;
         const int least = lowest(phases, strideNs, highest, force);
