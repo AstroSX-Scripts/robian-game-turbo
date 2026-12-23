@@ -479,7 +479,11 @@ bool Session::present(int64_t when, int64_t refreshNs, bool first) {
     const int64_t shown = when > 0 ? when : nowNs();
     const int64_t interval = lastShown_ > 0 && shown > lastShown_ ? shown - lastShown_ : 0;
     lastShown_ = shown;
-    if (auto effect = outputEffect()) effect(display_, surface_, interval);
+    if (auto effect = outputEffect()) {
+        const int64_t effectStart = nowNs();
+        effect(display_, surface_, interval);
+        effectStat_.add(double(nowNs() - effectStart) / 1e6);
+    }
     // Half a refresh early, so jitter cannot push the frame to the next one.
     if (when > 0 && presentationTime_) presentationTime_(display_, surface_, when - refreshNs / 2);
     if (timestamps_) {
@@ -635,14 +639,18 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         frameHeight_ = height;
         sizeWindow(width, height);
     }
+    const int64_t importStart = nowNs();
     const GLuint texture = import(buffer);
+    importStat_.add(double(nowNs() - importStart) / 1e6);
     waitFence(fence);
     if (!texture) {
         api.imageDelete(image, -1);
         return;
     }
     timer_.begin(GpuTimer::Ingest);
+    int64_t submitStart = nowNs();
     const bool ingested = gpu_.ingest(texture, width, height);
+    submitNs_ += nowNs() - submitStart;
     timer_.end();
     releaseImage(image);
     if (!ingested || surfaceLost_) return;
@@ -650,6 +658,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
 
     // Pacing. The real-frame period comes from the frames' queue times; the
     // in-between frames are spread over it.
+    const int64_t planStart = nowNs();
     const Pacing settings = pacing();
     const int64_t now = nowNs();
     if (stamp <= 0 || std::llabs(stamp - now) > 1000000000LL) stamp = now;
@@ -736,6 +745,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         else ++framesBudgetCut_;
     }
     pollVsync();
+    planStat_.add(double(nowNs() - planStart) / 1e6);
 
     EGLint outputWidth = 0, outputHeight = 0;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &outputWidth);
@@ -747,7 +757,9 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
 
     if (phases <= 1) {
         timer_.begin(GpuTimer::Current);
+        submitStart = nowNs();
         gpu_.drawCurrent(outputWidth, outputHeight);
+        submitNs_ += nowNs() - submitStart;
         timer_.end();
         if (realOnly) {
             const int64_t target = realOnly_.next(nowNs(), vsyncRef_, refresh);
@@ -765,8 +777,10 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     if (crossFade) ++framesCrossFaded_;
     if (!crossFade) {
         timer_.begin(GpuTimer::Analyze);
+        submitStart = nowNs();
         gpu_.analyze();
         glFlush();  // the GPU starts while this thread waits for the first refresh
+        submitNs_ += nowNs() - submitStart;
         timer_.end();
     }
     const Playout::Batch batch = playout_.plan(prevStamp, stamp, readyNs, now, vsyncRef_, refresh);
@@ -789,6 +803,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         // does not move; otherwise the last one drawn is the one shown.
         const int parts = extras.frames(frame, shown);
         const float step = 1.f / float(batch.refreshes);
+        submitStart = nowNs();
         for (int part = 1; part <= parts; ++part) {
             const float offset = settings.shutter > 0.f ? settings.shutter * ((float(part) - 0.5f) / float(parts) - 0.5f)
                                                         : float(part - parts) / float(parts);
@@ -801,6 +816,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
             timer_.end();
         }
         gpu_.setWeight(1.f);
+        submitNs_ += nowNs() - submitStart;
         if (!present(target, refresh, frame == 1)) return;
         pollVsync();
         if (frame == shown) break;
@@ -858,8 +874,9 @@ void Session::run() {
         inflight_.pop_front();
         if (fence >= 0 && !gpuWait) close(fence);
         const int64_t busyStart = nowNs();
-        waitedNs_ = 0;
+        submitNs_ = waitedNs_ = 0;
         processFrame(image, gpuWait ? fence : -1, readyNs > 0 ? readyNs : busyStart);
+        submitStat_.add(double(submitNs_) / 1e6);
         const int64_t now = nowNs(), busy = now - busyStart - waitedNs_;
         busyNs_ += busy;
         busyStat_.add(double(busy) / 1e6);
@@ -913,6 +930,15 @@ void Session::run() {
                 histogram += entry;
             }
             FGV2_LOG(ANDROID_LOG_INFO, "deep: phases shown per real frame:%s", histogram.c_str());
+            FGV2_LOG(ANDROID_LOG_INFO,
+                     "cpu ms mean/max: import %.3f/%.3f, pacing %.3f/%.3f, GL submit %.3f/%.3f per real frame, "
+                     "output effect %.3f/%.3f per present",
+                     importStat_.mean(), importStat_.max, planStat_.mean(), planStat_.max, submitStat_.mean(),
+                     submitStat_.max, effectStat_.mean(), effectStat_.max);
+            importStat_.clear();
+            planStat_.clear();
+            submitStat_.clear();
+            effectStat_.clear();
             busyStat_.clear();
             swapStat_.clear();
             gapStat_.clear();

@@ -344,6 +344,10 @@ private:
     int64_t busyNs_ = 0, swapNs_ = 0, fenceNs_ = 0;
     int64_t waitedNs_ = 0;  // of the current real frame, for its refreshes
     Stat busyStat_, swapStat_, gapStat_;  // ms: one frame processed, one swap, between two frames processed
+    // CPU ms per real frame: the buffer import, the pacing decision, GL
+    // commands issued for the engine's passes, the output effect per present.
+    Stat importStat_, planStat_, submitStat_, effectStat_;
+    int64_t submitNs_ = 0;
     int64_t lastProcessStartNs_ = 0;
     uint64_t phaseHistogram_[17] = {};  // real frames by phases shown (index 16 = more)
     uint64_t framesBudgetCut_ = 0, framesGuardCut_ = 0;  // real frames with fewer phases than the cap allowed
