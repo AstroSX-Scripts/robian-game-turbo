@@ -19,6 +19,7 @@ std::atomic<bool> gForce{false};
 std::atomic<int> gScale{100};
 std::atomic<float> gShutter{0.f};
 std::atomic<void (*)()> gGenerated{nullptr};
+std::atomic<ViewWarp> gViewWarp{nullptr};
 thread_local bool gPresenterThread = false;
 std::atomic<int> gLiveSessions{0};
 
@@ -143,6 +144,12 @@ bool onPresenterThread() {
         named = std::strcmp(name, "FrameGenV2") == 0 ? 1 : 0;
     }
     return named == 1;
+}
+
+ViewWarp viewWarp() { return gViewWarp.load(std::memory_order_relaxed); }
+
+void setViewWarp(ViewWarp warp) {
+    if (gViewWarp.exchange(warp) != warp) FGV2_LOG(ANDROID_LOG_INFO, "Follow the camera %s", warp ? "on" : "off");
 }
 
 void setGeneratedFrameCallback(void (*callback)()) { gGenerated.store(callback); }

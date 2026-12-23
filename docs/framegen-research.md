@@ -458,8 +458,11 @@ A higher multiplier is smoother but later. Analysis and queueing come on top.
    the next one. Without depth, revealed edges and sudden turns look wrong. Only
    as an optional low-latency mode.
 
-Frame warp with fresh input, as in Reflex 2, needs the game's camera and is not
-possible from the image alone.
+7. **Frame warp with fresh input**, as in Reflex 2. It needs the game's camera,
+   which the image alone does not give; the virtual environment also sees the
+   touches. Tried on the test screen, where the camera is known: 28 ms from the
+   finger to the screen at 10 fps instead of 122 (`setViewWarp` in the engine's
+   README). Open for games: the camera's speed per touch, and a still HUD.
 
 ## 9. Proposed order
 

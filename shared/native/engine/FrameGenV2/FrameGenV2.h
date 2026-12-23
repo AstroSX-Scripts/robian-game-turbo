@@ -71,6 +71,16 @@ void setGeneratedFrameCallback(void (*callback)());
 // current, just before the frame is queued. |intervalNs| is the time from the
 // previous frame shown to this one, 0 for the first. |release| frees what
 // |draw| made for the surface, before the presenter's context is destroyed.
+// Low response time in a slow game: the newest real frame is shown on every
+// refresh, moved to where the camera is by then, and no frames are generated.
+// The host knows the camera; |warp| takes a screen position now (x, y from -1
+// to 1, y up, and 1) to the one in the frame presented at |frameNs|, times a
+// third coordinate that is positive in front of the camera. Row by row. False:
+// camera unknown, the frame is treated as usual. Called on the presenter
+// thread. nullptr, the default: off.
+using ViewWarp = bool (*)(int64_t frameNs, float warp[9]);
+void setViewWarp(ViewWarp warp);
+
 using OutputEffect = void (*)(EGLDisplay display, EGLSurface surface, int64_t intervalNs);
 using OutputEffectRelease = void (*)(EGLDisplay display, EGLSurface surface, EGLContext context);
 void setOutputEffects(OutputEffect draw, OutputEffectRelease release);

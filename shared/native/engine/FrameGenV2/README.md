@@ -338,6 +338,31 @@ game that needs 3 ms a frame gets about 265 generated frames a second with
 Force and 70 without, at 1.8 ms a frame, for 16 to 45 ms more delay. The 5
 second log shows `forced` after the multiplier.
 
+## Following the camera (`setViewWarp`)
+
+For a slow game: at 10 fps the finger waits for the next game frame, and
+in-between frames wait for one more. With a camera known to the host, the newest
+real frame is shown at once and again on every refresh, each time moved to where
+the camera is by then (`Session::followView`, `Gpu::drawWarped`). Nothing is
+generated, so things that move by themselves keep the game's rate, and the
+multiplier and the cap do not apply.
+
+The host supplies the 3x3 map; only the black hole scenes of the test screen do.
+On the phone's GPU, without a display, from the finger to the refresh it is
+queued for:
+
+| Game | no generation | x16 | following |
+|---|---|---|---|
+| 10 fps | 103 ms | 122 ms | 28 ms |
+| 20 fps | 57 ms | 82 ms | 29 ms |
+
+- A camera that turns where it stands is exact. One that turns around something
+  is right for one plane only: the hole stays, the grid above it is a little off.
+- What the last frame did not show is black: a strip at the edge in a fast turn.
+- Only the camera answers sooner. A jump or a shot still needs the game's frame.
+- Missing for games: the camera from touches (its speed differs per game) and
+  keeping the HUD still.
+
 ## Switches (complex motion, phase 1)
 
 Four switches in `Switches.h` turn individual changes on and off. The app's

@@ -620,6 +620,33 @@ bool Session::waitUntil(int64_t untilNs) {
     return true;
 }
 
+int Session::followView(int64_t stamp, int64_t refreshNs, int outputWidth, int outputHeight) {
+    constexpr int kAhead = Playout::kAheadRefreshes;
+    int shown = 0;
+    // A game that stopped presenting leaves its last frame; run() waits for the next.
+    while (nowNs() - stamp < 2 * kMaxSourcePeriodNs) {
+        float warp[9];
+        const ViewWarp camera = viewWarp();
+        if (!camera || !camera(stamp, warp)) break;
+        const int64_t now = nowNs(), grid = vsyncRef_ > 0 ? vsyncRef_ : now;
+        const int64_t target = followedNs_ = Playout::refreshAfter(
+            std::max(now + Playout::kLeadRefreshes * refreshNs, followedNs_ + refreshNs / 2), grid, refreshNs);
+        timer_.begin(shown ? GpuTimer::Phase : GpuTimer::Current);
+        gpu_.drawWarped(warp, outputWidth, outputHeight);
+        timer_.end();
+        if (!present(target, refreshNs)) break;
+        pollVsync();
+        if (shown++) {
+            ++framesGenerated_;
+            notifyGenerated();
+        }
+        if (!waitUntil(target - (kAhead - 1) * refreshNs)) break;
+        takeQueued();  // waitUntil takes none when it is late already
+        if (!inflight_.empty() && pollFence(inflight_.front().fence, 0)) break;
+    }
+    return shown;
+}
+
 void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const Ndk& api = ndk();
     AHardwareBuffer* buffer = nullptr;
@@ -687,7 +714,10 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const int allowed = beyond ? plan.phases : std::min(plan.phases, displayPhases_);
     phases = std::min(phases, allowed);
     const bool realOnly = realOnly_.update(period_, refresh);
-    if (realOnly) phases = 1;
+    float warp[9];
+    const ViewWarp camera = viewWarp();
+    const bool follow = camera && !realOnly && camera(stamp, warp);
+    if (realOnly || follow) phases = 1;
     // A newly chosen mode starts Game first over: a new baseline of the
     // game's own rate.
     if (settings.mode != lastMode_) {
@@ -755,6 +785,12 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         outputHeight = height;
     }
 
+    if (follow) {
+        const int shown = followView(stamp, refresh, outputWidth, outputHeight);
+        playout_.restart();
+        ++phaseHistogram_[std::min(shown, 16)];
+        return;
+    }
     if (phases <= 1) {
         timer_.begin(GpuTimer::Current);
         submitStart = nowNs();

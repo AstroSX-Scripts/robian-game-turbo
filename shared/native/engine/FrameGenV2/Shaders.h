@@ -152,6 +152,23 @@ void main() {
 }
 )";
 
+// A real frame moved with the camera (setViewWarp).
+inline constexpr const char* kWarp = R"(#version 300 es
+precision highp float;
+uniform sampler2D uSource;
+uniform vec2 uInvOutput;
+uniform vec3 uRowX, uRowY, uRowW;
+out vec4 oColor;
+void main() {
+    vec3 now = vec3(gl_FragCoord.xy * uInvOutput * 2.0 - 1.0, 1.0);
+    float w = dot(uRowW, now);
+    vec2 at = vec2(dot(uRowX, now), dot(uRowY, now)) / max(w, 1e-4);
+    vec2 inside = 1.0 - smoothstep(1.0, 1.02, abs(at));
+    vec3 color = texture(uSource, vec2(0.5 + 0.5 * at.x, 0.5 - 0.5 * at.y)).rgb;
+    oColor = vec4(w > 1e-4 ? color * inside.x * inside.y : vec3(0.0), 1.0);
+}
+)";
+
 // Cross-fade of two real frames, for game rates where the motion between them is tiny.
 inline constexpr const char* kMix = R"(#version 300 es
 precision mediump float;

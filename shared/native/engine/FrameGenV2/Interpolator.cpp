@@ -206,13 +206,15 @@ bool Gpu::init(bool compute) {
     }
     blit_ = graphics(shaders::kVertex, shaders::kBlit, "blit");
     mix_ = graphics(shaders::kVertex, shaders::kMix, "mix");
-    if (!ingest_ || !blit_ || !mix_) {
+    warp_ = graphics(shaders::kVertex, shaders::kWarp, "warp");
+    if (!ingest_ || !blit_ || !mix_ || !warp_) {
         release();
         return false;
     }
     samplers(ingest_, {"uSource"});
     samplers(blit_, {"uSource"});
     samplers(mix_, {"uPrevious", "uCurrent"});
+    samplers(warp_, {"uSource"});
 
     if (compute) {
         luma_ = graphics(shaders::kVertex, shaders::kLuma, "luma");
@@ -307,7 +309,7 @@ void Gpu::readHardware() {
 
 void Gpu::release() {
     freeSized();
-    for (GLuint* program : {&ingest_, &blit_, &mix_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
+    for (GLuint* program : {&ingest_, &blit_, &mix_, &warp_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
                             &decide_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
                             &resolve_, &camera_, &fade_, &flowHardware_})
         deleteProgram(*program);
@@ -855,6 +857,18 @@ void Gpu::drawCurrent(int outputWidth, int outputHeight) {
     glUseProgram(blit_);
     bindTexture(0, frames_[current_].color);
     glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    drawTriangle();
+}
+
+void Gpu::drawWarped(const float warp[9], int outputWidth, int outputHeight) {
+    if (current_ < 0) return;
+    bindWindow(outputWidth, outputHeight);
+    glUseProgram(warp_);
+    bindTexture(0, frames_[current_].color);
+    glUniform2f(at(warp_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    glUniform3f(at(warp_, "uRowX"), warp[0], warp[1], warp[2]);
+    glUniform3f(at(warp_, "uRowY"), warp[3], warp[4], warp[5]);
+    glUniform3f(at(warp_, "uRowW"), warp[6], warp[7], warp[8]);
     drawTriangle();
 }
 

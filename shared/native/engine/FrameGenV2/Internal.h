@@ -69,6 +69,7 @@ struct Pacing {
 };
 Pacing pacing();
 void notifyGenerated();
+ViewWarp viewWarp();
 OutputEffect outputEffect();
 OutputEffectRelease outputEffectRelease();
 void markPresenterThread();
@@ -93,6 +94,8 @@ public:
     void drawPhase(float t, int outputWidth, int outputHeight);
     void drawCurrent(int outputWidth, int outputHeight);
     void drawMix(float t, int outputWidth, int outputHeight);
+    // The real frame moved by |warp| (setViewWarp); black where it shows nothing.
+    void drawWarped(const float warp[9], int outputWidth, int outputHeight);
     // Draws to the window after this are mixed in at |weight| over what is
     // there; 1, the default, replaces it.
     void setWeight(float weight) { weight_ = weight; }
@@ -139,7 +142,7 @@ private:
     GLuint hwLuma_[2] = {}, hwLumaFbo_[2] = {}, hwVectors_[2] = {}, hwVectorFbo_[2] = {};
     int hwLumaWidth_ = 0, hwLumaHeight_ = 0;
     GLuint vao_ = 0, vbo_ = 0;
-    GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0, mix_ = 0;
+    GLuint ingest_ = 0, luma_ = 0, downsample_ = 0, blit_ = 0, mix_ = 0, warp_ = 0;
     // In-between frames: still tiles once per real frame; per phase the tile
     // classes, the per-block motion decision and the light final pass.
     GLuint staticTiles_ = 0, classify_ = 0, decide_ = 0, compose_ = 0;
@@ -245,6 +248,10 @@ private:
     // when each has finished rendering. False when the session is stopping.
     bool waitUntil(int64_t untilNs);
     void processFrame(AImage* image, int fence, int64_t readyNs);
+    // Shows the frame presented at |stamp| on every refresh, moved with the
+    // camera, until the game's next one has finished rendering. Returns how
+    // often it was shown.
+    int followView(int64_t stamp, int64_t refreshNs, int outputWidth, int outputHeight);
     // Shows the frame drawn, at |when| (0 = now). |refreshNs|: |when| is a
     // refresh of the display, not a time; |first| marks the first frame of a
     // batch.
@@ -322,6 +329,7 @@ private:
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;
     KeepUp keepUp_;
     RealOnly realOnly_;
+    int64_t followedNs_ = 0;     // refresh of the last frame followView showed
     uint64_t keepUpQueued_ = 0;  // queued_ at the last frame taken in
     int leftOut_ = 0;            // game frames left out on purpose since then
     int64_t apartNs_ = 0;        // least time between two frames taken in, 0 = every frame
