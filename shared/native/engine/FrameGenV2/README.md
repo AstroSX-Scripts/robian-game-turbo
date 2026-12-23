@@ -349,15 +349,16 @@ multiplier and the cap do not apply.
 
 The host supplies the 3x3 map; only the black hole scenes of the test screen do.
 On the phone's GPU, without a display, from the finger to the refresh it is
-queued for:
+queued for (mean of 30 moves at random moments):
 
 | Game | no generation | x16 | following |
 |---|---|---|---|
-| 10 fps | 103 ms | 122 ms | 28 ms |
-| 20 fps | 57 ms | 82 ms | 29 ms |
+| 10 fps | 77 ms | 145 ms | 26 ms |
+| 20 fps | 52 ms | 102 ms | 27 ms |
 
 - A camera that turns where it stands is exact. One that turns around something
-  is right for one plane only: the hole stays, the grid above it is a little off.
+  is right for one plane only. The hole stays; the grid above it is off, and at
+  0.25 rad per game frame no closer to the true picture than without moving.
 - What the last frame did not show is black: a strip at the edge in a fast turn.
 - Only the camera answers sooner. A jump or a shot still needs the game's frame.
 - Missing for games: the camera from touches (its speed differs per game) and

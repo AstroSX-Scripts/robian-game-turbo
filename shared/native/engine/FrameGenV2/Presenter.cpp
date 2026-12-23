@@ -624,7 +624,7 @@ int Session::followView(int64_t stamp, int64_t refreshNs, int outputWidth, int o
     constexpr int kAhead = Playout::kAheadRefreshes;
     int shown = 0;
     // A game that stopped presenting leaves its last frame; run() waits for the next.
-    while (nowNs() - stamp < 2 * kMaxSourcePeriodNs) {
+    while (shown == 0 || nowNs() - stamp < 2 * kMaxSourcePeriodNs) {
         float warp[9];
         const ViewWarp camera = viewWarp();
         if (!camera || !camera(stamp, warp)) break;
