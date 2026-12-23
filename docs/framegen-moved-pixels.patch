@@ -1,0 +1,153 @@
+diff --git a/shared/native/engine/FrameGenV2/Interpolator.cpp b/shared/native/engine/FrameGenV2/Interpolator.cpp
+index 9b373b6..a714713 100644
+--- a/shared/native/engine/FrameGenV2/Interpolator.cpp
++++ b/shared/native/engine/FrameGenV2/Interpolator.cpp
+@@ -53,6 +53,8 @@ constexpr float kKeepMargin = 1.5f;
+ // Switches::fades: whole-picture histograms closer than this many luma steps on
+ // average (0..255) are the same brightness.
+ constexpr float kFadeMinDistance = 1.5f;
++// Switches::movedPixels: how much more a changed pixel counts in the block match.
++constexpr int kMovedWeight = 4;
+ 
+ GLuint compileShader(GLenum type, const std::string& source, const char* name) {
+     GLuint shader = glCreateShader(type);
+@@ -521,6 +523,7 @@ void Gpu::estimate(int level, bool forward) {
+     glUniform2i(at(program, "uCoarseGrid"), top ? 1 : gridWidth_[level + 1], top ? 1 : gridHeight_[level + 1]);
+     glUniform1i(at(program, "uSubpixel"), level == 0 ? 1 : 0);
+     glUniform1f(at(program, "uLambda"), kLambda);
++    glUniform1i(at(program, "uMovedWeight"), switches().movedPixels ? kMovedWeight : 1);
+     glUniform1f(at(program, "uLevelScale"), 2.f * float(1 << level));
+     glUniform1i(at(program, "uForward"), forward ? 1 : 0);
+     glDispatchCompute(GLuint(gridWidth_[level]), GLuint(gridHeight_[level]), 1);
+@@ -612,6 +615,7 @@ bool Gpu::estimateHardware() {
+         glUniform2i(at(flowHardware_, "uCoarseGrid"), hwLumaWidth_ / 8, hwLumaHeight_ / 8);
+         glUniform1i(at(flowHardware_, "uSubpixel"), 1);
+         glUniform1f(at(flowHardware_, "uLambda"), kLambda);
++        glUniform1i(at(flowHardware_, "uMovedWeight"), switches().movedPixels ? kMovedWeight : 1);
+         glUniform1f(at(flowHardware_, "uLevelScale"), 2.f);
+         glUniform1i(at(flowHardware_, "uForward"), forward ? 1 : 0);
+         glDispatchCompute(GLuint(gridWidth_[0]), GLuint(gridHeight_[0]), 1);
+diff --git a/shared/native/engine/FrameGenV2/Shaders.h b/shared/native/engine/FrameGenV2/Shaders.h
+index 8002688..aabc0c7 100644
+--- a/shared/native/engine/FrameGenV2/Shaders.h
++++ b/shared/native/engine/FrameGenV2/Shaders.h
+@@ -347,6 +347,11 @@ uniform int uSubpixel;
+ uniform float uLambda;
+ uniform float uLevelScale;  // full-resolution pixels per pixel of this level
+ uniform int uForward;
++// Weight of a pixel that differs from the same place in the other frame
++// (Switches::movedPixels, 1 = off). A block on the outline of a moving object
++// also holds still background that no single vector explains together with
++// the object; counted evenly, the background wins and the object never moves.
++uniform int uMovedWeight;
+ 
+ const int WIN = 8 + 2 * RADIUS;
+ #if defined(PREDICT) || defined(HWPREDICT)
+@@ -358,6 +363,8 @@ const int SPAN = 2 * RADIUS + 1;
+ const int POSITIONS = SPAN * SPAN;
+ 
+ shared int sBlock[64];
++shared int sWeight[64];
++shared int sTotal;
+ shared int sWindow[WIN * WIN];
+ shared int sCost[POSITIONS];
+ shared int sCandidate[CANDIDATES * 64];
+@@ -394,6 +401,7 @@ void main() {
+     ivec2 origin = block * 8;
+     int own = lumaSource(origin + local);
+     sBlock[index] = own;
++    sWeight[index] = abs(own - lumaTarget(origin + local)) > 6 ? uMovedWeight : 1;
+     vec2 centre = (vec2(origin) + 4.0) * uLevelScale;
+     vec2 camera = uForward != 0 ? cameraForward(centre) : cameraBackward(centre);
+     ivec2 candidates[CANDIDATES];
+@@ -424,7 +432,7 @@ void main() {
+     // Candidate costs by a tree sum (exact for integers, in any order)
+     // rather than 64 atomic adds per candidate on one shared word.
+     for (int k = 0; k < CANDIDATES; ++k)
+-        sCandidate[k * 64 + index] = abs(own - lumaTarget(origin + local + candidates[k]));
++        sCandidate[k * 64 + index] = sWeight[index] * abs(own - lumaTarget(origin + local + candidates[k]));
+     memoryBarrierShared();
+     barrier();
+     for (int stride = 32; stride > 0; stride >>= 1) {
+@@ -434,6 +442,12 @@ void main() {
+         barrier();
+     }
+     if (index == 0) {
++        // Costs stay on the scale of 64 unweighted differences, which the
++        // penalty and the later thresholds are set for.
++        int total = 0;
++        for (int i = 0; i < 64; ++i) total += sWeight[i];
++        sTotal = total;
++        for (int k = 0; k < CANDIDATES; ++k) sCandidate[k * 64] = sCandidate[k * 64] * 64 / total;
+         int best = 0;
+         int bestCost = 0x7fffffff;
+         for (int k = 0; k < CANDIDATES; ++k) {
+@@ -465,9 +479,9 @@ void main() {
+         int sad = 0;
+         for (int y = 0; y < 8; ++y) {
+             int row = (y + offset.y) * WIN + offset.x;
+-            for (int x = 0; x < 8; ++x) sad += abs(sBlock[y * 8 + x] - sWindow[row + x]);
++            for (int x = 0; x < 8; ++x) sad += sWeight[y * 8 + x] * abs(sBlock[y * 8 + x] - sWindow[row + x]);
+         }
+-        sCost[i] = sad;
++        sCost[i] = sad * 64 / sTotal;
+     }
+     memoryBarrierShared();
+     barrier();
+diff --git a/shared/native/engine/FrameGenV2/Switches.h b/shared/native/engine/FrameGenV2/Switches.h
+index fb40f6e..2ce9769 100644
+--- a/shared/native/engine/FrameGenV2/Switches.h
++++ b/shared/native/engine/FrameGenV2/Switches.h
+@@ -39,11 +39,14 @@ struct Switches {
+     // search, and tiles that change colour in place blend their two frames.
+     // 0: fades are treated like motion that finds no match.
+     int fades = 1;
++    // 1: in the block match, pixels that changed between the two frames count
++    // for more than still ones, so an object over a still background is found.
++    int movedPixels = 1;
+ };
+ 
+ namespace detail {
+ inline std::atomic<uint32_t>& bits() {
+-    static std::atomic<uint32_t> value{0b10101111};
++    static std::atomic<uint32_t> value{0b110101111};
+     return value;
+ }
+ }  // namespace detail
+@@ -59,6 +62,7 @@ inline Switches switches() {
+     s.oneSided = (value >> 5) & 1;
+     s.gpuWait = (value >> 6) & 1;
+     s.fades = (value >> 7) & 1;
++    s.movedPixels = (value >> 8) & 1;
+     return s;
+ }
+ 
+@@ -67,7 +71,7 @@ inline void setSwitches(const Switches& s) {
+                            uint32_t(s.confidentMedian != 0) << 2 | uint32_t(s.localHold != 0) << 3 |
+                            uint32_t(s.realTime != 0) << 4 | uint32_t(s.oneSided != 0) << 5 |
+                            uint32_t(s.gpuWait != 0) << 6 |
+-                           uint32_t(s.fades != 0) << 7;
++                           uint32_t(s.fades != 0) << 7 | uint32_t(s.movedPixels != 0) << 8;
+     detail::bits().store(value, std::memory_order_relaxed);
+ }
+ 
+@@ -99,6 +103,7 @@ inline void refreshSwitches() {
+     s.oneSided = detail::readSwitch("oneside", s.oneSided);
+     s.gpuWait = detail::readSwitch("gpuwait", s.gpuWait);
+     s.fades = detail::readSwitch("fades", s.fades);
++    s.movedPixels = detail::readSwitch("moved", s.movedPixels);
+     setSwitches(s);
+ #endif
+ }
+diff --git a/shared/native/engine/VirtualScreen.cpp b/shared/native/engine/VirtualScreen.cpp
+index b9e173f..9a17613 100644
+--- a/shared/native/engine/VirtualScreen.cpp
++++ b/shared/native/engine/VirtualScreen.cpp
+@@ -172,6 +172,7 @@ void applyConfig(std::istream& input) {
+         else if (key == "VIRTUAL_FRAMEGEN_REAL_TIME") switches.realTime = value == "true";
+         else if (key == "VIRTUAL_FRAMEGEN_ONE_SIDED") switches.oneSided = value == "true";
+         else if (key == "VIRTUAL_FRAMEGEN_FADES") switches.fades = value == "true";
++        else if (key == "VIRTUAL_FRAMEGEN_MOVED_PIXELS") switches.movedPixels = value == "true";
+         else if (key == "VIRTUAL_FRAMEGEN_GPU_WAIT") switches.gpuWait = value == "true";
+         else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
+             if (value == "max" || value == "Max") frameGenCap = 0.f;
