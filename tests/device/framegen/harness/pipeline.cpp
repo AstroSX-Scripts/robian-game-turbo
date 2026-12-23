@@ -33,12 +33,13 @@ bool Pipeline::init(int width, int height, const std::string& sourceKind, std::s
     return scene_.init(error);
 }
 
-bool Pipeline::frame(const GpuSceneParams& scene, int index, int multiplier, FrameTimes& times) {
+bool Pipeline::frame(const GpuSceneParams& scene, int index, int multiplier, FrameTimes& times, bool crossFade) {
     times = {};
     scene_.draw(scene, index, *source_);
     // The game's frame is done before the presenter sees it (the reader's
     // acquire fence); its cost is not frame generation's.
     glFinish();
+    if (multiplier == 0) return true;
 
     clock_.begin(kIngest);
     gpu_.ingest(source_->external(), width_, height_);
@@ -48,12 +49,13 @@ bool Pipeline::frame(const GpuSceneParams& scene, int index, int multiplier, Fra
     if (gpu_.hasPair() && multiplier > 1) {
         times.generated = true;
         clock_.begin(kAnalyze);
-        gpu_.analyze();
+        if (!crossFade) gpu_.analyze();
         clock_.end();
         // Each in-between frame is timed alone, to find the slowest.
         for (int k = 1; k < multiplier && k <= kMaxMultiplier; ++k) {
             clock_.begin(kStages + k - 1);
-            gpu_.drawPhase(float(k) / float(multiplier), width_, height_);
+            if (crossFade) gpu_.drawMix(float(k) / float(multiplier), width_, height_);
+            else gpu_.drawPhase(float(k) / float(multiplier), width_, height_);
             clock_.end();
         }
     }

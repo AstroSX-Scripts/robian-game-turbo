@@ -12,7 +12,7 @@ binary (after `run.sh`, or on the binary directly):
 
 | Option | Default | |
 |---|---|---|
-| `--group=a,b` | all | `driver quality perf pacing stability thermal report` |
+| `--group=a,b` | all | `driver quality perf contention pacing stability thermal report` |
 | `--only=text` / `--skip=text` | | tests whose name contains the text |
 | `--size=WxH` | 1920x864 | size of the timing runs |
 | `--quality-size=WxH` | 960x544 | size of the picture tests (the documented scores are at 960x544) |
@@ -67,7 +67,22 @@ not ready one refresh after the real one shows late. Both are reported at
 above `--max-drops` at `--fail-hz`. Also the cost per kind of picture (pan,
 turn, many objects, grain, still), per size from 960x544 to 2400x1080, the
 hardware motion search, the hitch when generation starts and when the game
-changes resolution, and the CPU time per frame.
+changes resolution, and the CPU time per frame. `perf.modes` gives the stage
+ms at x2 optical flow, x2 and x4 cross-fade and x1 side by side.
+
+Single passes (one compute dispatch) are below what this GPU can time: per
+pass elapsed queries put compute passes near 0 ms and their work in the next
+draw, and made a frame about four times slower; glFinish around each pass
+adds about 1.6 ms of its own and idle spikes. Stage times (one query around
+several passes) are the finest reliable split.
+
+**contention**: how much frame generation slows the game itself. A heavy
+shader "game" renders as fast as it can on its own thread and context, two
+frames in flight; the presenter does one engine frame per finished game
+frame beside it, in each mode (its game-frame draw only, x1, x2 cross-fade,
+x2 optical flow, x4 cross-fade). Reports the game's fps, ms and slowdown
+against the game alone, and the presenter's frames and ms. Presents go to a
+pbuffer, so eglSwapBuffers to a window is not in it.
 
 **pacing**: the engine's pacing code (`PhaseBudget`, `capPhases`,
 `planPhases`) fed with this phone's measured costs, for 60 fps x2 at 120 Hz,
@@ -90,9 +105,9 @@ phones).
 
 ## Limits
 
-- The timings measure frame generation alone on an idle GPU. In a game the
-  GPU is shared with the game's own rendering, so the share of GPU time left
-  to the game matters as much as the drop count.
+- The perf timings measure frame generation alone on an idle GPU. In a game
+  the GPU is shared with the game's own rendering; `contention` measures
+  that share directly.
 - The pacing tests simulate time; they do not present to the screen.
 - Thresholds that are not documented scores (the 1 dB to the nearest frame,
   spikes, memory growth) are first estimates; adjust them after the first

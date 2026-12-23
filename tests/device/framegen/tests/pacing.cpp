@@ -61,55 +61,80 @@ struct Result {
 
 // gameFps real frames a second for |seconds|, multiplier requested, display
 // at hz with the output capped at the display rate (the app's default).
-Result simulate(const Costs& costs, double gameFps, int multiplier, int hz, double seconds) {
+// Frames are timed as the presenter times them (batchStart, vsyncTarget, a
+// present aimed half a refresh before its vsync) and shown at the first
+// vsync at or after both that aim and the moment the frame is drawn, one
+// frame per vsync. Times are integer nanoseconds, as on the phone.
+// |jitterMs|: each real frame arrives up to that much early or late (a game's
+// uneven frame times), the same sequence every run.
+Result simulate(const Costs& costs, double gameFps, int multiplier, int hz, double seconds, double jitterMs = 0) {
     Result r;
-    const double period = 1000.0 / gameFps, refresh = 1000.0 / hz;
+    const double period = 1000.0 / gameFps;
+    const int64_t periodNs = std::llround(1e9 / gameFps), refreshNs = std::llround(1e9 / hz);
     fgv2::PhaseBudget budget;
     int capped = 0, lastPhases = 0;
-    double busyUntil = 0, lastShown = -1;
+    int64_t busyUntil = 0, lastShown = -1, lastPresent = 0, lastTarget = 0;
     int pendingSkips = 0;
     r.realFrames = int(seconds * gameFps);
     r.seconds = seconds;
+    auto vsyncAtOrAfter = [&](int64_t t) { return (t + refreshNs - 1) / refreshNs * refreshNs; };
+    uint32_t seed = 12345;
+    auto jitter = [&]() {
+        seed = seed * 1664525u + 1013904223u;
+        return std::llround((double(seed >> 8) / double(1u << 24) * 2.0 - 1.0) * jitterMs * 1e6);
+    };
     for (int i = 0; i < r.realFrames; ++i) {
-        const double arrive = i * period;
+        const int64_t arrive = std::max<int64_t>(0, int64_t(i) * periodNs + (jitterMs > 0 ? jitter() : 0));
         // A newer real frame comes before the presenter is free: this one is
         // replaced (the reader keeps the latest image).
-        const double nextArrive = (i + 1) * period;
-        if (busyUntil > nextArrive) {
+        if (busyUntil > arrive + periodNs) {
             ++r.skipped;
             ++pendingSkips;
             continue;
         }
-        const double start = std::max(arrive, busyUntil);
-        const fgv2::PhasePlan plan = fgv2::planPhases(multiplier, period * 1e6, 0, true);
-        capped = fgv2::capPhases(capped, float(hz), period * 1e6);
+        const int64_t start = std::max(arrive, busyUntil);
+        const fgv2::PhasePlan plan = fgv2::planPhases(multiplier, double(periodNs), 0, true);
+        capped = fgv2::capPhases(capped, float(hz), double(periodNs));
         int phases = std::min(plan.phases, std::max(1, capped));
         phases = budget.update(phases, pendingSkips);
         pendingSkips = 0;
         if (lastPhases && phases != lastPhases) ++r.phaseChanges;
         lastPhases = phases;
-        const double work = costs.at(size_t(r.processed), phases);
-        busyUntil = start + work;
+        const size_t index = size_t(r.processed);
+        const int64_t fixedNs = std::llround(costs.fixed[index % costs.fixed.size()] * 1e6);
+        const int64_t phaseNs = std::llround(costs.phase[index % costs.phase.size()] * 1e6);
+        busyUntil = start + fixedNs + phaseNs * (phases - 1);
         ++r.processed;
-        // Frames go on screen spread over the game's period; each lands on
-        // a refresh, at most one per refresh.
-        const double step = period / phases;
-        for (int k = 0; k < phases; ++k) {
-            double when = std::max(start + work, arrive + k * step);
-            when = std::ceil(when / refresh) * refresh;
-            if (lastShown >= 0 && when <= lastShown) when = lastShown + refresh;
-            if (lastShown >= 0 && when - lastShown > 1.5 * std::max(refresh, step) + 1e-6) ++r.gaps;
+        const int64_t step = phases > 1 ? plan.stepNs * plan.phases / phases : 0;
+        const int64_t base = fgv2::batchStart(lastPresent, step, start);
+        const bool aligned = double(phases) * 1e3 / period <= double(hz) * fgv2::kCapSlack;
+        for (int k = 1; k <= phases; ++k) {
+            const int64_t desired = base + step * (k - 1);
+            int64_t aim = desired;
+            if (aligned) {
+                const int64_t target = fgv2::vsyncTarget(desired, 0, refreshNs, lastTarget);
+                if (target > 0) {
+                    lastTarget = target;
+                    aim = target - refreshNs / 2;
+                }
+            }
+            const int64_t drawn = start + fixedNs + phaseNs * std::min(k, phases - 1);
+            int64_t when = vsyncAtOrAfter(std::max(aim, drawn));
+            if (lastShown >= 0 && when <= lastShown) when = lastShown + refreshNs;
+            if (lastShown >= 0 && double(when - lastShown) > 1.5 * double(std::max(refreshNs, step))) ++r.gaps;
             lastShown = when;
             ++r.shown;
         }
+        lastPresent = base + step * (phases - 1);
     }
     r.finalPhases = lastPhases;
     return r;
 }
 
-void scenario(Context& ctx, double gameFps, int multiplier, int hz) {
+void scenario(Context& ctx, double gameFps, int multiplier, int hz, double jitterMs = 0) {
     const Costs c = costs(ctx);
-    const Result r = simulate(c, gameFps, multiplier, hz, 60.0);
+    const Result r = simulate(c, gameFps, multiplier, hz, 60.0, jitterMs);
+    if (jitterMs > 0) ctx.info("real frames arrive up to %.1f ms early or late", jitterMs);
     const double fixed = Stats::of(c.fixed).mean, phase = Stats::of(c.phase).mean;
     const double work = fixed + phase * (multiplier - 1), period = 1000.0 / gameFps;
     const int wanted = std::min(multiplier, std::max(1, int(std::floor(hz * period / 1000.0 * fgv2::kCapSlack + 1e-9))));
@@ -119,7 +144,7 @@ void scenario(Context& ctx, double gameFps, int multiplier, int hz) {
              "(%d changes)",
              r.outputFps(), r.skipped, r.realFrames, r.skippedPercent(), r.gaps, r.finalPhases, r.phaseChanges);
     const std::string key = std::to_string(int(gameFps)) + "fps_x" + std::to_string(multiplier) + "_" +
-                            std::to_string(hz) + "hz";
+                            std::to_string(hz) + "hz" + (jitterMs > 0 ? "_jitter" : "");
     ctx.metric(key + "_skipped_pct", r.skippedPercent(), "%", true);
     ctx.metric(key + "_output_fps", r.outputFps(), "fps", false);
     if (work * 1.1 < period) {
@@ -128,6 +153,8 @@ void scenario(Context& ctx, double gameFps, int multiplier, int hz) {
                  "%.1f%% of real frames skipped although the work (%.2f ms) fits the frame (%.2f ms)",
                  r.skippedPercent(), work, period);
         FG_CHECK(r.finalPhases == wanted, "phases settled at x%d, expected x%d", r.finalPhases, wanted);
+        FG_CHECK(r.gaps <= int(ctx.options.maxDropPercent / 100.0 * r.shown),
+                 "%d of %d frames came after a skipped refresh: the motion stutters", r.gaps, r.shown);
         FG_CHECK(r.outputFps() >= 0.95 * std::min(double(hz), gameFps * wanted),
                  "output %.1f fps, expected about %.0f", r.outputFps(), std::min(double(hz), gameFps * wanted));
     } else {
@@ -146,6 +173,9 @@ FG_TEST(pacing, game60_x2_120hz, "60 fps game, x2 on a 120 Hz screen") { scenari
 FG_TEST(pacing, game45_x2_90hz, "45 fps game, x2 on a 90 Hz screen") { scenario(ctx, 45, 2, 90); }
 FG_TEST(pacing, game30_x2_60hz, "30 fps game, x2 on a 60 Hz screen") { scenario(ctx, 30, 2, 60); }
 FG_TEST(pacing, game30_x4_120hz, "30 fps game, x4 on a 120 Hz screen") { scenario(ctx, 30, 4, 120); }
+FG_TEST(pacing, game30_x4_120hz_jitter, "30 fps game with uneven frame times (up to 3 ms), x4 on a 120 Hz screen") {
+    scenario(ctx, 30, 4, 120, 3.0);
+}
 FG_TEST(pacing, game40_x3_120hz, "40 fps game, x3 on a 120 Hz screen") { scenario(ctx, 40, 3, 120); }
 FG_TEST(pacing, game60_x4_120hz, "60 fps game asking x4 on a 120 Hz screen: the cap keeps it at x2") {
     scenario(ctx, 60, 4, 120);

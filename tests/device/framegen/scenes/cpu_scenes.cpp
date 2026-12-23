@@ -108,7 +108,8 @@ Image render(const Scene& sc, float s, int W, int H) {
             float c[3];
             const float px = x + 0.5f, py = y + 0.5f;
             bool done = false;
-            if (sc.hud && inHud(px, py)) {  // static HUD: stripes
+            const bool hud = sc.hud && inHud(px, py);
+            if (hud) {  // static HUD: stripes
                 const float v = (int(px) / 3 + int(py) / 9) % 2 ? 0.95f : 0.1f;
                 c[0] = c[1] = c[2] = v;
                 done = true;
@@ -140,7 +141,8 @@ Image render(const Scene& sc, float s, int W, int H) {
                 }
                 texel(bx, by, background, c);
             }
-            if (sc.noise > 0.f && px < sc.noiseWidth * W) {
+            // Grain is new every frame; a game draws its HUD over it.
+            if (sc.noise > 0.f && px < sc.noiseWidth * W && !hud) {
                 const int seed = 900 + int(s * 8.f + 0.5f);
                 for (int k = 0; k < 3; ++k) c[k] += (hashf(x, y, seed + k) - 0.5f) * sc.noise;
             }

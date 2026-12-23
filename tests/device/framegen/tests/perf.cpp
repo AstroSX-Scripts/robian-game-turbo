@@ -91,6 +91,40 @@ void pipelineTest(Context& ctx, int multiplier) {
 FG_TEST(perf, pipeline_x2, "GPU ms per real frame at x2 (each pass, avg/p50/p99/worst) and drops at 60/90/120 Hz") {
     pipelineTest(ctx, 2);
 }
+FG_TEST(perf, modes, "GPU ms of each stage per real frame at x2 optical flow, x2 and x4 cross-fade and x1") {
+    std::unique_ptr<Pipeline> holder;
+    Pipeline& p = start(ctx, holder, ctx.options.perfWidth, ctx.options.perfHeight);
+    ctx.info("%dx%d, scene \"pan\", %d real frames each", p.width(), p.height(), ctx.options.frames);
+    struct Run {
+        const char* key;
+        const char* label;
+        int multiplier;
+        bool crossFade;
+    };
+    const Run runs[] = {{"x2_flow", "x2 optical flow", 2, false},
+                        {"x2_crossfade", "x2 cross-fade", 2, true},
+                        {"x4_crossfade", "x4 cross-fade", 4, true},
+                        {"x1", "x1 (copy + show)", 1, false}};
+    const GpuSceneParams scene = gpuScene("pan");
+    int index = 0;
+    for (const Run& run : runs) {
+        FrameTimes t;
+        std::vector<FrameTimes> times;
+        for (int i = 0; i < 10; ++i) p.frame(scene, index++, run.multiplier, t, run.crossFade);
+        for (int i = 0; i < ctx.options.frames; ++i)
+            if (p.frame(scene, index++, run.multiplier, t, run.crossFade)) times.push_back(t);
+        const double phases = Stats::of(stageColumn(times, kPhases)).mean;
+        const double perPhase = run.multiplier > 1 ? phases / double(run.multiplier - 1) : 0.0;
+        ctx.info("%-18s ingest %.3f  analyze %.3f  in-between %.3f (%.3f each)  show %.3f  total %.3f ms",
+                 run.label, Stats::of(stageColumn(times, kIngest)).mean, Stats::of(stageColumn(times, kAnalyze)).mean,
+                 phases, perPhase, Stats::of(stageColumn(times, kPresent)).mean,
+                 Stats::of(column(times, &FrameTimes::total)).mean);
+        for (int stage = 0; stage < kStages; ++stage)
+            ctx.metric(std::string(run.key) + "_" + stageName(stage) + "_ms", Stats::of(stageColumn(times, stage)).mean,
+                       "ms", true);
+        ctx.metric(std::string(run.key) + "_total_ms", Stats::of(column(times, &FrameTimes::total)).mean, "ms", true);
+    }
+}
 FG_TEST(perf, pipeline_x3, "the same at x3") { pipelineTest(ctx, 3); }
 FG_TEST(perf, pipeline_x4, "the same at x4") { pipelineTest(ctx, 4); }
 

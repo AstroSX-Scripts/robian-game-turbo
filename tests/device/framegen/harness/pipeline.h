@@ -32,9 +32,12 @@ public:
     // Sets up the engine, a frame source and the GPU scene at width x height.
     bool init(int width, int height, const std::string& sourceKind, std::string& error);
     // Draws game frame |index| of |scene| and runs it through the engine with
-    // |multiplier| (2 = one in-between frame). False: the GPU reported a
-    // disjoint period and the times are not valid.
-    bool frame(const GpuSceneParams& scene, int index, int multiplier, FrameTimes& times);
+    // |multiplier| (2 = one in-between frame, 0 = the game frame only, no
+    // engine work). |crossFade| draws the in-between frames with
+    // Gpu::drawMix and skips the analysis, as the presenter does above
+    // 250 fps. False: the GPU reported a disjoint period and the times are
+    // not valid.
+    bool frame(const GpuSceneParams& scene, int index, int multiplier, FrameTimes& times, bool crossFade = false);
     fgv2::Gpu& gpu() { return gpu_; }
     FrameSource& source() { return *source_; }
     bool gpuTimes() const { return clock_.gpuTimes(); }
