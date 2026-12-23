@@ -43,9 +43,10 @@ void setHardwareMotion(bool on);
 
 // Force generation: every real frame gets the full multiplier (within the
 // output cap) even when generation slows the game, up to the display's rate:
-// the load guard and Game first's steps are skipped, and KeepUp never goes below a frame for every
-// refresh. Takes in fewer game frames where that makes room for more generated
-// ones. Off by default; applies live.
+// the load guard and Game first's steps are skipped, and KeepUp never goes
+// below a frame for every refresh, unless the game itself is faster than that.
+// Takes in fewer game frames where that makes room for more generated ones.
+// Off by default; applies live.
 void setForceGeneration(bool on);
 
 // Width and height of the in-between frames, in percent of the window (50 to

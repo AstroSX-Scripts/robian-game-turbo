@@ -327,7 +327,8 @@ in-game panel), saved as `VIRTUAL_FRAMEGEN_FORCE` and applied live
 Game first (its measuring pauses and its steps down) are skipped, so the game
 can slow down for the frames of the display's refreshes; extra frames still go
 when they slow it by more than 20%. `KeepUp` never goes below a frame for every
-refresh. With a cap above the display's rate, or
+refresh, except in a game faster than the display: once the presenter falls
+behind it, its own frames are shown and none are generated. With a cap above the display's rate, or
 none, only every second frame of a 60 fps game is taken in (pairs up to 40 ms
 apart): the analysis saved goes to more frames. In the pacing test a 60 fps
 game that needs 3 ms a frame gets about 265 generated frames a second with

@@ -116,6 +116,7 @@ struct Kept {
     double real;     // share of the frames taken in that got no in-between frames
     double changes;  // of KeepUp's level a minute, after the first one
     double last;     // in-between frames a second over the last |tail| seconds
+    double jumpMs;   // most game time between two refreshes shown, after 2 s
 };
 
 struct Run {
@@ -125,7 +126,7 @@ struct Run {
     double hitchMs = 0;   // a game frame this long every 20 s
 };
 
-// A 60 fps or slower game, Session's loop and the GPU they share, in steps of
+// A game, Session's loop and the GPU they share, in steps of
 // 0.1 ms on a 120 Hz display. play() above gets every game frame; here they are
 // replaced as in the reader: two held, a third that newer ones replace.
 Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool force, const Run& run = {}) {
@@ -193,7 +194,8 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     };
     Playout playout;
     KeepUp keep;
-    const int displayed = int(std::lround(double(period) / double(R)));
+    const int displayed = std::max(1, int(std::lround(double(period) / double(R))));
+    std::vector<std::pair<int, double>> pictures;  // present, game time it shows
     size_t seen = 0;
     double measured = 0;  // the game's frame period, as Session measures it
     int taken = 0, pairs = 0, real = 0, generated = 0, changes = 0, last = 0;
@@ -223,6 +225,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         apart = plan.stride > 1 ? int64_t((plan.stride - 0.5) * measured) : 0;
         if (startOver || !plan.generate) {
             ++real;
+            pictures.push_back({int(presented.size()), double(frame.stamp)});
             show(load.draw / 2);
             playout.restart();
             continue;
@@ -239,6 +242,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
             const int parts = extras.frames(n, shown);
             if (n < shown) generated += parts;
             if (n < shown && now >= kEnd - run.tail * 1000000000LL) last += parts;
+            pictures.push_back({int(presented.size()), double(before) + double(n) / shown * double(frame.stamp - before)});
             show(n == shown ? load.draw / 2 : load.draw * parts);
         }
         ++pairs;
@@ -246,8 +250,14 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         delay += double(std::max(batch.realNs, now) - frame.stamp) / 1e6;
     }
     const double took = double(now - kStart) / 1e9;
+    double jump = 0, shownTime = 0;
+    for (const auto& [id, time] : pictures) {
+        if (presented[size_t(id)] < kStart + 2000000000LL) continue;
+        if (shownTime > 0) jump = std::max(jump, time - shownTime);
+        shownTime = time;
+    }
     return {double(game.size()) / took, taken / took, span / std::max(1, pairs), delay / std::max(1, pairs),
-            generated / took, double(real) / taken, 60.0 * changes / std::max(1.0, took - 60), double(last) / run.tail};
+            generated / took, double(real) / taken, 60.0 * changes / std::max(1.0, took - 60), double(last) / run.tail, jump / 1e6};
 }
 
 }  // namespace
@@ -629,7 +639,7 @@ int main() {
             const int phases = std::max(1, int(std::lround(periodMs / 8.33)));
             for (const int highest : {0, kExtra}) {
                 const KeepUp::Plan least = forced(KeepUp::lowest(phases, periodMs * 1e6, highest, true), phases, periodMs, highest);
-                assert(least.generate && least.phases == phases);
+                assert(phases == 1 ? !least.generate : least.generate && least.phases == phases);
                 assert(!KeepUp::planFor(KeepUp::lowest(phases, periodMs * 1e6, highest, false), phases, periodMs * 1e6, highest, false).generate);
             }
         }
@@ -699,6 +709,19 @@ int main() {
                                 kept.generated, 100 * kept.real);
                     assert(kept.changes <= 4);
                 }
+            }
+        }
+    }
+    // A game faster than the display fills the GPU, and an in-between frame then
+    // takes longer than a refresh: real frames, also with Force.
+    for (const double fps : {1800.0, 450.0, 240.0, 144.0}) {
+        for (const double draw : {1.8, 7.0, 10.0}) {
+            for (const bool force : {false, true}) {
+                const Load load{std::min(3.0, 1000 / fps), fps > 250 ? 0.0 : 9.5, draw, false};
+                const Kept kept = keepUp(fps, load, true, true, force, {0.1, 10, 5});
+                std::printf("%4.0f fps game, %4.1f ms a frame, Force %d: largest step %3.0f ms, delay %3.0f ms, generated %3.0f, real only %3.0f%%\n",
+                            fps, draw, force, kept.jumpMs, kept.delayMs, kept.generated, 100 * kept.real);
+                assert(kept.real > 0.9 && kept.jumpMs < 25 && kept.delayMs < 50);
             }
         }
     }

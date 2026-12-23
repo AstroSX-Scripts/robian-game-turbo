@@ -232,10 +232,12 @@ constexpr float kDefaultCapFps = 120.f;
 //   below 0   every second game frame, every third, while a pair spans
 //             kMaxSpanNs at most; then half the frames, a quarter, down to
 //             x2; then real frames only
-// Force never goes below a frame for every refresh. Where extra frames are
-// allowed it leaves out game frames from the start, up to kForcedSpanNs a
-// pair: the analysis of one pair costs as much as five frames, so half the
-// pairs make room for many more.
+// Force never goes below a frame for every refresh, unless the game's own
+// frames fill them: a game at 1000 to 1800 fps kept the GPU busy, the presenter
+// fell behind it, and the picture stood still for 250 ms at a time. Where extra
+// frames are allowed it leaves out game frames from the start, up to
+// kForcedSpanNs a pair: the analysis of one pair costs as much as five frames,
+// so half the pairs make room for many more.
 // Extra frames also go when the game runs more than kSlowed slower than it did
 // without them: a game that waits for the GPU loses no frame, it draws fewer.
 // A drop within kFailedNs of a raise doubles the wait before the next one;
@@ -286,7 +288,7 @@ struct KeepUp {
     }
     static int lowest(int phases, double periodNs, int highest, bool force) {
         const int left = strides(phases, periodNs, kMaxSpanNs) - startStride(phases, periodNs, highest, force);
-        return force ? -left : -left - halvings(phases) - 1;
+        return force && phases > 1 ? -left : -left - halvings(phases) - 1;
     }
     // |highest|: the most extra frames a refresh.
     static Plan planFor(int level, int phases, double periodNs, int highest, bool force) {
