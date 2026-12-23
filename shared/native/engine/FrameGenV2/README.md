@@ -338,31 +338,51 @@ game that needs 3 ms a frame gets about 265 generated frames a second with
 Force and 70 without, at 1.8 ms a frame, for 16 to 45 ms more delay. The 5
 second log shows `forced` after the multiplier.
 
-## Following the camera (`setViewWarp`)
+## Following the finger
 
 For a slow game: at 10 fps the finger waits for the next game frame, and
-in-between frames wait for one more. With a camera known to the host, the newest
-real frame is shown at once and again on every refresh, each time moved to where
-the camera is by then (`Session::followView`, `Gpu::drawWarped`). Nothing is
-generated, so things that move by themselves keep the game's rate, and the
-multiplier and the cap do not apply.
+in-between frames wait for one more. With "Follow finger" on (in-game panel and
+test screen, `VIRTUAL_FRAMEGEN_FOLLOW`, applied live by `setFollowFinger`, off by
+default) every frame shown is also turned from the camera it shows to where the
+finger has the camera now (`kView`). Generation stays on: things that move by
+themselves stay smooth, and at strength 0 the picture is the usual one.
 
-The host supplies the 3x3 map; only the black hole scenes of the test screen do.
-On the phone's GPU, without a display, from the finger to the refresh it is
-queued for (mean of 30 moves at random moments):
+- **Touches**: the host hands them over (`touched`). The virtual environment
+  does, from the input queue of native games and from the activity's touches.
+  The Magisk module hands over none, so there it does nothing. Only fingers that
+  went down on the right half count. The log never holds a position.
+- **Learning** (`Follow.h`): the camera's turn per finger movement, sign
+  included, for each axis, and how many game periods after a touch the frame
+  showing it comes (0 to 4). It takes a few swipes. The strength follows how well
+  the finger explains the camera: a menu fades it out within a few frames, and a
+  game that reads its touches over 40 ms late is not followed.
+- **The camera's turn** (`Turn.h`): from copies of the frames some 150 pixels
+  wide, matched as a whole on the CPU in another thread, and only while the
+  finger moves. The block search loses fast turns and takes flat areas for still
+  ones. It also finds the lens and how far the camera looks down.
+- **Buttons** (`kHold`): pixels that stay the same while the camera turns are
+  not moved. See-through buttons move with the picture.
+- **Edges**: what a frame does not show comes from the newest real frame. In a
+  fast turn neither has it, and the last pixels are stretched.
 
-| Game | no generation | x16 | following |
-|---|---|---|---|
-| 10 fps | 77 ms | 145 ms | 26 ms |
-| 20 fps | 52 ms | 102 ms | 27 ms |
+The look-around scene with an artificial delay of one game frame, on the phone's
+GPU without a display, inside PRoot (which slows every GL submit, so the frame
+rates are lower than in the app). Delay behind the finger at the time a frame is
+due:
 
-- A camera that turns where it stands is exact. One that turns around something
-  is right for one plane only. The hole stays; the grid above it is off, and at
-  0.25 rad per game frame no closer to the true picture than without moving.
-- What the last frame did not show is black: a strip at the edge in a fast turn.
-- Only the camera answers sooner. A jump or a shot still needs the game's frame.
-- Missing for games: the camera from touches (its speed differs per game) and
-  keeping the HUD still.
+| Game | x16 | x16, following |
+|---|---|---|
+| 10 fps | 230 to 260 ms | 9 to 21 ms |
+| 20 fps | 148 ms | 15 to 22 ms |
+| 40 fps | 91 ms | 7 ms |
+
+Not tried in a real game yet. Only a camera that turns where it stands is exact:
+one that circles a character shifts the character too. A jump or a shot still
+needs the game's frame. The 5 second log is preceded by `Follow the finger: ...`
+whenever the state changes, with the reason when nothing is followed.
+
+`framegen_v2_follow_test.cpp` simulates games (delay, inverted axis, smoothed
+camera, uneven frames, menu, late touches) and drawn pictures (lens, tilt, dark).
 
 ## Switches (complex motion, phase 1)
 

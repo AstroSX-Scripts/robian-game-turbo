@@ -460,9 +460,10 @@ A higher multiplier is smoother but later. Analysis and queueing come on top.
 
 7. **Frame warp with fresh input**, as in Reflex 2. It needs the game's camera,
    which the image alone does not give; the virtual environment also sees the
-   touches. Tried on the test screen, where the camera is known: 26 ms from the
-   finger to the screen at 10 fps instead of 145 (`setViewWarp` in the engine's
-   README). Open for games: the camera's speed per touch, and a still HUD.
+   touches. Built as "Follow finger": it learns the camera's speed per touch and
+   keeps the HUD still ("Following the finger" in the engine's README). In the
+   look-around scene at 10 fps the picture is about 20 ms behind the finger
+   instead of about 250. Not tried in a real game yet.
 
 ## 9. Proposed order
 
