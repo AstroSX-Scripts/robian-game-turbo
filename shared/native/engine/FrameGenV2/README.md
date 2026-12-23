@@ -108,6 +108,9 @@ These open-source frame generators were compared for use on Android:
      frame to be on time. In-between frames follow the content's own time, so
      uneven game frames do not show as uneven motion. The log line `playout`
      tells how many frames came on their refresh, late or never.
+   - A pair taken in late still starts on the next free refresh, down to two
+     refreshes ahead (`kLeadRefreshes`): its first frame may come late, but no
+     refresh is given up in advance.
    - No more frames are drawn than the display has refreshes, whatever the
      multiplier and also with Force: the rest would never be seen. Drawing
      them for frame blending to merge took the GPU time of the next pair (new

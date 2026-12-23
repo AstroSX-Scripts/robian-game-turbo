@@ -15,13 +15,15 @@ struct Shown {
     double fresh;    // share of refreshes with a new picture
     double biggest;  // most content time between two refreshes, in refreshes
     double delayMs;  // display time behind content time, on average
+    double generated;  // in-between frames a second
 };
 
 // Presents the pairs of a game at 120 Hz as Session::processFrame does, or all
 // at once with |burst|, through Android's queue: three buffers acquired at
 // most, one more waiting that the next one replaces, and a compositor that
 // decides |ahead| refreshes before each one.
-Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, double phase, double ahead, bool burst) {
+Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, double phase, double ahead, bool burst,
+           double take = 0) {
     struct Frame { int64_t queued, done, desired; double content; };
     const int64_t R = 8333333;
     Playout playout;
@@ -59,9 +61,10 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
         }
     };
     int64_t now = 0, gpu = 0;
+    int generated = 0;
     for (size_t n = 1; n < stamps.size(); ++n) {
         const int64_t ready = stamps[n] + int64_t(gameGpu);
-        now = std::max(now, ready);
+        now = std::max(now, ready) + int64_t(take);
         display(now - 4 * R);
         while (!firsts.empty() && firsts.front().second < now - 5 * R) {
             const int64_t at = shownAt[firsts.front().first];
@@ -80,10 +83,12 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
             frames.push_back({now, gpu, target - R / 2,
                               double(stamps[n - 1]) + double(stamps[n] - stamps[n - 1]) * slot / batch.refreshes});
             shownAt.push_back(0);
+            if (slot < batch.refreshes) ++generated;
         }
     }
     display(now);
     Shown result{};
+    result.generated = double(generated) / (double(stamps.back() - stamps[0]) / 1e9);
     int count = 0;
     for (size_t i = 1; i < screen.size(); ++i) {
         if (screen[i].first < stamps[0] + 2000000000LL || screen[i].first > stamps.back()) continue;
@@ -356,10 +361,11 @@ int main() {
     // same frames shows the first few and the last; one frame per refresh at a
     // constant delay shows them all.
     {
-        std::vector<int64_t> steady15, steady60, uneven15, uneven22;
+        std::vector<int64_t> steady15, steady30, steady60, uneven15, uneven22;
         std::mt19937 random(7);
         const auto between = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
         for (double t = 1e9; t < 13e9; t += 1e9 / 15) steady15.push_back(int64_t(t));
+        for (double t = 1e9; t < 9e9; t += 1e9 / 30) steady30.push_back(int64_t(t));
         for (double t = 1e9; t < 6e9; t += 1e9 / 60) steady60.push_back(int64_t(t));
         for (double t = 1e9; t < 13e9; t += between(48e6, 86e6)) uneven15.push_back(int64_t(t));
         for (double t = 1e9; t < 13e9; t += between(30e6, 62e6)) uneven22.push_back(int64_t(t));
@@ -384,6 +390,15 @@ int main() {
             std::printf("slow GPU: new %.0f%%, biggest step %.1f refreshes, delay %.0f ms\n", 100 * slow.fresh, slow.biggest,
                         slow.delayMs);
             assert(slow.fresh > 0.85);
+            // The presenter needs some CPU time to take a pair in: no refresh
+            // is given up for it.
+            for (double take : {3e6, 6e6}) {
+                const Shown fast = play(steady60, 12e6, 9e6, 1.5e6, ahead, false, take);
+                const Shown half = play(steady30, 20e6, 9e6, 1.5e6, ahead, false, take);
+                std::printf("%.0f ms to take a pair in: generated %.0f/s at 60 fps, %.0f/s at 30 fps\n", take / 1e6,
+                            fast.generated, half.generated);
+                assert(fast.generated > 55 && half.generated > 85);
+            }
         }
 
         // A pause starts over and leaves no extra delay behind.

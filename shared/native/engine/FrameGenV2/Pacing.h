@@ -305,6 +305,7 @@ inline int64_t batchStart(int64_t lastPresentNs, int64_t stepNs, int64_t nowNs) 
 struct Playout {
     static constexpr int kWindow = 32;
     static constexpr int kAheadRefreshes = 3;
+    static constexpr int kLeadRefreshes = 2;  // least time from taking a pair in to its first refresh
     static constexpr int64_t kMaxPairNs = 250000000LL;  // longer: a pause, start over
     static constexpr int kLateFirsts = 3;               // late first frames, of the last 32, that raise startNs
     static constexpr int kCalm = 300;
@@ -345,7 +346,9 @@ struct Playout {
                int64_t refreshNs) {
         if (startNs == 0) startNs = 3 * refreshNs;
         if (gridNs <= 0) gridNs = shownNs > 0 ? shownNs : nowNs;
-        const int64_t earliest = refreshAfter(nowNs + startNs, gridNs, refreshNs);
+        // Not |startNs|, which only shapes the delay: a pair taken in a little
+        // late would give up a whole refresh, every time.
+        const int64_t earliest = refreshAfter(nowNs + kLeadRefreshes * refreshNs, gridNs, refreshNs);
         const int64_t interval = stampNs - prevStampNs;
         if (prevStampNs <= 0 || interval <= 0 || interval > kMaxPairNs) {
             shownNs = earliest;
