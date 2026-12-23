@@ -135,7 +135,7 @@ These open-source frame generators were compared for use on Android:
      pair spans 58 ms at most, then every other in-between frame down to x2,
      then real frames only. Extra frames also go when they slow the game itself
      by more than 20%. It climbs back a step at a time, after a wait that
-     doubles with every drop. In the pacing test, where the game and the engine
+     doubles when a step fails within 15 s. In the pacing test, where the game and the engine
      share the GPU, a 60 fps game that needs 3 ms a frame goes from 17 frames
      taken in a second to 33 and from 194 ms of delay to 62. The log says
      `Keep up:` at every change.
@@ -318,9 +318,10 @@ The first use logs the centre vectors.
 A Force generation switch under frame generation (in the app and the
 in-game panel), saved as `VIRTUAL_FRAMEGEN_FORCE` and applied live
 (`setForceGeneration`), off by default. While it is on, the load guard and
-Game first (its measuring pauses and its steps down) are skipped: the game's
-frame rate is no longer protected and the game can slow down. `KeepUp` never
-goes below a frame for every refresh. With a cap above the display's rate, or
+Game first (its measuring pauses and its steps down) are skipped, so the game
+can slow down for the frames of the display's refreshes; extra frames still go
+when they slow it by more than 20%. `KeepUp` never goes below a frame for every
+refresh. With a cap above the display's rate, or
 none, only every second frame of a 60 fps game is taken in (pairs up to 40 ms
 apart): the analysis saved goes to more frames. In the pacing test a 60 fps
 game that needs 3 ms a frame gets about 265 generated frames a second with

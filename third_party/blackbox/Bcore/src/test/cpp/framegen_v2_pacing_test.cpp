@@ -644,11 +644,14 @@ int main() {
         // Lost ones: a level down each time.
         assert(!keep.update(3, 2, period, kExtra, false) && keep.update(3, 2, period, kExtra, false) && keep.level == kExtra - 1);
         assert(keep.update(6, 2, period, kExtra, false) && keep.level == kExtra - 2);
-        assert(keep.raiseNs == 4 * KeepUp::kRaiseNs);
+        // Only a drop soon after a raise makes the next one wait longer.
+        assert(keep.raiseNs == KeepUp::kRaiseNs);
+        while (keep.level < kExtra - 1) keep.update(0, 2, period, kExtra, false);
+        assert(keep.update(6, 2, period, kExtra, false) && keep.raiseNs == 2 * KeepUp::kRaiseNs);
         for (int i = 0; i < 20; ++i) keep.update(6, 2, period, kExtra, false);
         assert(keep.level == -3 && !KeepUp::planFor(keep.level, 2, period, kExtra, false).generate);
         // Frames that only wait do not hold it down there.
-        for (int i = 0; i < int(2 * keep.raiseNs / period); ++i) assert(!keep.update(i % 2 ? -1 : 1, 2, period, kExtra, false));
+        for (int i = 0; i < 100 + int(keep.raiseNs / period); ++i) assert(!keep.update(i % 2 ? -1 : 1, 2, period, kExtra, false));
         assert(keep.level > -3);
         // A cap at the display's rate: no extra frames.
         for (int i = 0; i < 100000; ++i) keep.update(0, 2, period, 0, false);
@@ -699,12 +702,25 @@ int main() {
             }
         }
     }
-    // Force switched on after two minutes works at once.
+    // Force switched on after two minutes works at once, and hitches every
+    // 20 s do not take the level down for good.
     {
         const Load light{3, 9.5, 1.8, false};
         const Kept fresh = keepUp(60, light, true, true, true, {0.1, 8, 5});
         const Kept switched = keepUp(60, light, true, true, false, {0.1, 128, 5, 120});
         std::printf("Force from the start %.0f generated/s, switched on after two minutes %.0f\n", fresh.last, switched.last);
+        for (const double hitchMs : {120.0, 200.0}) {
+            for (const bool first : {false, true}) {
+                for (const bool force : {false, true}) {
+                    const Load load{3, 9.5, 1.8, first};
+                    const Kept even = keepUp(60, load, true, true, force, {0.1, 300, 60});
+                    const Kept kept = keepUp(60, load, true, true, force, {0.1, 300, 60, -1, hitchMs});
+                    std::printf("hitches of %.0f ms, engine first %d, Force %d: last minute %.0f generated/s, %.0f without, %.1f changes a minute\n",
+                                hitchMs, first, force, kept.last, even.last, kept.changes);
+                    assert(kept.last > 0.85 * even.last);
+                }
+            }
+        }
         assert(switched.last > 0.9 * fresh.last);
     }
     return 0;

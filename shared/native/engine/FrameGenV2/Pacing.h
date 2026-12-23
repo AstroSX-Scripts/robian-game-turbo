@@ -238,7 +238,8 @@ constexpr float kDefaultCapFps = 120.f;
 // pairs make room for many more.
 // Extra frames also go when the game runs more than kSlowed slower than it did
 // without them: a game that waits for the GPU loses no frame, it draws fewer.
-// Every drop doubles the wait before the next raise; kCalmNs without one, much
+// A drop within kFailedNs of a raise doubles the wait before the next one;
+// later ones, such as a hitch of the game, do not. kCalmNs without a drop, much
 // longer than the longest wait, resets it. So does a new cap or Force setting.
 struct KeepUp {
     static constexpr int kMostExtra = 3;
@@ -248,7 +249,7 @@ struct KeepUp {
     // for the presenter come and go, so they never add up to kLost.
     static constexpr double kLost = 4.0, kLeak = 1.0 / 32;
     static constexpr double kFew = 2.0;  // fewer than this do not hold up a raise
-    static constexpr double kRaiseNs = 0.6e9, kMaxRaiseNs = 40e9, kCalmNs = 160e9;
+    static constexpr double kRaiseNs = 0.6e9, kMaxRaiseNs = 40e9, kFailedNs = 15e9, kCalmNs = 160e9;
     static constexpr double kSlowed = 1.2;
     static constexpr int kSettle = 8, kMeasure = 24;  // frames taken in at a level: not measured yet, enough of them
 
@@ -261,7 +262,7 @@ struct KeepUp {
 
     int level = 0;
     double lost = 0.0;
-    double raiseNs = kRaiseNs, cleanNs = 0.0, sinceDropNs = 0.0;
+    double raiseNs = kRaiseNs, cleanNs = 0.0, sinceDropNs = 0.0, sinceRaiseNs = 0.0;
     int lastHighest = -1;
     bool lastForce = false;
     int held = 0;                       // frames taken in at this level
@@ -315,13 +316,14 @@ struct KeepUp {
         level = std::clamp(level, least, highest);
         lost = std::clamp(lost + lostFrames - kLeak, 0.0, kLost);
         const double tookNs = periodNs * plan(phases, highest, force).stride;
+        sinceRaiseNs += tookNs;
         if ((sinceDropNs += tookNs) >= kCalmNs) raiseNs = kRaiseNs;
         if (++held > kSettle) meanNs = meanNs > 0.0 ? meanNs + (periodNs - meanNs) / 16.0 : periodNs;
         if (level <= 0 && meanNs > 0.0) freeNs = meanNs;
         const bool slowed = level > 0 && held >= kMeasure && freeNs > 0.0 && meanNs > kSlowed * freeNs;
         if ((lost >= kLost && level > least) || slowed) {
             --level;
-            raiseNs = std::min(raiseNs * 2.0, kMaxRaiseNs);
+            if (sinceRaiseNs < kFailedNs) raiseNs = std::min(raiseNs * 2.0, kMaxRaiseNs);
             lost = cleanNs = sinceDropNs = meanNs = 0.0;
             held = 0;
             return true;
@@ -330,7 +332,7 @@ struct KeepUp {
             cleanNs = 0.0;
         } else if ((cleanNs += tookNs) >= raiseNs && held >= kMeasure && level < highest) {
             ++level;
-            cleanNs = meanNs = 0.0;
+            cleanNs = meanNs = sinceRaiseNs = 0.0;
             held = 0;
         }
         return false;
