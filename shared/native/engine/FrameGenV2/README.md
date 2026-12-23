@@ -136,7 +136,7 @@ These open-source frame generators were compared for use on Android:
      real frames only. It climbs back a step at a time, after a wait that
      doubles with every drop. In the pacing test, where the game and the engine
      share the GPU, a 60 fps game that needs 3 ms a frame goes from 17 frames
-     taken in a second to 32 and from 194 ms of delay to 61. The log says
+     taken in a second to 33 and from 194 ms of delay to 62. The log says
      `Keep up:` at every change.
    - Output cap ("Max generated fps", `VIRTUAL_FRAMEGEN_MAX_FPS`): real and
      generated frames together stay within it, 120 by default, 30 to 240,

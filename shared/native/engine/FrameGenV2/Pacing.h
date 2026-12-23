@@ -232,8 +232,8 @@ constexpr float kDefaultCapFps = 120.f;
 //   below 0   half the frames, then a quarter, down to x2; then every second
 //             game frame, every third, while a pair spans kMaxSpanNs at most;
 //             then real frames only
-// Every drop doubles the wait before the next raise; kMaxRaiseNs without one
-// resets it.
+// Every drop doubles the wait before the next raise; kCalmNs without one, much
+// longer than the longest wait, resets it.
 struct KeepUp {
     static constexpr int kMostExtra = 3;
     static constexpr int kMaxStride = 8;
@@ -241,7 +241,8 @@ struct KeepUp {
     // Game frames lost, less kLeak for each one taken in. The few that wait
     // for the presenter come and go, so they never add up to kLost.
     static constexpr double kLost = 4.0, kLeak = 1.0 / 32;
-    static constexpr double kRaiseNs = 0.6e9, kMaxRaiseNs = 40e9;
+    static constexpr double kFew = 2.0;  // fewer than this do not hold up a raise
+    static constexpr double kRaiseNs = 0.6e9, kMaxRaiseNs = 40e9, kCalmNs = 160e9;
 
     struct Plan {
         int phases;     // frames per game frame, the real one included
@@ -278,19 +279,20 @@ struct KeepUp {
     bool update(int lostFrames, int phases, double periodNs, int highest) {
         const int lowest = -halvings(phases) - strides(phases, periodNs);
         level = std::clamp(level, lowest, highest);
-        lost = std::max(0.0, lost + lostFrames - kLeak);
-        if ((sinceDropNs += periodNs) >= kMaxRaiseNs) raiseNs = kRaiseNs;
+        lost = std::clamp(lost + lostFrames - kLeak, 0.0, kLost);
+        const double tookNs = periodNs * planFor(level, phases, periodNs).stride;
+        if ((sinceDropNs += tookNs) >= kCalmNs) raiseNs = kRaiseNs;
         if (lost >= kLost && level > lowest) {
             level = level > 0 ? 0 : level - 1;
             raiseNs = std::min(raiseNs * 2.0, kMaxRaiseNs);
             lost = cleanNs = sinceDropNs = 0.0;
             return true;
         }
-        if (lostFrames > 0) {
+        if (lost >= kFew) {
             cleanNs = 0.0;
-        } else if ((cleanNs += periodNs) >= raiseNs && level < highest) {
+        } else if ((cleanNs += tookNs) >= raiseNs && level < highest) {
             ++level;
-            lost = cleanNs = 0.0;
+            cleanNs = 0.0;
         }
         return false;
     }
