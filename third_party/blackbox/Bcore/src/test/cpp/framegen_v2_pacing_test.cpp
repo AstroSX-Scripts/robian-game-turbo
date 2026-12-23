@@ -2,9 +2,103 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <deque>
 #include <random>
+#include <vector>
 
 using namespace fgv2;
+
+namespace {
+
+struct Shown {
+    double fresh;    // share of refreshes with a new picture
+    double biggest;  // most content time between two refreshes, in refreshes
+    double delayMs;  // display time behind content time, on average
+};
+
+// Presents the pairs of a game at 120 Hz as Session::processFrame does, or all
+// at once with |burst|, through Android's queue: three buffers acquired at
+// most, one more waiting that the next one replaces, and a compositor that
+// decides |ahead| refreshes before each one.
+Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, double phase, double ahead, bool burst) {
+    struct Frame { int64_t queued, done, desired; double content; };
+    const int64_t R = 8333333;
+    Playout playout;
+    std::vector<Frame> frames;
+    std::deque<std::pair<size_t, int64_t>> firsts;  // first frame of each batch and its target
+    std::vector<int64_t> shownAt;
+    std::deque<size_t> pending;
+    size_t next = 0;
+    int waiting = -1;
+    bool showing = false;
+    int64_t refresh = stamps[0] / R * R;
+    std::vector<std::pair<int64_t, double>> screen;
+    double content = 0;
+    // The display up to |until|.
+    const auto display = [&](int64_t until) {
+        for (; refresh < until; refresh += R) {
+            const int64_t decided = refresh - int64_t(ahead * double(R));
+            const auto room = [&] { return pending.size() + (showing ? 1 : 0) < 3; };
+            if (waiting >= 0 && room()) { pending.push_back(size_t(waiting)); waiting = -1; }
+            for (; next < frames.size() && frames[next].queued <= decided; ++next) {
+                if (waiting < 0 && room()) pending.push_back(next);
+                else waiting = int(next);
+            }
+            int latest = -1;
+            while (!pending.empty() && frames[pending.front()].desired <= refresh && frames[pending.front()].done <= decided) {
+                latest = int(pending.front());
+                pending.pop_front();
+            }
+            if (latest >= 0) {
+                showing = true;
+                content = frames[size_t(latest)].content;
+                shownAt[size_t(latest)] = refresh;
+            }
+            screen.push_back({refresh, content});
+        }
+    };
+    int64_t now = 0, gpu = 0;
+    for (size_t n = 1; n < stamps.size(); ++n) {
+        const int64_t ready = stamps[n] + int64_t(gameGpu);
+        now = std::max(now, ready);
+        display(now - 4 * R);
+        while (!firsts.empty() && firsts.front().second < now - 5 * R) {
+            const int64_t at = shownAt[firsts.front().first];
+            playout.firstShown(at == 0 || at > firsts.front().second + R / 2, R);
+            firsts.pop_front();
+        }
+        gpu = std::max(gpu, now) + int64_t(analysis);
+        const Playout::Batch batch = playout.plan(stamps[n - 1], stamps[n], ready, now, R, R);
+        for (int slot = 1; slot <= batch.refreshes; ++slot) {
+            const int64_t target = batch.realNs - (batch.refreshes - slot) * R;
+            if (!burst) now = std::max(now, target - Playout::kAheadRefreshes * R);
+            now += 400000;
+            if (slot < batch.refreshes && now > target - R) continue;
+            gpu = std::max(gpu, now) + int64_t(phase);
+            if (slot == 1) firsts.push_back({frames.size(), target});
+            frames.push_back({now, gpu, target - R / 2,
+                              double(stamps[n - 1]) + double(stamps[n] - stamps[n - 1]) * slot / batch.refreshes});
+            shownAt.push_back(0);
+        }
+    }
+    display(now);
+    Shown result{};
+    int count = 0;
+    for (size_t i = 1; i < screen.size(); ++i) {
+        if (screen[i].first < stamps[0] + 2000000000LL || screen[i].first > stamps.back()) continue;
+        const double step = (screen[i].second - screen[i - 1].second) / double(R);
+        ++count;
+        if (step > 0.01) ++result.fresh;
+        result.biggest = std::max(result.biggest, step);
+        result.delayMs += (double(screen[i].first) - screen[i].second) / 1e6;
+    }
+    result.fresh /= count;
+    result.delayMs /= count;
+    return result;
+}
+
+}  // namespace
 
 int main() {
     const double hz60 = 1e9 / 60.0;
@@ -258,46 +352,72 @@ int main() {
         assert(noisy < lin);
         assert(std::fabs((p1 - p0) - v1) > 0.2);  // linear slope jumps at the boundary
     }
-    // Phase from the display time (phaseAt). On the even grid with no skip,
-    // the phases are exactly phase / phases: the straight-line case is
-    // unchanged.
+    // Playout: the presenter's loop against Android's queue. A burst of the
+    // same frames shows the first few and the last; one frame per refresh at a
+    // constant delay shows them all.
     {
-        const int64_t max = 250000000LL;
-        const int64_t period = 33333333LL, prevShown = 1000000000LL;
-        for (int phases : {2, 4, 8}) {
-            const int64_t step = period / phases;
-            const int64_t curShown = prevShown + step * phases;
-            for (int k = 1; k < phases; ++k) {
-                const float t = phaseAt(k, phases, prevShown + step * k, prevShown, curShown, 5000, 5000 + step * phases, max);
-                assert(std::fabs(t - float(k) / float(phases)) < 1e-6f);
+        std::vector<int64_t> steady15, steady60, uneven15, uneven22;
+        std::mt19937 random(7);
+        const auto between = [&](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
+        for (double t = 1e9; t < 13e9; t += 1e9 / 15) steady15.push_back(int64_t(t));
+        for (double t = 1e9; t < 6e9; t += 1e9 / 60) steady60.push_back(int64_t(t));
+        for (double t = 1e9; t < 13e9; t += between(48e6, 86e6)) uneven15.push_back(int64_t(t));
+        for (double t = 1e9; t < 13e9; t += between(30e6, 62e6)) uneven22.push_back(int64_t(t));
+
+        const Shown burst = play(steady15, 20e6, 10e6, 1.8e6, 1.4, true);
+        std::printf("burst 15 fps: new %.0f%%, biggest step %.1f refreshes\n", 100 * burst.fresh, burst.biggest);
+        assert(burst.fresh < 0.5 && burst.biggest > 3.0);
+        // The compositor decides 1.4 or 2 refreshes ahead; the GPU is quick or
+        // shared with a game that fills it.
+        for (double ahead : {1.4, 2.0}) {
+            const Shown even = play(steady15, 20e6, 10e6, 1.8e6, ahead, false);
+            assert(even.fresh > 0.99 && even.biggest < 1.05);
+            const Shown full = play(steady60, 12e6, 9e6, 1.5e6, ahead, false);
+            assert(full.fresh > 0.99 && full.biggest < 1.05);
+            for (const auto* game : {&uneven15, &uneven22}) {
+                const Shown shown = play(*game, 20e6, 10e6, 1.8e6, ahead, false);
+                std::printf("uneven, compositor %.1f ahead: new %.0f%%, biggest step %.1f refreshes, delay %.0f ms\n", ahead,
+                            100 * shown.fresh, shown.biggest, shown.delayMs);
+                assert(shown.fresh > 0.93 && shown.biggest < 2.6 && shown.delayMs < 170);
             }
+            const Shown slow = play(uneven15, 35e6, 18e6, 3e6, ahead, false);
+            std::printf("slow GPU: new %.0f%%, biggest step %.1f refreshes, delay %.0f ms\n", 100 * slow.fresh, slow.biggest,
+                        slow.delayMs);
+            assert(slow.fresh > 0.85);
         }
-        // Without a previous real frame, a batch with no spread or after a
-        // pause, the phases are even.
-        assert(phaseAt(1, 4, 0, 0, 100, 0, 100, max) == 0.25f);
-        assert(phaseAt(1, 4, prevShown, prevShown, prevShown, 0, 100, max) == 0.25f);
-        assert(phaseAt(1, 4, prevShown + 10, prevShown, prevShown + 2 * max, 0, 100, max) == 0.25f);
-        // Vsync alignment moved the first in-between frame late: it shows
-        // content of its own display time, not of the even grid.
-        const int64_t curShown = prevShown + 4 * 8333333LL;
-        const float late = phaseAt(1, 4, prevShown + 12000000LL, prevShown, curShown, 5000, 5000 + 4 * 8333333LL, max);
-        assert(std::fabs(late - 12000000.0f / float(4 * 8333333LL)) < 1e-4f);
-        // A pair that spans two game frames (one skipped) shown over one
-        // period: the in-between frames keep the content's own speed (a
-        // quarter period of display time is an eighth of the pair), and the
-        // jump falls before the first one.
-        const int64_t q = 8333333LL;
-        float previous = 0.f;
-        for (int k = 1; k < 4; ++k) {
-            const float t = phaseAt(k, 4, prevShown + q * k, prevShown, prevShown + 4 * q, 5000, 5000 + 8 * q, max);
-            assert(std::fabs(t - (1.f - float(4 - k) / 8.f)) < 1e-4f);
-            if (k > 1) assert(std::fabs((t - previous) - 0.125f) < 1e-4f);
-            previous = t;
+
+        // A pause starts over and leaves no extra delay behind.
+        const int64_t R = 8333333;
+        Playout playout;
+        int64_t stamp = 1000000000LL, before = 0, last = 0;
+        for (int n = 0; n < 200; ++n) {
+            const int64_t previous = stamp;
+            stamp += n == 100 ? 900000000LL : 66666667LL;
+            const auto batch = playout.plan(previous, stamp, stamp + 20000000, stamp + 20000000, 5, R);
+            assert(batch.refreshes >= 1 && batch.realNs - (batch.refreshes - 1) * R > last);
+            assert((batch.realNs - 5) % R == 0);
+            assert(n != 100 || batch.refreshes == 1);
+            last = batch.realNs;
+            if (n == 99) before = batch.realNs - stamp;
         }
-        // Game frames closer together than the display interval never pull
-        // the phase below the share of the display interval that has passed.
-        const float slow = phaseAt(2, 4, prevShown + 2 * q, prevShown, prevShown + 4 * q, 5000, 5000 + 2 * q, max);
-        assert(std::fabs(slow - 0.5f) < 1e-4f);
+        assert(std::llabs((last - stamp) - before) <= R);
+        // Late first frames raise the start, once per kLateFirsts, to a limit;
+        // a long calm lowers it again.
+        const int64_t start = playout.startNs;
+        for (int n = 0; n < Playout::kLateFirsts; ++n) playout.firstShown(true, R);
+        assert(playout.startNs == start + R / 4);
+        for (int n = 0; n < 100; ++n) playout.firstShown(true, R);
+        assert(playout.startNs == 3 * R + R * 3 / 4);
+        for (int n = 0; n < 10 * Playout::kMaxCalm; ++n) playout.firstShown(false, R);
+        assert(playout.startNs < 3 * R + R * 3 / 4 && playout.startNs >= 2 * R);
+        // A game faster than the display: a frame a refresh at most.
+        Playout fast;
+        last = 0;
+        for (int n = 1; n < 300; ++n) {
+            const auto batch = fast.plan(n * 5000000LL, (n + 1) * 5000000LL, (n + 1) * 5000000LL, (n + 1) * 5000000LL, 0, R);
+            assert(batch.realNs > last);
+            last = batch.realNs;
+        }
     }
     return 0;
 }

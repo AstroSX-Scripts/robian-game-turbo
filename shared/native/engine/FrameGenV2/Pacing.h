@@ -289,31 +289,104 @@ inline int64_t batchStart(int64_t lastPresentNs, int64_t stepNs, int64_t nowNs) 
     return next < nowNs || next > nowNs + stepNs ? nowNs : next;
 }
 
-// Phase t (0 = previous real frame, 1 = current one) of the in-between frame
-// |phase| of |phases|, from when it is shown. shownNs is its display time
-// (the vsync target when aligned), prevShownNs and curShownNs those of the
-// previous and current real frames, prevStampNs and curStampNs the queue
-// timestamps of the pair (the content's own time).
-//  * The share of the display interval already past is the floor: vsync
-//    alignment moves frames off the even grid, and t follows them.
-//  * When the pair spans more content time than display time (game frames
-//    skipped between the two, or a late frame), the content is shown at a
-//    constant delay behind the display: the frames run at the content's own
-//    speed and the jump falls before the first one, rather than every
-//    in-between frame moving faster (research H3 in RESEARCH-camera-turn.md).
-// Without usable times (no previous real frame, a batch with no spread, a
-// pause longer than maxIntervalNs) the phases are spread evenly.
-inline float phaseAt(int phase, int phases, int64_t shownNs, int64_t prevShownNs, int64_t curShownNs,
-                     int64_t prevStampNs, int64_t curStampNs, int64_t maxIntervalNs) {
-    const float even = phases > 0 ? float(phase) / float(phases) : 0.f;
-    if (prevShownNs <= 0 || shownNs <= prevShownNs || shownNs >= curShownNs || curShownNs - prevShownNs > maxIntervalNs)
-        return even;
-    double t = double(shownNs - prevShownNs) / double(curShownNs - prevShownNs);
-    const int64_t interval = curStampNs - prevStampNs;
-    if (prevStampNs > 0 && interval > 0 && interval <= maxIntervalNs)
-        t = std::max(t, 1.0 - double(curShownNs - shownNs) / double(interval));
-    return float(std::clamp(t, 0.0, 1.0));
-}
+// When the frames of a pair are shown: each on a display refresh of its own, at
+// a constant delay behind the game.
+//
+// A burst does not work: with swap interval 0 Android keeps one frame waiting
+// and replaces it with the next one queued, so of 16 frames queued at once the
+// display got the first two or three and the last, whatever times they asked
+// for. The caller queues each frame kAheadRefreshes before its refresh.
+//
+// The delay runs from a real frame's queue time to its refresh. It is the 85th
+// percentile of what the last kWindow pairs needed for their first in-between
+// frame to be on time, so a game's uneven frame times are not seen as uneven
+// motion. A pair that comes later than that is spread over the refreshes it
+// has left. One long pause does not raise the delay.
+struct Playout {
+    static constexpr int kWindow = 32;
+    static constexpr int kAheadRefreshes = 3;
+    static constexpr int64_t kMaxPairNs = 250000000LL;  // longer: a pause, start over
+    static constexpr int kLateFirsts = 3;               // late first frames, of the last 32, that raise startNs
+    static constexpr int kCalm = 300;
+    static constexpr int kMaxCalm = 4800;
+
+    struct Batch {
+        int64_t realNs;  // refresh of the real frame, the last of the batch
+        int refreshes;   // refreshes from the first in-between frame to it, both included
+    };
+
+    int64_t shownNs = 0;  // refresh of the last real frame, 0 = start over
+    int64_t delayNs = 0;
+    // From taking a pair in to its first refresh: the analysis, one in-between
+    // frame and the compositor. Starts at three refreshes, rises when first
+    // frames reach the display late and falls back after `calm` pairs. Below
+    // kAheadRefreshes + 1: the presenter is free for a pair that long before
+    // the pair's first refresh.
+    int64_t startNs = 0;
+    int64_t needed[kWindow] = {};
+    int pairs = 0;
+    uint32_t lateHistory = 0;
+    int clean = 0, calm = kCalm;
+
+    // Generation stopped: the next pair starts a new timeline.
+    void restart() {
+        shownNs = 0;
+        pairs = 0;
+    }
+
+    static int64_t refreshAfter(int64_t t, int64_t gridNs, int64_t refreshNs) {
+        const int64_t offset = (t - gridNs) % refreshNs;
+        return offset == 0 ? t : t + (offset > 0 ? refreshNs - offset : -offset);
+    }
+
+    // |readyNs|: when the current frame had finished rendering, |nowNs|: when
+    // the pair is taken in. |gridNs| is any past refresh, 0 = none known.
+    Batch plan(int64_t prevStampNs, int64_t stampNs, int64_t readyNs, int64_t nowNs, int64_t gridNs,
+               int64_t refreshNs) {
+        if (startNs == 0) startNs = 3 * refreshNs;
+        if (gridNs <= 0) gridNs = shownNs > 0 ? shownNs : nowNs;
+        const int64_t earliest = refreshAfter(nowNs + startNs, gridNs, refreshNs);
+        const int64_t interval = stampNs - prevStampNs;
+        if (prevStampNs <= 0 || interval <= 0 || interval > kMaxPairNs) {
+            shownNs = earliest;
+            return {earliest, 1};
+        }
+        needed[pairs++ % kWindow] = readyNs + startNs - refreshNs - prevStampNs;
+        const int count = std::min(pairs, kWindow);
+        int64_t sorted[kWindow];
+        std::copy(needed, needed + count, sorted);
+        int64_t* wanted = sorted + (count - 1) * 85 / 100;
+        std::nth_element(sorted, wanted, sorted + count);
+        if (pairs == 1 || shownNs == 0) delayNs = *wanted;
+        else delayNs += std::clamp(*wanted - delayNs, -refreshNs / 4, refreshNs);
+        int64_t real = refreshAfter(stampNs + delayNs, gridNs, refreshNs);
+        const int64_t first = shownNs > 0 && real - shownNs <= kMaxPairNs ? std::max(earliest, shownNs + refreshNs) : earliest;
+        real = std::max(real, first);
+        shownNs = real;
+        return {real, int((real - first + refreshNs / 2) / refreshNs) + 1};
+    }
+
+    // Whether a frame queued at |stampNs| can no longer be shown on time.
+    bool missed(int64_t stampNs, int64_t nowNs) const {
+        return shownNs == 0 || stampNs + delayNs < nowNs + startNs;
+    }
+
+    // The first in-between frame of a pair reached the display, on time or not.
+    void firstShown(bool late, int64_t refreshNs) {
+        lateHistory = (lateHistory << 1) | (late ? 1u : 0u);
+        if (__builtin_popcount(lateHistory) >= kLateFirsts) {
+            startNs = std::min(startNs + refreshNs / 4, kAheadRefreshes * refreshNs + refreshNs * 3 / 4);
+            lateHistory = 0;
+            clean = 0;
+            calm = std::min(calm * 2, kMaxCalm);
+        } else if (late) {
+            clean = 0;
+        } else if (++clean >= calm) {
+            startNs = std::max(startNs - refreshNs / 4, 2 * refreshNs);
+            clean = 0;
+        }
+    }
+};
 
 // Smoothed real-frame period from consecutive queue timestamps. Gaps longer
 // than maxNs (pauses, loading) are ignored.

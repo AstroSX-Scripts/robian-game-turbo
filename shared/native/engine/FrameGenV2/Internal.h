@@ -65,6 +65,7 @@ struct Pacing {
     bool hardwareMotion; // setHardwareMotion
     bool force;          // setForceGeneration
     int scale = 100;     // setGeneratedScale
+    bool blending = false;  // setFrameBlending
 };
 Pacing pacing();
 void notifyGenerated();
@@ -234,17 +235,19 @@ private:
     void consumed(uint64_t count);
     void sizeWindow(int width, int height);
     int acquireAll();
-    bool nextFrameReady();
-    void processFrame(AImage* image, int fence);
-    bool present(int64_t when);
-    // Presents at |when|, or with |aligned| on the display refresh nearest
-    // to it, never on the same refresh as the previous aligned present.
-    bool presentAt(int64_t when, bool aligned);
-    // When presentAt(when, aligned) would queue the frame for, with
-    // |lastTarget| standing in for lastTarget_ and updated the same way.
-    int64_t presentTime(int64_t when, bool aligned, int64_t& lastTarget, bool& alignedFrame) const;
-    // Reads back when earlier presents reached the display: a refresh on the
-    // display's vsync grid (EGL_ANDROID_get_frame_timestamps).
+    void takeQueued();
+    // Sleeps until |untilNs|, taking in the game's frames meanwhile and noting
+    // when each has finished rendering. False when the session is stopping.
+    bool waitUntil(int64_t untilNs);
+    void processFrame(AImage* image, int fence, int64_t readyNs);
+    // The output effects on the frame drawn for |when| (0 = now), then the
+    // swap. |refreshNs|: |when| is a refresh of the display, not a time;
+    // |first| marks the first frame of a batch.
+    void drawEffects(int64_t when);
+    bool present(int64_t when, int64_t refreshNs = 0, bool first = false);
+    // Reads back when earlier presents reached the display
+    // (EGL_ANDROID_get_frame_timestamps): a refresh on the display's vsync
+    // grid, and which frames came late or never.
     void pollVsync();
     void hintFrameRate();
 
@@ -288,21 +291,26 @@ private:
     PFNEGLGETNEXTFRAMEIDANDROIDPROC nextFrameId_ = nullptr;
     PFNEGLGETFRAMETIMESTAMPSANDROIDPROC frameTimestamps_ = nullptr;
     bool timestamps_ = false;
-    std::deque<EGLuint64KHR> pendingFrames_;
-    int64_t vsyncRef_ = 0, lastTarget_ = 0;
+    struct Presented {
+        EGLuint64KHR id;
+        int64_t target;     // refresh it was queued for, 0 = none
+        int64_t refreshNs;
+        bool first;
+    };
+    std::deque<Presented> pendingFrames_;
+    int64_t vsyncRef_ = 0;
+    Playout playout_;
     int capPhases_ = 0;
+    int displayPhases_ = 0;  // capPhases_ for the display's own rate
     uint64_t framesCrossFaded_ = 0, lastQueued_ = 0;
     uint64_t framesCapped_ = 0;  // real frames the output cap left without in-between frames
-    uint64_t framesAligned_ = 0;
+    // Frames queued for a refresh of their own that came on it, later, never.
+    uint64_t framesOnTime_ = 0, framesLate_ = 0, framesLost_ = 0;
     std::vector<Import> imports_;
     uint64_t importClock_ = 0;
     Gpu gpu_;
     int frameWidth_ = 0, frameHeight_ = 0;
-    int64_t lastStamp_ = 0, lastPresent_ = 0;
-    // When the last real frame was queued for, and the present times of the
-    // batch being drawn (phase of each in-between frame from its own time).
-    int64_t lastRealShown_ = 0;
-    std::vector<int64_t> batchShown_;
+    int64_t lastStamp_ = 0;
     // When the previous frame was due on the display, for the output effects.
     int64_t lastShown_ = 0;
     double period_ = 0.0;
@@ -314,14 +322,13 @@ private:
     // the mode is chosen.
     GameFirst gameFirst_;
     int lastMode_ = -1;
-    // In-between frames left out because the game's next frame was ready
-    // before they were shown (Game first), and real frames that paused
-    // generation to measure the game's own rate.
-    uint64_t framesCut_ = 0, framesProbed_ = 0;
+    uint64_t framesProbed_ = 0;  // real frames that paused generation to measure the game's own rate
     int skipped_ = 0;  // real frames skipped before the one being processed
     struct InFlight {
         AImage* image;
         int fence;
+        int64_t stamp;    // when the game queued it, 0 = unknown
+        int64_t readyNs;  // when it was seen to have finished rendering, 0 = not yet
     };
     std::deque<InFlight> inflight_;  // taken in, oldest first, rendering maybe unfinished
     int pendingSkipped_ = 0;
@@ -329,6 +336,7 @@ private:
     GpuTimer timer_;
     // Presenter wall time per real frame: busy in total, blocked in swaps.
     int64_t busyNs_ = 0, swapNs_ = 0, fenceNs_ = 0;
+    int64_t waitedNs_ = 0;  // of the current real frame, for its refreshes
     Stat busyStat_, swapStat_, gapStat_;  // ms: one frame processed, one swap, between two frames processed
     int64_t lastProcessStartNs_ = 0;
     uint64_t phaseHistogram_[17] = {};  // real frames by phases shown (index 16 = more)

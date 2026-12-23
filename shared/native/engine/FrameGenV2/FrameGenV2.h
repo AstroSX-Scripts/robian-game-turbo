@@ -42,9 +42,9 @@ void setMode(int mode);
 void setHardwareMotion(bool on);
 
 // Force generation: every real frame gets the full multiplier (within the
-// output cap) even when the presenter falls behind or generation slows the
-// game. The phase budget, the load guard and Game first's steps and batch
-// cuts are skipped. Off by default; applies live.
+// output cap and the display's rate) even when the presenter falls behind or
+// generation slows the game. The phase budget, the load guard and Game
+// first's steps are skipped. Off by default; applies live.
 void setForceGeneration(bool on);
 
 // Width and height of the in-between frames, in percent of the window (50 to
@@ -55,6 +55,10 @@ void setGeneratedScale(int percent);
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();
+
+// Frame blending is on: frames beyond the display's rate are drawn and merged
+// into the one it shows. Otherwise they are not drawn at all.
+void setFrameBlending(bool on);
 
 // Counts frames the presenter generated (for the FPS overlay).
 void setGeneratedFrameCallback(void (*callback)());

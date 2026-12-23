@@ -168,7 +168,6 @@ void applyConfig(std::istream& input) {
         else if (key == "VIRTUAL_FRAMEGEN_CAMERA_MODEL") switches.cameraModel = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_CAMERA_EDGE") switches.cameraCandidate = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_MEDIAN") switches.confidentMedian = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_REAL_TIME") switches.realTime = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_ONE_SIDED") switches.oneSided = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_FADES") switches.fades = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_GPU_WAIT") switches.gpuWait = value == "true";
@@ -230,6 +229,7 @@ void applyConfig(std::istream& input) {
     fgv2::setHardwareMotion(hardwareMotion);
     fgv2::setForceGeneration(forceGeneration);
     fgv2::setGeneratedScale(frameGenScale);
+    fgv2::setFrameBlending(options.frameBlend > 0.f);
     fgv2::setSwitches(switches);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||

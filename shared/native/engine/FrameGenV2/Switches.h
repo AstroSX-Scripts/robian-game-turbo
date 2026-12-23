@@ -22,9 +22,6 @@ struct Switches {
     // 1: the 3x3 vector median keeps a block's own vector when that vector
     // matches clearly better than the median vector does at this block.
     int confidentMedian = 1;
-    // 1: the phase of each in-between frame comes from when it will be shown
-    // and from the real pair's queue timestamps (phaseAt in Pacing.h).
-    int realTime = 0;
     // 1: content a vector carries off screen takes one real frame alone. 0:
     // both frames are always blended.
     int oneSided = 1;
@@ -50,7 +47,6 @@ inline Switches switches() {
     s.cameraModel = value & 1;
     s.cameraCandidate = (value >> 1) & 1;
     s.confidentMedian = (value >> 2) & 1;
-    s.realTime = (value >> 4) & 1;
     s.oneSided = (value >> 5) & 1;
     s.gpuWait = (value >> 6) & 1;
     s.fades = (value >> 7) & 1;
@@ -60,7 +56,7 @@ inline Switches switches() {
 inline void setSwitches(const Switches& s) {
     const uint32_t value = uint32_t(s.cameraModel != 0) | uint32_t(s.cameraCandidate != 0) << 1 |
                            uint32_t(s.confidentMedian != 0) << 2 |
-                           uint32_t(s.realTime != 0) << 4 | uint32_t(s.oneSided != 0) << 5 |
+                           uint32_t(s.oneSided != 0) << 5 |
                            uint32_t(s.gpuWait != 0) << 6 |
                            uint32_t(s.fades != 0) << 7;
     detail::bits().store(value, std::memory_order_relaxed);
@@ -89,7 +85,6 @@ inline void refreshSwitches() {
     s.cameraModel = detail::readSwitch("cammodel", s.cameraModel);
     s.cameraCandidate = detail::readSwitch("camedge", s.cameraCandidate);
     s.confidentMedian = detail::readSwitch("median", s.confidentMedian);
-    s.realTime = detail::readSwitch("realt", s.realTime);
     s.oneSided = detail::readSwitch("oneside", s.oneSided);
     s.gpuWait = detail::readSwitch("gpuwait", s.gpuWait);
     s.fades = detail::readSwitch("fades", s.fades);

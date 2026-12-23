@@ -91,12 +91,26 @@ These open-source frame generators were compared for use on Android:
      in-between frames of a game at 10 to 25 fps into copies of real ones
      (20 to 35% of its blocks find no match, up to 46% with a game frame
      skipped): many frames, no motion.
-9. **Pacing.** Frames are queued with `eglPresentationTimeANDROID` on one
-   timeline (`Pacing.h`):
+9. **Pacing.** Every refresh of the display gets a frame of its own, at a
+   constant delay behind the game (`Playout` in `Pacing.h`):
    - The game's frame rate comes first: it is never paced to the display and
      never waits for the presenter.
-   - Every real frame gets up to the multiplier, spread over the game's own
-     frame period.
+   - Frames are queued one at a time, three refreshes before their own, with
+     `eglPresentationTimeANDROID` on the vsync grid read back with
+     `EGL_ANDROID_get_frame_timestamps`. They used to go out as one burst per
+     real frame: with swap interval 0 Android keeps one frame waiting and
+     replaces it with the next one queued (`BufferQueueProducer::queueBuffer`),
+     so the display got the first two or three and the last. In the pacing
+     test a 15 fps game gets a new picture on 25% of the refreshes from
+     bursts and on all of them this way.
+   - A real frame is shown a constant time after the game queued it: the 85th
+     percentile of what the last 32 pairs needed for their first in-between
+     frame to be on time. In-between frames follow the content's own time, so
+     uneven game frames do not show as uneven motion. The log line `playout`
+     tells how many frames came on their refresh, late or never.
+   - No more frames are drawn than the display has refreshes, whatever the
+     multiplier and also with Force: the rest would never be seen. With frame
+     blending on they are drawn and merged into the one each refresh shows.
    - Output cap ("Max generated fps", `VIRTUAL_FRAMEGEN_MAX_FPS`): real and
      generated frames together stay within it, 120 by default, 30 to 240,
      or no cap (`max`). The game's own rate is never limited; in-between
@@ -104,12 +118,6 @@ These open-source frame generators were compared for use on Android:
      x3, at 120 fps or more none, and the analysis is then skipped. The phase
      count changes only once the rate is 0.1 of a phase past a boundary
      (`capPhases`).
-   - While every frame fits on its own display refresh, each present is
-     aimed at a refresh of its own (`vsyncTarget`), on the vsync grid read
-     back with `EGL_ANDROID_get_frame_timestamps`. This gives even spacing,
-     and no frame is replaced before it is shown. Above the display rate
-     (no cap) presents do not wait for vsync and the compositor drops the
-     excess.
    - The presenter asks for a high-priority GPU context
      (`EGL_IMG_context_priority`), so its short passes run ahead of a
      game's long frame on a saturated GPU. The driver may grant less; the
@@ -123,7 +131,8 @@ These open-source frame generators were compared for use on Android:
      the multiplier (x1 to x16). A raise that is undone within 60 frames
      doubles the wait before the next one (up to 160 frames), so the level
      settles instead of swinging; 300 frames without a drop reset the wait.
-   - Frames are never queued as a catch-up burst.
+   - When the presenter is behind, frames whose refresh has passed are left
+     out; they are never queued as a catch-up burst.
 10. **Output effects.** Motion blur and frame blending (`../MotionBlur`) run on
    every frame the presenter shows, real and generated, just before it is
    queued (`setOutputEffects`). They are timed by when each frame is due on
@@ -263,14 +272,10 @@ frames are composed smaller and scaled up; real frames keep full size.
   its own, when the mode is chosen and every 1800 real frames after. Every 30
   real frames the game's rate is compared with that: more than 8% slower takes
   one in-between frame away (never below x2); within 3% for a few checks in a
-  row gives one back. The load guard is not used in this mode. Also, once the
-  game's next frame has finished rendering, the rest of the batch being shown
-  is left out and the real frame goes out at once, so the presenter cannot
-  fall behind and hold the game back (it holds two reader images).
+  row gives one back. The load guard is not used in this mode.
 
 In Game first the presenter adds a line to its 5 second log: the baseline
-rate, the steps taken, and the in-between frames cut and real frames spent
-measuring per second. With the existing `timing ms` line (game frame, the
+rate, the steps taken, and the real frames spent measuring per second. With the existing `timing ms` line (game frame, the
 game's waits in acquire and present, the presenter's busy time, GPU ms per
 stage) this tells whether generation slows the game through GPU time or by
 keeping it waiting.
@@ -294,26 +299,25 @@ The first use logs the centre vectors.
 A Force generation switch under frame generation (in the app and the
 in-game panel), saved as `VIRTUAL_FRAMEGEN_FORCE` and applied live
 (`setForceGeneration`), off by default. While it is on, every real frame
-gets the full multiplier within the output cap: the phase budget (skipped
-real frames), the load guard and Game first (its measuring pauses, its steps
-down and its batch cuts) are all skipped. The game's frame rate is then no
+gets the full multiplier within the output cap and the display's rate: the
+phase budget (skipped real frames), the load guard and Game first (its
+measuring pauses and its steps down) are all skipped. The game's frame rate is then no
 longer protected: if the presenter cannot keep up, real frames are skipped
 and the game can slow down. The 5 second log shows `forced` after the
-multiplier. The display still shows at most its refresh rate.
+multiplier.
 
 ## Switches (complex motion, phase 1)
 
-Five switches in `Switches.h` turn individual changes on and off. The app's
+Four switches in `Switches.h` turn individual changes on and off. The app's
 frame generation test screen (three taps at the bottom right of the home
 screen, then the gear) and, while frame generation is on, the in-game panel
 set them live as buttons; they travel in the profile
 text as `VIRTUAL_FRAMEGEN_CAMERA_MODEL`, `_CAMERA_EDGE`, `_MEDIAN`,
-`_REAL_TIME` and `_ONE_SIDED` (`true` or `false`), so the
+and `_ONE_SIDED` (`true` or `false`), so the
 module reads them too. A game that does not set them runs the defaults:
-everything on except `realt`. None of them has run on a phone yet. On the
+everything on. None of them has run on a phone yet. On the
 host the same switches are the environment variables `FGV2_CAMMODEL`,
-`FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_REALT` and
-`FGV2_ONESIDE`.
+`FGV2_CAMEDGE`, `FGV2_MEDIAN` and `FGV2_ONESIDE`.
 
 - **cammodel**: off, the camera model (a homography fitted to the whole frame
   pair) is never used: not for the search start, the occlusion fill, the block
@@ -329,10 +333,6 @@ host the same switches are the environment variables `FGV2_CAMMODEL`,
 - **median**: the 3x3 median vector replaces a block's own vector only when
   it matches about as well. A block whose own vector matches well (mean luma
   difference at most 6) and clearly better (by 1.5x plus 1.5) keeps it.
-- **realt**: each in-between frame's phase comes from when it will be shown
-  (after vsync alignment) and, when the pair spans skipped game frames, from
-  the pair's queue timestamps (`phaseAt` in `Pacing.h`, covered by the pacing
-  test). On the even grid with no skip the phases are unchanged.
 
 Host quality test (mean PSNR x4, 960x544, all three on vs all off; object
 PSNR in brackets): square line 37.98 to 38.40 (19.59 to 19.92), random

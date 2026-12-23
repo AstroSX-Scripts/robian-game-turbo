@@ -317,9 +317,9 @@ bool Session::setupEgl() {
         FGV2_LOG(ANDROID_LOG_WARN, "Cannot make the presenter context current (0x%x)", eglGetError());
         return false;
     }
-    // Presents never wait for the display: frames beyond its rate are
-    // dropped by the compositor instead of slowing the presenter (and with
-    // it the game).
+    // Presents never wait for the display. Android then keeps one frame
+    // waiting and replaces it with the next one queued, so frames go out one
+    // per refresh (Playout), never as a burst.
     eglSwapInterval(display_, 0);
     // When presents reach the display gives the vsync grid to align to.
     if (hasExtension(extensions, "EGL_ANDROID_get_frame_timestamps")) {
@@ -472,18 +472,23 @@ void Session::hintFrameRate() {
     if (hz > 0.f) ndk().setFrameRate(window_, hz, 0);
 }
 
-bool Session::present(int64_t when) {
+void Session::drawEffects(int64_t when) {
     // Effects see the frames as the display does: |when| apart, not as
     // close together as they were drawn.
     const int64_t shown = when > 0 ? when : nowNs();
     const int64_t interval = lastShown_ > 0 && shown > lastShown_ ? shown - lastShown_ : 0;
     lastShown_ = shown;
     if (auto effect = outputEffect()) effect(display_, surface_, interval);
-    if (when > 0 && presentationTime_) presentationTime_(display_, surface_, when);
+}
+
+bool Session::present(int64_t when, int64_t refreshNs, bool first) {
+    drawEffects(when);
+    // Half a refresh early, so jitter cannot push the frame to the next one.
+    if (when > 0 && presentationTime_) presentationTime_(display_, surface_, when - refreshNs / 2);
     if (timestamps_) {
         EGLuint64KHR id = 0;
         if (nextFrameId_(display_, surface_, &id) == EGL_TRUE) {
-            pendingFrames_.push_back(id);
+            pendingFrames_.push_back({id, refreshNs > 0 ? when : 0, refreshNs, first});
             while (pendingFrames_.size() > 16) pendingFrames_.pop_front();
         }
     }
@@ -501,38 +506,24 @@ bool Session::present(int64_t when) {
     return false;
 }
 
-int64_t Session::presentTime(int64_t when, bool aligned, int64_t& lastTarget, bool& alignedFrame) const {
-    const float hz = pacing().displayHz;
-    const int64_t refresh = hz > 0.f ? int64_t(1e9 / double(hz)) : 0;
-    alignedFrame = false;
-    if (aligned && refresh > 0) {
-        const int64_t target = vsyncTarget(when, vsyncRef_, refresh, lastTarget);
-        if (target > 0) {
-            lastTarget = target;
-            alignedFrame = true;
-            return target - refresh / 2;
-        }
-    }
-    return when;
-}
-
-bool Session::presentAt(int64_t when, bool aligned) {
-    bool alignedFrame = false;
-    const int64_t at = presentTime(when, aligned, lastTarget_, alignedFrame);
-    if (alignedFrame) ++framesAligned_;
-    return present(at);
-}
-
 void Session::pollVsync() {
     while (timestamps_ && !pendingFrames_.empty()) {
         const EGLint name = EGL_DISPLAY_PRESENT_TIME_ANDROID;
         EGLnsecsANDROID value = 0;
-        if (frameTimestamps_(display_, surface_, pendingFrames_.front(), 1, &name, &value) != EGL_TRUE) {
+        const Presented& frame = pendingFrames_.front();
+        if (frameTimestamps_(display_, surface_, frame.id, 1, &name, &value) != EGL_TRUE) {
             pendingFrames_.pop_front();  // too old or unknown
             continue;
         }
         if (value == EGL_TIMESTAMP_PENDING_ANDROID) break;
         if (value > 0) vsyncRef_ = int64_t(value);
+        if (frame.target > 0) {
+            const bool late = value <= 0 || int64_t(value) - frame.target > frame.refreshNs / 2;
+            if (value <= 0) ++framesLost_;
+            else if (late) ++framesLate_;
+            else ++framesOnTime_;
+            if (frame.first) playout_.firstShown(late, frame.refreshNs);
+        }
         pendingFrames_.pop_front();
     }
 }
@@ -565,7 +556,9 @@ int Session::acquireAll() {
         AImage* image = nullptr;
         int fence = -1;
         if (api.acquireNext(reader_, &image, &fence) != 0 || !image) break;
-        inflight_.push_back({image, fence});
+        int64_t stamp = 0;
+        api.imageTimestamp(image, &stamp);
+        inflight_.push_back({image, fence, stamp, 0});
         while (inflight_.size() > kInFlight) {
             api.imageDelete(inflight_.front().image, inflight_.front().fence);
             inflight_.pop_front();
@@ -586,17 +579,41 @@ int pollFence(int fence, int timeoutMs) {
 }
 }  // namespace
 
-// Takes in what the game queued since and tells whether the newest of those
-// frames has finished rendering (Game first: the batch being shown is then
-// late).
-bool Session::nextFrameReady() {
+void Session::takeQueued() {
+    const uint64_t count = queued_.load();
     const int dropped = acquireAll();
     pendingSkipped_ += dropped;
     framesSkipped_ += uint64_t(dropped);
-    return !inflight_.empty() && pollFence(inflight_.back().fence, 0) == 1;
+    consumed(count);
 }
 
-void Session::processFrame(AImage* image, int fence) {
+bool Session::waitUntil(int64_t untilNs) {
+    const int64_t start = nowNs();
+    for (int64_t left; (left = untilNs - nowNs()) > 0;) {
+        const auto rendering = std::find_if(inflight_.begin(), inflight_.end(),
+                                            [](const InFlight& frame) { return frame.readyNs == 0; });
+        if (rendering != inflight_.end()) {
+            const int timeout = int(std::min<int64_t>(left / 1000000, kFencePollMs));
+            if (pollFence(rendering->fence, timeout)) {
+                rendering->readyNs = nowNs();
+                continue;
+            }
+            left = std::min<int64_t>(untilNs - nowNs(), 1000000);
+            if (left <= 0) break;
+        }
+        std::unique_lock<std::mutex> lock(mutex_);
+        wake_.wait_for(lock, std::chrono::nanoseconds(left), [&] { return pending_ || stopping_; });
+        if (stopping_) return false;
+        if (!pending_) continue;
+        pending_ = false;
+        lock.unlock();
+        takeQueued();
+    }
+    waitedNs_ += nowNs() - start;
+    return true;
+}
+
+void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const Ndk& api = ndk();
     AHardwareBuffer* buffer = nullptr;
     BufferDesc description{};
@@ -647,12 +664,18 @@ void Session::processFrame(AImage* image, int fence) {
     const bool force = settings.force;
     int phases = plan.phases > 1 ? (force ? plan.phases : budget_.update(plan.phases, skipped_)) : 1;
     // Output cap: the game's frames plus the in-between frames stay within
-    // it; the game's own rate is never limited.
+    // it; the game's own rate is never limited. Nor do more frames go out than
+    // the display has refreshes: they would replace each other unseen.
+    const float displayHz = settings.displayHz > 0.f ? settings.displayHz : 60.f;
+    const int64_t refresh = int64_t(1e9 / double(displayHz));
     if (phases > 1) {
         capPhases_ = capPhases(capPhases_, settings.outputCapFps, period_);
         if (capPhases_ > 0) phases = std::min(phases, capPhases_);
+        displayPhases_ = std::max(capPhases(displayPhases_, displayHz, period_), period_ > (displayPhases_ > 1 ? 1.15 : 1.25) * double(refresh) ? 2 : 1);
         if (phases <= 1) ++framesCapped_;
     }
+    const int drawable = phases;
+    phases = std::min(phases, displayPhases_);
     // A newly chosen mode starts Game first over: a new baseline of the
     // game's own rate.
     if (settings.mode != lastMode_) {
@@ -684,8 +707,7 @@ void Session::processFrame(AImage* image, int fence) {
             FGV2_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
                      phases, loadGuard_.held);
     }
-    ++phaseHistogram_[std::min(phases, 16)];
-    if (plan.phases > 1 && phases < std::min(plan.phases, capPhases_ > 0 ? capPhases_ : plan.phases)) {
+    if (plan.phases > 1 && phases < std::min({plan.phases, displayPhases_, capPhases_ > 0 ? capPhases_ : plan.phases})) {
         if (gameFirst) ++framesGuardCut_;
         else ++framesBudgetCut_;
     }
@@ -704,64 +726,57 @@ void Session::processFrame(AImage* image, int fence) {
         gpu_.drawCurrent(outputWidth, outputHeight);
         timer_.end();
         present(0);
-        lastPresent_ = 0;
-        lastRealShown_ = lastShown_;
+        playout_.restart();
+        ++phaseHistogram_[1];
         return;
     }
-    const int64_t step = plan.stepNs * plan.phases / phases;
-    // Continue the display timeline; never queue a burst to catch up.
-    const int64_t base = batchStart(lastPresent_, step, now);
-    // While every frame fits on its own display refresh, each one is aimed at
-    // a refresh of its own: even spacing, and none replaced by the next
-    // before it is shown. Above the display rate (no cap) frames go out as
-    // soon as they are due and the compositor drops the excess.
-    const bool aligned = settings.displayHz > 0.f && period_ > 0.0 &&
-                         double(phases) * 1e9 / period_ <= double(settings.displayHz) * kCapSlack;
-    if (!aligned) lastTarget_ = 0;
     const bool crossFade = period_ > 0.0 && period_ < kCrossFadePeriodNs;
     if (crossFade) ++framesCrossFaded_;
     if (!crossFade) {
         timer_.begin(GpuTimer::Analyze);
         gpu_.analyze();
+        glFlush();  // the GPU starts while this thread waits for the first refresh
         timer_.end();
     }
-    // When each frame of the batch will be queued for (after vsync
-    // alignment), so each in-between frame shows the content of its own
-    // display time (Switches::realTime, phaseAt in Pacing.h).
-    const bool realTime = switches().realTime != 0 && step > 0;
-    if (realTime) {
-        batchShown_.resize(size_t(phases));
-        int64_t target = lastTarget_;
-        bool alignedFrame = false;
-        for (int k = 0; k < phases; ++k) batchShown_[size_t(k)] = presentTime(base + step * k, aligned, target, alignedFrame);
-    }
-    int shownPhases = phases;
-    for (int phase = 1; phase < phases; ++phase) {
-        // Game first: once the game's next frame has finished rendering, the
-        // rest of this batch is left out and the real frame goes out now, so
-        // the presenter never falls a frame behind and holds the game back.
-        if (gameFirst && nextFrameReady()) {
-            framesCut_ += uint64_t(phases - phase);
-            shownPhases = phase;
-            break;
+    const Playout::Batch batch = playout_.plan(prevStamp, stamp, readyNs, now, vsyncRef_, refresh);
+    // Limited by the display alone, every refresh gets a frame, however many
+    // this pair spans.
+    const bool everyRefresh = phases >= displayPhases_;
+    const int shown = everyRefresh ? batch.refreshes : std::min(phases, batch.refreshes);
+    ++phaseHistogram_[std::min(shown, 16)];
+    // Frame blending merges the frames allowed beyond the display's rate into
+    // the one each refresh shows.
+    const int merged = settings.blending && everyRefresh ? std::max(1, drawable / shown) : 1;
+    int64_t last = batch.realNs - batch.refreshes * refresh;
+    float lastT = 0.f;
+    for (int frame = 1; frame <= shown; ++frame) {
+        const int slot = (frame * batch.refreshes + shown / 2) / shown;
+        const int64_t target = batch.realNs - (batch.refreshes - slot) * refresh;
+        if (!waitUntil(target - Playout::kAheadRefreshes * refresh)) return;
+        // Too late for its refresh: it would only replace the next one.
+        if (frame < shown && nowNs() > target - refresh) {
+            if (frame == 1) playout_.firstShown(true, refresh);
+            continue;
         }
-        const float t = realTime ? phaseAt(phase, phases, batchShown_[size_t(phase - 1)], lastRealShown_,
-                                           batchShown_[size_t(phases - 1)], prevStamp, stamp, kMaxSourcePeriodNs)
-                                 : float(phase) / float(phases);
-        timer_.begin(GpuTimer::Phase);
-        if (crossFade) gpu_.drawMix(t, outputWidth, outputHeight);
-        else gpu_.drawPhase(t, outputWidth, outputHeight);
-        timer_.end();
-        if (!presentAt(base + step * (phase - 1), aligned)) return;
+        const float t = float(slot) / float(batch.refreshes);
+        for (int part = 1; part <= merged; ++part) {
+            const bool real = frame == shown && part == merged;
+            const float share = float(part) / float(merged);
+            timer_.begin(real ? GpuTimer::Current : GpuTimer::Phase);
+            if (real) gpu_.drawCurrent(outputWidth, outputHeight);
+            else if (crossFade) gpu_.drawMix(lastT + (t - lastT) * share, outputWidth, outputHeight);
+            else gpu_.drawPhase(lastT + (t - lastT) * share, outputWidth, outputHeight);
+            timer_.end();
+            if (part < merged) drawEffects(last + int64_t(double(target - last) * share));
+        }
+        if (!present(target, refresh, frame == 1)) return;
+        pollVsync();
+        last = target;
+        lastT = t;
+        if (frame == shown) break;
         ++framesGenerated_;
         notifyGenerated();
     }
-    timer_.begin(GpuTimer::Current);
-    gpu_.drawCurrent(outputWidth, outputHeight);
-    timer_.end();
-    lastPresent_ = base + step * (shownPhases - 1);
-    presentAt(lastPresent_, aligned);
-    lastRealShown_ = lastShown_;
 }
 
 void Session::run() {
@@ -792,19 +807,17 @@ void Session::run() {
             pending_ = false;
         }
         hintFrameRate();
-        const uint64_t count = queued_.load();
-        const int dropped = acquireAll();
-        pendingSkipped_ += dropped;
-        framesSkipped_ += uint64_t(dropped);
-        consumed(count);
+        takeQueued();
         if (inflight_.empty()) continue;
         const int64_t waitStart = nowNs();
         const bool gpuWait = switches().gpuWait != 0 && nativeFence_;
         const int done = gpuWait ? 1 : pollFence(inflight_.front().fence, kFencePollMs);
         fenceNs_ += nowNs() - waitStart;
         if (!done) continue;  // still rendering: take in new frames meanwhile
-        // Behind the game: when a later frame has finished too, go to it.
-        while (inflight_.size() >= 2 && pollFence(inflight_[1].fence, 0)) {
+        // Behind the game: when this frame's refresh has passed and a later one
+        // has finished too, go to that one.
+        while (inflight_.size() >= 2 && playout_.missed(inflight_.front().stamp, nowNs()) &&
+               pollFence(inflight_[1].fence, 0)) {
             ndk().imageDelete(inflight_.front().image, inflight_.front().fence);
             inflight_.pop_front();
             ++pendingSkipped_;
@@ -812,15 +825,17 @@ void Session::run() {
         }
         AImage* image = inflight_.front().image;
         const int fence = inflight_.front().fence;
+        const int64_t readyNs = inflight_.front().readyNs;
         inflight_.pop_front();
         if (fence >= 0 && !gpuWait) close(fence);
         skipped_ = pendingSkipped_;
         pendingSkipped_ = 0;
         const int64_t busyStart = nowNs();
-        processFrame(image, gpuWait ? fence : -1);
-        const int64_t now = nowNs();
-        busyNs_ += now - busyStart;
-        busyStat_.add(double(now - busyStart) / 1e6);
+        waitedNs_ = 0;
+        processFrame(image, gpuWait ? fence : -1, readyNs > 0 ? readyNs : busyStart);
+        const int64_t now = nowNs(), busy = now - busyStart - waitedNs_;
+        busyNs_ += busy;
+        busyStat_.add(double(busy) / 1e6);
         if (lastProcessStartNs_ > 0) gapStat_.add(double(busyStart - lastProcessStartNs_) / 1e6);
         lastProcessStartNs_ = busyStart;
         if (now >= reportAt_) {
@@ -828,14 +843,19 @@ void Session::run() {
             const Pacing current = pacing();
             FGV2_LOG(ANDROID_LOG_INFO,
                      "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s (keeping up with x%d, cap %s, none under the cap %.1f fps), "
-                     "vsync-aligned %.0f%%, display %.0f Hz",
+                     "display %.0f Hz",
                      framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
                      current.force ? " forced" : "",
                      current.multiplier > 1 ? std::clamp(budget_.budget, 1, current.multiplier) : 1,
                      current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
                      framesCapped_ / seconds,
-                     framesIn_ + framesGenerated_ > 0 ? 100.0 * double(framesAligned_) / double(framesIn_ + framesGenerated_) : 0.0,
                      current.displayHz);
+            FGV2_LOG(ANDROID_LOG_INFO,
+                     "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s; "
+                     "%.1f ms behind the game, first frame %.1f ms after its pair",
+                     framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds,
+                     double(playout_.delayNs) / 1e6, double(playout_.startNs) / 1e6);
+            framesOnTime_ = framesLate_ = framesLost_ = 0;
             const uint64_t queuedNow = queued_.load();
             const double presents = double(framesIn_ + framesGenerated_);
             FGV2_LOG(ANDROID_LOG_INFO,
@@ -892,13 +912,13 @@ void Session::run() {
                 const GameFirst::Plan level = GameFirst::planFor(gameFirst_.step, current.multiplier);
                 FGV2_LOG(ANDROID_LOG_INFO,
                          "mode Game first: baseline %.1f fps, now up to x%d, steps down %d up %d, "
-                         "in-between frames cut %.1f/s, real frames measuring %.1f/s",
+                         "real frames measuring %.1f/s",
                          gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, level.phases,
-                         gameFirst_.stepsDown, gameFirst_.stepsUp, framesCut_ / seconds, framesProbed_ / seconds);
+                         gameFirst_.stepsDown, gameFirst_.stepsUp, framesProbed_ / seconds);
             }
-            framesCut_ = framesProbed_ = 0;
+            framesProbed_ = 0;
             busyNs_ = swapNs_ = fenceNs_ = 0;
-            framesIn_ = framesGenerated_ = framesSkipped_ = framesAligned_ = framesCapped_ = 0;
+            framesIn_ = framesGenerated_ = framesSkipped_ = framesCapped_ = 0;
             reportAt_ = now + 5000000000LL;
         }
     }
