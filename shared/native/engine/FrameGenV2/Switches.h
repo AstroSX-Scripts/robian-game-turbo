@@ -22,10 +22,6 @@ struct Switches {
     // 1: the 3x3 vector median keeps a block's own vector when that vector
     // matches clearly better than the median vector does at this block.
     int confidentMedian = 1;
-    // 1: when too many blocks find no match (fast motion), only the tiles in
-    // dense clusters of unmatched blocks show the nearer real frame. 0: the
-    // whole frame shows the nearer real frame.
-    int localHold = 1;
     // 1: the phase of each in-between frame comes from when it will be shown
     // and from the real pair's queue timestamps (phaseAt in Pacing.h).
     int realTime = 0;
@@ -43,7 +39,7 @@ struct Switches {
 
 namespace detail {
 inline std::atomic<uint32_t>& bits() {
-    static std::atomic<uint32_t> value{0b10101111};
+    static std::atomic<uint32_t> value{0b10100111};
     return value;
 }
 }  // namespace detail
@@ -54,7 +50,6 @@ inline Switches switches() {
     s.cameraModel = value & 1;
     s.cameraCandidate = (value >> 1) & 1;
     s.confidentMedian = (value >> 2) & 1;
-    s.localHold = (value >> 3) & 1;
     s.realTime = (value >> 4) & 1;
     s.oneSided = (value >> 5) & 1;
     s.gpuWait = (value >> 6) & 1;
@@ -64,7 +59,7 @@ inline Switches switches() {
 
 inline void setSwitches(const Switches& s) {
     const uint32_t value = uint32_t(s.cameraModel != 0) | uint32_t(s.cameraCandidate != 0) << 1 |
-                           uint32_t(s.confidentMedian != 0) << 2 | uint32_t(s.localHold != 0) << 3 |
+                           uint32_t(s.confidentMedian != 0) << 2 |
                            uint32_t(s.realTime != 0) << 4 | uint32_t(s.oneSided != 0) << 5 |
                            uint32_t(s.gpuWait != 0) << 6 |
                            uint32_t(s.fades != 0) << 7;
@@ -94,7 +89,6 @@ inline void refreshSwitches() {
     s.cameraModel = detail::readSwitch("cammodel", s.cameraModel);
     s.cameraCandidate = detail::readSwitch("camedge", s.cameraCandidate);
     s.confidentMedian = detail::readSwitch("median", s.confidentMedian);
-    s.localHold = detail::readSwitch("localhold", s.localHold);
     s.realTime = detail::readSwitch("realt", s.realTime);
     s.oneSided = detail::readSwitch("oneside", s.oneSided);
     s.gpuWait = detail::readSwitch("gpuwait", s.gpuWait);

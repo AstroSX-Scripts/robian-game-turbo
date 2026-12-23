@@ -82,13 +82,14 @@ These open-source frame generators were compared for use on Android:
      current frames through the exact rotation arc, not the linear block
      vector.
    - Static pixels (HUD) are copied exactly.
-   - Scene cuts are held, not blended.
-   - Fast-motion response: when 30% or more of the blocks find no match, the
-     motion is beyond what the flow tracks and the nearer real frame is shown
-     instead of a garbled one (as in AMD Fluid Motion Frames 2.1). This hold is
-     skipped when at least 35% of the sampled blocks follow the camera model:
-     a fast turn whose grain or texture defeats the block matcher is then
-     interpolated with the homography instead of snapping to one frame.
+   - Scene cuts show the nearer real frame: more than 65% of the blocks find
+     no match (80 to 90% between unrelated frames of a driving game) and less
+     than 35% of the sampled blocks follow the camera model.
+   - Blocks without a match below that limit are interpolated with the vectors
+     around them. Showing the nearer real frame from 30% on turned most
+     in-between frames of a game at 10 to 25 fps into copies of real ones
+     (20 to 35% of its blocks find no match, up to 46% with a game frame
+     skipped): many frames, no motion.
 9. **Pacing.** Frames are queued with `eglPresentationTimeANDROID` on one
    timeline (`Pacing.h`):
    - The game's frame rate comes first: it is never paced to the display and
@@ -154,7 +155,7 @@ the grain of the noisy scene):
   inside a textured sphere: edges move up to twice the centre speed and rows
   bend, i.e. a game camera turn; the large angles are 10 fps gameplay);
 - the 6 degree turn under heavy per-frame grain (almost every block fails the
-  match test, so the global hold would otherwise replace every in-between
+  match test, so the scene-cut test would otherwise replace every in-between
   frame with the nearer real one).
 
 It prints the PSNR at t = 0.25, 0.5 and 0.75 and the time per pass. For turning
@@ -301,16 +302,16 @@ multiplier. The display still shows at most its refresh rate.
 
 ## Switches (complex motion, phase 1)
 
-Six switches in `Switches.h` turn individual changes on and off. The app's
+Five switches in `Switches.h` turn individual changes on and off. The app's
 frame generation test screen (three taps at the bottom right of the home
 screen, then the gear) and, while frame generation is on, the in-game panel
 set them live as buttons; they travel in the profile
 text as `VIRTUAL_FRAMEGEN_CAMERA_MODEL`, `_CAMERA_EDGE`, `_MEDIAN`,
-`_LOCAL_HOLD`, `_REAL_TIME` and `_ONE_SIDED` (`true` or `false`), so the
+`_REAL_TIME` and `_ONE_SIDED` (`true` or `false`), so the
 module reads them too. A game that does not set them runs the defaults:
 everything on except `realt`. None of them has run on a phone yet. On the
 host the same switches are the environment variables `FGV2_CAMMODEL`,
-`FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_LOCALHOLD`, `FGV2_REALT` and
+`FGV2_CAMEDGE`, `FGV2_MEDIAN`, `FGV2_REALT` and
 `FGV2_ONESIDE`.
 
 - **cammodel**: off, the camera model (a homography fitted to the whole frame
@@ -327,9 +328,6 @@ host the same switches are the environment variables `FGV2_CAMMODEL`,
 - **median**: the 3x3 median vector replaces a block's own vector only when
   it matches about as well. A block whose own vector matches well (mean luma
   difference at most 6) and clearly better (by 1.5x plus 1.5) keeps it.
-- **localhold**: when 30% or more of the blocks find no match, only tiles
-  where at least 5 of the 3x3 cells failed show the nearer real frame; the
-  rest is interpolated. Scene cuts still hold the whole frame.
 - **realt**: each in-between frame's phase comes from when it will be shown
   (after vsync alignment) and, when the pair spans skipped game frames, from
   the pair's queue timestamps (`phaseAt` in `Pacing.h`, covered by the pacing

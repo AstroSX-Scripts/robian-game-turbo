@@ -1122,11 +1122,7 @@ void main() {
 // Per in-between frame, per 16x16 tile: r = 0 still, 1 uniform motion (both
 // fields agree over the tile and its 8 neighbours; gb = that motion), 2
 // complex (motion boundaries, occlusion, disagreement). Only complex tiles
-// get the full search. a = 0 marks a tile inside a dense cluster of blocks
-// that found no match in either direction (at least uFailCount of the 3x3
-// cells around it): with the local hold, such a tile shows the nearer real
-// frame when the frame has too many unmatched blocks, instead of the whole
-// frame being held. a = 1 otherwise.
+// get the full search.
 inline constexpr const char* kClassify = R"(
 precision highp float;
 precision highp int;
@@ -1134,30 +1130,16 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 uniform highp sampler2D uFieldF;
 uniform highp sampler2D uFieldB;
 uniform highp sampler2D uStatic;
-uniform highp sampler2D uSmoothF;  // median flow before the occlusion fill
-uniform highp sampler2D uSmoothB;
 layout(rgba16f, binding = 0) writeonly uniform highp image2D uTiles;
 uniform ivec2 uGrid;
 uniform float uTolerance;
-uniform int uLocalHold;      // Switches::localHold
-uniform float uFailCost;     // a block costing more than this in both directions found no match
-uniform int uFailCount;
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (p.x >= uGrid.x || p.y >= uGrid.y) return;
-    float matched = 1.0;
-    if (uLocalHold != 0) {
-        int failed = 0;
-        for (int i = 0; i < 9; ++i) {
-            ivec2 q = clamp(p + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), uGrid - 1);
-            if (min(texelFetch(uSmoothF, q, 0).z, texelFetch(uSmoothB, q, 0).z) > uFailCost) ++failed;
-        }
-        if (failed >= uFailCount) matched = 0.0;
-    }
-    vec4 tile = vec4(2.0, 0.0, 0.0, matched);
+    vec4 tile = vec4(2.0, 0.0, 0.0, 0.0);
     if (texelFetch(uStatic, p, 0).r > 0.5) {
-        tile = vec4(0.0, 0.0, 0.0, 1.0);
+        tile = vec4(0.0);
     } else {
         vec4 f = texelFetch(uFieldF, p, 0);
         vec4 b = texelFetch(uFieldB, p, 0);
@@ -1171,7 +1153,7 @@ void main() {
             uniformMotion = nf.w > 0.5 && nb.w > 0.5 &&
                             distance(nf.xy, f.xy) <= uTolerance && distance(nb.xy, f.xy) <= uTolerance;
         }
-        if (uniformMotion) tile = vec4(1.0, 0.5 * (f.xy + b.xy), matched);
+        if (uniformMotion) tile = vec4(1.0, 0.5 * (f.xy + b.xy), 0.0);
     }
     imageStore(uTiles, p, tile);
 }
@@ -1364,12 +1346,10 @@ void main() {
 )";
 
 // Final full-resolution pass, drawn straight to the window. Light per pixel:
-//  * Scene cuts and motion too fast for the flow (many blocks without a
-//    match) show the nearer real frame, like the fast-motion response of AMD
-//    Fluid Motion Frames 2.1, unless enough of the frame follows the camera
-//    model: a fast camera turn is then interpolated with it. With
-//    uLocalHold, fast motion holds only the tiles in dense clusters of
-//    unmatched blocks (tile a = 0); a scene cut still holds the whole frame.
+//  * Scene cuts show the nearer real frame, unless enough of the frame
+//    follows the camera model: a fast camera turn is interpolated with it.
+//    Blocks without a match are interpolated with the vectors around them:
+//    holding them froze the picture at the game's own rate.
 //  * Still tiles and still pixels (HUD) are a plain blend, exact.
 //  * Uniform tiles warp with the tile's motion, or zero where that fits the
 //    pixel clearly better (HUD over a moving scene).
@@ -1400,9 +1380,7 @@ uniform ivec2 uBlockGrid;
 uniform float uCell;
 uniform float uBlock;
 uniform float uT;
-uniform float uHoldFraction;
 uniform float uCameraTrust;
-uniform int uLocalHold;  // Switches::localHold
 uniform int uOneSided;   // Switches::oneSided
 flat in int vCamRot;
 flat in vec4 vStats;
@@ -1434,8 +1412,7 @@ void main() {
     vec4 stats = vStats;
     vec2 x = uv * uSourceSize;
     vec4 tile = texelFetch(uTiles, clamp(ivec2(floor(x / uCell)), ivec2(0), uGrid - 1), 0);
-    bool fast = stats.a > uHoldFraction && (uLocalHold == 0 || tile.a < 0.5);
-    if ((stats.r > 0.5 || fast) && cameraTrust() < uCameraTrust) {
+    if (stats.r > 0.5 && cameraTrust() < uCameraTrust) {
         if (uT < 0.5) oColor = vec4(texture(uPrev, uv).rgb, 1.0);
         else oColor = vec4(texture(uCur, uv).rgb, 1.0);
         return;

@@ -16,18 +16,14 @@ constexpr float kLambda = 4.f;            // SAD penalty per pixel of distance t
 constexpr float kCell = 16.f;             // L0 block (8 half-resolution pixels) in full-resolution pixels
 constexpr float kConfidenceScale = 1.f / 32.f;  // mean absolute difference at which confidence reaches 0
 // A block whose best match still differs by more than this (0..255 luma) found
-// no counterpart; when half the blocks are like that in both directions the
-// frames show different scenes. Tracked motion stays near 0..3.
+// no counterpart; when most blocks are like that in both directions the frames
+// show different scenes, and only then is the nearer real frame shown. Between
+// unrelated frames of a driving game 80 to 90% of the blocks fail; between
+// successive frames at 10 to 25 fps 20 to 35%, with one skipped up to 46%. A
+// limit of 30% there made most in-between frames copies of real ones.
 constexpr float kSceneCutCost = 6.f;
-constexpr float kSceneCutFraction = 0.5f;
+constexpr float kSceneCutFraction = 0.65f;
 constexpr float kFilledCost = 32.f;       // occlusion-filled blocks: zero splat confidence
-// Above this fraction of unmatched blocks the motion is too fast to track:
-// show the nearer real frame rather than a garbled one.
-constexpr float kHoldFraction = 0.3f;
-// Local hold (Switches::localHold): a tile is held when at least this many of
-// the 3x3 cells around it found no match (cost above kSceneCutCost) in
-// either direction.
-constexpr int kHoldCluster = 5;
 // The motion decision runs per block of this many source pixels square (1/16
 // of the pixels); the final pass refines motion edges per pixel.
 constexpr float kBlock = 4.f;
@@ -40,7 +36,7 @@ constexpr float kUniformTolerance = 0.75f;
 constexpr float kCameraMaxCost = 12.f;
 constexpr int kCameraMinInliers = 48;
 // Fraction of the 256 sampled blocks that must follow the camera model before
-// the final pass skips the global hold and interpolates a fast turn.
+// the final pass interpolates a pair that fails the scene-cut test.
 constexpr float kCameraTrust = 0.35f;
 // Confidence-aware median (Switches::confidentMedian): a block keeps its own
 // vector over the 3x3 median when its own match costs at most kKeepCost and
@@ -246,7 +242,7 @@ bool Gpu::init(bool compute) {
             samplers(downsample_, {"uSource"});
             samplers(compose_, {"uPrev", "uCur", "uPrevLuma", "uCurLuma", "uTiles", "uBlocks", "uStats"});
             samplers(staticTiles_, {"uPrevLuma", "uCurLuma", "uFlowF", "uFlowB"});
-            samplers(classify_, {"uFieldF", "uFieldB", "uStatic", "uSmoothF", "uSmoothB"});
+            samplers(classify_, {"uFieldF", "uFieldB", "uStatic"});
             samplers(decide_, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles"});
             samplers(flowTop_, {"uSource", "uTarget", "uCoarse"});
             samplers(flowRefine_, {"uSource", "uTarget", "uCoarse"});
@@ -744,14 +740,9 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     bindTexture(0, fieldF_);
     bindTexture(1, fieldB_);
     bindTexture(2, staticMask_);
-    bindTexture(3, smoothF_);
-    bindTexture(4, smoothB_);
     glBindImageTexture(0, tiles_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glUniform2i(at(classify_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(classify_, "uTolerance"), kUniformTolerance);
-    glUniform1i(at(classify_, "uLocalHold"), switches().localHold);
-    glUniform1f(at(classify_, "uFailCost"), kSceneCutCost);
-    glUniform1i(at(classify_, "uFailCount"), kHoldCluster);
     glDispatchCompute(gx, gy, 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
@@ -813,9 +804,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1f(at(compose_, "uCell"), kCell);
     glUniform1f(at(compose_, "uBlock"), kBlock);
     glUniform1f(at(compose_, "uT"), t);
-    glUniform1f(at(compose_, "uHoldFraction"), kHoldFraction);
     glUniform1f(at(compose_, "uCameraTrust"), kCameraTrust);
-    glUniform1i(at(compose_, "uLocalHold"), switches().localHold);
     glUniform1i(at(compose_, "uOneSided"), switches().oneSided);
     drawTriangle();
     if (!scaled) return;
