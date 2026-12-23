@@ -194,11 +194,18 @@ public:
             s.tmX = s.tmX * keep + moved[i].x * m.x;
             s.ttY = s.ttY * keep + moved[i].y * moved[i].y;
             s.tmY = s.tmY * keep + moved[i].y * m.y;
-            if (fit(i) > fit(best) + (best == lag_ && learned_ ? 0.01 : 0.0)) best = i;
+            if (fit(i) > fit(best) + 1e-4) best = i;
         }
         fit_ = fit(best);
         lag_ = best;
-        lagNs_ = 0.25 * best * periodNs;
+        // The fit is flat around its best: the peak of a parabola, reached gradually.
+        double peak = best;
+        if (best > 0 && best < kLags - 1) {
+            const double below = fit(best - 1), above = fit(best + 1), bend = below - 2.0 * fit_ + above;
+            if (bend < -1e-9) peak += std::clamp(0.5 * (below - above) / bend, -0.5, 0.5);
+        }
+        const double lagNs = 0.25 * peak * periodNs;
+        lagNs_ = learned_ ? lagNs_ + 0.3 * (lagNs - lagNs_) : lagNs;
         gain_ = {sums_[best].ttX > kLeastSquare ? sums_[best].tmX / sums_[best].ttX : 0.0,
                  sums_[best].ttY > kLeastSquare ? sums_[best].tmY / sums_[best].ttY : 0.0};
         learned_ = pairs_ >= kEnoughPairs && swiped_ >= kEnough && fit_ > kFitNone;
