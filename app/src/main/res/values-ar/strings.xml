@@ -302,7 +302,9 @@
     <string name="frame_test_settings">إعدادات الاختبار</string>
     <string name="frame_test_scene">المشهد</string>
     <string name="frame_test_scene_black_hole">الثقب الأسود</string>
+    <string name="frame_test_scene_look_around">الثقب الأسود، تلفّت حولك</string>
     <string name="frame_test_scene_squares">مربعات متحركة</string>
+    <string name="frame_test_follow_finger">تتبع الإصبع</string>
     <string name="frame_test_fps">معدل الإطارات</string>
     <string name="frame_test_fps_max">الأقصى</string>
     <string name="frame_test_cpu">ضغط المعالج</string>

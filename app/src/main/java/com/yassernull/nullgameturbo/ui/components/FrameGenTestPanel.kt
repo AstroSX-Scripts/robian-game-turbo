@@ -51,6 +51,7 @@ import com.yassernull.nullgameturbo.core.FrameBlending
 import com.yassernull.nullgameturbo.core.FrameGenTestSettings
 import com.yassernull.nullgameturbo.core.TEST_FPS_MAX
 import com.yassernull.nullgameturbo.core.TEST_SCENE_BLACK_HOLE
+import com.yassernull.nullgameturbo.core.TEST_SCENE_LOOK_AROUND
 import com.yassernull.nullgameturbo.core.TEST_SCENE_SQUARES
 import kotlin.math.roundToInt
 
@@ -108,6 +109,12 @@ fun frameGenTestPanel(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 toggle(stringResource(R.string.frame_generation_enable), settings.enabled) {
                     onChange(settings.copy(enabled = !settings.enabled))
+                }
+                if (settings.scene != TEST_SCENE_SQUARES) {
+                    val following = settings.enabled && settings.followFinger
+                    toggle(stringResource(R.string.frame_test_follow_finger), following) {
+                        onChange(settings.copy(followFinger = !following, enabled = true))
+                    }
                 }
             }
             AnimatedVisibility(settings.enabled, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -203,6 +210,7 @@ fun frameGenTestPanel(
 private fun sceneDropdown(selected: Int, onSelect: (Int) -> Unit) {
     val names = listOf(
         TEST_SCENE_BLACK_HOLE to stringResource(R.string.frame_test_scene_black_hole),
+        TEST_SCENE_LOOK_AROUND to stringResource(R.string.frame_test_scene_look_around),
         TEST_SCENE_SQUARES to stringResource(R.string.frame_test_scene_squares),
     )
     var open by remember { mutableStateOf(false) }

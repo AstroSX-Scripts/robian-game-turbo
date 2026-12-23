@@ -7,6 +7,7 @@ const val TEST_FPS_MAX = 125
 const val TEST_FPS_DEFAULT = 60
 const val TEST_SCENE_BLACK_HOLE = 0
 const val TEST_SCENE_SQUARES = 1
+const val TEST_SCENE_LOOK_AROUND = 2
 
 data class FrameGenTestSettings(
     val fps: Int = TEST_FPS_DEFAULT,
@@ -27,6 +28,7 @@ data class FrameGenTestSettings(
     val oneSided: Boolean = true,
     val gpuWait: Boolean = false,
     val scene: Int = TEST_SCENE_BLACK_HOLE,
+    val followFinger: Boolean = false,
 ) {
     fun configText(capValue: String): String = buildString {
         appendLine("VIRTUAL_FPS_OVERLAY=true")
@@ -52,6 +54,7 @@ object FrameGenTest {
     fun apply(settings: FrameGenTestSettings, capValue: String) {
         NativeCore.applyVirtualConfig(settings.configText(capValue))
         NativeCore.setVirtualTestScene(settings.scene)
+        NativeCore.setVirtualTestFollowFinger(settings.followFinger)
         NativeCore.setVirtualTestLoad(if (settings.fps >= TEST_FPS_MAX) 0 else settings.fps, settings.cpuLoad)
     }
 }

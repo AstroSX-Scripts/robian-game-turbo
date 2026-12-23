@@ -6,10 +6,13 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <ctime>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -27,6 +30,7 @@ constexpr float kCameraDistance = 6.5f;
 constexpr float kWellDepth = 2.2f;
 constexpr float kWellRadius = 1.5f;
 constexpr float kFocal = 2.2f;
+constexpr int kSquares = 1, kLookAround = 2;  // scene kinds; 0: around the hole
 
 const char* kGridVertex = R"(#version 300 es
 layout(location = 0) in vec2 aPos;
@@ -34,16 +38,18 @@ uniform vec4 uView;
 uniform vec3 uCamera;
 uniform vec2 uShift;
 uniform float uAspect;
+uniform float uLookAround;  // 1: the camera turns where it stands, 0: around the hole
 out float vFade;
 void main() {
     float x = aPos.x - uShift.x;
     float z = aPos.y - uShift.y;
     float r = (x * x + z * z) / (1.5 * 1.5);
     float y = -uCamera.z / (1.0 + r * r);
+    z += uLookAround * uCamera.y;
     float rx = x * uView.y - z * uView.x;
     float rz = x * uView.x + z * uView.y;
     float py = y - uCamera.x;
-    float pz = rz + uCamera.y;
+    float pz = rz + (1.0 - uLookAround) * uCamera.y;
     float depth = pz * uView.w - py * uView.z;
     float up = py * uView.w + pz * uView.z;
     if (depth < 0.35) {
@@ -263,6 +269,72 @@ void publish(int native, int generated, int, int frameTenths) {
     stats.frameTenths = frameTenths;
 }
 
+std::atomic<float> cameraYaw{0.f}, cameraPitch{0.f};
+
+float basePitch() { return std::atan2(kCameraHeight, kCameraDistance); }
+
+// Looking around, the picture goes with the finger in both directions.
+float pitchOf(int kind, float drag) { return basePitch() + (kind == kLookAround ? -drag : drag); }
+
+// The camera of the last frames, for moving a frame to where the camera is now.
+struct Drawn {
+    int64_t atNs;  // just before its present
+    int kind;
+    float yaw, pitch, aspect;
+};
+std::mutex drawnMutex;
+std::array<Drawn, 64> drawn;
+size_t drawnCount = 0;
+
+// Takes a point to the screen, row by row. Looking around: a direction, so
+// everything in the picture moves right. Around the hole: a point (x, z) of the
+// level plane through the hole, which stays in place; the grid lies above it.
+void screenOf(int kind, float yaw, float pitch, float aspect, float m[9]) {
+    const float s = std::sin(yaw), c = std::cos(yaw), sp = std::sin(pitch), cp = std::cos(pitch);
+    const float range = std::hypot(kCameraHeight, kCameraDistance);
+    const float py = -kWellDepth - range * sp, distance = range * cp;
+    const bool look = kind == kLookAround;
+    const float up = look ? cp : py * cp + distance * sp, depth = look ? -sp : distance * cp - py * sp;
+    const float rows[9] = {kFocal * c / aspect, 0.f, -kFocal * s / aspect,
+                           kFocal * s * sp, kFocal * up, kFocal * c * sp,
+                           s * cp, depth, c * cp};
+    std::copy(rows, rows + 9, m);
+}
+
+bool inverse(const float m[9], float out[9]) {
+    const float a = m[4] * m[8] - m[5] * m[7], b = m[5] * m[6] - m[3] * m[8], c = m[3] * m[7] - m[4] * m[6];
+    const float determinant = m[0] * a + m[1] * b + m[2] * c;
+    if (std::fabs(determinant) < 1e-6f) return false;
+    const float rows[9] = {a, m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4],
+                           b, m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5],
+                           c, m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3]};
+    for (int i = 0; i < 9; ++i) out[i] = rows[i] / determinant;
+    return true;
+}
+
+// fgv2::ViewWarp: from the screen now to the frame presented at |frameNs|.
+bool warpToNow(int64_t frameNs, float warp[9]) {
+    Drawn frame{};
+    {
+        std::lock_guard<std::mutex> lock(drawnMutex);
+        const size_t held = std::min(drawnCount, drawn.size());
+        size_t back = 1;
+        while (back <= held && drawn[(drawnCount - back) % drawn.size()].atNs > frameNs) ++back;
+        if (back > held) return false;
+        frame = drawn[(drawnCount - back) % drawn.size()];
+    }
+    if (frame.kind == kSquares) return false;
+    float then[9], now[9], back[9];
+    screenOf(frame.kind, frame.yaw, frame.pitch, frame.aspect, then);
+    screenOf(frame.kind, cameraYaw.load(), pitchOf(frame.kind, cameraPitch.load()), frame.aspect, now);
+    if (!inverse(now, back)) return false;
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 3; ++column)
+            warp[row * 3 + column] = then[row * 3] * back[column] + then[row * 3 + 1] * back[3 + column] +
+                                     then[row * 3 + 2] * back[6 + column];
+    return true;
+}
+
 class Scene {
 public:
     Scene(ANativeWindow* window, int width, int height) : window_(window), width_(width), height_(height) {}
@@ -386,15 +458,17 @@ private:
             }
             const float baseDrift = time * 0.25f;
             const float drift = baseDrift - std::floor(baseDrift);
-            const float pitchValue = std::atan2(kCameraHeight, kCameraDistance) + pitch.load();
+            const int kindNow = kind.load();
+            const bool look = kindNow == kLookAround;
+            const float pitchValue = pitchOf(kindNow, pitch.load()), placed = look ? basePitch() : pitchValue;
             const float range = std::hypot(kCameraHeight, kCameraDistance);
-            const float cameraHeight = range * std::sin(pitchValue), cameraDistance = range * std::cos(pitchValue);
+            const float cameraHeight = range * std::sin(placed), cameraDistance = range * std::cos(placed);
             const float yawValue = yaw.load();
             const float sinYaw = std::sin(yawValue), cosYaw = std::cos(yawValue);
             const float sinPitch = std::sin(pitchValue), cosPitch = std::cos(pitchValue);
 
             glViewport(0, 0, surfaceWidth, surfaceHeight);
-            if (kind.load() == 1) {
+            if (kindNow == kSquares) {
                 glClearColor(0.06f, 0.07f, 0.1f, 1.f);
                 glClear(GL_COLOR_BUFFER_BIT);
                 size_t at = 0;
@@ -425,6 +499,7 @@ private:
                 glUniform4f(glGetUniformLocation(grid, "uView"), sinYaw, cosYaw, sinPitch, cosPitch);
                 glUniform3f(glGetUniformLocation(grid, "uCamera"), cameraHeight, cameraDistance, kWellDepth);
                 glUniform1f(glGetUniformLocation(grid, "uAspect"), aspect);
+                glUniform1f(glGetUniformLocation(grid, "uLookAround"), look ? 1.f : 0.f);
                 glBindVertexArray(arrays[0]);
                 glUniform2f(glGetUniformLocation(grid, "uShift"), 0.f, drift);
                 glDrawArrays(GL_LINES, 0, GLsizei(acrossVertices));
@@ -432,22 +507,27 @@ private:
                 glDrawArrays(GL_LINES, GLint(acrossVertices), GLsizei(lineVertices - acrossVertices));
 
                 const float py = -kWellDepth - cameraHeight;
-                const float depth = cameraDistance * cosPitch - py * sinPitch;
-                const float up = py * cosPitch + cameraDistance * sinPitch;
-                const float centerX = 0.f;
+                const float px = look ? -cameraDistance * sinYaw : 0.f, pz = look ? cameraDistance * cosYaw : cameraDistance;
+                const float depth = pz * cosPitch - py * sinPitch;
+                const float up = py * cosPitch + pz * sinPitch;
+                const float centerX = depth > 0.1f ? kFocal * px / depth / aspect : 0.f;
                 const float centerY = depth > 0.1f ? kFocal * up / depth : 0.f;
                 const float radius = depth > 0.1f ? kFocal * kWellRadius * 0.45f / depth : 0.f;
                 glUseProgram(hole);
                 glUniform2f(glGetUniformLocation(hole, "uCenter"), centerX, centerY);
                 glUniform1f(glGetUniformLocation(hole, "uRadius"), radius);
-                glUniform1f(glGetUniformLocation(hole, "uSquash"), std::fmax(0.25f, std::fabs(sinPitch)));
+                glUniform1f(glGetUniformLocation(hole, "uSquash"), std::fmax(0.25f, std::fabs(std::sin(placed))));
                 glUniform1f(glGetUniformLocation(hole, "uAspect"), aspect);
                 glUniform1f(glGetUniformLocation(hole, "uTime"), time);
                 glBindVertexArray(arrays[1]);
-                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                if (depth > 0.1f) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
             }
 
             const int64_t swapStart = nowNs();
+            {
+                std::lock_guard<std::mutex> lock(drawnMutex);
+                drawn[drawnCount++ % drawn.size()] = {swapStart, kindNow, yawValue, pitchValue, aspect};
+            }
             const EGLBoolean swapped = eglSwapBuffers(display, surface);
             if (swapped) {
                 if (session) {
@@ -484,7 +564,6 @@ private:
 };
 
 std::unique_ptr<Scene> scene;
-std::atomic<float> cameraYaw{0.f}, cameraPitch{0.f};
 std::atomic<int> sceneFps{0}, sceneLoad{0}, sceneKind{0};
 }  // namespace
 
@@ -539,6 +618,11 @@ JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualTestScene(JNIEnv*, jclass, jint kind) {
     sceneKind = kind;
     if (scene) scene->kind = kind;
+}
+
+JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualTestFollowFinger(JNIEnv*, jclass, jboolean on) {
+    fgv2::setViewWarp(on ? warpToNow : nullptr);
 }
 
 JNIEXPORT jintArray JNICALL
