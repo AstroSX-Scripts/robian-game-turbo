@@ -370,11 +370,21 @@ GPU without a display, inside PRoot (which slows every GL submit, so the frame
 rates are lower than in the app). Delay behind the finger at the time a frame is
 due:
 
-| Game | x16 | x16, following |
-|---|---|---|
-| 10 fps | 230 to 260 ms | 9 to 21 ms |
-| 20 fps | 148 ms | 15 to 22 ms |
-| 40 fps | 91 ms | 7 ms |
+| Game | generation | with following | off the finger, following |
+|---|---|---|---|
+| 10 fps | 230 to 300 ms | 9 to 21 ms | 3 to 6 px of 1188 |
+| 20 fps | 148 ms | 7 to 22 ms | 3 to 6 px |
+| 30 fps | 86 to 107 ms | 0 to 16 ms | 3 to 11 px |
+| 40 fps | 91 ms | 0 to 7 ms | 4 to 10 px |
+
+At 30 and 40 fps this setup cannot keep up (`KeepUp` drops frames), and the
+picture jumped by up to 11 px against the finger between two frames shown, 1 to
+2 px at 10 and 20 fps. Showing only the newest real frame while following was no
+smoother (1.0 to 1.3 px against 1.0 to 1.4), so generation stays on.
+
+While generation pauses (`KeepUp`, the load guard, Game first) the last real
+frame goes on following (`followOn`), and the pairs are still analysed for the
+buttons and the learner.
 
 Not tried in a real game yet. Only a camera that turns where it stands is exact:
 one that circles a character shifts the character too. A jump or a shot still
