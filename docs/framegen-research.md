@@ -458,12 +458,12 @@ A higher multiplier is smoother but later. Analysis and queueing come on top.
    the next one. Without depth, revealed edges and sudden turns look wrong. Only
    as an optional low-latency mode.
 
-7. **Frame warp with fresh input**, as in Reflex 2. It needs the game's camera,
-   which the image alone does not give; the virtual environment also sees the
-   touches. Built as "Follow finger": it learns the camera's speed per touch and
-   keeps the HUD still ("Following the finger" in the engine's README). In the
-   look-around scene at 10 fps the picture is about 20 ms behind the finger
-   instead of about 250. Not tried in a real game yet.
+7. **Frame warp with fresh input**, as in Reflex 2. Built, then removed. It
+   learned the camera's speed from the touches and moved every frame to the
+   finger. That is exact only for a camera that turns where it stands. One that
+   circles a character or an object moves near and far things apart, which takes
+   depth the image does not have: in the black hole scene the turn was not found
+   and the hole was bent, in GTA V there was no gain and more distortion.
 
 ## 9. Proposed order
 

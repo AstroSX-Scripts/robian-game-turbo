@@ -127,7 +127,6 @@
     <string name="frame_generation_mode_game_first">Game first</string>
     <string name="frame_generation_hw_motion">Hardware motion search</string>
     <string name="frame_generation_hw_motion_note">Experimental, Adreno 7xx GPUs only. The GPU\'s own motion engine finds how the picture moved, so frame generation spends less GPU time on that. Changes apply while the game runs. Elsewhere it does nothing.</string>
-    <string name="frame_generation_follow_note">The camera answers your finger at once instead of waiting for the game\'s next frame. Turn with a finger on the right half of the screen for a few seconds so it learns this game. Made for first-person games: elsewhere the character may shake. Walking, jumping and shooting are not faster.</string>
     <string name="frame_generation_force">Force generation</string>
     <string name="frame_generation_force_note">Every game frame gets the full generation level, up to Max generated fps, even when generation falls behind or slows the game. This also overrides Game first. Changes apply while the game runs. The screen can\'t show more frames a second than its refresh rate.</string>
     <string name="frame_generation_mode_note">Changes apply while the game runs. Generated frames always keep the full resolution. Game first keeps the game\'s own frame rate: it pauses generation for half a second now and then to measure that rate, and generates fewer frames (down to x2) when generation slows the game.</string>
@@ -305,7 +304,6 @@
     <string name="frame_test_scene_black_hole">Black hole</string>
     <string name="frame_test_scene_look_around">Black hole, look around</string>
     <string name="frame_test_scene_squares">Moving squares</string>
-    <string name="frame_test_follow_finger">Follow finger</string>
     <string name="frame_test_fps">Frame rate</string>
     <string name="frame_test_fps_max">Max</string>
     <string name="frame_test_cpu">CPU load</string>

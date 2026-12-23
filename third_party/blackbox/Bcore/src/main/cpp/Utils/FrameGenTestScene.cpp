@@ -6,13 +6,10 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <cmath>
 #include <ctime>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -533,7 +530,8 @@ Java_top_niunaijun_blackbox_core_NativeCore_stopVirtualTestScene(JNIEnv*, jclass
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualTestCamera(JNIEnv*, jclass, jfloat yaw, jfloat pitch) {
-    fgv2::looked(yaw - cameraYaw.exchange(yaw), pitch - cameraPitch.exchange(pitch), nowNs());
+    cameraYaw = yaw;
+    cameraPitch = pitch;
     if (scene) {
         scene->yaw = yaw;
         scene->pitch = pitch;

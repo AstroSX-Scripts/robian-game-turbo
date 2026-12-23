@@ -110,12 +110,6 @@ fun frameGenTestPanel(
                 toggle(stringResource(R.string.frame_generation_enable), settings.enabled) {
                     onChange(settings.copy(enabled = !settings.enabled))
                 }
-                if (settings.scene != TEST_SCENE_SQUARES) {
-                    val following = settings.enabled && settings.followFinger
-                    toggle(stringResource(R.string.frame_test_follow_finger), following) {
-                        onChange(settings.copy(followFinger = !following, enabled = true))
-                    }
-                }
             }
             AnimatedVisibility(settings.enabled, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

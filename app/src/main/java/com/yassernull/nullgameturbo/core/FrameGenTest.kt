@@ -28,7 +28,6 @@ data class FrameGenTestSettings(
     val oneSided: Boolean = true,
     val gpuWait: Boolean = false,
     val scene: Int = TEST_SCENE_BLACK_HOLE,
-    val followFinger: Boolean = false,
 ) {
     fun configText(capValue: String): String = buildString {
         appendLine("VIRTUAL_FPS_OVERLAY=true")
@@ -37,7 +36,6 @@ data class FrameGenTestSettings(
         appendLine("VIRTUAL_FRAMEGEN_MODE=${if (gameFirst) "gamefirst" else "quality"}")
         appendLine("VIRTUAL_FRAMEGEN_HW_MOTION=$hardwareMotion")
         appendLine("VIRTUAL_FRAMEGEN_FORCE=$force")
-        appendLine("VIRTUAL_FRAMEGEN_FOLLOW=$followFinger")
         appendLine("VIRTUAL_FRAMEGEN_MAX_FPS=$capValue")
         appendLine("VIRTUAL_FRAME_BLENDING=$blending")
         appendLine("VIRTUAL_FRAME_BLENDING_SHUTTER=$shutter")

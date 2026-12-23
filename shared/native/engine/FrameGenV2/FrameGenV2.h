@@ -9,7 +9,6 @@
 // spread over the game's frame period with eglPresentationTimeANDROID. The
 // game thread only queues its frame and never waits for the presenter. See
 // README.md in this directory.
-#include "Follow.h"
 #include <EGL/egl.h>
 #include <android/native_window.h>
 #include <cstdint>
@@ -59,18 +58,6 @@ void setGeneratedScale(int percent);
 // beyond the display's rate are merged into the one it shows. Off, only the
 // last one drawn for a refresh is shown.
 void setFrameBlending(float shutter);
-
-// Follow the finger: every frame shown is moved to where the camera will be for
-// the finger's position now, instead of when the game drew it. How a game's
-// camera answers the finger is learned while playing (Follow.h); until then,
-// and for games where it does not fit, frames are shown as they are. Off by
-// default; applies live.
-void setFollowFinger(bool on);
-// The host's touches, from any thread: |timeNs| on CLOCK_MONOTONIC, x and y in
-// window widths. Up with |finger| -1 lifts all of them.
-void touched(Touch action, int finger, float x, float y, int64_t timeNs);
-// The same for a host that knows which movement turns the camera.
-void looked(float dx, float dy, int64_t timeNs);
 
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.

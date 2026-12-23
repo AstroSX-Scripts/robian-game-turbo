@@ -5,8 +5,7 @@ unchanged) on the phone's GPU through a headless EGL context, the way the
 presenter thread runs it, with no game, no app and no window. Game frames
 come from AHardwareBuffers imported with `EGL_ANDROID_get_native_client_buffer`,
 as the presenter imports the game's buffers. `framegen_pacing_test` is the
-engine's pacing unit test (`Pacing.h`), built for the phone too;
-`framegen_follow_test` is the one of following the finger (`Follow.h`, `Turn.h`).
+engine's pacing unit test (`Pacing.h`), built for the phone too.
 
 How to build and run: [`../README.md`](../README.md). Options of the test
 binary (after `run.sh`, or on the binary directly):

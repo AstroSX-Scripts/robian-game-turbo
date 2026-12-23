@@ -5,7 +5,6 @@
       {"key": "VIRTUAL_FRAMEGEN_LEVEL", "type": "slider", "title": "@frame_generation_level", "min": 2, "max": 16, "default": 2, "prefix": "x", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_MAX_FPS", "type": "slider", "title": "@frame_generation_max_fps", "min": 30, "max": 240, "step": 10, "default": 120, "last": ["max", "@frame_generation_max_fps_unlimited"], "note": "@frame_generation_max_fps_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_FORCE", "type": "switch", "title": "@frame_generation_force", "note": "@frame_generation_force_note", "when": "VIRTUAL_FRAMEGEN_X2"},
-      {"key": "VIRTUAL_FRAMEGEN_FOLLOW", "type": "switch", "title": "@frame_test_follow_finger", "note": "@frame_generation_follow_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_MODE", "type": "choice", "title": "@frame_generation_mode", "default": "quality", "values": [["quality", "@frame_generation_mode_quality"], ["gamefirst", "@frame_generation_mode_game_first"]], "note": "@frame_generation_mode_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_SCALE", "type": "slider", "title": "@frame_generation_resolution", "min": 50, "max": 100, "step": 10, "default": 100, "suffix": "%", "note": "@frame_generation_resolution_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_HW_MOTION", "type": "switch", "title": "@frame_generation_hw_motion", "note": "@frame_generation_hw_motion_note", "when": "VIRTUAL_FRAMEGEN_X2"}

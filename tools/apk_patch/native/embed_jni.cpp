@@ -38,11 +38,6 @@ Java_rgt_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint 
 }
 
 JNIEXPORT void JNICALL
-Java_rgt_embed_Engine_touched(JNIEnv*, jclass, jint action, jint pointer, jfloat x, jfloat y, jlong timeNs) {
-    engine::touched(engine::TouchAction(action), pointer, x, y, timeNs);
-}
-
-JNIEXPORT void JNICALL
 Java_rgt_embed_Engine_touchScale(JNIEnv* env, jclass, jfloatArray out) {
     float scale[2];
     engine::touchScale(scale);

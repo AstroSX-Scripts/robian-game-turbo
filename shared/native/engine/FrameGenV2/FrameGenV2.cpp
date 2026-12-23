@@ -19,8 +19,6 @@ std::atomic<bool> gForce{false};
 std::atomic<int> gScale{100};
 std::atomic<float> gShutter{0.f};
 std::atomic<void (*)()> gGenerated{nullptr};
-std::atomic<bool> gFollow{false};
-Touches gTouches;
 thread_local bool gPresenterThread = false;
 std::atomic<int> gLiveSessions{0};
 
@@ -145,21 +143,6 @@ bool onPresenterThread() {
         named = std::strcmp(name, "FrameGenV2") == 0 ? 1 : 0;
     }
     return named == 1;
-}
-
-const Touches& touches() { return gTouches; }
-bool followFinger() { return gFollow.load(std::memory_order_relaxed); }
-
-void setFollowFinger(bool on) {
-    if (gFollow.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Follow the finger %s", on ? "on" : "off");
-}
-
-void touched(Touch action, int finger, float x, float y, int64_t timeNs) {
-    if (followFinger() || action != Touch::Move) gTouches.on(action, finger, x, y, timeNs, nowNs());
-}
-
-void looked(float dx, float dy, int64_t timeNs) {
-    if (followFinger()) gTouches.moved(dx, dy, timeNs, nowNs());
 }
 
 void setGeneratedFrameCallback(void (*callback)()) { gGenerated.store(callback); }

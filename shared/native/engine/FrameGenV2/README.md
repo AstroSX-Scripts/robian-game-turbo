@@ -338,62 +338,6 @@ game that needs 3 ms a frame gets about 265 generated frames a second with
 Force and 70 without, at 1.8 ms a frame, for 16 to 45 ms more delay. The 5
 second log shows `forced` after the multiplier.
 
-## Following the finger
-
-For a slow game: at 10 fps the finger waits for the next game frame, and
-in-between frames wait for one more. With "Follow finger" on (in-game panel and
-test screen, `VIRTUAL_FRAMEGEN_FOLLOW`, applied live by `setFollowFinger`, off by
-default) every frame shown is also turned from the camera it shows to where the
-finger has the camera now (`kView`). Generation stays on: things that move by
-themselves stay smooth, and at strength 0 the picture is the usual one.
-
-- **Touches**: the host hands them over (`touched`). The virtual environment
-  does, from the input queue of native games and from the activity's touches.
-  The Magisk module hands over none, so there it does nothing. Only fingers that
-  went down on the right half count. The log never holds a position.
-- **Learning** (`Follow.h`): the camera's turn per finger movement, sign
-  included, for each axis, and how many game periods after a touch the frame
-  showing it comes (0 to 4). It takes a few swipes. The strength follows how well
-  the finger explains the camera: a menu fades it out within a few frames, and a
-  game that reads its touches over 40 ms late is not followed.
-- **The camera's turn** (`Turn.h`): from copies of the frames some 150 pixels
-  wide, matched as a whole on the CPU in another thread, and only while the
-  finger moves. The block search loses fast turns and takes flat areas for still
-  ones. It also finds the lens and how far the camera looks down.
-- **Buttons** (`kHold`): pixels that stay the same while the camera turns are
-  not moved. See-through buttons move with the picture.
-- **Edges**: what a frame does not show comes from the newest real frame. In a
-  fast turn neither has it, and the last pixels are stretched.
-
-The look-around scene with an artificial delay of one game frame, on the phone's
-GPU without a display, inside PRoot (which slows every GL submit, so the frame
-rates are lower than in the app). Delay behind the finger at the time a frame is
-due:
-
-| Game | generation | with following | off the finger, following |
-|---|---|---|---|
-| 10 fps | 230 to 300 ms | 9 to 21 ms | 3 to 6 px of 1188 |
-| 20 fps | 148 ms | 7 to 22 ms | 3 to 6 px |
-| 30 fps | 86 to 107 ms | 0 to 16 ms | 3 to 11 px |
-| 40 fps | 91 ms | 0 to 7 ms | 4 to 10 px |
-
-At 30 and 40 fps this setup cannot keep up (`KeepUp` drops frames), and the
-picture jumped by up to 11 px against the finger between two frames shown, 1 to
-2 px at 10 and 20 fps. Showing only the newest real frame while following was no
-smoother (1.0 to 1.3 px against 1.0 to 1.4), so generation stays on.
-
-While generation pauses (`KeepUp`, the load guard, Game first) the last real
-frame goes on following (`followOn`), and the pairs are still analysed for the
-buttons and the learner.
-
-Not tried in a real game yet. Only a camera that turns where it stands is exact:
-one that circles a character shifts the character too. A jump or a shot still
-needs the game's frame. The 5 second log is preceded by `Follow the finger: ...`
-whenever the state changes, with the reason when nothing is followed.
-
-`framegen_v2_follow_test.cpp` simulates games (delay, inverted axis, smoothed
-camera, uneven frames, menu, late touches) and drawn pictures (lens, tilt, dark).
-
 ## Switches (complex motion, phase 1)
 
 Four switches in `Switches.h` turn individual changes on and off. The app's

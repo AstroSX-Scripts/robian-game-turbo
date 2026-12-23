@@ -88,12 +88,6 @@ public class NativeCore {
     /** {scaleX, scaleY} from window pixels into the size the game draws at; {1, 1} when they match. */
     public static native float[] getVirtualTouchScale();
 
-    /**
-     * A touch the game gets, for frame generation to follow the finger. action: 0 = down, 1 = move, 2 = up;
-     * pointer -1 lifts all. x and y in window widths, timeNs on the uptime clock.
-     */
-    public static native void virtualTouched(int action, int pointer, float x, float y, long timeNs);
-
     /** Frames the game has presented in this process (GLES and Vulkan). */
     public static native long getVirtualPresentedFrames();
 

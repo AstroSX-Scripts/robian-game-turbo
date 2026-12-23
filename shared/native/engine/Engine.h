@@ -1,6 +1,5 @@
 #pragma once
 #include "../rgt_target.h"
-#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,12 +25,6 @@ long long presentedFrames();
 // {scaleX, scaleY} from window pixels into the game's drawing size.
 void touchScale(float out[2]);
 void setUpscaler(int mode);
-
-// The game's touches, for frame generation to follow the finger: |timeNs| on
-// CLOCK_MONOTONIC, x and y in window widths, pointer -1 lifts all. Touches a
-// game reads from an AInputQueue reach the engine by themselves.
-enum class TouchAction { Down, Move, Up };
-void touched(TouchAction action, int pointer, float x, float y, int64_t timeNs);
 
 // Profile text (key=value lines) as written by the app. The virtual target also
 // re-reads a file; the module applies text it received from its companion.

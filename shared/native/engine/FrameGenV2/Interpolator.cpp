@@ -238,15 +238,12 @@ bool Gpu::init(bool compute) {
         occlusion_ = computeProgram("", shaders::kCameraFunctions, shaders::kOcclusion, "occlusion");
         camera_ = computeProgram("", "", shaders::kCamera, "camera");
         fade_ = computeProgram("", "", shaders::kFade, "fade");
-        warp_ = graphics(shaders::kVertex, shaders::kView, "view");
-        const std::string holdFragment = std::string("#version 300 es\n") + shaders::kCameraFunctions + shaders::kHold;
-        hold_ = graphics(shaders::kVertex, holdFragment.c_str(), "hold");
         clear_ = computeProgram("", "", shaders::kClear, "clear");
         splat_ = computeProgram("", "", shaders::kSplat, "splat");
         resolve_ = computeProgram("", "", shaders::kResolve, "resolve");
         interpolation_ = luma_ && downsample_ && compose_ && staticTiles_ && classify_ && decide_ &&
                          flowTop_ && flowRefine_ && median_ && stats_ && occlusion_ && clear_ && splat_ &&
-                         resolve_ && camera_ && fade_ && warp_ && hold_;
+                         resolve_ && camera_ && fade_;
         if (interpolation_) {
             samplers(luma_, {"uSource", "uFade"});
             samplers(fade_, {"uPrevLuma", "uCurLuma"});
@@ -263,12 +260,10 @@ bool Gpu::init(bool compute) {
             samplers(camera_, {"uFlowF", "uFlowB"});
             samplers(splat_, {"uFlowF", "uFlowB"});
             samplers(resolve_, {"uFlowF", "uFlowB"});
-            samplers(warp_, {"uSource", "uNewest", "uHeld"});
-            samplers(hold_, {"uPrevLuma", "uCurLuma", "uHeld"});
         } else {
             for (GLuint* program : {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_,
                                     &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                                    &resolve_, &camera_, &fade_, &warp_, &hold_})
+                                    &resolve_, &camera_, &fade_})
                 deleteProgram(*program);
         }
     }
@@ -312,9 +307,9 @@ void Gpu::readHardware() {
 
 void Gpu::release() {
     freeSized();
-    for (GLuint* program : {&ingest_, &blit_, &mix_, &warp_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
+    for (GLuint* program : {&ingest_, &blit_, &mix_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
                             &decide_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                            &resolve_, &camera_, &fade_, &hold_, &flowHardware_})
+                            &resolve_, &camera_, &fade_, &flowHardware_})
         deleteProgram(*program);
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
@@ -396,11 +391,6 @@ bool Gpu::allocateAnalysis() {
 }
 
 void Gpu::freeAnalysis() {
-    dropSmall();
-    for (int i = 0; i < 2; ++i) {
-        deleteFramebuffer(heldFbo_[i]);
-        deleteTexture(held_[i]);
-    }
     for (Frame& frame : frames_) {
         for (int level = 0; level < kMaxLevels; ++level) {
             deleteFramebuffer(frame.lumaFbo[level]);
@@ -444,7 +434,6 @@ void Gpu::freeSized() {
     }
     previous_ = current_ = -1;
     width_ = height_ = 0;
-    drawn_ = 0;
 }
 
 void Gpu::bindWindow(int width, int height) {
@@ -648,81 +637,7 @@ bool Gpu::estimateHardware() {
     return true;
 }
 
-// Notes what stands still over the moving picture; needs the pair's camera.
-void Gpu::holdStill() {
-    if (!heldFbo_[0]) {
-        drainErrors();
-        for (int i = 0; i < 2; ++i) {
-            held_[i] = makeTexture(GL_R8, levelWidth_[0], levelHeight_[0], GL_LINEAR);
-            heldFbo_[i] = makeFramebuffer(held_[i]);
-            if (!heldFbo_[i]) continue;
-            glBindFramebuffer(GL_FRAMEBUFFER, heldFbo_[i]);
-            glClearColor(0.f, 0.f, 0.f, 0.f);
-            glClear(GL_COLOR_BUFFER_BIT);
-        }
-        heldNow_ = 0;
-    }
-    bindTarget(heldFbo_[1 - heldNow_], levelWidth_[0], levelHeight_[0]);
-    glUseProgram(hold_);
-    bindCamera(hold_);
-    bindTexture(0, frames_[previous_].luma[0]);
-    bindTexture(1, frames_[current_].luma[0]);
-    bindTexture(2, held_[heldNow_]);
-    glUniform2f(at(hold_, "uInvSize"), 1.f / float(levelWidth_[0]), 1.f / float(levelHeight_[0]));
-    drawTriangle();
-    heldNow_ = 1 - heldNow_;
-}
-
-// Copies the current frame's luma, some 150 pixels wide, to a buffer the CPU
-// reads once the GPU is done.
-void Gpu::askSmall(int64_t stamp) {
-    if (smallFence_) return;
-    if (!smallBuffer_) {
-        for (smallLevel_ = 0; smallLevel_ < levels_ - 1 && levelWidth_[smallLevel_] > 200;) ++smallLevel_;
-        glGenBuffers(1, &smallBuffer_);
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, smallBuffer_);
-        glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(levelWidth_[smallLevel_]) * levelHeight_[smallLevel_] * 4, nullptr,
-                     GL_STREAM_READ);
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, frames_[current_].lumaFbo[smallLevel_]);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, smallBuffer_);
-    glReadPixels(0, 0, levelWidth_[smallLevel_], levelHeight_[smallLevel_], GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    smallFence_ = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    smallStamp_ = stamp;
-}
-
-bool Gpu::takeSmall(Small& small) {
-    if (!smallFence_) return false;
-    const GLenum done = glClientWaitSync(smallFence_, 0, 0);
-    if (done != GL_ALREADY_SIGNALED && done != GL_CONDITION_SATISFIED) return false;
-    glDeleteSync(smallFence_);
-    smallFence_ = nullptr;
-    const int width = levelWidth_[smallLevel_], height = levelHeight_[smallLevel_];
-    const size_t count = size_t(width) * size_t(height);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, smallBuffer_);
-    const auto* bytes = static_cast<const uint8_t*>(glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(count * 4), GL_MAP_READ_BIT));
-    if (bytes) {
-        small.width = width;
-        small.height = height;
-        small.stamp = smallStamp_;
-        small.pixels.resize(count);
-        for (size_t i = 0; i < count; ++i) small.pixels[i] = bytes[i * 4];
-        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
-    }
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    return bytes != nullptr;
-}
-
-void Gpu::dropSmall() {
-    if (smallFence_) glDeleteSync(smallFence_);
-    smallFence_ = nullptr;
-    if (smallBuffer_) glDeleteBuffers(1, &smallBuffer_);
-    smallBuffer_ = 0;
-}
-
-void Gpu::analyze(int64_t stamp, const float* turn) {
+void Gpu::analyze() {
     if (!hasPair()) return;
     refreshSwitches();
     if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
@@ -763,13 +678,6 @@ void Gpu::analyze(int64_t stamp, const float* turn) {
         glUniform2f(at(camera_, "uSize"), float(width_), float(height_));
         glUniform1f(at(camera_, "uMaxCost"), kCameraMaxCost);
         glUniform1i(at(camera_, "uMinInliers"), kCameraMinInliers);
-        glUniform1i(at(camera_, "uGiven"), turn ? 1 : 0);
-        if (turn) {
-            glUniform1f(at(camera_, "uGivenBelow"), kCameraTrust);
-            glUniform3f(at(camera_, "uBackX"), turn[0], turn[1], turn[2]);
-            glUniform3f(at(camera_, "uBackY"), turn[3], turn[4], turn[5]);
-            glUniform3f(at(camera_, "uBackW"), turn[6], turn[7], turn[8]);
-        }
         bindTexture(0, smoothF_);
         bindTexture(1, smoothB_);
         glBindImageTexture(0, cameraTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
@@ -814,10 +722,6 @@ void Gpu::analyze(int64_t stamp, const float* turn) {
     glUniform2i(at(staticTiles_, "uSize"), levelWidth_[0], levelHeight_[0]);
     glDispatchCompute(GLuint(gridWidth_[0]), GLuint(gridHeight_[0]), 1);
     barrier();
-    if (stamp > 0) {
-        holdStill();
-        askSmall(stamp);
-    }
 }
 
 void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
@@ -884,13 +788,27 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glDispatchCompute(GLuint(groups(blockWidth_, 8)), GLuint(groups(blockHeight_, 8)), 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
-    // Full resolution composes straight into the window, unless it is moved.
+    // Full resolution composes straight into the window.
     const int percent = pacing().scale;
     int composeWidth = std::max(1, (outputWidth * percent + 50) / 100);
     int composeHeight = std::max(1, (outputHeight * percent + 50) / 100);
-    bool scaled = viewSet_ || composeWidth != outputWidth || composeHeight != outputHeight;
+    bool scaled = composeWidth != outputWidth || composeHeight != outputHeight;
     if (!scaled) freeCompose();
-    else if (!composeOffscreen(composeWidth, composeHeight)) {
+    else if (composeWidth != composeWidth_ || composeHeight != composeHeight_ || !composeFbo_) {
+        freeCompose();
+        drainErrors();
+        composeTexture_ = makeTexture(GL_RGBA8, composeWidth, composeHeight, GL_LINEAR);
+        composeFbo_ = makeFramebuffer(composeTexture_);
+        if (composeFbo_ && glGetError() == GL_NO_ERROR) {
+            composeWidth_ = composeWidth;
+            composeHeight_ = composeHeight;
+            FGV2_LOG(ANDROID_LOG_INFO, "In-between frames composed at %dx%d for a %dx%d window", composeWidth,
+                     composeHeight, outputWidth, outputHeight);
+        } else {
+            freeCompose();
+        }
+    }
+    if (scaled && !composeFbo_) {
         scaled = false;
         composeWidth = outputWidth;
         composeHeight = outputHeight;
@@ -914,10 +832,6 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1i(at(compose_, "uOneSided"), switches().oneSided);
     drawTriangle();
     if (!scaled) return;
-    if (viewSet_) {
-        drawView(composeTexture_, true, outputWidth, outputHeight);
-        return;
-    }
     bindWindow(outputWidth, outputHeight);
     if (weight_ < 1.f) {  // a blit does not blend
         glUseProgram(blit_);
@@ -935,61 +849,8 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 }
 
-bool Gpu::composeOffscreen(int width, int height) {
-    if (composeFbo_ && width == composeWidth_ && height == composeHeight_) return true;
-    freeCompose();
-    drainErrors();
-    composeTexture_ = makeTexture(GL_RGBA8, width, height, GL_LINEAR);
-    composeFbo_ = makeFramebuffer(composeTexture_);
-    if (!composeFbo_ || glGetError() != GL_NO_ERROR) {
-        freeCompose();
-        return false;
-    }
-    composeWidth_ = width;
-    composeHeight_ = height;
-    FGV2_LOG(ANDROID_LOG_INFO, "In-between frames composed at %dx%d", width, height);
-    return true;
-}
-
-void Gpu::setView(const View* view) {
-    viewSet_ = view && warp_ && sizeInterpolates_ && heldFbo_[0];
-    if (viewSet_) view_ = *view;
-    else drawn_ = 0;
-}
-
-void Gpu::drawView(GLuint texture, bool upright, int outputWidth, int outputHeight) {
-    drawn_ = texture;
-    drawnUpright_ = upright;
-    bindWindow(outputWidth, outputHeight);
-    glUseProgram(warp_);
-    bindTexture(0, texture);
-    bindTexture(1, frames_[current_].color);
-    bindTexture(2, held_[heldNow_]);
-    glUniform2f(at(warp_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
-    glUniform2f(at(warp_, "uHeldTexel"), 1.f / float(levelWidth_[0]), 1.f / float(levelHeight_[0]));
-    glUniform1f(at(warp_, "uAspect"), float(height_) / float(width_));
-    glUniform1i(at(warp_, "uUpright"), upright ? 1 : 0);
-    static const char* const kRows[] = {"uRowX", "uRowY", "uRowW", "uNewX", "uNewY", "uNewW"};
-    for (int i = 0; i < 6; ++i) {
-        const float* row = (i < 3 ? view_.frame : view_.newest) + i % 3 * 3;
-        glUniform3f(at(warp_, kRows[i]), row[0], row[1], row[2]);
-    }
-    drawTriangle();
-}
-
-void Gpu::drawAgain(int outputWidth, int outputHeight) {
-    if (!viewSet_) return;
-    // Nothing moved yet: the last frame shown was the previous real one.
-    if (!drawn_) drawView(frames_[previous_ >= 0 ? previous_ : current_].color, false, outputWidth, outputHeight);
-    else drawView(drawn_, drawnUpright_, outputWidth, outputHeight);
-}
-
 void Gpu::drawCurrent(int outputWidth, int outputHeight) {
     if (current_ < 0) return;
-    if (viewSet_) {
-        drawView(frames_[current_].color, false, outputWidth, outputHeight);
-        return;
-    }
     bindWindow(outputWidth, outputHeight);
     glUseProgram(blit_);
     bindTexture(0, frames_[current_].color);
@@ -1002,16 +863,13 @@ void Gpu::drawMix(float t, int outputWidth, int outputHeight) {
         drawCurrent(outputWidth, outputHeight);
         return;
     }
-    const bool offscreen = viewSet_ && composeOffscreen(outputWidth, outputHeight);
-    if (offscreen) bindTarget(composeFbo_, outputWidth, outputHeight);
-    else bindWindow(outputWidth, outputHeight);
+    bindWindow(outputWidth, outputHeight);
     glUseProgram(mix_);
     bindTexture(0, frames_[previous_].color);
     bindTexture(1, frames_[current_].color);
     glUniform2f(at(mix_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
     glUniform1f(at(mix_, "uT"), t);
     drawTriangle();
-    if (offscreen) drawView(composeTexture_, true, outputWidth, outputHeight);
 }
 
 }  // namespace fgv2

@@ -47,7 +47,7 @@ object FrameGenBenchmark {
         for (load in loads) {
             for (variant in variants) {
                 onProgress(index++, variant, load)
-                apply(variant.transform(base.copy(cpuLoad = load, followFinger = false)))
+                apply(variant.transform(base.copy(cpuLoad = load)))
                 delay(WARM_UP_MS)
                 var output = 0f
                 var real = 0f

@@ -132,7 +132,7 @@ void applyConfig(std::istream& input) {
     float frameGenCap = 120.f;
     // Frame generation mode: quality (or absent, or a retired mode), gamefirst.
     int frameGenMode = 0;
-    bool hardwareMotion = false, forceGeneration = false, followFinger = false;
+    bool hardwareMotion = false, forceGeneration = false;
     int frameGenScale = 100;
     auto options = virtual_blur::settings();
     // VIRTUAL_ANTI_ALIASING wins; before it, VIRTUAL_FXAA=true meant FXAA.
@@ -162,7 +162,6 @@ void applyConfig(std::istream& input) {
             frameGenMode = value == "gamefirst" ? 1 : 0;
         else if (key == "VIRTUAL_FRAMEGEN_HW_MOTION") hardwareMotion = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_FORCE") forceGeneration = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_FOLLOW") followFinger = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_SCALE") {
             const int percent = std::atoi(value.c_str());
             frameGenScale = percent > 0 ? percent : 100;
@@ -230,7 +229,6 @@ void applyConfig(std::istream& input) {
     fgv2::setMode(frameGenMode);
     fgv2::setHardwareMotion(hardwareMotion);
     fgv2::setForceGeneration(forceGeneration);
-    fgv2::setFollowFinger(followFinger);
     fgv2::setGeneratedScale(frameGenScale);
     fgv2::setFrameBlending(options.frameBlend);
     fgv2::setSwitches(switches);
@@ -611,40 +609,6 @@ void finishedInputEvent(AInputQueue* queue, AInputEvent* event, int handled) {
 // Native touch input: NativeActivity games read touches from an AInputQueue.
 decltype(&AInputQueue_getEvent) inputQueueGetEvent = nullptr;
 std::atomic<bool> loggedNativeInput{false};
-// Width of the game's window, for touches in window widths.
-std::atomic<int> gameWindowWidth{0};
-// For frame generation to follow the finger, in the window's own pixels.
-void followTouches(const AInputEvent* event) {
-    const float width = float(gameWindowWidth.load());
-    if (width <= 0.f) return;
-    const auto send = [&](fgv2::Touch action, size_t i) {
-        fgv2::touched(action, AMotionEvent_getPointerId(event, i), (motionX ? motionX : AMotionEvent_getX)(event, i) / width,
-                      (motionY ? motionY : AMotionEvent_getY)(event, i) / width, AMotionEvent_getEventTime(event));
-    };
-    const int32_t action = AMotionEvent_getAction(event);
-    const size_t changed = size_t((action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
-    switch (action & AMOTION_EVENT_ACTION_MASK) {
-        case AMOTION_EVENT_ACTION_DOWN:
-            fgv2::touched(fgv2::Touch::Up, -1, 0.f, 0.f, 0);
-            send(fgv2::Touch::Down, 0);
-            break;
-        case AMOTION_EVENT_ACTION_POINTER_DOWN: send(fgv2::Touch::Down, changed); break;
-        case AMOTION_EVENT_ACTION_MOVE: {
-            const size_t pointers = AMotionEvent_getPointerCount(event), history = AMotionEvent_getHistorySize(event);
-            for (size_t h = 0; h < history; ++h)
-                for (size_t i = 0; i < pointers; ++i)
-                    fgv2::touched(fgv2::Touch::Move, AMotionEvent_getPointerId(event, i),
-                                  (motionHistoricalX ? motionHistoricalX : AMotionEvent_getHistoricalX)(event, i, h) / width,
-                                  (motionHistoricalY ? motionHistoricalY : AMotionEvent_getHistoricalY)(event, i, h) / width,
-                                  AMotionEvent_getHistoricalEventTime(event, h));
-            for (size_t i = 0; i < pointers; ++i) send(fgv2::Touch::Move, i);
-            break;
-        }
-        case AMOTION_EVENT_ACTION_POINTER_UP:
-        case AMOTION_EVENT_ACTION_UP: send(fgv2::Touch::Up, changed); break;
-        case AMOTION_EVENT_ACTION_CANCEL: fgv2::touched(fgv2::Touch::Up, -1, 0.f, 0.f, 0); break;
-    }
-}
 int32_t gotInputEvent(AInputQueue* queue, AInputEvent** event) {
     int32_t result = inputQueueGetEvent(queue, event);
     if (result >= 0 && event && *event && AInputEvent_getType(*event) == AINPUT_EVENT_TYPE_MOTION) {
@@ -652,7 +616,6 @@ int32_t gotInputEvent(AInputQueue* queue, AInputEvent** event) {
         // Events are finished in order; a game that never finishes one must not grow this.
         if (queueEvents.size() >= 64) queueEvents.erase(queueEvents.begin());
         queueEvents.push_back(*event);
-        followTouches(*event);
     }
     if (result >= 0 && event && *event && AInputEvent_getType(*event) == AINPUT_EVENT_TYPE_MOTION &&
         (AMotionEvent_getAction(*event) & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_DOWN &&
@@ -731,7 +694,6 @@ struct Window {
     }
     void measure(int ownW, int ownH) {
         measuredWidth = ownW; measuredHeight = ownH;
-        if (gameWindow) gameWindowWidth = ownW;
         sourceWidth = ownW; sourceHeight = ownH;
         width = requestedWidth.load(); height = requestedHeight.load();
         if ((sourceWidth > sourceHeight) != (width > height)) std::swap(width, height);
@@ -2024,11 +1986,6 @@ long long presentedFrames() { return presentedFrameCount.load(std::memory_order_
 void touchScale(float out[2]) {
     out[0] = touchScaleX.load();
     out[1] = touchScaleY.load();
-}
-
-void touched(TouchAction action, int pointer, float x, float y, int64_t timeNs) {
-    fgv2::touched(action == TouchAction::Down ? fgv2::Touch::Down : action == TouchAction::Up ? fgv2::Touch::Up : fgv2::Touch::Move,
-                  pointer, x, y, timeNs);
 }
 
 void setUpscaler(int mode) {

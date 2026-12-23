@@ -56,6 +56,7 @@ cmake --build "$build" || die "build failed"
 [ "$build_only" = 1 ] && exit 0
 
 bin="$build/framegen/framegen_device_test"
+pacing="$build/framegen/framegen_pacing_test"
 [ -x "$bin" ] || die "$bin was not built"
 
 # Only the test binaries get this: the system's own libraries first, so the
@@ -102,17 +103,15 @@ run_tests() {
 
 status=0
 if [ "$listing" = 0 ]; then
-    # The engine's unit tests first: pure C++, no GPU.
-    for name in pacing follow; do
-        echo "== framegen_${name}_test"
-        if run_tests "$build/framegen/framegen_${name}_test" >"$runs/$stamp.$name.log" 2>&1; then
-            echo "[  OK  ] $name unit test"
-        else
-            cat "$runs/$stamp.$name.log"
-            echo "[ FAIL ] $name unit test"
-            status=1
-        fi
-    done
+    # The engine's pacing unit test first: pure C++, no GPU.
+    echo "== framegen_pacing_test"
+    if run_tests "$pacing" >"$runs/$stamp.pacing.log" 2>&1; then
+        echo "[  OK  ] Pacing.h unit test"
+    else
+        cat "$runs/$stamp.pacing.log"
+        echo "[ FAIL ] Pacing.h unit test"
+        status=1
+    fi
 fi
 set +e
 run_tests "$bin" "${pass[@]+"${pass[@]}"}" "${extra[@]+"${extra[@]}"}" 2>&1 | tee "$log"
