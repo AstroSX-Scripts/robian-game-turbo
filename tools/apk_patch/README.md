@@ -1,0 +1,45 @@
+# Engine inside a game's APK
+
+Puts the shared graphics engine and an in-game menu into any game's APK. The
+patched game needs neither the app, nor the virtual environment, nor root.
+
+```bash
+tools/apk_patch/patch_apk.py game.apk               # writes game_turbo.apk beside it
+tools/apk_patch/patch_apk.py game.apk other.apk --force
+python3 tools/apk_patch/test_patch.py               # tests, no Android tools needed
+```
+
+Needs Python 3.9, a JDK, and the Android SDK with build-tools, a platform and the
+NDK (`ANDROID_HOME`, or `sdk.dir` in `local.properties`). Signs with
+`~/.android/debug.keystore`; another key: `--keystore`, `--alias` and the
+password in `RGT_KEY_PASSWORD`. Use one key every time: Android only updates an
+installed game signed with the same one, and uninstalling deletes its saves.
+
+## New features
+
+The menu is built from [`settings.json`](../../shared/native/engine/settings.json),
+beside the engine. Titles are string resources of the app (`@name`), so its
+translations come along. Each run compares the file with the keys the engine
+reads: an on/off key that is not described still gets a switch, under "New"; any
+other is reported, as the script cannot know its range. The tests fail until it
+is described. The engine itself is compiled from the current sources each run.
+
+## What it changes
+
+- `AndroidManifest.xml`: one provider for each process the game has activities
+  in. Android creates it before the game's code, so the engine hooks the
+  graphics calls before the first frame. The compiled file is edited directly.
+- A DEX file (`java/`), the library for the ABIs the game has, and the menu.
+- Everything else stays at its byte offset. The old signature goes.
+
+Settings are kept for each game in its private files. The menu is a window of the
+game's activity. Neither needs a permission.
+
+## Limits
+
+- One APK: split games (`.xapk`, `.apks`) have to be merged first. ARM only, and
+  the engine needs Android 7.
+- A game that checks its own signature may refuse to start. This tool does not
+  get around that.
+- Not in the menu, as they are the app's: device and GPU identity, DPI, touch
+  sensitivity.

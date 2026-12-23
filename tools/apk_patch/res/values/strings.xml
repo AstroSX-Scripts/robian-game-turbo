@@ -1,0 +1,8 @@
+<resources>
+    <string name="embed_title">Null Game Turbo</string>
+    <string name="embed_new">New</string>
+    <string name="embed_restart">Applies after you restart the game.</string>
+    <string name="embed_hide">Hide until the game restarts</string>
+    <string name="embed_close">Close</string>
+    <string name="embed_save_failed">Could not save the setting</string>
+</resources>

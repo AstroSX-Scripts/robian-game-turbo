@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Tests of the APK patcher that need no Android tools: python3 tools/apk_patch/test_patch.py"""
+
+import struct
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import apkzip
+import axml
+import catalog
+import patch_apk
+
+ANDROID = axml.ANDROID_NS
+
+
+def manifest(utf8: bool, activities=(), has_code=None, extra=()) -> bytes:
+    """A small compiled manifest whose only attribute name with an id is android:name."""
+    blank = axml.Manifest.__new__(axml.Manifest)
+    blank.strings, blank.ids, blank.nodes, blank.utf8 = [], [], [], utf8
+    blank.attribute_name("name")
+    package, value = blank.string("package"), blank.string("com.example.\u0644\u0639\u0628\u0629")
+    names = [blank.string(ANDROID), blank.string("manifest"), blank.string("application")]
+
+    def element(tag, attributes=b"", count=0):
+        blank.nodes.append(axml.Node(axml.START, bytearray(struct.pack(
+            "<HHIIIIIHHHHHH", axml.START, 16, 36 + len(attributes), 1, axml.NONE, axml.NONE, tag, 20, 20, count, 0, 0, 0) + attributes)))
+
+    def end(tag):
+        blank.nodes.append(axml.Node(axml.END, bytearray(struct.pack("<HHIIIII", axml.END, 16, 24, 1, axml.NONE, axml.NONE, tag))))
+
+    element(names[1], struct.pack("<IIIHBBI", axml.NONE, package, value, 8, 0, axml.STRING, value), 1)
+    element(names[2])
+    end(names[2])
+    end(names[1])
+    for name, attributes in [("activity", {"name": f"A{i}", **({"process": p} if p else {})}) for i, p in enumerate(activities)] + list(extra):
+        blank.add_element(blank.first("manifest/application"), name, attributes)
+    if has_code is not None:
+        index = blank.attribute_name("hasCode")
+        node = blank.nodes[blank.first("manifest/application")]
+        node.data += struct.pack("<IIIHBBI", blank.string(ANDROID), index, axml.NONE, 8, 0, axml.BOOL, axml.NONE if has_code else 0)
+        struct.pack_into("<I", node.data, 4, len(node.data))
+        struct.pack_into("<H", node.data, 28, 1)
+    return blank.pack()
+
+
+class ManifestTest(unittest.TestCase):
+    def test_unchanged_when_only_read(self):
+        for utf8 in (True, False):
+            raw = manifest(utf8, ["", ":game"])
+            self.assertEqual(axml.Manifest(raw).pack(), raw)
+
+    def test_one_provider_for_each_process(self):
+        for utf8 in (True, False):
+            patched, processes = patch_apk.patch_manifest(manifest(utf8, ["", ":game", ":game", ":web"]))
+            self.assertEqual(processes, ["", ":game", ":web"])
+            after = axml.Manifest(patched)
+            providers = [p for p, path in after.elements() if path == "manifest/application/provider"]
+            self.assertEqual([after.value(p, "process") for p in providers], [None, ":game", ":web"])
+            self.assertEqual([after.value(p, "name") for p in providers], [patch_apk.PROVIDER + n for n in ("", "1", "2")])
+            self.assertEqual(len({after.value(p, "authorities") for p in providers}), 3)
+            self.assertEqual(after.value(after.first("manifest"), "package"), "com.example.\u0644\u0639\u0628\u0629")
+            activities = [after.value(p, "name") for p, path in after.elements() if path.endswith("/activity")]
+            self.assertEqual(activities, ["A0", "A1", "A2", "A3"])
+            for position in providers:
+                node = after.nodes[position]
+                ids = [after.ids[node.u32(at + 4)] for at in after._attributes(node)]
+                self.assertEqual(ids, sorted(ids), "Android searches attributes by id")
+
+    def test_native_games_get_code(self):
+        after = axml.Manifest(patch_apk.patch_manifest(manifest(True, [""], has_code=False))[0])
+        self.assertEqual(after.value(after.first("manifest/application"), "hasCode"), axml.NONE)
+
+    def test_long_strings(self):
+        for utf8 in (True, False):
+            text = axml.Manifest(manifest(utf8))
+            for value in ("x" * 200, "\u0644" * 5000, "\U0001F600" * 3 if not utf8 else "y"):
+                index = text.string(value)
+                self.assertEqual(axml.Manifest(text.pack()).text(index), value)
+
+
+class RefusalTest(unittest.TestCase):
+    def test_games_it_cannot_patch(self):
+        plain = axml.Manifest(manifest(True, [""]))
+        patch_apk.inspect(["classes.dex", "lib/arm64-v8a/libgame.so"], plain)
+        for copy in patch_apk.OTHER_COPIES:
+            with self.assertRaisesRegex(patch_apk.PatchError, "already"):
+                patch_apk.inspect([f"lib/arm64-v8a/{copy}"], plain)
+        split = manifest(True, [""], extra=[("meta-data", {"name": "com.android.vending.splits.required", "value": True})])
+        with self.assertRaisesRegex(patch_apk.PatchError, "split"):
+            patch_apk.inspect([], axml.Manifest(split))
+
+    def test_abis_are_the_games_own(self):
+        choose = patch_apk.choose_abis
+        self.assertEqual(choose(["lib/armeabi-v7a/libgame.so"]), ["armeabi-v7a"])
+        self.assertEqual(choose(["lib/armeabi-v7a/a.so", "lib/arm64-v8a/a.so", "lib/x86_64/a.so"]), ["arm64-v8a", "armeabi-v7a"])
+        self.assertEqual(choose(["classes.dex"]), ["arm64-v8a"])
+        with self.assertRaisesRegex(patch_apk.PatchError, "x86"):
+            choose(["lib/x86/libgame.so"])
+
+
+class ZipTest(unittest.TestCase):
+    def test_old_files_stay_where_they_are(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder) / "a.apk", Path(folder) / "b.apk"
+            with zipfile.ZipFile(source, "w") as apk:
+                apk.comment = b"note"
+                apk.writestr("AndroidManifest.xml", b"old" * 50, zipfile.ZIP_DEFLATED)
+                apk.writestr("assets/\u0644.bin", bytes(range(256)) * 40)
+                apk.writestr("META-INF/CERT.RSA", b"signature")
+                apk.writestr("META-INF/services/x", b"kept")
+            # A v2 signing block between the files and their directory.
+            raw = source.read_bytes()
+            end = raw.rindex(b"PK\x05\x06")
+            directory = struct.unpack_from("<I", raw, end + 16)[0]
+            block = b"\x11" * 100
+            block = struct.pack("<Q", len(block) + 24) + block + struct.pack("<Q", len(block) + 24) + b"APK Sig Block 42"
+            source.write_bytes(raw[:directory] + block + raw[directory:end + 16] + struct.pack("<I", directory + len(block)) + raw[end + 20:])
+
+            files = {"AndroidManifest.xml": b"new", "classes2.dex": b"dex", "lib/arm64-v8a/libx.so": b"\x7fELF" * 9}
+            apkzip.add_files(source, target, files)
+            with zipfile.ZipFile(source) as old, zipfile.ZipFile(target) as new:
+                self.assertIsNone(new.testzip())
+                self.assertEqual(sorted(new.namelist()), sorted({*old.namelist(), *files} - {"META-INF/CERT.RSA"}))
+                self.assertEqual(new.getinfo("assets/\u0644.bin").header_offset, old.getinfo("assets/\u0644.bin").header_offset)
+                self.assertEqual(new.comment, b"note")
+                written = target.read_bytes()
+                for name, alignment in (("AndroidManifest.xml", 4), ("classes2.dex", 4), ("lib/arm64-v8a/libx.so", 16384)):
+                    at = new.getinfo(name).header_offset
+                    start = at + 30 + sum(struct.unpack_from("<HH", written, at + 26))
+                    self.assertEqual(start % alignment, 0)
+                    self.assertTrue(written[start:].startswith(files[name]))
+            self.assertNotIn(b"APK Sig Block 42", written)
+
+
+class CatalogTest(unittest.TestCase):
+    def test_every_setting_of_the_engine_is_described(self):
+        self.assertEqual(catalog.build()[1], [], "add the setting to shared/native/engine/settings.json")
+
+    def test_new_switches_appear_by_themselves(self):
+        keys = catalog.engine_keys
+        catalog.engine_keys = lambda: {**keys(), "VIRTUAL_FRAMEGEN_SHINY": True, "VIRTUAL_DEPTH": False}
+        try:
+            menu, notes = catalog.build()
+        finally:
+            catalog.engine_keys = keys
+        self.assertIn(b'"title":"Frame generation shiny"', menu)
+        self.assertNotIn(b"VIRTUAL_DEPTH", menu)
+        self.assertTrue(any("VIRTUAL_DEPTH IS NOT" in note for note in notes))
+
+
+if __name__ == "__main__":
+    unittest.main()

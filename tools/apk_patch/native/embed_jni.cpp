@@ -1,0 +1,51 @@
+// JNI bridge from the menu and provider added to a patched game to the engine.
+#include <android/log.h>
+#include <jni.h>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include "engine/Engine.h"
+
+namespace engine = rgt::engine;
+
+extern "C" {
+JNIEXPORT jboolean JNICALL
+Java_rgt_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint height, jfloat refreshRate) {
+    if (!engine::loadGraphicsLibraries()) {
+        __android_log_print(ANDROID_LOG_ERROR, "NullGameTurbo", "EGL and GLES are not available; nothing is hooked");
+        return JNI_FALSE;
+    }
+    const char* chars = env->GetStringUTFChars(path, nullptr);
+    if (!chars) return JNI_FALSE;
+    const std::string file = chars;
+    env->ReleaseStringUTFChars(path, chars);
+    std::ifstream input(file, std::ios::binary);
+    const std::string profile((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+
+    int gameWidth = 0, gameHeight = 0;
+    if (std::sscanf(engine::profileValue(profile, "SCREEN_RESOLUTION").c_str(), "%d%*[xX]%d", &gameWidth, &gameHeight) != 2)
+        gameWidth = gameHeight = 0;
+    engine::applyLaunchText(profile);
+    engine::setDisplayMaxRefreshRate(refreshRate);
+    engine::setWindowSize(width, height);
+    engine::setScreen(gameWidth, gameHeight, 0.f);
+    engine::applyConfigText(profile);
+    engine::setLiveConfigPath(file);  // hooks, and follows the menu's changes
+    __android_log_print(ANDROID_LOG_INFO, "NullGameTurbo", "Engine started: display %dx%d %.0f Hz, game at %dx%d (0 = its own), profile %zu bytes",
+                        width, height, refreshRate, gameWidth, gameHeight, profile.size());
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+Java_rgt_embed_Engine_touched(JNIEnv*, jclass, jint action, jint pointer, jfloat x, jfloat y, jlong timeNs) {
+    engine::touched(engine::TouchAction(action), pointer, x, y, timeNs);
+}
+
+JNIEXPORT void JNICALL
+Java_rgt_embed_Engine_touchScale(JNIEnv* env, jclass, jfloatArray out) {
+    float scale[2];
+    engine::touchScale(scale);
+    env->SetFloatArrayRegion(out, 0, 2, scale);
+}
+}
