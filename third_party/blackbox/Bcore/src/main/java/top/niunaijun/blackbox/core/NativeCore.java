@@ -88,6 +88,12 @@ public class NativeCore {
     /** {scaleX, scaleY} from window pixels into the size the game draws at; {1, 1} when they match. */
     public static native float[] getVirtualTouchScale();
 
+    /**
+     * A touch the game gets, for frame generation to follow the finger. action: 0 = down, 1 = move, 2 = up;
+     * pointer -1 lifts all. x and y in window widths, timeNs on the uptime clock.
+     */
+    public static native void virtualTouched(int action, int pointer, float x, float y, long timeNs);
+
     /** Frames the game has presented in this process (GLES and Vulkan). */
     public static native long getVirtualPresentedFrames();
 
@@ -116,8 +122,6 @@ public class NativeCore {
     /** Frame cap of the scene (0 = none) and a CPU load of 0..100 that makes each frame slower. */
     public static native void setVirtualTestLoad(int fps, int cpuPercent);
     public static native void setVirtualTestScene(int kind);
-    /** Black hole scenes: moves the last frame with the camera on every refresh, before the scene draws the next one. */
-    public static native void setVirtualTestFollowFinger(boolean on);
     /** {real fps, generated fps, tenths of a millisecond between real frames}. */
     public static native int[] getVirtualTestStats();
     public static native void setVirtualMotionBlur(boolean enabled);

@@ -19,7 +19,8 @@ std::atomic<bool> gForce{false};
 std::atomic<int> gScale{100};
 std::atomic<float> gShutter{0.f};
 std::atomic<void (*)()> gGenerated{nullptr};
-std::atomic<ViewWarp> gViewWarp{nullptr};
+std::atomic<bool> gFollow{false};
+Touches gTouches;
 thread_local bool gPresenterThread = false;
 std::atomic<int> gLiveSessions{0};
 
@@ -146,10 +147,19 @@ bool onPresenterThread() {
     return named == 1;
 }
 
-ViewWarp viewWarp() { return gViewWarp.load(std::memory_order_relaxed); }
+const Touches& touches() { return gTouches; }
+bool followFinger() { return gFollow.load(std::memory_order_relaxed); }
 
-void setViewWarp(ViewWarp warp) {
-    if (gViewWarp.exchange(warp) != warp) FGV2_LOG(ANDROID_LOG_INFO, "Follow the camera %s", warp ? "on" : "off");
+void setFollowFinger(bool on) {
+    if (gFollow.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Follow the finger %s", on ? "on" : "off");
+}
+
+void touched(Touch action, int finger, float x, float y, int64_t timeNs) {
+    if (followFinger() || action != Touch::Move) gTouches.on(action, finger, x, y, timeNs, nowNs());
+}
+
+void looked(float dx, float dy, int64_t timeNs) {
+    if (followFinger()) gTouches.moved(dx, dy, timeNs, nowNs());
 }
 
 void setGeneratedFrameCallback(void (*callback)()) { gGenerated.store(callback); }

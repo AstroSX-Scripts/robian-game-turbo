@@ -9,6 +9,7 @@
 // spread over the game's frame period with eglPresentationTimeANDROID. The
 // game thread only queues its frame and never waits for the presenter. See
 // README.md in this directory.
+#include "Follow.h"
 #include <EGL/egl.h>
 #include <android/native_window.h>
 #include <cstdint>
@@ -59,6 +60,18 @@ void setGeneratedScale(int percent);
 // last one drawn for a refresh is shown.
 void setFrameBlending(float shutter);
 
+// Follow the finger: every frame shown is moved to where the camera will be for
+// the finger's position now, instead of when the game drew it. How a game's
+// camera answers the finger is learned while playing (Follow.h); until then,
+// and for games where it does not fit, frames are shown as they are. Off by
+// default; applies live.
+void setFollowFinger(bool on);
+// The host's touches, from any thread: |timeNs| on CLOCK_MONOTONIC, x and y in
+// window widths. Up with |finger| -1 lifts all of them.
+void touched(Touch action, int finger, float x, float y, int64_t timeNs);
+// The same for a host that knows which movement turns the camera.
+void looked(float dx, float dy, int64_t timeNs);
+
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();
@@ -71,16 +84,6 @@ void setGeneratedFrameCallback(void (*callback)());
 // current, just before the frame is queued. |intervalNs| is the time from the
 // previous frame shown to this one, 0 for the first. |release| frees what
 // |draw| made for the surface, before the presenter's context is destroyed.
-// Low response time in a slow game: the newest real frame is shown on every
-// refresh, moved to where the camera is by then, and no frames are generated.
-// The host knows the camera; |warp| takes a screen position now (x, y from -1
-// to 1, y up, and 1) to the one in the frame presented at |frameNs|, times a
-// third coordinate that is positive in front of the camera. Row by row. False:
-// camera unknown, the frame is treated as usual. Called on the presenter
-// thread. nullptr, the default: off.
-using ViewWarp = bool (*)(int64_t frameNs, float warp[9]);
-void setViewWarp(ViewWarp warp);
-
 using OutputEffect = void (*)(EGLDisplay display, EGLSurface surface, int64_t intervalNs);
 using OutputEffectRelease = void (*)(EGLDisplay display, EGLSurface surface, EGLContext context);
 void setOutputEffects(OutputEffect draw, OutputEffectRelease release);

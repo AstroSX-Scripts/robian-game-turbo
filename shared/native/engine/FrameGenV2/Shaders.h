@@ -152,20 +152,45 @@ void main() {
 }
 )";
 
-// A real frame moved with the camera (setViewWarp).
-inline constexpr const char* kWarp = R"(#version 300 es
+// Follow the finger: a frame moved to where the camera is by now. What it does
+// not show comes from the newest real frame, whose camera is further on; what
+// stands still over the picture (kHold) stays where it is.
+inline constexpr const char* kView = R"(#version 300 es
 precision highp float;
 uniform sampler2D uSource;
+uniform sampler2D uNewest;
+uniform sampler2D uHeld;
 uniform vec2 uInvOutput;
+uniform vec2 uHeldTexel;
+uniform float uAspect;  // height by width
+uniform int uUpright;   // 1: uSource has the window's own orientation
 uniform vec3 uRowX, uRowY, uRowW;
+uniform vec3 uNewX, uNewY, uNewW;
 out vec4 oColor;
+
+vec2 moved(vec3 p, vec3 x, vec3 y, vec3 w) {
+    return 0.5 + 0.5 * vec2(dot(x, p), dot(y, p) / uAspect) / max(dot(w, p), 1e-3);
+}
+float held(vec2 uv) {
+    vec2 a = uHeldTexel, b = vec2(a.x, -a.y);
+    float most = max(texture(uHeld, uv).r, max(max(texture(uHeld, uv + a).r, texture(uHeld, uv - a).r),
+                                               max(texture(uHeld, uv + b).r, texture(uHeld, uv - b).r)));
+    return smoothstep(0.6, 0.9, most);
+}
+vec3 frame(vec2 uv) { return texture(uSource, uUpright != 0 ? vec2(uv.x, 1.0 - uv.y) : uv).rgb; }
+
 void main() {
-    vec3 now = vec3(gl_FragCoord.xy * uInvOutput * 2.0 - 1.0, 1.0);
-    float w = dot(uRowW, now);
-    vec2 at = vec2(dot(uRowX, now), dot(uRowY, now)) / max(w, 1e-4);
-    vec2 inside = 1.0 - smoothstep(1.0, 1.02, abs(at));
-    vec3 color = texture(uSource, vec2(0.5 + 0.5 * at.x, 0.5 - 0.5 * at.y)).rgb;
-    oColor = vec4(w > 1e-4 ? color * inside.x * inside.y : vec3(0.0), 1.0);
+    vec2 uv = gl_FragCoord.xy * uInvOutput;
+    uv.y = 1.0 - uv.y;
+    vec3 p = vec3((uv * 2.0 - 1.0) * vec2(1.0, uAspect), 1.0);
+    vec2 at = moved(p, uRowX, uRowY, uRowW);
+    vec2 beyond = abs(at - 0.5) - 0.5;
+    float missing = smoothstep(-0.01, 0.0, max(beyond.x, beyond.y));
+    vec3 color = frame(at);
+    if (missing > 0.0) color = mix(color, texture(uNewest, moved(p, uNewX, uNewY, uNewW)).rgb, missing);
+    float still = max(held(uv), held(at));
+    if (still > 0.0) color = mix(color, frame(uv), still);
+    oColor = vec4(color, 1.0);
 }
 )";
 
@@ -722,6 +747,11 @@ uniform ivec2 uGrid;
 uniform vec2 uSize;
 uniform float uMaxCost;
 uniform int uMinInliers;
+// Follow the finger: the camera's turn by the finger, current frame to previous
+// frame row by row, for a pair the blocks do not agree on (uGiven 0 = none).
+uniform int uGiven;
+uniform float uGivenBelow;
+uniform vec3 uBackX, uBackY, uBackW;
 shared vec4 sPoint[256];
 shared float sWeight[256];
 shared float sNormal[44];
@@ -900,16 +930,63 @@ void main() {
             vec3 q = chosen * vec3(p, 1.0);
             valid = q.z > 0.1 && length(q.xy / q.z - p) < 6.0;
         }
+        float trust = float(max(sInliers, sInliersR)) / 256.0;
         mat3 back = inverse(chosen);
+        if (uGiven != 0 && (!valid || trust < uGivenBelow)) {
+            back = transpose(mat3(uBackX, uBackY, uBackW));
+            chosen = inverse(back);
+            chosen /= chosen[2][2];
+            valid = true;
+            isRot = false;
+            trust = 0.5;
+        }
         back /= back[2][2];
         // Rows of a column-major mat3: (m[0][r], m[1][r], m[2][r]).
         for (int r = 0; r < 3; ++r) {
             imageStore(uOut, ivec2(r, 0), vec4(chosen[0][r], chosen[1][r], chosen[2][r], 0.0));
             imageStore(uOut, ivec2(3 + r, 0), vec4(back[0][r], back[1][r], back[2][r], 0.0));
         }
-        imageStore(uOut, ivec2(6, 0), vec4(valid ? 1.0 : 0.0, float(max(sInliers, sInliersR)) / 256.0,
-                                             isRot ? 1.0 : 0.0, 0.0));
+        imageStore(uOut, ivec2(6, 0), vec4(valid ? 1.0 : 0.0, trust, isRot ? 1.0 : 0.0, 0.0));
     }
+}
+)";
+
+// Follow the finger: how surely a pixel belongs to something that stands still
+// over the picture (buttons, crosshair). Counts up while the camera moves, the
+// pixel keeps its value and the content coming from there differs; any change
+// ends it. The middle of something wide and flat looks like what comes from
+// there; it counts when both sides of it do. A pixel that tells nothing (still
+// camera, flat content) keeps its count. Compiled after "#version 300 es" and kCameraFunctions.
+inline constexpr const char* kHold = R"(
+precision highp float;
+uniform highp sampler2D uPrevLuma;
+uniform highp sampler2D uCurLuma;
+uniform highp sampler2D uHeld;
+uniform vec2 uInvSize;
+out vec4 oHeld;
+
+bool sideHeld(vec2 uv, vec2 way, float now) {
+    for (float far = 4.0; far < 80.0; far = far * 2.0 + 4.0) {
+        vec2 there = uv + way * far * uInvSize;
+        if (texture(uHeld, there).r > 0.7 && abs(texture(uCurLuma, there).r - now) < 0.03) return true;
+    }
+    return false;
+}
+
+void main() {
+    vec2 uv = gl_FragCoord.xy * uInvSize;
+    float held = texture(uHeld, uv).r;
+    vec2 v = cameraBackward(uv * uCameraSize);
+    if (dot(v, v) > 36.0) {
+        float now = texture(uCurLuma, uv).r;
+        float changed = abs(now - texture(uPrevLuma, uv).r);
+        float unlike = abs(now - texture(uPrevLuma, uv + v / uCameraSize).r);
+        if (changed > 0.03) held = 0.0;
+        else if (unlike > 0.08 || (held < 0.95 && ((sideHeld(uv, vec2(1.0, 0.0), now) && sideHeld(uv, vec2(-1.0, 0.0), now)) ||
+                                                    (sideHeld(uv, vec2(0.0, 1.0), now) && sideHeld(uv, vec2(0.0, -1.0), now)))))
+            held = min(held + 0.25, 1.0);
+    }
+    oHeld = vec4(held);
 }
 )";
 

@@ -7,6 +7,7 @@ import android.view.Window;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
+import top.niunaijun.blackbox.core.NativeCore;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -22,6 +23,9 @@ import java.util.Properties;
 public final class TouchSensitivityController {
     private static final String TAG = "TouchSensitivity";
     private static final String SETTING_KEY = "VIRTUAL_TOUCH_SENSITIVITY";
+    private static final int TOUCH_DOWN = 0;
+    private static final int TOUCH_MOVE = 1;
+    private static final int TOUCH_UP = 2;
 
     private TouchSensitivityController() {
     }
@@ -74,6 +78,7 @@ public final class TouchSensitivityController {
             }
 
             MotionEvent event = (MotionEvent) args[0];
+            followTouches(event);
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 gestureAdjustment = logAdjustment(parseAdjustment(readSettings().getProperty(SETTING_KEY)));
                 logSpaces(event);
@@ -103,6 +108,38 @@ public final class TouchSensitivityController {
 
         private float[] gestureSpace;
         private boolean loggedSpace;
+        private boolean followFailed;
+
+        /** Hands the touches to frame generation, which can follow the finger. */
+        private void followTouches(MotionEvent event) {
+            if (followFailed) return;
+            try {
+                float width = touchWidth();
+                int action = event.getActionMasked(), changed = event.getActionIndex();
+                if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL) {
+                    NativeCore.virtualTouched(TOUCH_UP, -1, 0f, 0f, 0L);
+                }
+                if (action == MotionEvent.ACTION_MOVE) {
+                    int history = event.getHistorySize();
+                    for (int h = 0; h <= history; h++) {
+                        long time = h < history ? event.getHistoricalEventTime(h) : event.getEventTime();
+                        for (int i = 0; i < event.getPointerCount(); i++) {
+                            float x = h < history ? event.getHistoricalX(i, h) : event.getX(i);
+                            float y = h < history ? event.getHistoricalY(i, h) : event.getY(i);
+                            NativeCore.virtualTouched(TOUCH_MOVE, event.getPointerId(i), x / width, y / width, time * 1000000L);
+                        }
+                    }
+                    return;
+                }
+                boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
+                if (!down && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_POINTER_UP) return;
+                NativeCore.virtualTouched(down ? TOUCH_DOWN : TOUCH_UP, event.getPointerId(changed), event.getX(changed) / width,
+                        event.getY(changed) / width, event.getEventTime() * 1000000L);
+            } catch (Throwable error) {
+                followFailed = true;
+                android.util.Log.w(TAG, "Frame generation cannot follow the finger", error);
+            }
+        }
 
         /** Once per Activity: the sizes a touch can be measured against, to diagnose games. */
         private void logSpaces(MotionEvent event) {

@@ -2,6 +2,13 @@
 
 RGT_ANDROID_FUNCTION(AInputEvent_getType)
 RGT_ANDROID_FUNCTION(AMotionEvent_getAction)
+RGT_ANDROID_FUNCTION(AMotionEvent_getEventTime)
+RGT_ANDROID_FUNCTION(AMotionEvent_getHistoricalEventTime)
+RGT_ANDROID_FUNCTION(AMotionEvent_getHistoricalX)
+RGT_ANDROID_FUNCTION(AMotionEvent_getHistoricalY)
+RGT_ANDROID_FUNCTION(AMotionEvent_getHistorySize)
+RGT_ANDROID_FUNCTION(AMotionEvent_getPointerCount)
+RGT_ANDROID_FUNCTION(AMotionEvent_getPointerId)
 RGT_ANDROID_FUNCTION(AMotionEvent_getRawX)
 RGT_ANDROID_FUNCTION(AMotionEvent_getRawY)
 RGT_ANDROID_FUNCTION(AMotionEvent_getX)

@@ -58,6 +58,11 @@ Java_top_niunaijun_blackbox_core_NativeCore_getVirtualTouchScale(JNIEnv* env, jc
 }
 
 JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_virtualTouched(JNIEnv*, jclass, jint action, jint pointer, jfloat x, jfloat y, jlong timeNs) {
+    rgt::engine::touched(rgt::engine::TouchAction(action), pointer, x, y, timeNs);
+}
+
+JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualUpscaler(JNIEnv*, jclass, jint mode) {
     rgt::engine::setUpscaler(mode);
 }

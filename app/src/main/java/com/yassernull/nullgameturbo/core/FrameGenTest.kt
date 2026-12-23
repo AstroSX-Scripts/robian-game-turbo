@@ -37,6 +37,7 @@ data class FrameGenTestSettings(
         appendLine("VIRTUAL_FRAMEGEN_MODE=${if (gameFirst) "gamefirst" else "quality"}")
         appendLine("VIRTUAL_FRAMEGEN_HW_MOTION=$hardwareMotion")
         appendLine("VIRTUAL_FRAMEGEN_FORCE=$force")
+        appendLine("VIRTUAL_FRAMEGEN_FOLLOW=$followFinger")
         appendLine("VIRTUAL_FRAMEGEN_MAX_FPS=$capValue")
         appendLine("VIRTUAL_FRAME_BLENDING=$blending")
         appendLine("VIRTUAL_FRAME_BLENDING_SHUTTER=$shutter")
@@ -54,7 +55,6 @@ object FrameGenTest {
     fun apply(settings: FrameGenTestSettings, capValue: String) {
         NativeCore.applyVirtualConfig(settings.configText(capValue))
         NativeCore.setVirtualTestScene(settings.scene)
-        NativeCore.setVirtualTestFollowFinger(settings.followFinger)
         NativeCore.setVirtualTestLoad(if (settings.fps >= TEST_FPS_MAX) 0 else settings.fps, settings.cpuLoad)
     }
 }

@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <future>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -69,7 +70,8 @@ struct Pacing {
 };
 Pacing pacing();
 void notifyGenerated();
-ViewWarp viewWarp();
+const Touches& touches();
+bool followFinger();
 OutputEffect outputEffect();
 OutputEffectRelease outputEffectRelease();
 void markPresenterThread();
@@ -89,13 +91,26 @@ public:
     bool ingest(GLuint externalTexture, int width, int height);
     bool hasPair() const { return previous_ >= 0 && current_ >= 0 && interpolation_ && sizeInterpolates_; }
     // Estimates motion between the previous and current frame once.
-    void analyze();
+    void analyze() { analyze(0, nullptr); }
+    // Follow the finger, |stamp| > 0: also notes what stands still over the
+    // moving picture and asks for a tiny copy of the current frame, which
+    // takeSmall() returns once the GPU is done. |turn|: the camera's turn by the
+    // finger (turnBack), where the picture itself does not show one.
+    void analyze(int64_t stamp, const float* turn);
+    bool takeSmall(Small& small);
     // Draws to the bound window: an in-between frame at phase t, or the real frame.
     void drawPhase(float t, int outputWidth, int outputHeight);
     void drawCurrent(int outputWidth, int outputHeight);
     void drawMix(float t, int outputWidth, int outputHeight);
-    // The real frame moved by |warp| (setViewWarp); black where it shows nothing.
-    void drawWarped(const float warp[9], int outputWidth, int outputHeight);
+    // Follow the finger: moves every frame drawn from now on, nullptr = none.
+    // Maps from the window to the frame drawn, and to the newest real frame,
+    // which fills what the frame drawn does not show (turnBack).
+    struct View {
+        float frame[9], newest[9];
+    };
+    void setView(const View* view);
+    // The frame drawn last, moved again by the view set since.
+    void drawAgain(int outputWidth, int outputHeight);
     // Draws to the window after this are mixed in at |weight| over what is
     // there; 1, the default, replaces it.
     void setWeight(float weight) { weight_ = weight; }
@@ -117,6 +132,11 @@ private:
     void estimate(int level, bool forward);
     void barrier();
     void bindWindow(int width, int height);
+    bool composeOffscreen(int width, int height);
+    void drawView(GLuint texture, bool upright, int outputWidth, int outputHeight);
+    void holdStill();
+    void askSmall(int64_t stamp);
+    void dropSmall();
     void drawTriangle();
     float weight_ = 1.f;
     // Binds the camera-model texture to unit 7 of |program| and its size uniform.
@@ -149,6 +169,18 @@ private:
     GLuint flowTop_ = 0, flowRefine_ = 0, median_ = 0, stats_ = 0, occlusion_ = 0, clear_ = 0, splat_ = 0, resolve_ = 0;
     // Camera model of the last pair (7x1 RGBA32F); see kCamera in Shaders.h.
     GLuint camera_ = 0;
+    // Follow the finger. held_: per half-resolution pixel, what stood still
+    // while the camera turned (kHold); one is read, the other written.
+    GLuint hold_ = 0, held_[2] = {}, heldFbo_[2] = {};
+    int heldNow_ = 0;
+    GLuint smallBuffer_ = 0;
+    GLsync smallFence_ = nullptr;
+    int smallLevel_ = 0;
+    int64_t smallStamp_ = 0;
+    bool viewSet_ = false;
+    View view_{};
+    GLuint drawn_ = 0;  // the frame drawn last
+    bool drawnUpright_ = false;
     // Brightness change of the pair (1x1 RGBA32F); see kFade in Shaders.h.
     GLuint fade_ = 0, fadeTexture_ = 0;
 
@@ -248,10 +280,11 @@ private:
     // when each has finished rendering. False when the session is stopping.
     bool waitUntil(int64_t untilNs);
     void processFrame(AImage* image, int fence, int64_t readyNs);
-    // Shows the frame presented at |stamp| on every refresh, moved with the
-    // camera, until the game's next one has finished rendering. Returns how
-    // often it was shown.
-    int followView(int64_t stamp, int64_t refreshNs, int outputWidth, int outputHeight);
+    // Follow the finger: moves what is drawn next, which shows the touches
+    // |shown_|, to the finger's camera now. |newest|: those the real frame shows.
+    void learnTurn();
+    void aim(Look newest);
+    void logFollowing();
     // Shows the frame drawn, at |when| (0 = now). |refreshNs|: |when| is a
     // refresh of the display, not a time; |first| marks the first frame of a
     // batch.
@@ -329,7 +362,13 @@ private:
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;
     KeepUp keepUp_;
     RealOnly realOnly_;
-    int64_t followedNs_ = 0;     // refresh of the last frame followView showed
+    Follower follower_;
+    Look shown_;                 // touches the frame drawn last shows
+    Turned lens_;                // only its tilt and focal
+    Turn turn_;
+    Small smallBefore_, small_;  // the last two frames looked at
+    std::future<Turn::Seen> turning_;  // uses the three above until it is ready
+    int followLogged_ = -1;
     uint64_t keepUpQueued_ = 0;  // queued_ at the last frame taken in
     int leftOut_ = 0;            // game frames left out on purpose since then
     int64_t apartNs_ = 0;        // least time between two frames taken in, 0 = every frame

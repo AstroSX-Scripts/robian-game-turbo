@@ -83,6 +83,8 @@ bool load(Libraries& libraries, std::string& error);
 #define glEndQuery (*fgtest::gl::glEndQuery)
 #define glFinish (*fgtest::gl::glFinish)
 #define glFlush (*fgtest::gl::glFlush)
+#define glMapBufferRange (*fgtest::gl::glMapBufferRange)
+#define glUnmapBuffer (*fgtest::gl::glUnmapBuffer)
 #define glFenceSync (*fgtest::gl::glFenceSync)
 #define glClientWaitSync (*fgtest::gl::glClientWaitSync)
 #define glDeleteSync (*fgtest::gl::glDeleteSync)
