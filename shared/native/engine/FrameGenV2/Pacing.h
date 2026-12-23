@@ -538,6 +538,28 @@ struct Playout {
     }
 };
 
+// A game well above the display's rate leaves nothing to generate: its frames
+// are shown as they are, also with Force, one a refresh. Drawing every one of
+// them took the GPU from the game: the black hole scene ran at 1000 fps instead
+// of 1800.
+struct RealOnly {
+    static constexpr double kEnter = 0.6, kLeave = 0.75;  // of a refresh, the game's frame period
+    static constexpr double kApart = 0.75;                // of a refresh, between two frames taken in
+    bool on = false;
+    int64_t shownNs = 0;  // refresh of the last frame
+
+    bool update(double periodNs, int64_t refreshNs) {
+        on = periodNs > 0.0 && periodNs < (on ? kLeave : kEnter) * double(refreshNs);
+        if (!on) shownNs = 0;
+        return on;
+    }
+    // The refresh for a frame drawn now.
+    int64_t next(int64_t nowNs, int64_t gridNs, int64_t refreshNs) {
+        const int64_t from = std::max(nowNs, shownNs) + refreshNs / 2;
+        return shownNs = Playout::refreshAfter(from, gridNs > 0 ? gridNs : nowNs, refreshNs);
+    }
+};
+
 // Smoothed real-frame period from consecutive queue timestamps. Gaps longer
 // than maxNs (pauses, loading) are ignored.
 inline double updatePeriod(double periodNs, int64_t previousNs, int64_t currentNs, int64_t maxNs) {

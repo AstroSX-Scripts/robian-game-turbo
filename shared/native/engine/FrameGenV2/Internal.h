@@ -321,6 +321,7 @@ private:
     float hintedHz_ = -1.f;
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;
     KeepUp keepUp_;
+    RealOnly realOnly_;
     uint64_t keepUpQueued_ = 0;  // queued_ at the last frame taken in
     int leftOut_ = 0;            // game frames left out on purpose since then
     int64_t apartNs_ = 0;        // least time between two frames taken in, 0 = every frame

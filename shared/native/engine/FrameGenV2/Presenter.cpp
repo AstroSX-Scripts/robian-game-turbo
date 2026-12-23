@@ -677,6 +677,8 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const bool beyond = settings.outputCapFps <= 0.f || settings.outputCapFps > std::max(displayHz, kDefaultCapFps);
     const int allowed = beyond ? plan.phases : std::min(plan.phases, displayPhases_);
     phases = std::min(phases, allowed);
+    const bool realOnly = realOnly_.update(period_, refresh);
+    if (realOnly) phases = 1;
     // A newly chosen mode starts Game first over: a new baseline of the
     // game's own rate.
     if (settings.mode != lastMode_) {
@@ -747,7 +749,14 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         timer_.begin(GpuTimer::Current);
         gpu_.drawCurrent(outputWidth, outputHeight);
         timer_.end();
-        present(0);
+        if (realOnly) {
+            const int64_t target = realOnly_.next(nowNs(), vsyncRef_, refresh);
+            apartNs_ = int64_t(RealOnly::kApart * double(refresh));
+            present(target, refresh);
+            waitUntil(target - refresh);
+        } else {
+            present(0);
+        }
         playout_.restart();
         ++phaseHistogram_[1];
         return;

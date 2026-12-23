@@ -194,6 +194,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     };
     Playout playout;
     KeepUp keep;
+    RealOnly realOnly;
     const int displayed = std::max(1, int(std::lround(double(period) / double(R))));
     std::vector<std::pair<int, double>> pictures;  // present, game time it shows
     size_t seen = 0;
@@ -216,6 +217,17 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         leftOut = 0;
         if (before == 0) continue;
         ++taken;
+        if (control && realOnly.update(measured, R)) {
+            apart = int64_t(RealOnly::kApart * R);
+            ++real;
+            pictures.push_back({int(presented.size()), double(frame.stamp)});
+            const int64_t target = realOnly.next(now, R, R);
+            delay += double(target - frame.stamp) / 1e6;
+            ++pairs;
+            show(load.draw / 2);
+            until(target - R);
+            continue;
+        }
         const int level = keep.level, highest = uncapped ? KeepUp::kMostExtra : 0;
         if (run.forceAt >= 0) force = now >= kStart + run.forceAt * 1000000000LL;
         const bool startOver = control && keep.update(lost, displayed, measured, highest, force);
@@ -714,14 +726,15 @@ int main() {
     }
     // A game faster than the display fills the GPU, and an in-between frame then
     // takes longer than a refresh: real frames, also with Force.
-    for (const double fps : {1800.0, 450.0, 240.0, 144.0}) {
+    for (const double fps : {1800.0, 450.0, 240.0, 180.0, 144.0}) {
         for (const double draw : {1.8, 7.0, 10.0}) {
             for (const bool force : {false, true}) {
                 const Load load{std::min(3.0, 1000 / fps), fps > 250 ? 0.0 : 9.5, draw, false};
                 const Kept kept = keepUp(fps, load, true, true, force, {0.1, 10, 5});
-                std::printf("%4.0f fps game, %4.1f ms a frame, Force %d: largest step %3.0f ms, delay %3.0f ms, generated %3.0f, real only %3.0f%%\n",
-                            fps, draw, force, kept.jumpMs, kept.delayMs, kept.generated, 100 * kept.real);
+                std::printf("%4.0f fps game, %4.1f ms a frame, Force %d: game %4.0f, taken %4.0f, largest step %3.0f ms, delay %3.0f ms, generated %3.0f, real only %3.0f%%\n",
+                            fps, draw, force, kept.game, kept.taken, kept.jumpMs, kept.delayMs, kept.generated, 100 * kept.real);
                 assert(kept.real > 0.9 && kept.jumpMs < 25 && kept.delayMs < 50);
+                assert(fps < 200 || kept.taken < 125);  // the display's rate, the rest of the GPU is the game's
             }
         }
     }
