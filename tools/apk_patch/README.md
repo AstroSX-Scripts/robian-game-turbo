@@ -1,6 +1,6 @@
 # Engine inside a game's APK
 
-Puts the shared graphics engine and an in-game menu into any game's APK, or into
+Puts the shared graphics engine and the app's own in-game menu into any game's APK, or into
 a game split into several (`.apks`, `.apkm`, `.xapk`). The
 patched game needs neither the app, nor the virtual environment, nor root.
 
@@ -28,26 +28,35 @@ Android does not open these files itself: install the result with an app for
 split APKs, such as SAI, or unpack it and use `adb install-multiple`. Encrypted
 `.apkm` files (the older kind) cannot be read.
 
-## New features
+## The menu
 
-The menu is built from [`settings.json`](../../shared/native/engine/settings.json),
-beside the engine. Each group is a section in the bar at the side, with the
-`icon` it names (drawn in `IconView.java`). Titles are string resources of the app (`@name`), so its
-translations come along. Each run compares the file with the keys the engine
-reads: an on/off key that is not described still gets a switch, under "New"; any
-other is reported, as the script cannot know its range. The tests fail until it
-is described. The engine itself is compiled from the current sources each run.
+It is the app's: the same classes, icon and texts, taken from the app's APK. A
+new setting in the app's menu is in the next patched game by itself. The tool uses
+the app's last build in `app/build/outputs/apk`; when its sources changed since, it
+first builds the app (`assembleDebug`). Another one: `--app app-release.apk`, which
+is smaller, as a debug build adds about 14 MB to a game.
+
+It runs in a process of its own (`:rgt_menu`), over the game, as long as the game
+is on screen. The game's `Application` is not started there (Android 9 and later).
+On its first start the game asks once to draw over other apps. If that is refused,
+the menu is a window of the game's activity instead.
+
+Greyed out, as nothing in a patched game can do them: device and CPU identity, DPI,
+touch sensitivity, and what needs root. The engine is compiled from the current
+sources each run.
 
 ## What it changes
 
 - `AndroidManifest.xml`: one provider for each process the game has activities
   in. Android creates it before the game's code, so the engine hooks the
   graphics calls before the first frame. The compiled file is edited directly.
-- A DEX file (`java/`), the library for the ABIs the game has, and the menu.
+  It also gets the menu's service, `SYSTEM_ALERT_WINDOW`, and a component factory
+  that hands everything to the game's own one, if it has one.
+- A DEX file (`java/`), the library for the ABIs the game has, and the menu
+  (`assets/rgt/menu.gz`), which is unpacked on the first start (about 50 MB).
 - Everything else stays at its byte offset. The old signature goes.
 
-Settings are kept for each game in its private files. The menu is a window of the
-game's activity. Neither needs a permission.
+Settings are kept for each game in its private files (`files/rgt/config`).
 
 ## Limits
 
@@ -57,6 +66,5 @@ game's activity. Neither needs a permission.
   get around that.
 - At a lower resolution, touches of games that read them from their views are
   scaled by the size the engine sees the game draw at. Not tried in a game yet.
-- Not in the menu, as they are the app's: the overview, device and GPU identity,
-  DPI, touch sensitivity, CPU settings, the menu's looks, and
-  every floating counter but FPS.
+- The menu in a process of its own has been drawn on a phone from its package, but
+  not yet over a patched game.

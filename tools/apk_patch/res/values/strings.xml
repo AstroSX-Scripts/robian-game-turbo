@@ -1,7 +1,0 @@
-<resources>
-    <string name="embed_title">Null Game Turbo</string>
-    <string name="embed_new">New</string>
-    <string name="embed_restart">Restart the game to apply this</string>
-    <string name="embed_close">Close</string>
-    <string name="embed_save_failed">Could not save the setting</string>
-</resources>

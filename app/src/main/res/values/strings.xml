@@ -333,6 +333,7 @@
     <string name="menu_move_down">Move down</string>
     <string name="menu_reset_game">Reset this game\'s settings</string>
     <string name="menu_reset_game_message">Every setting of this game goes back to its default.</string>
+    <string name="menu_allow_overlay">Allow this so that the menu floats above the game.</string>
     <string name="overlay_fps">FPS</string>
     <string name="overlay_generated">Generated frames</string>
     <string name="overlay_ms">MS</string>

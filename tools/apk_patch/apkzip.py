@@ -59,16 +59,28 @@ def add_files(source: Path, target: Path, files: dict[str, bytes]) -> None:
             name = rest[:sizes[0]].decode("utf-8" if flags & 0x800 else "cp437")
             if name not in files and not is_signature(name):
                 records.append(fixed + rest)
-        for name, payload in files.items():
-            records.append(_append(out, name, payload, PAGE if name.endswith(".so") else 4))
-        start = out.tell()
-        for record in records:
-            out.write(record)
-        size = out.tell() - start
-        if len(records) >= 0xFFFF or start + size >= 0xFFFFFFFF:
-            raise ApkError("The patched APK would be over the 4 GB an APK can have")
-        out.write(struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(records), len(records), size, start, len(comment)) + comment)
+        records += _append_all(out, files)
+        _finish(out, records, comment)
     _check(source, target, files)
+
+
+def write(out, files: dict[str, bytes]) -> None:
+    """A new archive of |files|, none of them compressed."""
+    _finish(out, _append_all(out, files), b"")
+
+
+def _append_all(out, files: dict[str, bytes]) -> list[bytes]:
+    return [_append(out, name, payload, PAGE if name.endswith(".so") else 4) for name, payload in files.items()]
+
+
+def _finish(out, records: list[bytes], comment: bytes) -> None:
+    start = out.tell()
+    for record in records:
+        out.write(record)
+    size = out.tell() - start
+    if len(records) >= 0xFFFF or start + size >= 0xFFFFFFFF:
+        raise ApkError("The patched APK would be over the 4 GB an APK can have")
+    out.write(struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(records), len(records), size, start, len(comment)) + comment)
 
 
 def _append(out, name: str, payload: bytes, alignment: int) -> bytes:

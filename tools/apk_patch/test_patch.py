@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Tests of the APK patcher that need no Android tools: python3 tools/apk_patch/test_patch.py"""
 
+import gzip
+import io
+import os
 import struct
 import tempfile
 import unittest
@@ -10,7 +13,7 @@ from pathlib import Path
 import apkzip
 import axml
 import bundle
-import catalog
+import menu
 import patch_apk
 
 ANDROID = axml.ANDROID_NS
@@ -208,20 +211,72 @@ class ZipTest(unittest.TestCase):
             self.assertNotIn(b"APK Sig Block 42", written)
 
 
-class CatalogTest(unittest.TestCase):
-    def test_every_setting_of_the_engine_is_described(self):
-        self.assertEqual(catalog.build()[1], [], "add the setting to shared/native/engine/settings.json")
+class MenuTest(unittest.TestCase):
+    def test_only_what_the_menu_needs_is_packed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder) / "app.apk"
+            files = {"AndroidManifest.xml": b"m", "resources.arsc": b"r" * 9, "classes.dex": b"x", "classes2.dex": b"dex" + menu.ENTRY.encode(),
+                     "res/a.xml": b"a", "assets/config.json": b"{}", "assets/junit.jar": b"j", "lib/arm64-v8a/libblackbox.so": b"b",
+                     "lib/arm64-v8a/libandroidx.graphics.path.so": b"\x7fELF", "META-INF/CERT.RSA": b"c", "META-INF/services/x": b"s"}
+            with zipfile.ZipFile(app, "w", zipfile.ZIP_DEFLATED) as apk:
+                for name, data in files.items():
+                    apk.writestr(name, data)
+            packed = menu.pack(app)
+            self.assertEqual(packed, menu.pack(app))
+            raw = gzip.decompress(packed)
+            with zipfile.ZipFile(io.BytesIO(raw)) as inner:
+                self.assertIsNone(inner.testzip())
+                self.assertEqual(set(files) - set(inner.namelist()), {"assets/junit.jar", "lib/arm64-v8a/libblackbox.so", "META-INF/CERT.RSA"})
+                for entry in inner.infolist():
+                    self.assertEqual(entry.compress_type, zipfile.ZIP_STORED)
+                    start = entry.header_offset + 30 + sum(struct.unpack_from("<HH", raw, entry.header_offset + 26))
+                    self.assertEqual(start % (16384 if entry.filename.endswith(".so") else 4), 0)
 
-    def test_new_switches_appear_by_themselves(self):
-        keys = catalog.engine_keys
-        catalog.engine_keys = lambda: {**keys(), "VIRTUAL_FRAMEGEN_SHINY": True, "VIRTUAL_DEPTH": False}
-        try:
-            menu, notes = catalog.build()
-        finally:
-            catalog.engine_keys = keys
-        self.assertIn(b'"title":"Frame generation shiny"', menu)
-        self.assertNotIn(b"VIRTUAL_DEPTH", menu)
-        self.assertTrue(any("VIRTUAL_DEPTH IS NOT" in note for note in notes))
+    def test_an_app_without_the_menu_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder) / "app.apk"
+            with zipfile.ZipFile(app, "w") as apk:
+                apk.writestr("classes.dex", b"x")
+                apk.writestr("resources.arsc", b"r")
+            with self.assertRaisesRegex(menu.MenuError, "no in-game menu"):
+                menu.pack(app)
+
+    def test_a_build_older_than_its_sources_is_not_used(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source, apk = root / "app/src/main/A.kt", root / "app/build/outputs/apk/debug/app-debug.apk"
+            for path in (source, apk, root / "app/build.gradle.kts"):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                os.utime(path, (1000, 1000))
+            os.utime(apk, (2000, 2000))
+            self.assertEqual(menu.newest_app(root), apk)
+            os.utime(source, (3000, 3000))
+            self.assertIsNone(menu.newest_app(root))
+
+    def test_the_menu_has_a_process_of_its_own(self):
+        for utf8 in (True, False):
+            raw = manifest(utf8, ["", ":game"])
+            after = axml.Manifest(patch_apk.patch_manifest(raw)[0])
+            service = after.first("manifest/application/service")
+            self.assertEqual((after.value(service, "name"), after.value(service, "process")), (patch_apk.MENU_SERVICE, patch_apk.MENU_PROCESS))
+            self.assertEqual(after.value(after.first("manifest/uses-permission"), "name"), patch_apk.OVERLAY)
+            self.assertEqual(after.value(after.first("manifest/application"), "appComponentFactory"), patch_apk.FACTORY)
+            again = axml.Manifest(patch_apk.patch_manifest(after.pack())[0])
+            self.assertEqual([path for _, path in again.elements()].count("manifest/uses-permission"), 1)
+
+    def test_the_games_own_factory_is_kept(self):
+        for name, full in (("", ""), ("androidx.core.app.CoreComponentFactory", "androidx.core.app.CoreComponentFactory"),
+                           (".Parts", "com.example.\u0644\u0639\u0628\u0629.Parts"), ("Parts", "com.example.\u0644\u0639\u0628\u0629.Parts")):
+            game = axml.Manifest(manifest(True, [""], has_code=False))
+            if name:
+                game.set_text(game.first("manifest/application"), "appComponentFactory", name)
+            self.assertEqual(patch_apk.own_factory(game), full)
+            after = axml.Manifest(patch_apk.patch_manifest(game.pack())[0])
+            application = after.nodes[after.first("manifest/application")]
+            ids = [after.ids[application.u32(at + 4)] for at in after._attributes(application)]
+            self.assertEqual(ids, sorted(set(ids)), "each once, and Android searches them by id")
+            self.assertEqual(patch_apk.own_factory(after), patch_apk.FACTORY)
 
 
 if __name__ == "__main__":

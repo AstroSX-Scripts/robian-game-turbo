@@ -333,6 +333,7 @@
     <string name="menu_move_down">نقل إلى الأسفل</string>
     <string name="menu_reset_game">إعادة ضبط إعدادات هذه اللعبة</string>
     <string name="menu_reset_game_message">ستعود جميع إعدادات هذه اللعبة إلى قيمها الافتراضية.</string>
+    <string name="menu_allow_overlay">اسمح بهذا الإذن لتظهر القائمة عائمةً فوق اللعبة.</string>
     <string name="overlay_fps">عدد الإطارات</string>
     <string name="overlay_generated">الإطارات المولّدة</string>
     <string name="overlay_ms">زمن الإطار (MS)</string>

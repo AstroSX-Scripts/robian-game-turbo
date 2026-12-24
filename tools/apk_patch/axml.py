@@ -14,7 +14,7 @@ STRING, INT, BOOL = 0x03, 0x10, 0x12
 IDS = {
     "name": 0x01010003, "hasCode": 0x0101000C, "exported": 0x01010010, "process": 0x01010011,
     "authorities": 0x01010018, "initOrder": 0x0101001A, "value": 0x01010024,
-    "minSdkVersion": 0x0101020C, "isSplitRequired": 0x01010591, "requiredSplitTypes": 0x0101064E,
+    "minSdkVersion": 0x0101020C, "appComponentFactory": 0x0101057A, "isSplitRequired": 0x01010591, "requiredSplitTypes": 0x0101064E,
 }
 NAMES = {value: key for key, value in IDS.items()}
 
@@ -191,6 +191,30 @@ class Manifest:
         end = struct.pack("<HHIIIII", END, 16, 24, line, NONE, NONE, tag)
         at = self.end_of(parent)
         self.nodes[at:at] = [Node(START, bytearray(start)), Node(END, bytearray(end))]
+
+    def set_text(self, position: int, name: str, value: str) -> None:
+        """Gives an attribute with a resource id this text, in the place of its old value."""
+        key, namespace, text = self.attribute_name(name), self.string(ANDROID_NS), self.string(value)
+        data = self.nodes[position].data
+        entry = struct.pack("<IIIHBBI", namespace, key, text, 8, 0, STRING, text)
+        found = self.attribute(position, name)
+        if found:
+            data[found[0]:found[0] + 20] = entry
+            return
+        # Android searches them by id, so they stay in that order; those without one come last.
+        node = self.nodes[position]
+        ids = [(at, self.ids[node.u32(at + 4)] if node.u32(at + 4) < len(self.ids) else NONE) for at in self._attributes(node)]
+        after = [at for at, known in ids if known > IDS[name]]
+        start, size, count, *special = struct.unpack_from("<HHHHHH", data, 24)
+        if size != 20:
+            raise ManifestError("AndroidManifest.xml has attributes of an unknown size")
+        at = after[0] if after else 16 + start + 20 * count
+        place = (at - 16 - start) // 20
+        data[at:at] = entry
+        # The id, class and style attributes are named by their place, counted from one.
+        special = [index + 1 if index > place else index for index in special]
+        struct.pack_into("<I", data, 4, len(data))
+        struct.pack_into("<HHHHHH", data, 24, start, size, count + 1, *special)
 
     def set_true(self, position: int, name: str) -> None:
         """Turns a false boolean attribute true."""

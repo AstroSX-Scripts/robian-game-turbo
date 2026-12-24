@@ -11,6 +11,8 @@ kind, signed with your key. See README.md.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -24,14 +26,18 @@ from pathlib import Path
 import apkzip
 import axml
 import bundle
-import catalog
+import menu
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BUILD = ROOT / "build/apk_patch"
 LIBRARY = "librgt_embed.so"
 PROVIDER = "rgt.embed.BootstrapProvider"
-MENU = "assets/rgt/menu.json"
+MENU = "assets/rgt/menu.gz"
+MENU_SERVICE = "rgt.embed.MenuService"
+MENU_PROCESS = ":rgt_menu"
+FACTORY = "rgt.embed.Components"
+OVERLAY = "android.permission.SYSTEM_ALERT_WINDOW"
 ABIS = ("arm64-v8a", "armeabi-v7a")
 OTHER_COPIES = ("librgt_embed.so", "librgt_game_turbo.so")  # the second: from the older scripts
 MIN_SDK = 21
@@ -140,6 +146,15 @@ def game_processes(manifest: axml.Manifest, splits: list[axml.Manifest] = ()) ->
     return found
 
 
+def own_factory(manifest: axml.Manifest) -> str:
+    """The full name of the class the game has Android create its components with, or ''."""
+    name = manifest.value(manifest.first(APPLICATION), "appComponentFactory") or ""
+    if not isinstance(name, str):
+        raise PatchError("The manifest names its component factory in a way this tool cannot read")
+    package = str(manifest.value(manifest.first("manifest"), "package"))
+    return package + name if name.startswith(".") else name if "." in name or not name else f"{package}.{name}"
+
+
 def patch_manifest(raw: bytes, splits: list[axml.Manifest] = ()) -> tuple[bytes, list[str]]:
     manifest = axml.Manifest(raw)
     package = manifest.value(manifest.first("manifest"), "package")
@@ -152,11 +167,20 @@ def patch_manifest(raw: bytes, splits: list[axml.Manifest] = ()) -> tuple[bytes,
         if process:
             attributes["process"] = process
         manifest.add_element(manifest.first(APPLICATION), "provider", attributes)
+    manifest.add_element(manifest.first(APPLICATION), "service", {"name": MENU_SERVICE, "exported": False, "process": MENU_PROCESS})
+    manifest.set_text(manifest.first(APPLICATION), "appComponentFactory", FACTORY)
+    asked = [manifest.value(position, "name") for position, path in manifest.elements() if path == "manifest/uses-permission"]
+    if OVERLAY not in asked:
+        manifest.add_element(manifest.first("manifest"), "uses-permission", {"name": OVERLAY})
     return manifest.pack(), processes
 
 
-def compile_java(tools: Tools, work: Path, processes: int, min_sdk: int) -> bytes:
+def compile_java(tools: Tools, work: Path, processes: int, min_sdk: int, factory: str, menu_version: str) -> bytes:
     sources = sorted((HERE / "java").rglob("*.java"))
+    built = work / "Built.java"
+    built.write_text("package rgt.embed;\n\n/** What patch_apk.py found and packed. */\nfinal class Built {\n"
+                     f"    static final String FACTORY = {json.dumps(factory)};\n    static final String MENU = {json.dumps(menu_version)};\n}}\n")
+    sources.append(built)
     for number in range(1, processes):
         source = work / f"BootstrapProvider{number}.java"
         source.write_text(f"package rgt.embed;\n\npublic final class BootstrapProvider{number} extends BootstrapProvider {{}}\n")
@@ -248,14 +272,24 @@ def games(parts: dict[str, Part]) -> list[tuple[Part, list[Part]]]:
     return found
 
 
-def add_engine(found: list[tuple[Part, list[Part]]], tools: Tools, work: Path) -> None:
+def app_menu(given: Path | None, tools: Tools) -> bytes:
+    app = given or menu.newest_app(ROOT)
+    if not app:
+        print("Building the app, whose menu the game gets (minutes)")
+        run([ROOT / "gradlew", "-p", ROOT, ":app:assembleDebug"], {"ANDROID_HOME": str(tools.sdk)})
+        app = menu.newest_app(ROOT)
+        if not app:
+            raise PatchError("The app was built, but its APK is not where it was expected")
+    print(f"Menu: from {app}")
+    return menu.pack(app)
+
+
+def add_engine(found: list[tuple[Part, list[Part]]], tools: Tools, work: Path, packed: bytes) -> None:
     """Fills in the files each part gets."""
     for base, splits in found:
         inspect([name for part in (base, *splits) for name in part.names], base.manifest, bool(splits))
     places = [library_places(base, splits) for base, splits in found]
-    menu, notes = catalog.build()
-    for note in notes:
-        print(f"note: {note}")
+    menu_version = hashlib.sha256(packed).hexdigest()[:16]
     for number, (base, splits) in enumerate(found):
         manifest = base.manifest
         patched, processes = patch_manifest(base.raw, [part.manifest for part in splits])
@@ -265,11 +299,12 @@ def add_engine(found: list[tuple[Part, list[Part]]], tools: Tools, work: Path) -
         min_sdk = manifest.value(sdk, "minSdkVersion") if sdk is not None else None
         folder = work / f"java{number}"
         folder.mkdir()
-        dex = compile_java(tools, folder, len(processes), min_sdk if isinstance(min_sdk, int) else MIN_SDK)
+        dex = compile_java(tools, folder, len(processes), min_sdk if isinstance(min_sdk, int) else MIN_SDK,
+                           own_factory(manifest), menu_version)
         free = 1
         while f"classes{free if free > 1 else ''}.dex" in base.names:
             free += 1
-        base.files.update({"AndroidManifest.xml": patched, f"classes{free if free > 1 else ''}.dex": dex, MENU: menu})
+        base.files.update({"AndroidManifest.xml": patched, f"classes{free if free > 1 else ''}.dex": dex, MENU: packed})
     print("Building the engine (minutes the first time)")
     libraries = build_engine(tools, [abi for abi in ABIS if any(abi in place for place in places)])
     for place in places:
@@ -278,9 +313,9 @@ def add_engine(found: list[tuple[Part, list[Part]]], tools: Tools, work: Path) -
                 part.files[f"lib/{abi}/{LIBRARY}"] = libraries[abi]
 
 
-def patch(source: Path, output: Path, tools: Tools, keystore: Path, alias: str, password: str) -> None:
+def patch(source: Path, output: Path, tools: Tools, app: Path | None, keystore: Path, alias: str, password: str) -> None:
     inner = apks_in(source)
-    needed = source.stat().st_size * (4 if inner else 2) + (64 << 20)
+    needed = source.stat().st_size * (4 if inner else 2) + (128 << 20)
     free = shutil.disk_usage(output.parent).free
     if free < needed:
         raise PatchError(f"Not enough space in {output.parent}: {needed >> 20} MB needed, {free >> 20} MB free")
@@ -290,7 +325,7 @@ def patch(source: Path, output: Path, tools: Tools, keystore: Path, alias: str, 
         paths = bundle.extract(source, inner, work) if inner else {source.name: source}
         parts = {name: read_part(path, name) for name, path in paths.items()}
         found = games(parts) if inner else [(next(iter(parts.values())), [])]
-        add_engine(found, tools, work)
+        add_engine(found, tools, work, app_menu(app, tools))
         before = signer(tools, found[0][0].path)
         print("Writing and signing")
         finished, after = work / "finished", None
@@ -325,6 +360,7 @@ def main() -> int:
     parser.add_argument("apk", type=Path, help="the game's original APK, or its .apks, .apkm or .xapk file")
     parser.add_argument("output", type=Path, nargs="?", help="default: <name>_turbo beside it, of the same kind")
     parser.add_argument("--sdk", type=Path, help="default: ANDROID_HOME, or sdk.dir in local.properties")
+    parser.add_argument("--app", type=Path, help="the app's APK the menu is taken from; default: its last build, built anew when its sources changed")
     parser.add_argument("--keystore", type=Path, help="default: ~/.android/debug.keystore")
     parser.add_argument("--alias", default="androiddebugkey")
     parser.add_argument("--force", action="store_true", help="replace the output if it exists")
@@ -343,13 +379,15 @@ def main() -> int:
         raise PatchError(f"{output} exists: pass --force to replace it")
     if not output.parent.is_dir():
         raise PatchError(f"No such folder: {output.parent}")
-    patch(source, output, Tools(arguments.sdk), find_key(arguments.keystore), arguments.alias, os.environ.get("RGT_KEY_PASSWORD", "android"))
+    if arguments.app and not arguments.app.is_file():
+        raise PatchError(f"No such file: {arguments.app}")
+    patch(source, output, Tools(arguments.sdk), arguments.app, find_key(arguments.keystore), arguments.alias, os.environ.get("RGT_KEY_PASSWORD", "android"))
     return 0
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (PatchError, apkzip.ApkError, axml.ManifestError) as error:
+    except (PatchError, apkzip.ApkError, axml.ManifestError, menu.MenuError) as error:
         print(f"error: {error}", file=sys.stderr)
         sys.exit(1)

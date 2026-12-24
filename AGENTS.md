@@ -89,8 +89,10 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
 - UI: non-virtual mode shows the same frame-generation/motion-blur/screen/GPU controls as virtual mode; only the
   launch button, session log and virtual-only items are hidden when virtual mode is off.
 - Module settings are read when the game process starts (restart the game after changing them).
-- In-game menu: `ui/menu/` (sections, looks), shown by `VirtualOverlayService` in a window of its own, where dialogs
+- In-game menu: `ui/menu/` (sections, looks), shown by `FloatingControls` in a window of its own, where dialogs
   and other windows cannot open: use `MenuDialog`. A setting that needs a restart goes in `START_KEYS`.
+- `FloatingControls` serves two hosts: `VirtualOverlayService`, and `embed/EmbeddedMenu` in games patched by
+  `tools/apk_patch`, which loads the app's APK. What a patched game cannot do is greyed out with `GameMenuHost.patched`.
 - The floating counter and the menu read `files/config/<pkg>.fps.<pid>`, published only while `VIRTUAL_FPS_OVERLAY` or
   `VIRTUAL_FPS_REPORT` (set while the menu is open) is on.
 - `CpuTuning` changes the CPU with root while a game runs and puts the phone's own settings back after it.

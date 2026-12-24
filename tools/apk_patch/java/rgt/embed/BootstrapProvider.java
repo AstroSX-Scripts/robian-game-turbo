@@ -19,27 +19,28 @@ import android.view.Display;
  * process the game has activities in.
  */
 public class BootstrapProvider extends ContentProvider implements Application.ActivityLifecycleCallbacks {
-    private Menu menu;
+    private MenuLink menu;
 
     @Override
     public boolean onCreate() {
         Context context = getContext();
         try {
-            Profile.open(context);
+            String profile = Profile.prepare(context);
             Display display = ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
             DisplayMetrics size = new DisplayMetrics();
             display.getRealMetrics(size);
             float fastest = display.getRefreshRate();
             for (Display.Mode mode : display.getSupportedModes()) fastest = Math.max(fastest, mode.getRefreshRate());
             System.loadLibrary("rgt_embed");
-            Engine.started = Engine.start(Profile.path(), size.widthPixels, size.heightPixels, fastest);
+            Engine.started = Engine.start(profile, size.widthPixels, size.heightPixels, fastest);
         } catch (Throwable error) {
             Log.e(Engine.TAG, "The engine is not available; the game runs without it", error);
         }
-        if (Engine.started && context.getApplicationContext() instanceof Application) {
-            ((Application) context.getApplicationContext()).registerActivityLifecycleCallbacks(this);
-        } else if (Engine.started && context instanceof Application) {
-            ((Application) context).registerActivityLifecycleCallbacks(this);
+        // Some games make the provider's context the application itself, which then has none yet.
+        Context application = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        if (Engine.started && application instanceof Application) {
+            menu = new MenuLink(application);
+            ((Application) application).registerActivityLifecycleCallbacks(this);
         } else {
             Log.w(Engine.TAG, "No in-game menu: engine started=" + Engine.started);
         }
@@ -47,27 +48,27 @@ public class BootstrapProvider extends ContentProvider implements Application.Ac
     }
 
     @Override
-    public void onActivityResumed(Activity activity) {
-        try {
-            Touches.install(activity);
-            if (menu != null) menu.detach();
-            menu = new Menu(activity);
-            menu.attach();
-        } catch (Throwable error) {
-            Log.e(Engine.TAG, "Could not show the in-game menu", error);
-        }
+    public void onActivityStarted(Activity activity) {
+        menu.started(activity);
     }
 
     @Override
-    public void onActivityPaused(Activity activity) {
-        if (menu == null || menu.activity != activity) return;
-        menu.detach();
-        menu = null;
+    public void onActivityResumed(Activity activity) {
+        try {
+            Touches.install(activity);
+        } catch (RuntimeException error) {
+            Log.e(Engine.TAG, "Touches are not scaled", error);
+        }
+        menu.resumed(activity);
     }
 
+    @Override
+    public void onActivityStopped(Activity activity) {
+        menu.stopped(activity);
+    }
+
+    @Override public void onActivityPaused(Activity activity) {}
     @Override public void onActivityCreated(Activity activity, Bundle state) {}
-    @Override public void onActivityStarted(Activity activity) {}
-    @Override public void onActivityStopped(Activity activity) {}
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
     @Override public void onActivityDestroyed(Activity activity) {}
 
