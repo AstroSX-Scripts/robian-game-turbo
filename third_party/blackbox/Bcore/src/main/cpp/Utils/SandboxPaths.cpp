@@ -91,6 +91,8 @@ int (*originalOpen)(const char*, int, ...) = nullptr;
 int (*originalOpen64)(const char*, int, ...) = nullptr;
 int (*originalOpenAt)(int, const char*, int, ...) = nullptr;
 int (*originalOpenAt64)(int, const char*, int, ...) = nullptr;
+int (*originalOpen2)(const char*, int) = nullptr;
+int (*originalOpenAt2)(int, const char*, int) = nullptr;
 int (*originalStat)(const char*, struct stat*) = nullptr;
 int (*originalLstat)(const char*, struct stat*) = nullptr;
 int (*originalFstatAt)(int, const char*, struct stat*, int) = nullptr;
@@ -147,6 +149,18 @@ int sandboxOpenAt64(int dir, const char* path, int flags, ...) {
     if (!needsMode(flags)) return checked("openat64", path, resolved, originalOpenAt64(dir, resolved, flags));
     va_list args; va_start(args, flags); mode_t mode = va_arg(args, mode_t); va_end(args);
     return checked("openat64", path, resolved, originalOpenAt64(dir, resolved, flags, mode));
+}
+// What open and openat become in code built with FORTIFY when the flags are
+// not a constant. bionic does not send them through open or openat.
+int sandboxOpen2(const char* path, int flags) {
+    std::string storage;
+    const char* resolved = mapped(path, storage, "__open_2");
+    return checked("__open_2", path, resolved, originalOpen2(resolved, flags));
+}
+int sandboxOpenAt2(int dir, const char* path, int flags) {
+    std::string storage;
+    const char* resolved = mapped(path, storage, "__openat_2");
+    return checked("__openat_2", path, resolved, originalOpenAt2(dir, resolved, flags));
 }
 int sandboxStat(const char* path, struct stat* result) {
     std::string storage;
@@ -238,6 +252,8 @@ void installHooks() {
     hook(libc, "open64", reinterpret_cast<void*>(sandboxOpen64), originalOpen64, hooked);
     hook(libc, "openat", reinterpret_cast<void*>(sandboxOpenAt), originalOpenAt, hooked);
     hook(libc, "openat64", reinterpret_cast<void*>(sandboxOpenAt64), originalOpenAt64, hooked);
+    hook(libc, "__open_2", reinterpret_cast<void*>(sandboxOpen2), originalOpen2, hooked);
+    hook(libc, "__openat_2", reinterpret_cast<void*>(sandboxOpenAt2), originalOpenAt2, hooked);
     hook(libc, "stat", reinterpret_cast<void*>(sandboxStat), originalStat, hooked);
     hook(libc, "lstat", reinterpret_cast<void*>(sandboxLstat), originalLstat, hooked);
     hook(libc, "fstatat", reinterpret_cast<void*>(sandboxFstatAt), originalFstatAt, hooked);
