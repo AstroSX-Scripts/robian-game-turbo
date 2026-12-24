@@ -126,7 +126,7 @@ int parseUpscalerMode(const std::string& value) {
 }
 // A new key also goes into settings.json, which patched games build their menu from.
 void applyConfig(std::istream& input) {
-    std::string line; int upscaler = virtual_blur::UpscaleOff; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, unlockFps = false; int frameGenLevel = 2;
+    std::string line; int upscaler = virtual_blur::UpscaleOff; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, reportFps = false, unlockFps = false; int frameGenLevel = 2;
     // Real + generated frames a second: 0 (or absent) = the default 120,
     // "max" = no cap.
     float frameGenCap = 120.f;
@@ -173,6 +173,7 @@ void applyConfig(std::istream& input) {
             }
         }
         else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
+        else if (key == "VIRTUAL_FPS_REPORT") reportFps = value == "true";
         else if (key == "VIRTUAL_UPSCALER") upscaler = parseUpscalerMode(value);
         else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_DEBUG") options.debug = value == "true";
@@ -208,6 +209,8 @@ void applyConfig(std::istream& input) {
     bypassVsync = maxFps || unlockFps;
     // Windows pick up a new upscaler mode at their next swap.
     upscalerMode = upscaler;
+    // The app's menu sets the second one while it is open, to show the figures itself.
+    showFps = showFps || reportFps;
     if (!showFps && fpsOverlayEnabled.exchange(false)) {
         nativePresents = 0; generatedPresents = 0; displayedPresents = 0;
         lastFpsPublishNs = 0;

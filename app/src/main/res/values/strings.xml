@@ -99,9 +99,6 @@
     <string name="virtual_motion_blur">Motion Blur</string>
     <string name="frame_generation_title">Frame Generation</string>
     <string name="fps_counter_title">Floating FPS counter</string>
-    <string name="fps_counter_note">Shows the frames the game renders each second; with frame generation on, the total shown and how many of them are generated.</string>
-    <string name="ms_counter_title">Ms counter</string>
-    <string name="ms_counter_note">Adds the average time between the game\'s frames, in milliseconds, under the frame counter. Needs the frame counter on.</string>
     <string name="screen_fps_physical_max">Physical screen maximum: %1$d Hz</string>
     <string name="screen_fps_default">Default</string>
     <string name="screen_fps_max">Max ∞</string>
@@ -320,4 +317,25 @@
     <string name="frame_test_variant_default">Default options</string>
     <string name="frame_test_variant_on" formatted="false">%s on</string>
     <string name="frame_test_variant_option_off" formatted="false">%s off</string>
+    <string name="menu_overview">Overview</string>
+    <string name="menu_frames">Frames</string>
+    <string name="menu_interface">UI</string>
+    <string name="menu_more">More</string>
+    <string name="menu_restart_needed">Restart the game to apply this</string>
+    <string name="menu_performance_mode">Performance mode</string>
+    <string name="menu_frame_time">Frame time</string>
+    <string name="menu_counters">Floating counters</string>
+    <string name="menu_theme_white">White</string>
+    <string name="menu_primary_color">Primary color</string>
+    <string name="menu_move_up">Move up</string>
+    <string name="menu_move_down">Move down</string>
+    <string name="menu_reset_game">Reset this game\'s settings</string>
+    <string name="menu_reset_game_message">Every setting of this game goes back to its default.</string>
+    <string name="overlay_fps">FPS</string>
+    <string name="overlay_generated">Generated frames</string>
+    <string name="overlay_ms">MS</string>
+    <string name="overlay_cpu_temperature">CPU temperature</string>
+    <string name="overlay_device_temperature">Device temperature</string>
+    <string name="overlay_ram">RAM</string>
+    <string name="overlay_ping">Ping</string>
 </resources>

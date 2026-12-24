@@ -1,0 +1,247 @@
+// The settings of each section of the in-game menu
+package com.yassernull.nullgameturbo.ui.menu
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.yassernull.nullgameturbo.R
+import com.yassernull.nullgameturbo.core.CpuTuning
+import com.yassernull.nullgameturbo.core.Msaa
+import com.yassernull.nullgameturbo.core.TextureQuality
+import com.yassernull.nullgameturbo.core.Upscaler
+import com.yassernull.nullgameturbo.core.loadCpuTuningOptions
+import com.yassernull.nullgameturbo.core.loadGpuConfigOptions
+import com.yassernull.nullgameturbo.core.loadScreenOptions
+import com.yassernull.nullgameturbo.core.selectedDeviceModule
+import com.yassernull.nullgameturbo.ui.components.ColorCorrectionValues
+import com.yassernull.nullgameturbo.ui.components.DiagnosticText
+import com.yassernull.nullgameturbo.ui.components.configDropdownRow
+import com.yassernull.nullgameturbo.ui.components.dpiSlider
+import com.yassernull.nullgameturbo.ui.components.frameBlendingSettings
+import com.yassernull.nullgameturbo.ui.components.frameGenerationSettings
+import com.yassernull.nullgameturbo.ui.components.gameColorCorrectionSettings
+import com.yassernull.nullgameturbo.ui.components.gameFpsSlider
+import com.yassernull.nullgameturbo.ui.components.motionBlurSettings
+import com.yassernull.nullgameturbo.ui.components.resolutionReduced
+import com.yassernull.nullgameturbo.ui.components.resolutionSlider
+import com.yassernull.nullgameturbo.ui.components.screenFpsSlider
+import com.yassernull.nullgameturbo.ui.components.switchRow
+import com.yassernull.nullgameturbo.ui.components.textureQualitySettings
+import com.yassernull.nullgameturbo.ui.components.touchSensitivitySettings
+import com.yassernull.nullgameturbo.ui.components.upscalerSettings
+
+private val GPU_KEYS = setOf(
+    "GPU_NAME", "GPU_VENDOR", "GPU_TYPE", "VENDOR_ID", "DEVICE_ID", "OPENGL_ES_VERSION", "VULKAN_VERSION",
+    "GLSL_VERSION", "EGL_VERSION", "DRIVER_VERSION", "DRIVER_NAME", "DRIVER_INFO",
+)
+private val START_KEYS = GPU_KEYS + setOf(
+    "SCREEN_RESOLUTION", "SCREEN_FPS", "SCREEN_DPI", Msaa.KEY,
+    TextureQuality.LOD_BIAS_KEY, TextureQuality.FILTERING_KEY, TextureQuality.ANISOTROPY_KEY,
+)
+
+/** Settings a running game does not pick up. */
+internal fun appliesAtStart(key: String): Boolean = key in START_KEYS || key.startsWith("prop>")
+
+@Composable
+internal fun framesSection(menu: MenuActions) {
+    val values = menu.host.values
+    frameGenerationSettings(values, onSettingChange = menu::save)
+    gameFpsSlider(
+        storedValue = values["GAME_FPS"].orEmpty(),
+        unlockValue = values["VIRTUAL_UNLOCK_FPS"].orEmpty(),
+        onUnlockValueChange = { menu.save("VIRTUAL_UNLOCK_FPS", it) },
+    ) { menu.save("GAME_FPS", it) }
+    frameBlendingSettings(values = values, onSettingChange = menu::save)
+}
+
+@Composable
+internal fun graphicsSection(menu: MenuActions) {
+    val values = menu.host.values
+    val context = LocalContext.current
+    val screen = remember { loadScreenOptions(context) }
+    upscalerSettings(
+        storedValue = values[Upscaler.KEY].orEmpty(),
+        resolutionReduced = resolutionReduced(values["SCREEN_RESOLUTION"].orEmpty(), screen.nativeWidth, screen.nativeHeight),
+    ) { menu.save(Upscaler.KEY, it) }
+    textureQualitySettings(values = values, onSettingChange = menu::save)
+    motionBlurSettings(values = values, onSettingChange = menu::save)
+}
+
+@Composable
+internal fun screenSection(menu: MenuActions) {
+    val values = menu.host.values
+    val context = LocalContext.current
+    val screen = remember { loadScreenOptions(context) }
+    val resolution = stringResource(R.string.resolution_title)
+    val dpi = stringResource(R.string.screen_dpi)
+    resolutionSlider(
+        storedValue = values["SCREEN_RESOLUTION"].orEmpty(),
+        nativeWidth = screen.nativeWidth,
+        nativeHeight = screen.nativeHeight,
+        onCustomClick = { menu.askText(resolution, values["SCREEN_RESOLUTION"].custom()) { menu.save("SCREEN_RESOLUTION", it.ifBlank { "Default" }) } },
+    ) { menu.save("SCREEN_RESOLUTION", it) }
+    screenFpsSlider(storedValue = values["SCREEN_FPS"].orEmpty()) { menu.save("SCREEN_FPS", it) }
+    dpiSlider(
+        storedValue = values["SCREEN_DPI"].orEmpty(),
+        onCustomClick = { menu.askText(dpi, values["SCREEN_DPI"].custom()) { menu.save("SCREEN_DPI", it.ifBlank { "Default" }) } },
+    ) { menu.save("SCREEN_DPI", it) }
+}
+
+@Composable
+internal fun touchSection(menu: MenuActions) = touchSensitivitySettings(menu.host.values, onSettingChange = menu::save)
+
+@Composable
+internal fun colorsSection(menu: MenuActions) {
+    val values = menu.host.values
+    fun number(key: String, most: Int, default: Int) = values[key]?.toIntOrNull()?.coerceIn(0, most) ?: default
+    val saved = ColorCorrectionValues(
+        red = number("VIRTUAL_COLOR_RED", 255, 255),
+        green = number("VIRTUAL_COLOR_GREEN", 255, 255),
+        blue = number("VIRTUAL_COLOR_BLUE", 255, 255),
+        saturation = number("VIRTUAL_COLOR_SATURATION", 200, 100),
+    )
+    fun save(colors: ColorCorrectionValues) = menu.save(
+        mapOf(
+            "VIRTUAL_COLOR_RED" to colors.red.toString(),
+            "VIRTUAL_COLOR_GREEN" to colors.green.toString(),
+            "VIRTUAL_COLOR_BLUE" to colors.blue.toString(),
+            "VIRTUAL_COLOR_SATURATION" to colors.saturation.toString(),
+        ),
+    )
+    gameColorCorrectionSettings(saved, ::save)
+    Spacer(Modifier.height(8.dp))
+    menuButton(stringResource(R.string.action_reset)) { save(ColorCorrectionValues()) }
+}
+
+@Composable
+internal fun deviceSection(menu: MenuActions) {
+    val host = menu.host
+    val values = host.values
+    val context = LocalContext.current
+    val options = remember { loadGpuConfigOptions(context) }
+    val tuning = remember { loadCpuTuningOptions() }
+
+    configDropdownRow(
+        label = stringResource(R.string.device_module),
+        value = selectedDeviceModule(values, options.deviceModules),
+        options = listOf("Default") + options.deviceModules.map { it.name },
+        dividerAfterFirst = true,
+    ) { name ->
+        val old = values.keys.filter { it.startsWith("prop>") && !it.startsWith("prop>ro.soc.") }.associateWith { null }
+        val props = options.deviceModules.firstOrNull { it.name == name }?.props.orEmpty().mapKeys { "prop>${it.key}" }
+        menu.save(old + props)
+        if (old.isEmpty() && props.isEmpty()) menu.restart()
+    }
+    val soc = values["prop>ro.soc.model"].orEmpty()
+    configDropdownRow(
+        label = stringResource(R.string.cpu_model),
+        value = if (soc.isBlank()) "Default" else options.cpuModels.firstOrNull { it.socModel == soc }?.name ?: soc,
+        options = listOf("Default") + options.cpuModels.map { it.name },
+        dividerAfterFirst = true,
+    ) { name ->
+        val model = options.cpuModels.firstOrNull { it.name == name }
+        host.saveCpuModel(model?.socModel, model?.socManufacturer, model?.cpuInfo.orEmpty())
+        menu.restart()
+    }
+    for ((label, key, choices) in listOf(
+        Triple(R.string.cpu_governor, CpuTuning.GOVERNOR_KEY, tuning.governors),
+        Triple(R.string.cpu_min_frequency, CpuTuning.MIN_KEY, tuning.frequencies),
+        Triple(R.string.cpu_max_frequency, CpuTuning.MAX_KEY, tuning.frequencies),
+    )) {
+        configDropdownRow(
+            label = stringResource(label),
+            value = values[key].orEmpty().ifBlank { "Default" },
+            options = listOf("Default") + choices,
+            enabled = host.rooted,
+            dividerAfterFirst = true,
+        ) { menu.save(key, it) }
+    }
+
+    presetRow(menu, R.string.gpu_name, "GPU_NAME", options.gpuNames)
+    presetRow(menu, R.string.gpu_vendor, "GPU_VENDOR", options.gpuVendors)
+    var advanced by remember { mutableStateOf(false) }
+    switchRow(stringResource(R.string.gpu_advanced), advanced) { advanced = it }
+    if (advanced) {
+        presetRow(menu, R.string.gpu_type, "GPU_TYPE", options.gpuTypes)
+        presetRow(menu, R.string.gpu_vendor_id, "VENDOR_ID", emptyList())
+        presetRow(menu, R.string.gpu_device_id, "DEVICE_ID", emptyList())
+        presetRow(menu, R.string.gpu_opengl_es_version, "OPENGL_ES_VERSION", options.openGlEsVersions)
+        presetRow(menu, R.string.gpu_vulkan_version, "VULKAN_VERSION", options.vulkanVersions)
+        presetRow(menu, R.string.gpu_glsl_version, "GLSL_VERSION", options.glslVersions)
+        presetRow(menu, R.string.gpu_egl_version, "EGL_VERSION", options.eglVersions)
+        presetRow(menu, R.string.gpu_driver_version, "DRIVER_VERSION", emptyList())
+        presetRow(menu, R.string.gpu_driver_name, "DRIVER_NAME", emptyList())
+        presetRow(menu, R.string.gpu_driver_info, "DRIVER_INFO", emptyList())
+    }
+}
+
+/** A device value: the game's own, one of [presets], or typed. */
+@Composable
+private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<String>) {
+    val title = stringResource(label)
+    val value = menu.host.values[key].orEmpty()
+    configDropdownRow(
+        label = title,
+        value = value,
+        options = listOf("Default", "Custom") + presets.filter { it != "Default" && it != "Custom" },
+        dividerAfterFirst = true,
+        onCustomOptionClick = { menu.askText(title, value.takeUnless { it in presets }.custom()) { menu.save(key, it.ifBlank { "Default" }) } },
+        onSelect = { menu.save(key, if (it == "Default" && presets.isEmpty()) "" else it) },
+    )
+}
+
+@Composable
+internal fun moreSection(menu: MenuActions) {
+    val host = menu.host
+    val log = stringResource(R.string.virtual_session_log)
+    val reset = stringResource(R.string.menu_reset_game)
+    if (host.virtualMode) {
+        menuButton(log) {
+            menu.ask(
+                MenuDialog(log, R.string.action_ok, {}) {
+                    var text by remember { mutableStateOf("") }
+                    LaunchedEffect(Unit) { text = host.sessionLog() }
+                    DiagnosticText(text.ifBlank { stringResource(R.string.session_log_empty) })
+                },
+            )
+        }
+    }
+    menuButton(reset) {
+        menu.ask(
+            MenuDialog(reset, R.string.action_reset, {
+                host.reset()
+                menu.restart()
+            }) { Text(stringResource(R.string.menu_reset_game_message)) },
+        )
+    }
+}
+
+@Composable
+internal fun menuButton(label: String, onClick: () -> Unit) {
+    OutlinedButton(onClick, Modifier.fillMaxWidth()) { Text(label) }
+}
+
+private fun String?.custom(): String = this?.takeUnless { it == "Default" || it == "Custom" }.orEmpty()
+
+private fun MenuActions.askText(title: String, value: String, onDone: (String) -> Unit) {
+    val draft = mutableStateOf(value)
+    ask(
+        MenuDialog(title, R.string.action_save, { onDone(draft.value.trim()) }, typing = true) {
+            Column { OutlinedTextField(draft.value, { draft.value = it }, Modifier.fillMaxWidth(), singleLine = true) }
+        },
+    )
+}

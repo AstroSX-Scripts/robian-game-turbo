@@ -17,6 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowInsetsControllerCompat
 import com.yassernull.nullgameturbo.core.Preferences
@@ -98,5 +100,50 @@ fun nullGameTurboTheme(content: @Composable () -> Unit) {
         colorScheme = colorScheme,
         typography = Typography,
         content = content,
+    )
+}
+
+/**
+ * Theme of the in-game menu. [mode] is one of [ThemeSetting]'s for a menu with a
+ * look of its own, null to follow the app. [primary] is its main color, 0 for the phone's.
+ */
+@Composable
+fun menuTheme(mode: String?, primary: Int, content: @Composable () -> Unit) {
+    if (mode == null) return nullGameTurboTheme(content)
+    val context = LocalContext.current
+    val dark = mode != ThemeSetting.LIGHT
+    val base = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && primary == 0 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> DarkColorScheme
+        else -> LightColorScheme
+    }
+    val colored = if (primary == 0) base else base.withPrimary(Color(primary), dark)
+    MaterialTheme(colorScheme = if (mode == ThemeSetting.BLACK) colored.black() else colored, typography = Typography, content = content)
+}
+
+/** The scheme built around [color], moved toward white or black until it stands out from the background. */
+private fun ColorScheme.withPrimary(color: Color, dark: Boolean): ColorScheme {
+    var main = color
+    repeat(12) { if (if (dark) main.luminance() < .2f else main.luminance() > .3f) main = lerp(main, if (dark) Color.White else Color.Black, .15f) }
+    val back = if (dark) Color(0xFF141218) else Color(0xFFFDFBFF)
+    val container = lerp(back, main, if (dark) .32f else .22f)
+    val onContainer = lerp(main, if (dark) Color.White else Color.Black, .7f)
+    val onMain = if (main.luminance() > .18f) Color.Black else Color.White
+    return copy(
+        primary = main,
+        onPrimary = onMain,
+        primaryContainer = container,
+        onPrimaryContainer = onContainer,
+        secondary = main,
+        onSecondary = onMain,
+        secondaryContainer = container,
+        onSecondaryContainer = onContainer,
+        tertiary = main,
+        onTertiary = onMain,
+        surfaceTint = main,
+        background = lerp(back, main, .03f),
+        surface = lerp(back, main, .03f),
+        surfaceContainerHigh = lerp(back, main, .1f),
+        surfaceContainerHighest = lerp(back, main, .14f),
     )
 }

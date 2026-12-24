@@ -3,8 +3,8 @@ package com.yassernull.nullgameturbo.core
 
 import android.content.Context
 import android.graphics.Point
+import android.hardware.display.DisplayManager
 import android.view.Display
-import android.view.WindowManager
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -94,11 +94,8 @@ internal data class ScreenOptions(
 
 @Suppress("DEPRECATION")
 internal fun loadScreenOptions(context: Context): ScreenOptions = runCatching {
-    val display = if (android.os.Build.VERSION.SDK_INT >= 30) {
-        context.display
-    } else {
-        (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
-    } ?: return@runCatching ScreenOptions()
+    // Not the context's own display: a service has none.
+    val display = (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY) ?: return@runCatching ScreenOptions()
     val realSize = Point()
     display.getRealSize(realSize)
     val portrait = realSize.y >= realSize.x

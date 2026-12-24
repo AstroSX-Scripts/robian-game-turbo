@@ -2,23 +2,27 @@ package com.yassernull.nullgameturbo
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import com.yassernull.nullgameturbo.ui.components.floatingFpsText
-import com.yassernull.nullgameturbo.ui.components.floatingPanel
+import com.yassernull.nullgameturbo.core.DeviceStats
+import com.yassernull.nullgameturbo.core.OverlayItem
+import com.yassernull.nullgameturbo.ui.components.FrameStats
+import com.yassernull.nullgameturbo.ui.components.floatingCounterText
+import com.yassernull.nullgameturbo.ui.menu.GameMenuHost
+import com.yassernull.nullgameturbo.ui.menu.MenuLook
+import com.yassernull.nullgameturbo.ui.menu.MenuStyle
+import com.yassernull.nullgameturbo.ui.menu.MenuTab
+import com.yassernull.nullgameturbo.ui.menu.gameMenu
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -28,31 +32,59 @@ import java.util.Locale
 class FloatingPanelTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test
-    fun hideButtonRemainsVisibleWhenSettingsScroll() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        var hidden = false
-        compose.setContent {
-            Box(Modifier.size(280.dp, 240.dp)) {
-                floatingPanel(blurred = true, onHide = { hidden = true }) {
-                    repeat(20) { Text("Setting $it", modifier = Modifier.height(48.dp)) }
-                }
-            }
+    private class Host : GameMenuHost {
+        var closed = false
+        override val values = emptyMap<String, String>()
+        override val frames = FrameStats(60, 60, 16.6)
+        override val stats = DeviceStats()
+        override val frameTimes = listOf(16f, 17f, 16f)
+        override val temperatures = listOf(50f, 51f)
+        override val deviceName = "Phone"
+        override val gpuName = "GPU"
+        override val rooted = false
+        override val virtualMode = true
+        override fun save(changes: Map<String, String?>) = Unit
+        override fun saveCpuModel(socModel: String?, socManufacturer: String?, cpuInfo: String) = Unit
+        override fun reset() = Unit
+        override suspend fun sessionLog() = ""
+        override fun setTyping(typing: Boolean) = Unit
+        override fun close() {
+            closed = true
         }
-        val hide = compose.onNodeWithContentDescription(context.getString(R.string.floating_hide))
-        hide.assertIsDisplayed()
-        compose.onNodeWithText("Setting 0").assertIsDisplayed()
-        compose.onNodeWithTag("floating_panel_settings").performTouchInput { swipeUp() }
-        assertTrue(!compose.onNodeWithText("Setting 0").isDisplayed())
-        hide.assertIsDisplayed().performClick()
-        compose.runOnIdle { assertTrue(hidden) }
     }
 
     @Test
-    fun counterShowsFpsAndGeneratedFramesOnOneLine() {
+    fun everySectionOpensInEveryLook() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val host = Host()
+        val style = MenuStyle(context)
+        compose.setContent { Box(Modifier.size(420.dp, 360.dp)) { gameMenu(host, style, blurred = true) } }
+        for (look in MenuLook.entries) {
+            compose.runOnIdle { style.choose(look) }
+            for (tab in MenuTab.entries) {
+                compose.onNodeWithContentDescription(context.getString(tab.title)).performScrollTo().performClick()
+                compose.runOnIdle { assertEquals(tab, style.tab) }
+                compose.onNodeWithTag("floating_panel_settings").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun hideButtonRemainsVisibleWhenSettingsScroll() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val host = Host()
+        val style = MenuStyle(context).apply { open(MenuTab.GRAPHICS) }
+        compose.setContent { Box(Modifier.size(320.dp, 240.dp)) { gameMenu(host, style, blurred = true) } }
+        compose.onNodeWithTag("floating_panel_settings").performTouchInput { swipeUp() }
+        compose.onNodeWithContentDescription(context.getString(R.string.floating_hide)).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(host.closed) }
+    }
+
+    @Test
+    fun counterShowsTheChosenFiguresInOrder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val english = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.US) })
-        assertEquals("fps : 60", floatingFpsText(english, 60, null))
-        assertEquals("fps : 120 (generated 60)", floatingFpsText(english, 60, 60))
+        val items = listOf(OverlayItem.PING, OverlayItem.FPS, OverlayItem.GENERATED)
+        assertEquals("ping : 24 ms\nfps : 60\ngenerated : 59", floatingCounterText(english, items, FrameStats(60, 59), DeviceStats(ping = 24)))
     }
 }

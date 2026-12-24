@@ -96,9 +96,6 @@
     <string name="virtual_motion_blur">Motion Blur (ضبابية الحركة)</string>
     <string name="frame_generation_title">توليد الإطارات</string>
     <string name="fps_counter_title">عداد إطارات عائم</string>
-    <string name="fps_counter_note">يعرض عدد الإطارات التي ترسمها اللعبة كل ثانية؛ ومع توليد الإطارات يعرض المجموع وكم منها مولّد.</string>
-    <string name="ms_counter_title">عداد الاستجابة (Ms)</string>
-    <string name="ms_counter_note">يضيف تحت عداد الإطارات متوسط الوقت بين إطارات اللعبة بالمللي ثانية. يحتاج عداد الإطارات مفعّل.</string>
     <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d هرتز</string>
     <string name="screen_fps_default">افتراضي</string>
     <string name="screen_fps_max">الأقصى ∞</string>
@@ -320,4 +317,25 @@
     <string name="frame_test_variant_default">الخيارات الافتراضية</string>
     <string name="frame_test_variant_on" formatted="false">%s: تشغيل</string>
     <string name="frame_test_variant_option_off" formatted="false">%s: إيقاف</string>
+    <string name="menu_overview">لمحة</string>
+    <string name="menu_frames">الإطارات</string>
+    <string name="menu_interface">الواجهة</string>
+    <string name="menu_more">المزيد</string>
+    <string name="menu_restart_needed">أعد تشغيل اللعبة لتطبيق هذا الإعداد</string>
+    <string name="menu_performance_mode">وضع الأداء</string>
+    <string name="menu_frame_time">زمن الإطار</string>
+    <string name="menu_counters">العدادات العائمة</string>
+    <string name="menu_theme_white">أبيض</string>
+    <string name="menu_primary_color">اللون الأساسي</string>
+    <string name="menu_move_up">نقل إلى الأعلى</string>
+    <string name="menu_move_down">نقل إلى الأسفل</string>
+    <string name="menu_reset_game">إعادة ضبط إعدادات هذه اللعبة</string>
+    <string name="menu_reset_game_message">ستعود جميع إعدادات هذه اللعبة إلى قيمها الافتراضية.</string>
+    <string name="overlay_fps">عدد الإطارات</string>
+    <string name="overlay_generated">الإطارات المولّدة</string>
+    <string name="overlay_ms">زمن الإطار (MS)</string>
+    <string name="overlay_cpu_temperature">حرارة المعالج</string>
+    <string name="overlay_device_temperature">حرارة الجهاز</string>
+    <string name="overlay_ram">الذاكرة (RAM)</string>
+    <string name="overlay_ping">البنق (Ping)</string>
 </resources>

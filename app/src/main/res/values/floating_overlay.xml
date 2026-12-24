@@ -7,6 +7,10 @@
     </style>
     <string name="floating_hide">Hide floating window</string>
     <string name="floating_fps">fps : %1$d</string>
-    <string name="floating_fps_generated">fps : %1$d (generated %2$d)</string>
+    <string name="floating_generated">generated : %1$d</string>
     <string name="floating_ms">MS : %1$.1f</string>
+    <string name="floating_cpu">CPU : %1$s</string>
+    <string name="floating_device">device : %1$s</string>
+    <string name="floating_ram">RAM : %1$s</string>
+    <string name="floating_ping">ping : %1$s</string>
 </resources>

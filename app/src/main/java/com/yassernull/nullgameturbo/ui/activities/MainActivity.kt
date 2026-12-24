@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -72,6 +73,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,6 +94,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.nullgameturbo.R
 import com.yassernull.nullgameturbo.core.CpuModel
+import com.yassernull.nullgameturbo.core.CpuTuning
 import com.yassernull.nullgameturbo.core.Preferences
 import com.yassernull.nullgameturbo.core.Upscaler
 import com.yassernull.nullgameturbo.core.VirtualAppLauncher
@@ -114,15 +117,15 @@ import com.yassernull.nullgameturbo.service.showFloatingControlsFor
 import com.yassernull.nullgameturbo.ui.components.DiagnosticText
 import com.yassernull.nullgameturbo.ui.components.configDropdownRow
 import com.yassernull.nullgameturbo.ui.components.dpiSlider
-import com.yassernull.nullgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.nullgameturbo.ui.components.frameBlendingSettings
 import com.yassernull.nullgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.nullgameturbo.ui.components.gameFpsSlider
 import com.yassernull.nullgameturbo.ui.components.motionBlurSettings
-import com.yassernull.nullgameturbo.ui.components.msCounterSettings
+import com.yassernull.nullgameturbo.ui.components.overlayCounterSettings
 import com.yassernull.nullgameturbo.ui.components.resolutionReduced
 import com.yassernull.nullgameturbo.ui.components.resolutionSlider
 import com.yassernull.nullgameturbo.ui.components.screenFpsSlider
+import com.yassernull.nullgameturbo.ui.components.switchRow
 import com.yassernull.nullgameturbo.ui.components.textureQualitySettings
 import com.yassernull.nullgameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.nullgameturbo.ui.components.upscalerSettings
@@ -352,7 +355,9 @@ private fun mainScreen(
     var customCpuModel by remember(activePackage) { mutableStateOf("") }
     var customCpuManufacturer by remember(activePackage) { mutableStateOf("") }
     var customCpuInfo by remember(activePackage) { mutableStateOf("") }
+    var showGameSettings by rememberSaveable { mutableStateOf(false) }
     val cpuTuningOptions = remember { loadCpuTuningOptions() }
+    val rooted by produceState(false, showGameSettings) { if (showGameSettings) value = withContext(Dispatchers.IO) { CpuTuning.hasRoot() } }
     val screenOptions = remember { loadScreenOptions(context) }
     var screenCustomField by remember { mutableStateOf<String?>(null) }
     var screenCustomDraft by remember { mutableStateOf("") }
@@ -381,7 +386,6 @@ private fun mainScreen(
         apps.filter { it.packageName in selected }
             .map { HomeGame(it.packageName, it.label, it.icon.toBitmap(192, 192).asImageBitmap()) }
     }
-    var showGameSettings by rememberSaveable { mutableStateOf(false) }
     // Game settings opened with no game selected: every game setting is shown locked.
     var settingsWithoutGame by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showGameSettings) { showGameSettings = false }
@@ -525,27 +529,24 @@ private fun mainScreen(
                                 }
                             },
                         )
-                        if (!virtualMode) {
+                        switchRow(
+                            title = stringResource(R.string.menu_performance_mode),
+                            checked = settingValues[CpuTuning.PERFORMANCE_KEY].toBoolean() && rooted,
+                            enabled = rooted,
+                            icon = Icons.Default.Memory,
+                        ) { saveSetting(CpuTuning.PERFORMANCE_KEY, it.toString()) }
+                        for ((label, key, choices) in listOf(
+                            Triple(R.string.cpu_governor, CpuTuning.GOVERNOR_KEY, cpuTuningOptions.governors),
+                            Triple(R.string.cpu_min_frequency, CpuTuning.MIN_KEY, cpuTuningOptions.frequencies),
+                            Triple(R.string.cpu_max_frequency, CpuTuning.MAX_KEY, cpuTuningOptions.frequencies),
+                        )) {
                             configDropdownRow(
-                                label = stringResource(R.string.cpu_governor),
-                                value = settingValues["CPU_GOVERNOR"].orEmpty().ifBlank { "Default" },
-                                options = listOf("Default") + cpuTuningOptions.governors,
+                                label = stringResource(label),
+                                value = settingValues[key].orEmpty().ifBlank { "Default" },
+                                options = listOf("Default") + choices,
+                                enabled = rooted,
                                 dividerAfterFirst = true,
-                                onSelect = { saveSetting("CPU_GOVERNOR", it) },
-                            )
-                            configDropdownRow(
-                                label = stringResource(R.string.cpu_min_frequency),
-                                value = settingValues["CPU_MIN_FREQUENCY"].orEmpty().ifBlank { "Default" },
-                                options = listOf("Default") + cpuTuningOptions.frequencies,
-                                dividerAfterFirst = true,
-                                onSelect = { saveSetting("CPU_MIN_FREQUENCY", it) },
-                            )
-                            configDropdownRow(
-                                label = stringResource(R.string.cpu_max_frequency),
-                                value = settingValues["CPU_MAX_FREQUENCY"].orEmpty().ifBlank { "Default" },
-                                options = listOf("Default") + cpuTuningOptions.frequencies,
-                                dividerAfterFirst = true,
-                                onSelect = { saveSetting("CPU_MAX_FREQUENCY", it) },
+                                onSelect = { saveSetting(key, it) },
                             )
                         }
                     }
@@ -645,13 +646,8 @@ private fun mainScreen(
                         enabled = activeApp != null,
                         onSettingChange = { key, value -> saveSetting(key, value) },
                     )
-                    fpsCounterSettings(settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(), enabled = activeApp != null) {
-                        saveSetting("VIRTUAL_FPS_OVERLAY", it)
-                    }
-                    msCounterSettings(
-                        settingValues["VIRTUAL_MS_COUNTER"].orEmpty(),
-                        enabled = activeApp != null && settingValues["VIRTUAL_FPS_OVERLAY"] == "true",
-                    ) { saveSetting("VIRTUAL_MS_COUNTER", it) }
+                    Text(stringResource(R.string.menu_counters), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                    overlayCounterSettings(settingValues, enabled = activeApp != null) { changes -> changes.forEach { (key, value) -> saveSetting(key, value) } }
                     dpiSlider(
                         storedValue = settingValues["SCREEN_DPI"].orEmpty(),
                         onCustomClick = {

@@ -44,5 +44,5 @@
       {"key": "VIRTUAL_MOTION_BLUR_LOG", "type": "switch", "title": "@motion_blur_log", "when": "VIRTUAL_MOTION_BLUR"}
     ]}
   ],
-  "hidden": ["VIRTUAL_FXAA"]
+  "hidden": ["VIRTUAL_FXAA", "VIRTUAL_FPS_REPORT"]
 }
