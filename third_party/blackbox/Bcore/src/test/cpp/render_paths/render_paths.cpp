@@ -2,6 +2,7 @@
 // through GLES windows of each format, Vulkan swapchains of each format and the
 // frame generation presenter, and each result is compared with the reference.
 #include "MotionBlur.h"
+#include "../SceneTap/SceneTapVulkan.h"
 #include "Internal.h"
 #include <android/log.h>
 #include <EGL/egl.h>
@@ -29,6 +30,12 @@ VkResult createDevice(PFN_vkCreateDevice o, VkPhysicalDevice p, const VkDeviceCr
 void deviceDestroyed(VkDevice) {}
 }
 namespace virtual_msaa { void deviceCreated(VkPhysicalDevice, VkDevice) {} void deviceDestroyed(VkDevice) {} }
+namespace rgt::scene_tap {
+VkResult createDevice(CreateDevice next, PFN_vkCreateDevice create, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
+                      const VkAllocationCallbacks* allocator, VkDevice* out) { return next(create, physical, info, allocator, out); }
+void destroySwapchain(VkSwapchainKHR) {}
+void destroyDevice(VkDevice) {}
+}
 fgv2::Pacing gPacing{2, 60.f, 0};
 namespace fgv2 { Pacing pacing() { return gPacing; } void notifyGenerated() {} void markPresenterThread() {}
 int64_t nowNs() { return 0; } bool onPresenterThread() { return true; } }
