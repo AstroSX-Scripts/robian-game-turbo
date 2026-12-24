@@ -1,0 +1,425 @@
+// Runs every feature of the engine on every way a game can draw, one process each.
+#include "render.h"
+#include "../../../shared/native/engine/Engine.h"
+#include <jni.h>
+#include <android/native_window_jni.h>
+#include <dirent.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <thread>
+
+using namespace render;
+
+namespace {
+constexpr int kWidth = 1280, kHeight = 720;
+
+const char* const kDraws[] = {"gles1", "gles2", "gles3.0", "gles3.1", "gles3.2", "vulkan", "vulkan-own", "cpu", "hwui", "hwui-over"};
+bool isGles(const std::string& draw) { return draw.rfind("gles", 0) == 0; }
+bool isVulkan(const std::string& draw) { return draw.rfind("vulkan", 0) == 0; }
+bool isGpuGame(const std::string& draw) { return isGles(draw) || isVulkan(draw); }
+
+Color noRed(Color c) { return {0, c.g, c.b}; }
+
+struct Feature {
+    const char* name;
+    std::string profile;        // as the app writes it; commas stand for new lines
+    int width = 0, height = 0;  // SCREEN_RESOLUTION
+    bool fullSize = false;      // shown at the display's size though drawn smaller
+    bool generated = false;     // more frames shown than drawn
+    int cap = 0;                // frames per second allowed
+    bool soft = false;          // blends edges
+    int samples = 0;            // MSAA the game asks for
+    int most = 0;               // MSAA it may get
+    bool screenPixels = false;
+    bool reopen = false;        // the surface goes and comes back, as in the background
+    bool counter = false;
+    int display = 120;          // Hz
+    bool fast = false;          // draws as fast as it can
+    Color (*expected)(Color) = nullptr;
+};
+
+const std::vector<Feature>& features() {
+    static const std::string x2 = "VIRTUAL_FRAMEGEN_X2=true,VIRTUAL_FRAMEGEN_FORCE=true,VIRTUAL_FRAMEGEN_LEVEL=";
+    static const std::vector<Feature> all = [] {
+        std::vector<Feature> f;
+        auto add = [&](const char* name, std::string profile) -> Feature& { f.push_back({name, std::move(profile)}); return f.back(); };
+        auto small = [&](const char* name, std::string profile) -> Feature& {
+            Feature& feature = add(name, std::move(profile));
+            feature.width = 640;
+            feature.height = 360;
+            return feature;
+        };
+        add("off", "");
+        add("reopen", "").reopen = true;
+        small("resolution", "");
+        small("resolution-screen-px", "").screenPixels = true;
+        small("resolution-reopen", "").reopen = true;
+        small("upscale-sgsr", "VIRTUAL_UPSCALER=SGSR").fullSize = true;
+        small("upscale-sgsr-hq", "VIRTUAL_UPSCALER=SGSR Quality").fullSize = true;
+        small("upscale-nearest", "VIRTUAL_UPSCALER=Nearest").fullSize = true;
+        { Feature& u = small("upscale-screen-px", "VIRTUAL_UPSCALER=SGSR"); u.fullSize = u.screenPixels = true; }
+        add("display-rate", "SCREEN_FPS=60");
+        add("game-fps", "GAME_FPS=30").cap = 30;
+        add("unlock-fps", "VIRTUAL_UNLOCK_FPS=true");
+        add("low-latency", "VIRTUAL_LOW_LATENCY=true");
+        add("generator-x2", x2 + "2").generated = true;
+        add("generator-x4", x2 + "4").generated = true;
+        add("generator-game-first", x2 + "2,VIRTUAL_FRAMEGEN_MODE=gamefirst").generated = true;
+        add("generator-half-scale", x2 + "2,VIRTUAL_FRAMEGEN_SCALE=50").generated = true;
+        add("generator-hw-motion", x2 + "2,VIRTUAL_FRAMEGEN_HW_MOTION=true").generated = true;
+        { Feature& g = add("generator-reopen", x2 + "2"); g.generated = g.reopen = true; }
+        small("generator-resolution", x2 + "2").generated = true;
+        { Feature& g = small("generator-upscale", x2 + "2,VIRTUAL_UPSCALER=SGSR"); g.generated = g.fullSize = true; }
+        // Merges the frames a slower display would drop.
+        { Feature& b = add("frame-blending", "VIRTUAL_FRAME_BLENDING=true"); b.soft = b.fast = true; b.display = 30; }
+        add("motion-blur", "VIRTUAL_MOTION_BLUR=true,VIRTUAL_MOTION_BLUR_STRENGTH=8,VIRTUAL_MOTION_BLUR_EXPOSURE_MS=50").soft = true;
+        add("fxaa", "VIRTUAL_ANTI_ALIASING=FXAA,VIRTUAL_FXAA_STRENGTH=100,VIRTUAL_FXAA_PRECISION=100").soft = true;
+        add("smaa", "VIRTUAL_ANTI_ALIASING=SMAA,VIRTUAL_SMAA_QUALITY=Ultra").soft = true;
+        add("colors", "VIRTUAL_COLOR_RED=0").expected = noRed;
+        { Feature& c = add("generator-colors", x2 + "2,VIRTUAL_COLOR_RED=0"); c.generated = true; c.expected = noRed; }
+        { Feature& m = add("msaa-game", ""); m.samples = m.most = 4; }
+        { Feature& m = add("msaa-off", "VIRTUAL_MSAA=1x"); m.samples = 4; m.most = 1; }
+        add("texture-lod", "VIRTUAL_LOD_BIAS=4");
+        add("texture-fast", "VIRTUAL_TEXTURE_FILTERING=Performance,VIRTUAL_ANISOTROPY=16");
+        add("gpu-name", "GPU_NAME=Test GPU 900,GPU_VENDOR=Test Vendor");
+        add("counter", "VIRTUAL_FPS_OVERLAY=true").counter = true;
+        { Feature& e = small("everything", x2 + "2,VIRTUAL_UPSCALER=SGSR,VIRTUAL_ANTI_ALIASING=FXAA,VIRTUAL_FRAME_BLENDING=true,VIRTUAL_LOW_LATENCY=true,"
+                             "VIRTUAL_COLOR_RED=0,VIRTUAL_LOD_BIAS=4,GPU_NAME=Test GPU 900,VIRTUAL_FPS_OVERLAY=true");
+          e.generated = e.fullSize = e.counter = true; e.expected = noRed; }
+        return f;
+    }();
+    return all;
+}
+
+// Why |draw| cannot have |feature|: nothing of the engine's then applies, and the picture must stay whole.
+const char* unsupported(const std::string& draw, const Feature& feature) {
+    const std::string name = feature.name;
+    if (draw == "cpu" && !feature.profile.empty()) return "drawn without a graphics API";
+    if (draw == "hwui-over") return nullptr;
+    if (draw == "hwui") {
+        if (feature.generated) return "Android's own UI is never generated";
+        if (feature.fullSize) return "Android's own UI is never upscaled";
+    }
+    if (!isGles(draw) && (feature.samples || name == "texture-lod")) return "not measured outside OpenGL ES";
+    if (draw == "gles1") {
+        if (name == "texture-lod") return "the OpenGL ES 1 game has no texture";
+        if ((feature.soft || feature.expected) && !feature.generated) return "effects need OpenGL ES 2 or later";
+    }
+    if (!isGpuGame(draw) && name == "gpu-name") return "no GPU to name";
+    return nullptr;
+}
+
+double seconds() { timespec t{}; clock_gettime(CLOCK_MONOTONIC, &t); return double(t.tv_sec) + t.tv_nsec / 1e9; }
+
+// The report once no more frames arrive.
+Screen::Report settled(Screen& screen) {
+    Screen::Report last = screen.report();
+    for (int still = 0, tries = 0; still < 4 && tries < 40; ++tries) {
+        usleep(50000);
+        const Screen::Report now = screen.report();
+        still = now.frames == last.frames ? still + 1 : 0;
+        last = now;
+    }
+    return last;
+}
+
+std::string scratch() {
+    const char* folder = std::getenv("RENDER_TEST_DIR");
+    return (folder ? folder : "/data/local/tmp") + std::string("/render-") + std::to_string(getpid());
+}
+
+struct Run {
+    std::string draw;
+    const Feature* feature = nullptr;
+    std::string profilePath = scratch();
+    std::vector<std::string> bad;
+    double started = 0, spent = 0;
+    int drawn = 0;
+
+    void expect(bool good, const std::string& what) { if (!good) bad.push_back(what); }
+
+    // As the virtual environment and a patched game start the engine.
+    void startEngine() {
+        std::string profile = feature->profile;
+        std::replace(profile.begin(), profile.end(), ',', '\n');
+        profile += "\n";
+        std::ofstream(profilePath) << profile;
+        namespace engine = rgt::engine;
+        if (std::getenv("RENDER_TEST_NO_ENGINE")) return;
+        expect(engine::loadGraphicsLibraries(), "no graphics libraries");
+        engine::applyLaunchText(profile);
+        engine::setDisplayMaxRefreshRate(float(feature->display));
+        engine::setWindowSize(kWidth, kHeight);
+        if (draw.rfind("hwui", 0) == 0) engine::setAndroidUiReduced(false);
+        engine::setScreen(feature->width, feature->height, 0);
+        engine::applyConfigText(profile);
+        engine::setLiveConfigPath(profilePath);
+    }
+
+    // The counter file the engine writes beside the profile: the game's frames per second.
+    int counted() const {
+        std::ifstream file(profilePath + ".fps." + std::to_string(getpid()));
+        int native = -1;
+        file >> native;
+        return native;
+    }
+
+    void check(const Screen::Report& shown, const Game* game) {
+        // The UI over a game: whole, all its frames, at its own pace, whatever the game has on.
+        if (draw == "hwui-over") {
+            expect(shown.frames >= drawn - 6, "frames lost: " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown");
+            expect(!shown.wrong, "the UI's picture: " + shown.first);
+            expect(shown.soft < 40, "an effect of the game's is on the UI");
+            if (feature->cap) expect(drawn / spent > feature->cap * 1.15, "the game's cap held the UI at " + std::to_string(int(drawn / spent)) + " fps");
+            return;
+        }
+        const bool applies = !unsupported(draw, *feature);
+        expect(shown.frames > 0, "nothing reached the display");
+        if (shown.wrong) bad.push_back(std::to_string(shown.wrong) + " of " + std::to_string(shown.frames) + " frames wrong: " + shown.first);
+        const bool generatesMore = applies && feature->generated;
+        if (generatesMore)
+            expect(shown.frames > drawn * 1.3, "no generated frames: " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown");
+        else if (!feature->fast)
+            expect(shown.frames >= drawn - 6, "frames lost: " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown");
+        if (applies && feature->cap) {
+            const double rate = drawn / spent;
+            char text[60];
+            std::snprintf(text, sizeof text, "%.1f fps under a cap of %d", rate, feature->cap);
+            expect(rate < feature->cap * 1.1 && rate > feature->cap * .7, text);
+        }
+        if (applies && feature->soft) expect(shown.soft > 40, "no edge was blended (" + std::to_string(shown.soft) + " pixels)");
+        const bool reduced = applies && feature->width && isGpuGame(draw);
+        // An OpenGL ES 1 context cannot run the upscaler; the generator can, in its own.
+        const bool full = !reduced || (feature->fullSize && (draw != "gles1" || feature->generated));
+        const int wantWidth = full ? kWidth : feature->width, wantHeight = full ? kHeight : feature->height;
+        expect(shown.width == wantWidth && shown.height == wantHeight,
+               "shown at " + std::to_string(shown.width) + "x" + std::to_string(shown.height) + " instead of " + std::to_string(wantWidth) + "x" + std::to_string(wantHeight));
+        if (!game) return;
+        if (reduced) expect(game->width == feature->width && game->height == feature->height,
+                            "the game was told " + std::to_string(game->width) + "x" + std::to_string(game->height));
+        if (applies && feature->samples)
+            expect(feature->most == 1 ? game->gotSamples <= 1 : game->gotSamples == feature->most, "MSAA " + std::to_string(game->gotSamples) + "x");
+        if (applies && feature->profile.find("GPU_NAME=") != std::string::npos) expect(game->gpu == "Test GPU 900", "GPU name is " + game->gpu);
+        if (applies && isGles(draw) && draw != "gles1") {
+            const bool coarse = feature->profile.find("LOD_BIAS=4") != std::string::npos;
+            expect((shown.patch.g > 128) == coarse, "texture level: " + std::to_string(shown.patch.g) + " for LOD bias " + (coarse ? "4" : "0"));
+        }
+    }
+
+    int finish(const Screen::Report& shown, const std::string& gpu) {
+        std::string note;
+        if (const char* why = unsupported(draw, *feature)) note = std::string("[ SKIP ] ") + why + "; the picture is " + (bad.empty() ? "untouched" : "WRONG");
+        if (!bad.empty()) {
+            note = "[ FAIL ] ";
+            for (size_t i = 0; i < bad.size(); ++i) note += (i ? "; " : "") + bad[i];
+        } else if (note.empty()) {
+            note = "[  OK  ] " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown at " + std::to_string(shown.width) + "x" + std::to_string(shown.height);
+        }
+        std::printf("%-12s %-22s %s%s\n", draw.c_str(), feature->name, note.c_str(), gpu.empty() ? "" : ("  [" + gpu + "]").c_str());
+        std::fflush(stdout);
+        std::remove(profilePath.c_str());
+        std::remove((profilePath + ".fps." + std::to_string(getpid())).c_str());
+        return bad.empty() ? 0 : 1;
+    }
+};
+
+std::unique_ptr<Game> make(const std::string& draw) {
+    if (draw == "gles1") return glesGame(1, 1);
+    if (draw == "gles2") return glesGame(2, 0);
+    if (draw == "vulkan") return vulkanGame(false);
+    if (draw == "vulkan-own") return vulkanGame(true);
+    if (draw == "cpu") return cpuGame();
+    return glesGame(3, draw.back() - '0');
+}
+
+const Feature* named(const std::string& name) {
+    for (const Feature& feature : features()) if (name == feature.name) return &feature;
+    return nullptr;
+}
+
+int runGame(const std::string& draw, const Feature& feature) {
+    Run run;
+    run.draw = draw;
+    run.feature = &feature;
+    run.startEngine();
+    Screen screen(kWidth, kHeight);
+    if (!unsupported(draw, feature)) screen.expected = feature.expected;
+    std::unique_ptr<Game> game = make(draw);
+    auto start = [&] {
+        game->samples = isGles(draw) ? feature.samples : 0;
+        game->screenPixels = isGles(draw) && feature.screenPixels;
+        game->displayWidth = kWidth;
+        game->displayHeight = kHeight;
+        return game->start(screen.window());
+    };
+    bool good = start();
+    const int frames = feature.counter ? 140 : feature.generated ? 60 : 40;
+    run.started = seconds();
+    for (int frame = 0; good && frame < frames; ++frame) {
+        if (feature.reopen && frame == frames / 2) {
+            game->stop();
+            game = make(draw);
+            good = start();
+            if (!good) break;
+        }
+        good = game->draw(frame);
+        run.drawn += good;
+        // A capped game draws as fast as it may; others at their own steady pace.
+        if (!feature.cap && !feature.fast) usleep(feature.generated ? 24000 : 14000);
+    }
+    run.spent = seconds() - run.started;
+    run.expect(good, "the game stopped: " + game->error);
+    if (feature.counter && !unsupported(draw, feature)) {
+        const int counted = run.counted();
+        const double rate = run.drawn / run.spent;
+        run.expect(counted > rate * .7 && counted < rate * 1.3, "the counter says " + std::to_string(counted) + " fps for " + std::to_string(int(rate)));
+    }
+    const Screen::Report shown = settled(screen);
+    run.check(shown, game.get());
+    const int code = run.finish(shown, std::string(feature.name) == "off" ? game->gpu + ", " + game->version : "");
+    if (good) game->stop();
+    return code;
+}
+
+// Each case in a process of its own: the hooks are the process's, and a crash is one case's.
+int runAll(const char* self, const std::string& only, int jobs) {
+    struct Case { std::string draw, feature; };
+    std::vector<Case> cases;
+    for (const char* draw : kDraws) for (const Feature& feature : features()) {
+        const std::string name = std::string(draw) + "/" + feature.name;
+        if (std::string(draw).rfind("hwui", 0) && (only.empty() || name.find(only) != std::string::npos)) cases.push_back({draw, feature.name});
+    }
+    std::map<pid_t, size_t> running;
+    std::vector<std::string> failed;
+    for (size_t next = 0; next < cases.size() || !running.empty();) {
+        while (next < cases.size() && int(running.size()) < jobs) {
+            const pid_t child = fork();
+            if (child == 0) {
+                alarm(40);
+                execl(self, self, "--case", cases[next].draw.c_str(), cases[next].feature.c_str(), nullptr);
+                _exit(127);
+            }
+            running[child] = next++;
+        }
+        int status = 0;
+        const pid_t done = wait(&status);
+        const Case& finished = cases[running[done]];
+        running.erase(done);
+        if (WIFSIGNALED(status)) std::printf("%-12s %-22s [ FAIL ] killed by signal %d (%s)\n", finished.draw.c_str(), finished.feature.c_str(), WTERMSIG(status), strsignal(WTERMSIG(status)));
+        if (status) failed.push_back(finished.draw + "/" + finished.feature);
+    }
+    std::printf("%zu cases, %zu failed\n", cases.size(), failed.size());
+    for (const std::string& name : failed) std::printf("  %s\n", name.c_str());
+    return failed.empty() ? 0 : 1;
+}
+
+// Android's own UI: Java draws, this side starts the engine and checks.
+Run* hwuiRun = nullptr;
+Screen* hwuiScreen = nullptr;
+// A game of its own surface under the Android UI, as a SurfaceView under its activity's views.
+struct Below {
+    Screen screen{kWidth, kHeight};
+    std::atomic<bool> running{true};
+    std::atomic<int> drawn{0};
+    std::string error;
+    std::thread thread{[this] {
+        std::unique_ptr<Game> game = make("gles3.0");
+        bool good = game->start(screen.window());
+        for (int frame = 0; good && running; ++frame) {
+            good = game->draw(frame);
+            drawn += good;
+            usleep(24000);
+        }
+        error = game->error;
+        game->stop();
+    }};
+};
+Below* below = nullptr;
+}  // namespace
+
+extern "C" {
+JNIEXPORT jstring JNICALL Java_RenderTest_features(JNIEnv* env, jclass) {
+    std::string all;
+    for (const Feature& feature : features()) all += std::string(feature.name) + "\n";
+    return env->NewStringUTF(all.c_str());
+}
+JNIEXPORT jobject JNICALL Java_RenderTest_start(JNIEnv* env, jclass, jstring name, jboolean overGame) {
+    const char* chars = env->GetStringUTFChars(name, nullptr);
+    hwuiRun = new Run;
+    hwuiRun->draw = overGame ? "hwui-over" : "hwui";
+    hwuiRun->feature = named(chars);
+    env->ReleaseStringUTFChars(name, chars);
+    hwuiRun->startEngine();
+    hwuiScreen = new Screen(kWidth, kHeight);
+    // Over a game the UI is no picture of the game's: it keeps its own colors and frames.
+    if (!overGame) hwuiScreen->expected = hwuiRun->feature->expected;
+    if (overGame) {
+        below = new Below;
+        below->screen.expected = hwuiRun->feature->expected;
+        while (!below->drawn && below->error.empty()) usleep(10000);
+    }
+    return ANativeWindow_toSurface(env, hwuiScreen->window());
+}
+JNIEXPORT jfloatArray JNICALL Java_RenderTest_scene(JNIEnv* env, jclass, jint frame) {
+    std::vector<float> flat;
+    for (const Rect& r : scene(frame)) flat.insert(flat.end(), {r.x0, r.y0, r.x1, r.y1, float(r.color.r), float(r.color.g), float(r.color.b)});
+    jfloatArray out = env->NewFloatArray(jsize(flat.size()));
+    env->SetFloatArrayRegion(out, 0, jsize(flat.size()), flat.data());
+    return out;
+}
+JNIEXPORT jint JNICALL Java_RenderTest_finish(JNIEnv*, jclass, jint drawn, jdouble spent) {
+    hwuiRun->drawn = drawn;
+    hwuiRun->spent = spent;
+    if (below) {
+        const int counted = hwuiRun->counted();
+        const double rate = below->drawn / spent;
+        below->running = false;
+        below->thread.join();
+        const Screen::Report under = settled(below->screen);
+        hwuiRun->expect(below->error.empty(), "the game stopped: " + below->error);
+        hwuiRun->expect(under.frames > 0 && !under.wrong, "the game's picture under the UI: " + under.first);
+        if (hwuiRun->feature->generated)
+            hwuiRun->expect(under.frames > below->drawn * 1.3, "no generated frames under the UI: " + std::to_string(below->drawn) + " drawn, " + std::to_string(under.frames) + " shown");
+        if (hwuiRun->feature->counter)
+            hwuiRun->expect(counted > rate * .7 && counted < rate * 1.3, "the counter says " + std::to_string(counted) + " fps for a game at " + std::to_string(int(rate)));
+    }
+    const Screen::Report shown = settled(*hwuiScreen);
+    hwuiRun->check(shown, nullptr);
+    float touch[2] = {};
+    rgt::engine::touchScale(touch);
+    if (!below) hwuiRun->expect(touch[0] == 1 && touch[1] == 1, "touches are scaled over Android's own UI");
+    return hwuiRun->finish(shown, "");
+}
+}
+
+int renderTests(int count, char** arguments) {
+    if (count == 4 && !std::strcmp(arguments[1], "--case")) {
+        const Feature* feature = named(arguments[3]);
+        if (!feature) return 2;
+        const int code = runGame(arguments[2], *feature);
+        // The hooks stay in the libraries: leave without running their destructors.
+        _exit(code);
+    }
+    std::string only;
+    int jobs = 4;
+    for (int i = 1; i < count; ++i) {
+        if (!std::strncmp(arguments[i], "--only=", 7)) only = arguments[i] + 7;
+        else if (!std::strncmp(arguments[i], "--jobs=", 7)) jobs = std::max(1, std::atoi(arguments[i] + 7));
+        else if (!std::strcmp(arguments[i], "--list")) {
+            for (const char* draw : kDraws) for (const Feature& feature : features()) std::printf("%s/%s\n", draw, feature.name);
+            return 0;
+        } else {
+            std::fprintf(stderr, "usage: %s [--only=text] [--jobs=4] [--list]\n", arguments[0]);
+            return 2;
+        }
+    }
+    return runAll("/proc/self/exe", only, jobs);
+}

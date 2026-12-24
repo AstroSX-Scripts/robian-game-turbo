@@ -1,0 +1,39 @@
+# Every feature on every way to draw
+
+Runs the whole engine, with its hooks, in small games that draw one known
+picture, and looks at the pixels of each frame that reaches the display (an
+`ImageReader` stands in for it). No app, no root, nothing shown on the screen.
+
+```sh
+tests/device/run.sh --suite=render                     # all, some minutes
+tests/device/run.sh --suite=render --only=vulkan/      # one kind of game
+tests/device/run.sh --suite=render --only=/generator   # one feature on all of them
+tests/device/run.sh --suite=render --list
+```
+
+| Name | Draws with |
+|---|---|
+| `gles1`, `gles2` | OpenGL ES 1.1 (fixed functions), 2.0 (shaders) |
+| `gles3.0` to `gles3.2` | off screen first, then a copy; compute shaders from 3.1 |
+| `vulkan`, `vulkan-own` | the system's loader; a second copy the game opens, as for a GPU driver of its own |
+| `cpu` | no graphics API: pixels written into the window |
+| `hwui` | Android's own drawing: launchers, dialogs, 2D games |
+| `hwui-over` | the same over a running OpenGL ES game: menus and buttons |
+
+Desktop OpenGL has no driver on Android. Games that need it bring a translator
+to OpenGL ES or Vulkan, and that is what the engine then sees.
+
+Each case is a process of its own, so a crash is one failure. It checks that
+the picture is whole and the right way up, no frame is lost, generated frames
+come, the size drawn and shown is right, a cap holds, blended edges, colors,
+MSAA, texture level and GPU name are as set, and that the game cannot see the
+engine's own framebuffer or viewport. `[ SKIP ]` means that a feature does not
+exist for that kind of game; the picture is still checked. A new setting needs
+a line in `features()` in `main.cpp`.
+
+`hwui` needs Android 10, a JDK and the Android SDK, as `app_process` runs it.
+The upscaler is told apart by its size only; how good it looks is `framegen/`'s
+work. Not covered: a display that rotates, HDR, several windows of one game.
+
+Leave the phone alone meanwhile: cases that count frames (`generator-*`, `everything`) fail when
+something else keeps it busy. Run those again alone with `--only=… --jobs=1` before believing them.

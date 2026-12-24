@@ -23,6 +23,7 @@ set(DEVICE_TEST_TARGETS "" CACHE INTERNAL "")
 add_subdirectory(framegen)
 add_subdirectory(rendertap)
 add_subdirectory(scenetap)
+add_subdirectory(render)
 
 add_custom_target(device_tests
     COMMAND ${CMAKE_CTEST_COMMAND} -L device --output-on-failure

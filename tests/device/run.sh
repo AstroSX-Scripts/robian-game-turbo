@@ -9,6 +9,7 @@
 #   tests/device/run.sh --list                  # list the tests
 #   tests/device/run.sh --suite=rendertap       # RenderTap on the black hole scene (branch depth)
 #   tests/device/run.sh --suite=scenetap        # depth and scene copied out of a Vulkan frame
+#   tests/device/run.sh --suite=render          # every feature on GLES 1 to 3.2, Vulkan, CPU and Android's UI
 #   tests/device/run.sh --build-only | --clean
 #
 # Any other argument goes to the test binary (see --help there). Each run's
@@ -34,7 +35,7 @@ for arg in "$@"; do
         --compare) compare=1 ;;
         --suite=*) suite="${arg#--suite=}" ;;
         -h|--help)
-            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
             echo
             pass+=("--help")
             ;;
@@ -63,7 +64,8 @@ case "$suite" in
     framegen) bin="$build/framegen/framegen_device_test" ;;
     rendertap) bin="$build/rendertap/rendertap_device_test" ;;
     scenetap) bin="$build/scenetap/scenetap_device_test" ;;
-    *) die "unknown suite $suite (framegen, rendertap, scenetap)" ;;
+    render) exec "$here/render/run.sh" "$build" "${pass[@]+"${pass[@]}"}" ;;
+    *) die "unknown suite $suite (framegen, rendertap, scenetap, render)" ;;
 esac
 pacing="$build/framegen/framegen_pacing_test"
 [ -x "$bin" ] || die "$bin was not built"
