@@ -228,6 +228,30 @@ FG_TEST(quality, repeated_pair, "the same pair gives the same in-between frame e
     }
 }
 
+FG_TEST(quality, camera_turns_back, "a camera that suddenly turns back is followed as well as one never seen before") {
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    Scene scene;
+    for (const Scene& s : qualityScenes(W, H))
+        if (s.name == "turn 30 deg/frame") scene = s;
+    const Image truth = render(scene, 0.5f, W, H);
+    double scores[2];
+    for (const bool before : {false, true}) {
+        Engine engine(env);
+        startEngine(ctx, engine, W, H);
+        Run run{W, H, render(scene, 0.f, W, H), render(scene, 1.f, W, H)};
+        if (before) {
+            Run back{W, H, run.f1, run.f0};
+            feed(ctx, engine, back);
+        }
+        feed(ctx, engine, run);
+        scores[before] = psnr(truth, phase(engine, run, 0.5f), W, H, run.flip);
+    }
+    ctx.info("first pair %.2f dB, after a turn the other way %.2f dB", scores[0], scores[1]);
+    ctx.metric("psnr", scores[1], "dB", false);
+    FG_CHECK(scores[1] >= scores[0] - 1.0, "%.2f dB after a turn the other way, %.2f dB without", scores[1], scores[0]);
+}
+
 FG_TEST(quality, sources_agree, "an AHardwareBuffer frame and a GL texture frame give the same in-between frame") {
     Env& env = ctx.gl();
 #ifndef __ANDROID__

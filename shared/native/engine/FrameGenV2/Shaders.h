@@ -480,6 +480,11 @@ void main() {
 #ifdef PREDICT
             ivec2 delta = abs(candidates[k] - candidates[0]);
             cost += int(uLambda * float(delta.x + delta.y));
+#elif !defined(HWPREDICT)
+            // The camera of the pair before moves the whole window, so it has
+            // to match clearly better than no motion. A camera that turns back
+            // was otherwise searched for on the wrong side, out of reach.
+            if (k == 1 && cost * 2 > bestCost) continue;
 #endif
             if (cost < bestCost) { bestCost = cost; best = k; }
         }
