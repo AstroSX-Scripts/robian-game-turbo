@@ -76,7 +76,7 @@ def build() -> tuple[bytes, list[str]]:
             else:
                 notes.append(f"{setting['key']} is in settings.json but the engine no longer reads it: left out")
         if kept:
-            groups.append({"title": group["title"], "settings": kept})
+            groups.append({**group, "settings": kept})
     fresh = []
     for key, switch in read.items():
         if key in known:
@@ -87,7 +87,7 @@ def build() -> tuple[bytes, list[str]]:
         else:
             notes.append(f"{key} IS NOT IN THE MENU: describe it in shared/native/engine/settings.json")
     if fresh:
-        groups.append({"title": "@embed_new", "settings": fresh})
+        groups.append({"title": "@embed_new", "icon": "new", "settings": fresh})
     used = names_in(groups) | {name for name in translations()[""] if name.startswith("embed_")}
     texts = {}
     for language, strings in translations().items():

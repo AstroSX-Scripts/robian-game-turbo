@@ -16,7 +16,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
-import android.widget.HorizontalScrollView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -45,7 +45,6 @@ import java.util.Properties;
 final class Menu {
     private static final int CARD = Color.rgb(15, 23, 42), EDGE = Color.rgb(71, 85, 105), ACCENT = Color.rgb(99, 102, 241);
     private static final int TEXT = Color.rgb(248, 250, 252), FAINT = Color.rgb(148, 163, 184);
-    private static boolean hidden;
 
     final Activity activity;
     private final Context context;
@@ -56,7 +55,7 @@ final class Menu {
     private Properties saved;
     private Texts texts;
     private View bubble, card;
-    private TextView counter;
+    private TextView counter, notice;
     private WindowManager.LayoutParams at;
     private boolean detached;
     private final Runnable count = this::count;
@@ -69,7 +68,7 @@ final class Menu {
     }
 
     void attach() {
-        if (!hidden) activity.getWindow().getDecorView().post(this::showBubble);
+        activity.getWindow().getDecorView().post(this::showBubble);
     }
 
     void detach() {
@@ -153,52 +152,81 @@ final class Menu {
         windows.getDefaultDisplay().getRealMetrics(real);
 
         LinearLayout column = column();
-        column.setPadding(dp(16), dp(8), dp(16), dp(12));
-        column.setBackground(shape(CARD, EDGE, 20));
+        column.setPadding(dp(16), dp(8), dp(12), dp(12));
         column.setLayoutDirection(TextUtils.getLayoutDirectionFromLocale(texts.locale));
         LinearLayout heading = row();
-        heading.addView(text(texts.get("@embed_title"), 18, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView title = text("", 18, TEXT, true);
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
         View close = new IconView(context, IconView.CLOSE, TEXT);
         close.setContentDescription(texts.get("@embed_close"));
         close.setOnClickListener(view -> close());
         heading.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
         column.addView(heading);
+        ScrollView scroll = new ScrollView(context);
+        column.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        LinearLayout content = column();
+        LinearLayout bar = column();
+        bar.setGravity(Gravity.CENTER_HORIZONTAL);
+        bar.setPadding(0, dp(8), 0, dp(8));
         JSONArray groups = menu.getJSONArray("groups");
+        int first = Math.min(place.getInt("section", 0), groups.length() - 1);
         for (int g = 0; g < groups.length(); g++) {
             JSONObject group = groups.getJSONObject(g);
-            TextView title = text(texts.get(group.getString("title")), 13, Color.rgb(165, 180, 252), true);
-            title.setPadding(0, dp(16), 0, dp(2));
-            content.addView(title);
+            String name = texts.get(group.getString("title"));
+            LinearLayout content = column();
             JSONArray entries = group.getJSONArray("settings");
             for (int i = 0; i < entries.length(); i++) {
                 Setting setting = new Setting(entries.getJSONObject(i), texts, real.widthPixels, real.heightPixels);
                 settings.put(setting.key, setting);
                 content.addView(entry(setting));
             }
+            int section = g;
+            View icon = new IconView(context, IconView.named(group.optString("icon")), TEXT);
+            icon.setContentDescription(name);
+            icon.setOnClickListener(view -> {
+                for (int other = 0; other < bar.getChildCount(); other++) bar.getChildAt(other).setBackground(other == section ? shape(ACCENT, ACCENT, 14) : null);
+                title.setText(name);
+                scroll.removeAllViews();
+                scroll.addView(content);
+                scroll.scrollTo(0, 0);
+                appear(content);
+                place.edit().putInt("section", section).apply();
+            });
+            LinearLayout.LayoutParams apart = new LinearLayout.LayoutParams(dp(44), dp(44));
+            apart.bottomMargin = dp(4);
+            bar.addView(icon, apart);
+            if (g == first) icon.performClick();
         }
-        TextView hide = chip(texts.get("@embed_hide"), false);
-        hide.setOnClickListener(view -> {
-            hidden = true;
-            detach();
-        });
-        LinearLayout.LayoutParams apart = new LinearLayout.LayoutParams(-1, -2);
-        apart.topMargin = dp(16);
-        content.addView(hide, apart);
-        ScrollView scroll = new ScrollView(context);
-        scroll.addView(content);
-        column.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         for (Runnable condition : conditions) condition.run();
 
-        int width = Math.min(dp(340), screen.getWidth() - dp(16)), height = Math.min(dp(460), screen.getHeight() - dp(16));
+        // The bar stays at the left in every language.
+        LinearLayout sides = new LinearLayout(context);
+        sides.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        ScrollView barScroll = new ScrollView(context);
+        barScroll.setVerticalScrollBarEnabled(false);
+        barScroll.setBackground(shape(Color.rgb(30, 41, 59), EDGE, 20));
+        barScroll.addView(bar);
+        sides.addView(barScroll, new LinearLayout.LayoutParams(dp(56), -1));
+        sides.addView(column, new LinearLayout.LayoutParams(0, -1, 1f));
+        FrameLayout panel = new FrameLayout(context);
+        panel.setBackground(shape(CARD, EDGE, 20));
+        panel.addView(sides);
+        notice = text(texts.get("@embed_restart"), 13, CARD, true);
+        notice.setPadding(dp(14), dp(9), dp(14), dp(9));
+        notice.setBackground(shape(TEXT, TEXT, 14));
+        notice.setAlpha(0f);
+        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        top.topMargin = dp(10);
+        panel.addView(notice, top);
+
+        int width = Math.min(dp(400), screen.getWidth() - dp(16)), height = Math.min(dp(360), screen.getHeight() - dp(16));
         WindowManager.LayoutParams where = window(width, height);
         int right = at.x + at.width + dp(8);
         where.x = right + width <= screen.getWidth() ? right : Math.max(dp(8), at.x - width - dp(8));
         where.y = Math.max(dp(8), Math.min(at.y, screen.getHeight() - height - dp(8)));
-        if (!add(column, where)) return;
-        card = column;
-        appear(column);
+        if (!add(panel, where)) return;
+        card = panel;
+        appear(panel);
     }
 
     private void close() {
@@ -274,14 +302,18 @@ final class Menu {
                 for (int other = 0; other < chips.getChildCount(); other++) paint((TextView) chips.getChildAt(other), other == chosen);
                 save(setting, chosen);
             });
-            LinearLayout.LayoutParams apart = new LinearLayout.LayoutParams(-2, -2);
-            apart.setMarginEnd(dp(6));
-            chips.addView(chip, apart);
+            LinearLayout.LayoutParams share = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (i > 0) share.setMarginStart(dp(6));
+            chips.addView(chip, share);
         }
-        HorizontalScrollView scroll = new HorizontalScrollView(context);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.addView(chips);
-        block.addView(scroll);
+        block.addView(chips, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    /** Shown at the top of the menu for two seconds, then fades. */
+    private void needsRestart() {
+        TextView view = notice;
+        view.animate().cancel();
+        view.animate().alpha(1f).setStartDelay(0).setDuration(150).withEndAction(() -> view.animate().alpha(0f).setStartDelay(2000).setDuration(450));
     }
 
     private void save(Setting setting, int position) {
@@ -291,7 +323,7 @@ final class Menu {
             return;
         }
         saved.setProperty(setting.key, value);
-        if (setting.launch) Toast.makeText(context, texts.get("@embed_restart"), Toast.LENGTH_SHORT).show();
+        if (setting.launch) needsRestart();
         for (Runnable condition : conditions) condition.run();
     }
 
@@ -403,7 +435,9 @@ final class Menu {
     private TextView chip(String value, boolean chosen) {
         TextView view = text(value, 13, TEXT, false);
         view.setGravity(Gravity.CENTER);
-        view.setPadding(dp(12), dp(9), dp(12), dp(9));
+        view.setSingleLine(true);
+        view.setEllipsize(TextUtils.TruncateAt.END);
+        view.setPadding(dp(4), dp(9), dp(4), dp(9));
         paint(view, chosen);
         return view;
     }

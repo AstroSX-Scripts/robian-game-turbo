@@ -18,7 +18,8 @@ installed game signed with the same one, and uninstalling deletes its saves.
 ## New features
 
 The menu is built from [`settings.json`](../../shared/native/engine/settings.json),
-beside the engine. Titles are string resources of the app (`@name`), so its
+beside the engine. Each group is a section in the bar at the side, with the
+`icon` it names (drawn in `IconView.java`). Titles are string resources of the app (`@name`), so its
 translations come along. Each run compares the file with the keys the engine
 reads: an on/off key that is not described still gets a switch, under "New"; any
 other is reported, as the script cannot know its range. The tests fail until it
@@ -43,5 +44,5 @@ game's activity. Neither needs a permission.
   get around that.
 - At a lower resolution, touches of games that read them from their views are
   scaled by the size the engine sees the game draw at. Not tried in a game yet.
-- Not in the menu, as they are the app's: device and GPU identity, DPI, touch
-  sensitivity.
+- Not in the menu, as they are the app's: the overview, device and GPU identity,
+  DPI, touch sensitivity, CPU settings, the menu's looks.
