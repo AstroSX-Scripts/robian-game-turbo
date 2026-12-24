@@ -345,20 +345,38 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             "com.google.android.gms.games.internal.connect.service.START",
             "com.android.vending.billing.InAppBillingService.BIND"));
 
+    // Whether someone signed in to Google inside the virtual user. The phone's own
+    // accounts are not visible there and do not count.
+    private static boolean hasVirtualGoogleAccount() {
+        try {
+            android.accounts.Account[] accounts =
+                    top.niunaijun.blackbox.fake.frameworks.BAccountManager.get().getAccountsAsUser("com.google");
+            return accounts != null && accounts.length > 0;
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "Virtual accounts unavailable; Google services stay blocked", e);
+            return false;
+        }
+    }
+
     public static Object BindServiceCommon(Object who, Method method, Object[] args,int callingPackageIndex) throws Throwable {
         try {
             Intent intent = (Intent) args[2];
             String resolvedType = (String) args[3];
             IServiceConnection connection = (IServiceConnection) args[4];
 
-            // The virtual Play services and Play Store never check in (Android ID 0),
-            // so these services accept a bind and then never answer. Apps wait on
-            // them: Drift Max 2 froze on the advertising ID, Minecraft at its loading
-            // screen on licensing, Firebase tokens, Play Games sign-in and billing.
+            // Without an account the virtual Play services and Play Store were seen never
+            // to check in (Android ID 0): these services accept a bind and then never
+            // answer. Apps wait on them: Drift Max 2 froze on the advertising ID, Minecraft
+            // at its loading screen on licensing, Firebase tokens, Play Games sign-in and
+            // billing.
             // Unavailable instead, as on a device without them: bindService returns
-            // false and the app goes on at once.
-            if (intent != null && UNANSWERED_GOOGLE_SERVICES.contains(intent.getAction())) {
-                top.niunaijun.blackbox.core.GuestDiagnostics.event("GOOGLE_BIND_BLOCKED", intent.toString(), null);
+            // false and the app goes on at once, or, when it must check its license,
+            // asks for Google Play. Only the Play Store can answer that, for the
+            // account that owns the app: with one signed in, the bind goes through.
+            if (intent != null && UNANSWERED_GOOGLE_SERVICES.contains(intent.getAction())
+                    && !hasVirtualGoogleAccount()) {
+                top.niunaijun.blackbox.core.GuestDiagnostics.event("GOOGLE_BIND_BLOCKED",
+                        intent + " (no Google account in the virtual Play Store)", null);
                 return 0;
             }
             if (intent != null) {

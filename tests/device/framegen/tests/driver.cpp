@@ -1,11 +1,13 @@
 // The phone's own GPU driver loads and offers what frame generation needs.
 // These run first; when the context cannot be made, every GPU test after
 // them is skipped with the reason.
+#include "engine_stubs.h"
 #include "env.h"
 #include "fgtest.h"
 #include "gpu_scene.h"
 #include "pipeline.h"
 #include "source.h"
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <dlfcn.h>
@@ -141,6 +143,42 @@ FG_TEST(driver, frame_import, "a game frame reaches the engine as an external te
         gpu.release();
         if (kind == FrameSource::defaultKind()) break;
     }
+}
+
+FG_TEST(driver, color_correction, "color correction reaches every kind of frame the presenter shows") {
+    Env& env = ctx.gl();
+    std::string error;
+    auto source = FrameSource::create(env, ctx.options.source, 256, 128, error);
+    FG_REQUIRE(source, "frame source: %s", error.c_str());
+    glBindFramebuffer(GL_FRAMEBUFFER, source->framebuffer());
+    glViewport(0, 0, 256, 128);
+    glClearColor(0.25f, 0.5f, 0.75f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    FG_REQUIRE(env.ensureSurface(256, 128), "no pbuffer");
+    fgv2::Gpu gpu;
+    FG_REQUIRE(gpu.init(true), "Gpu::init failed");
+    FG_REQUIRE(gpu.ingest(source->external(), 256, 128) && gpu.ingest(source->external(), 256, 128), "ingest() failed");
+    gpu.analyze();
+    struct Reset {
+        ~Reset() { std::fill(gColor, gColor + 4, 1.f); }
+    } reset;
+    const float halfRedGray[4] = {0.5f, 1.f, 1.f, 0.f};
+    std::copy(halfRedGray, halfRedGray + 4, gColor);
+    // Luma 0.2126 * 64 + 0.7152 * 128 + 0.0722 * 191 = 119, red at half of it.
+    const auto check = [&](const char* frame) {
+        const auto pixels = env.read(256, 128);
+        const unsigned char* p = &pixels[(64 * 256 + 128) * 4];
+        FG_CHECK(std::abs(p[0] - 60) <= 2 && std::abs(p[1] - 119) <= 2 && std::abs(p[2] - 119) <= 2,
+                 "%s: %d,%d,%d instead of 60,119,119", frame, p[0], p[1], p[2]);
+    };
+    gpu.drawCurrent(256, 128);
+    check("real frame");
+    gpu.drawPhase(0.5f, 256, 128);
+    check("in-between frame");
+    gpu.drawMix(0.5f, 256, 128);
+    check("cross-fade");
+    gpu.release();
 }
 
 FG_TEST(driver, vulkan_loads, "the system Vulkan loader opens and lists the GPU (for games that render with Vulkan)") {

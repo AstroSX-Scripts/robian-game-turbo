@@ -54,7 +54,9 @@ void configureSettings(const Settings& value);
 // Motion blur of the window back buffer. |intervalNs|: time since the
 // previous frame of this surface, 0 to measure it here.
 void drawGles(EGLDisplay display, EGLSurface surface, int64_t intervalNs = 0);
-void drawColorCorrectionGles(EGLDisplay display, EGLSurface surface);
+// Color correction of the window back buffer. |rotated|: the window may be
+// stored pre-rotated.
+void drawColorCorrectionGles(EGLDisplay display, EGLSurface surface, bool rotated);
 // Spatial upscaler modes, stored as VIRTUAL_UPSCALER in the app config.
 enum UpscaleMode { UpscaleOff = 0, UpscaleSgsr = 1, UpscaleSgsrQuality = 2, UpscaleNearest = 3 };
 // Upscale the bottom-left inputWidth x inputHeight region of the current
@@ -93,8 +95,8 @@ VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                         bool* upscaled = nullptr);
 // upscaleMode applies to upscaled swapchains: Off and Nearest blit the corner
 // (bilinear, as the compositor would, or nearest), the SGSR modes run SGSR.
-// |outputEffects|: motion blur and frame blending apply. Off for a
-// swapchain that frame generation presents from: they apply to its output.
+// |outputEffects|: motion blur, frame blending and color correction apply. Off
+// for a swapchain that frame generation presents from: they apply to its output.
 VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original,
                  int upscaleMode = UpscaleOff, bool outputEffects = true);
 }

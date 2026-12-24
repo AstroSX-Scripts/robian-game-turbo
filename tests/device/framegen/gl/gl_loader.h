@@ -116,6 +116,8 @@ bool load(Libraries& libraries, std::string& error);
 #define glUniform1i (*fgtest::gl::glUniform1i)
 #define glUniform2f (*fgtest::gl::glUniform2f)
 #define glUniform2i (*fgtest::gl::glUniform2i)
+#define glUniform4f (*fgtest::gl::glUniform4f)
+#define glUniform4fv (*fgtest::gl::glUniform4fv)
 #define glUseProgram (*fgtest::gl::glUseProgram)
 #define glVertexAttribPointer (*fgtest::gl::glVertexAttribPointer)
 #define glViewport (*fgtest::gl::glViewport)

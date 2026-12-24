@@ -59,6 +59,11 @@ void setGeneratedScale(int percent);
 // last one drawn for a refresh is shown.
 void setFrameBlending(float shutter);
 
+// Color correction of every frame shown, real and generated: a gain per
+// channel and the saturation, all 1 for none. Applied in the draws that make
+// the frame, after the motion search, so frames must arrive uncorrected.
+void setColorCorrection(float red, float green, float blue, float saturation);
+
 // True on the presenter thread. Every hook on EGL, GLES or ANativeWindow
 // entry points must call straight through to the original when this is set.
 bool onPresenterThread();

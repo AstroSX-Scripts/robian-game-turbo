@@ -4,6 +4,7 @@
 #include "Internal.h"
 #include "Shaders.h"
 #include "Switches.h"
+#include "../MotionBlur/ColorShaders.h"
 #include <algorithm>
 #include <cstring>
 #include <initializer_list>
@@ -102,6 +103,12 @@ GLuint linkProgram(std::initializer_list<GLuint> shaders, const char* name, bool
 GLuint graphics(const char* vertex, const char* fragment, const char* name) {
     return linkProgram({compileShader(GL_VERTEX_SHADER, vertex, name),
                         compileShader(GL_FRAGMENT_SHADER, fragment, name)}, name, true);
+}
+
+// A fragment shader that draws the window: |body| writes its color through shown().
+std::string windowFragment(const std::string& body) {
+    return std::string("#version 300 es\nprecision mediump float;\n") + virtual_blur::colorCorrectFunction +
+           shaders::kShown + body;
 }
 
 GLuint computeProgram(const char* defines, const char* prelude, const char* body, const char* name) {
@@ -204,8 +211,8 @@ bool Gpu::init(bool compute) {
         ingest_ = graphics(shaders::kVertexLegacy, shaders::kIngestLegacy, "ingest-legacy");
         legacyIngest_ = ingest_ != 0;
     }
-    blit_ = graphics(shaders::kVertex, shaders::kBlit, "blit");
-    mix_ = graphics(shaders::kVertex, shaders::kMix, "mix");
+    blit_ = graphics(shaders::kVertex, windowFragment(shaders::kBlit).c_str(), "blit");
+    mix_ = graphics(shaders::kVertex, windowFragment(shaders::kMix).c_str(), "mix");
     if (!ingest_ || !blit_ || !mix_) {
         release();
         return false;
@@ -217,12 +224,11 @@ bool Gpu::init(bool compute) {
     if (compute) {
         luma_ = graphics(shaders::kVertex, shaders::kLuma, "luma");
         downsample_ = graphics(shaders::kVertex, shaders::kDownsample, "downsample");
-        // compose needs the camera snippet in front of it, so it cannot use the
-        // raw kCompose source (which starts with its own precision statements).
+        // compose needs the camera snippet, which sets its precisions, in front of it.
         const std::string composeVertex =
             std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n") + shaders::kComposeVertex;
         const std::string composeFragment =
-            std::string("#version 300 es\n#define CAMERA_VARYINGS 1\n") + shaders::kCameraFunctions + shaders::kCompose;
+            windowFragment(std::string("#define CAMERA_VARYINGS 1\n") + shaders::kCameraFunctions + shaders::kCompose);
         compose_ = graphics(composeVertex.c_str(), composeFragment.c_str(), "compose");
         staticTiles_ = computeProgram("", "", shaders::kStaticTiles, "static-tiles");
         classify_ = computeProgram("", "", shaders::kClassify, "classify");
@@ -468,6 +474,12 @@ void Gpu::bindCamera(GLuint program) {
     if (location >= 0) glUniform1i(location, 7);
     const GLint size = at(program, "uCameraSize");
     if (size >= 0) glUniform2f(size, float(width_), float(height_));
+}
+
+void Gpu::setColor(GLuint program, bool correct) {
+    const Pacing settings = pacing();
+    if (correct) glUniform4fv(at(program, "uColor"), 1, settings.color);
+    else glUniform4f(at(program, "uColor"), 1.f, 1.f, 1.f, 1.f);
 }
 
 bool Gpu::ingest(GLuint externalTexture, int width, int height) {
@@ -847,6 +859,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     glUniform1f(at(compose_, "uT"), t);
     glUniform1f(at(compose_, "uCameraTrust"), kCameraTrust);
     glUniform1i(at(compose_, "uOneSided"), switches().oneSided);
+    setColor(compose_);
     drawTriangle();
     if (!scaled) return;
     bindWindow(outputWidth, outputHeight);
@@ -855,6 +868,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
         bindTexture(0, composeTexture_);
         glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
         glUniform1i(at(blit_, "uUpright"), 1);
+        setColor(blit_, false);  // compose has corrected it
         drawTriangle();
         glUniform1i(at(blit_, "uUpright"), 0);
         return;
@@ -872,6 +886,7 @@ void Gpu::drawCurrent(int outputWidth, int outputHeight) {
     glUseProgram(blit_);
     bindTexture(0, frames_[current_].color);
     glUniform2f(at(blit_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
+    setColor(blit_);
     drawTriangle();
 }
 
@@ -886,6 +901,7 @@ void Gpu::drawMix(float t, int outputWidth, int outputHeight) {
     bindTexture(1, frames_[current_].color);
     glUniform2f(at(mix_, "uInvOutput"), 1.f / float(outputWidth), 1.f / float(outputHeight));
     glUniform1f(at(mix_, "uT"), t);
+    setColor(mix_);
     drawTriangle();
 }
 
