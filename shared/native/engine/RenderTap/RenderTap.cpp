@@ -284,8 +284,10 @@ void frameEnd(const char* api) {
 
 void requestCapture() { gCaptureRequested = true; }
 
-void* route(const char* name, void* resolved) {
-    if (!enabled() || !name || !resolved) return resolved;
+namespace {
+// The table entry of a function. An entry point promoted to core is found
+// under its KHR name too: the two have the same signature.
+std::pair<const Table*, int> entryOf(const char* name) {
     static std::once_flag once;
     static std::unordered_map<std::string, std::pair<const Table*, int>>* names = nullptr;
     std::call_once(once, [] {
@@ -295,10 +297,29 @@ void* route(const char* name, void* resolved) {
             for (int i = 0; i < table.count; ++i) (*names)[table.entries[i].name] = {&table, i};
         }
     });
-    auto found = names->find(name);
-    if (found == names->end()) return resolved;
-    const Table& table = *found->second.first;
-    const int index = found->second.second;
+    std::string key = name;
+    auto found = names->find(key);
+    if (found == names->end() && key.size() > 5 && key.compare(0, 2, "vk") == 0 && key.compare(key.size() - 3, 3, "KHR") == 0)
+        found = names->find(key.substr(0, key.size() - 3));
+    return found == names->end() ? std::pair<const Table*, int>{nullptr, 0} : found->second;
+}
+}  // namespace
+
+void* engineOriginal(const char* name, void* original) {
+    if (!enabled() || !name || !original) return original;
+    const auto [table, index] = entryOf(name);
+    if (!table) return original;
+    void*& slot = table->originals[index][0];
+    if (slot || original == table->entries[index].wrapper[0] || original == table->entries[index].wrapper[1]) return original;
+    slot = original;
+    return table->entries[index].wrapper[0];
+}
+
+void* route(const char* name, void* resolved) {
+    if (!enabled() || !name || !resolved) return resolved;
+    const auto [found, index] = entryOf(name);
+    if (!found) return resolved;
+    const Table& table = *found;
     // An export RenderTap hooked already passes through its wrapper.
     if (table.originals[index][0] && resolved == hookedTarget(table, index)) return resolved;
     void*& slot = table.originals[index][1];

@@ -25,11 +25,11 @@ void hookTable(const Table& table, void* const* libraries, int libraryCount, Res
             continue;
         }
         // The engine's own hooks come first; their functions are not wrapped
-        // (frame ends come from the engine's swap and present hooks instead).
+        // here (see engineOriginal; frame ends come from the engine's swap and
+        // present hooks).
         if (engine::isHooked(symbol)) {
             ++result.engine;
             if (result.engineNames.size() < 900) result.engineNames += std::string(" ") + name;
-            table.originals[i][0] = nullptr;
             continue;
         }
         void* trampoline = nullptr;

@@ -19,4 +19,6 @@ void installVulkan();
 void deviceCreated(VkPhysicalDevice physical, VkDevice device);
 void deviceDestroyed(VkDevice device);
 void* routeVulkan(const char* name, void* resolved);
+// Puts RenderTap (when it is on) behind the Vulkan hooks.
+void traceVulkan();
 }

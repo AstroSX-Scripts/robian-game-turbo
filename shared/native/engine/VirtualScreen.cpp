@@ -2165,6 +2165,10 @@ void installVirtualPresentationHooks() {
     // Last, so every engine hook is in place and RenderTap leaves those alone.
     rgt::render_tap::setMutePredicate(&fgv2::onPresenterThread);
     rgt::render_tap::install();
+    // Functions the engine hooked reach RenderTap from behind those hooks.
+    virtual_msaa::traceVulkan();
+    swapchainVk = reinterpret_cast<decltype(swapchainVk)>(
+        rgt::render_tap::engineOriginal("vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainVk)));
     __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d", requestedWidth.load(), requestedHeight.load());
     DIAG("Hooks ready resolution=%dx%d engine so far=%s", requestedWidth.load(), requestedHeight.load(), engineName());
 }

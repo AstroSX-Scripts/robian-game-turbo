@@ -48,6 +48,11 @@ void install();
 // or the function is already hooked at that address.
 void* route(const char* name, void* resolved);
 
+// For engine hooks that own a function and keep a pointer to its original:
+// returns a wrapper in front of |original|, so RenderTap sees the calls as the
+// engine passes them on. |original| itself when RenderTap is off.
+void* engineOriginal(const char* name, void* original);
+
 // The end of a game frame. The engine calls it from its own swap and present
 // hooks; RenderTap's eglSwapBuffers / vkQueuePresentKHR wrappers call it when
 // the engine does not hook those.
