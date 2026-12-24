@@ -45,6 +45,7 @@ class FloatingPanelTest {
         override val virtualMode = true
         override fun save(changes: Map<String, String?>) = Unit
         override fun saveCpuModel(socModel: String?, socManufacturer: String?, cpuInfo: String) = Unit
+        override fun cpuInfo() = ""
         override fun reset() = Unit
         override suspend fun sessionLog() = ""
         override fun setTyping(typing: Boolean) = Unit

@@ -52,6 +52,7 @@ import com.yassernull.nullgameturbo.core.OverlayItem
 import com.yassernull.nullgameturbo.core.OverlayItems
 import com.yassernull.nullgameturbo.core.VirtualMode
 import com.yassernull.nullgameturbo.core.VirtualSessionLog
+import com.yassernull.nullgameturbo.core.readCpuInfo
 import com.yassernull.nullgameturbo.core.readGpuName
 import com.yassernull.nullgameturbo.core.writeCpuModelConfig
 import com.yassernull.nullgameturbo.ui.components.FrameStats
@@ -764,6 +765,8 @@ class VirtualOverlayService : Service() {
             writeCpuModelConfig(this@VirtualOverlayService, game, values["ENABLED"].toBoolean(), socModel, socManufacturer, cpuInfo)
             values = savedValues()
         }
+
+        override fun cpuInfo(): String = configFile()?.let { readCpuInfo(this@VirtualOverlayService, it.name) }.orEmpty()
 
         override fun reset() {
             saveCpuModel(null, null, "")

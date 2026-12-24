@@ -338,4 +338,5 @@
     <string name="overlay_device_temperature">Device temperature</string>
     <string name="overlay_ram">RAM</string>
     <string name="overlay_ping">Ping</string>
+    <string name="menu_apply_settings">Apply this game\'s settings</string>
 </resources>

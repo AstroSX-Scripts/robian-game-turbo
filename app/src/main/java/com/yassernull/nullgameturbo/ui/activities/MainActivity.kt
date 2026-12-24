@@ -102,6 +102,7 @@ import com.yassernull.nullgameturbo.core.VirtualMode
 import com.yassernull.nullgameturbo.core.VirtualPermissionGate
 import com.yassernull.nullgameturbo.core.VirtualSessionLog
 import com.yassernull.nullgameturbo.core.appConfigFile
+import com.yassernull.nullgameturbo.core.customDevicePropKeys
 import com.yassernull.nullgameturbo.core.loadCpuTuningOptions
 import com.yassernull.nullgameturbo.core.loadGpuConfigOptions
 import com.yassernull.nullgameturbo.core.loadScreenOptions
@@ -909,39 +910,6 @@ private fun configTextRow(
 }
 
 private fun isCustomGpuValue(value: String, gpuNames: List<String>): Boolean = value == "Custom" || (value.isNotBlank() && value != "Default" && value !in gpuNames)
-
-private val customDevicePropKeys = listOf(
-    "ro.product.system_ext.device",
-    "ro.product.brand",
-    "ro.product.vendor.manufacturer",
-    "ro.product.product.name",
-    "ro.product.system.manufacturer",
-    "ro.product.product.device",
-    "ro.product.vendor.device",
-    "ro.product.system.brand",
-    "ro.product.vendor.name",
-    "ro.product.system.model",
-    "ro.product.system_ext.model",
-    "ro.product.model",
-    "ro.product.system.device",
-    "ro.product.odm.brand",
-    "ro.product.odm.manufacturer",
-    "ro.product.system_ext.brand",
-    "ro.product.system_ext.name",
-    "ro.product.name",
-    "ro.product.odm.model",
-    "ro.product.system_ext.manufacturer",
-    "ro.product.manufacturer",
-    "ro.product.vendor.model",
-    "ro.product.odm.device",
-    "ro.product.vendor.brand",
-    "ro.product.system.name",
-    "ro.product.product.model",
-    "ro.product.odm.name",
-    "ro.product.product.brand",
-    "ro.product.product.manufacturer",
-    "ro.product.device",
-)
 
 // The virtual environment and the module's companion read cpuinfo_<package>
 // whenever the profile sets prop>ro.soc.model. Recreate it when it is missing:

@@ -103,6 +103,7 @@ internal interface GameMenuHost {
     /** Saves the values; null removes a key. */
     fun save(changes: Map<String, String?>)
     fun saveCpuModel(socModel: String?, socManufacturer: String?, cpuInfo: String)
+    fun cpuInfo(): String
     fun reset()
     suspend fun sessionLog(): String
 

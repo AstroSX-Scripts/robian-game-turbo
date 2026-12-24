@@ -338,4 +338,5 @@
     <string name="overlay_device_temperature">حرارة الجهاز</string>
     <string name="overlay_ram">الذاكرة (RAM)</string>
     <string name="overlay_ping">البنق (Ping)</string>
+    <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>
 </resources>

@@ -109,3 +109,36 @@ internal fun loadScreenOptions(context: Context): ScreenOptions = runCatching {
     val (originalWidth, originalHeight) = dimensions(largest)
     ScreenOptions(originalWidth, originalHeight)
 }.getOrDefault(ScreenOptions())
+
+internal val customDevicePropKeys = listOf(
+    "ro.product.system_ext.device",
+    "ro.product.brand",
+    "ro.product.vendor.manufacturer",
+    "ro.product.product.name",
+    "ro.product.system.manufacturer",
+    "ro.product.product.device",
+    "ro.product.vendor.device",
+    "ro.product.system.brand",
+    "ro.product.vendor.name",
+    "ro.product.system.model",
+    "ro.product.system_ext.model",
+    "ro.product.model",
+    "ro.product.system.device",
+    "ro.product.odm.brand",
+    "ro.product.odm.manufacturer",
+    "ro.product.system_ext.brand",
+    "ro.product.system_ext.name",
+    "ro.product.name",
+    "ro.product.odm.model",
+    "ro.product.system_ext.manufacturer",
+    "ro.product.manufacturer",
+    "ro.product.vendor.model",
+    "ro.product.odm.device",
+    "ro.product.vendor.brand",
+    "ro.product.system.name",
+    "ro.product.product.model",
+    "ro.product.odm.name",
+    "ro.product.product.brand",
+    "ro.product.product.manufacturer",
+    "ro.product.device",
+)

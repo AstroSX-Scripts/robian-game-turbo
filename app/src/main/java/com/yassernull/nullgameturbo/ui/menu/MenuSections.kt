@@ -23,6 +23,7 @@ import com.yassernull.nullgameturbo.core.CpuTuning
 import com.yassernull.nullgameturbo.core.Msaa
 import com.yassernull.nullgameturbo.core.TextureQuality
 import com.yassernull.nullgameturbo.core.Upscaler
+import com.yassernull.nullgameturbo.core.customDevicePropKeys
 import com.yassernull.nullgameturbo.core.loadCpuTuningOptions
 import com.yassernull.nullgameturbo.core.loadGpuConfigOptions
 import com.yassernull.nullgameturbo.core.loadScreenOptions
@@ -49,6 +50,7 @@ private val GPU_KEYS = setOf(
     "GLSL_VERSION", "EGL_VERSION", "DRIVER_VERSION", "DRIVER_NAME", "DRIVER_INFO",
 )
 private val START_KEYS = GPU_KEYS + setOf(
+    "ENABLED",
     "SCREEN_RESOLUTION", "SCREEN_FPS", "SCREEN_DPI", Msaa.KEY,
     TextureQuality.LOD_BIAS_KEY, TextureQuality.FILTERING_KEY, TextureQuality.ANISOTROPY_KEY,
 )
@@ -134,24 +136,36 @@ internal fun deviceSection(menu: MenuActions) {
     val context = LocalContext.current
     val options = remember { loadGpuConfigOptions(context) }
     val tuning = remember { loadCpuTuningOptions() }
+    val customDevice = stringResource(R.string.set_props)
+    val customCpu = stringResource(R.string.custom_cpu_model)
+    fun saveDevice(props: Map<String, String>) {
+        val old = values.keys.filter { it.startsWith("prop>") && !it.startsWith("prop>ro.soc.") }.associateWith { null }
+        menu.save(old + props.mapKeys { "prop>${it.key}" })
+    }
 
     configDropdownRow(
         label = stringResource(R.string.device_module),
         value = selectedDeviceModule(values, options.deviceModules),
-        options = listOf("Default") + options.deviceModules.map { it.name },
+        options = listOf("Default", "Custom") + options.deviceModules.map { it.name },
         dividerAfterFirst = true,
-    ) { name ->
-        val old = values.keys.filter { it.startsWith("prop>") && !it.startsWith("prop>ro.soc.") }.associateWith { null }
-        val props = options.deviceModules.firstOrNull { it.name == name }?.props.orEmpty().mapKeys { "prop>${it.key}" }
-        menu.save(old + props)
-        if (old.isEmpty() && props.isEmpty()) menu.restart()
-    }
+        onCustomOptionClick = {
+            menu.askTexts(customDevice, customDevicePropKeys, customDevicePropKeys.map { values["prop>$it"].orEmpty() }) { texts ->
+                saveDevice(customDevicePropKeys.zip(texts.map(String::trim)).filter { it.second.isNotEmpty() }.toMap())
+            }
+        },
+    ) { name -> saveDevice(options.deviceModules.firstOrNull { it.name == name }?.props.orEmpty()) }
     val soc = values["prop>ro.soc.model"].orEmpty()
     configDropdownRow(
         label = stringResource(R.string.cpu_model),
         value = if (soc.isBlank()) "Default" else options.cpuModels.firstOrNull { it.socModel == soc }?.name ?: soc,
-        options = listOf("Default") + options.cpuModels.map { it.name },
+        options = listOf("Default", "Custom") + options.cpuModels.map { it.name },
         dividerAfterFirst = true,
+        onCustomOptionClick = {
+            menu.askTexts(customCpu, listOf("ro.soc.model", "ro.soc.manufacturer", "/proc/cpuinfo"), listOf(soc, values["prop>ro.soc.manufacturer"].orEmpty(), host.cpuInfo())) { (model, maker, info) ->
+                host.saveCpuModel(model.trim(), maker.trim(), info.trimEnd())
+                menu.restart()
+            }
+        },
     ) { name ->
         val model = options.cpuModels.firstOrNull { it.name == name }
         host.saveCpuModel(model?.socModel, model?.socManufacturer, model?.cpuInfo.orEmpty())
@@ -209,6 +223,9 @@ internal fun moreSection(menu: MenuActions) {
     val host = menu.host
     val log = stringResource(R.string.virtual_session_log)
     val reset = stringResource(R.string.menu_reset_game)
+    if (!host.virtualMode) {
+        switchRow(stringResource(R.string.menu_apply_settings), host.values["ENABLED"].toBoolean()) { menu.save("ENABLED", it.toString()) }
+    }
     if (host.virtualMode) {
         menuButton(log) {
             menu.ask(
@@ -237,11 +254,25 @@ internal fun menuButton(label: String, onClick: () -> Unit) {
 
 private fun String?.custom(): String = this?.takeUnless { it == "Default" || it == "Custom" }.orEmpty()
 
-private fun MenuActions.askText(title: String, value: String, onDone: (String) -> Unit) {
-    val draft = mutableStateOf(value)
+private fun MenuActions.askText(title: String, value: String, onDone: (String) -> Unit) = askTexts(title, listOf(null), listOf(value)) { onDone(it.first().trim()) }
+
+/** One field for each of [labels]; a text of several lines keeps them. */
+private fun MenuActions.askTexts(title: String, labels: List<String?>, values: List<String>, onDone: (List<String>) -> Unit) {
+    val drafts = values.map { mutableStateOf(it) }
     ask(
-        MenuDialog(title, R.string.action_save, { onDone(draft.value.trim()) }, typing = true) {
-            Column { OutlinedTextField(draft.value, { draft.value = it }, Modifier.fillMaxWidth(), singleLine = true) }
+        MenuDialog(title, R.string.action_save, { onDone(drafts.map { it.value }) }, typing = true) {
+            Column {
+                drafts.forEachIndexed { index, draft ->
+                    OutlinedTextField(
+                        value = draft.value,
+                        onValueChange = { draft.value = it },
+                        label = labels[index]?.let { { Text(it) } },
+                        singleLine = labels[index] != "/proc/cpuinfo",
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         },
     )
 }
