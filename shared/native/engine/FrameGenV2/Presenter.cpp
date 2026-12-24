@@ -5,6 +5,7 @@
 #include "Internal.h"
 #include "Switches.h"
 #include "Pacing.h"
+#include "../SceneTap/SceneTap.h"
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -620,6 +621,24 @@ bool Session::waitUntil(int64_t untilNs) {
     return true;
 }
 
+// The frame's fence has signaled, so its capture is whole too.
+void Session::checkScene(int64_t stamp) {
+    if (!rgt::scene_tap::enabled()) return;
+    rgt::scene_tap::Frame scene;
+    if (!rgt::scene_tap::acquire(stamp, scene)) return;
+    ++scenesTaken_;
+    // Once per report: the CPU reads the buffer slowly.
+    rgt::scene_tap::Look look;
+    if (sceneLookedAt_ != reportAt_ && rgt::scene_tap::inspect(scene, look)) {
+        sceneLookedAt_ = reportAt_;
+        char text[128];
+        std::snprintf(text, sizeof(text), "%dx%d, depth %.5f to %.5f, sky or empty %.0f%%", scene.width, scene.height, look.lowest,
+                      look.highest, 100.f * look.cleared);
+        sceneText_ = text;
+    }
+    rgt::scene_tap::release(scene);
+}
+
 void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const Ndk& api = ndk();
     AHardwareBuffer* buffer = nullptr;
@@ -653,6 +672,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     submitNs_ += nowNs() - submitStart;
     timer_.end();
     releaseImage(image);
+    checkScene(stamp);
     if (!ingested || surfaceLost_) return;
     ++framesIn_;
 
@@ -968,6 +988,14 @@ void Session::run() {
                          "real frames measuring %.1f/s",
                          gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, level.phases,
                          gameFirst_.stepsDown, gameFirst_.stepsUp, framesProbed_ / seconds);
+            }
+            if (rgt::scene_tap::enabled()) {
+                const rgt::scene_tap::Stats scenes = rgt::scene_tap::takeStats();
+                FGV2_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, no buffer free %.1f/s; %s",
+                         double(scenes.captured) / seconds, double(scenes.presented) / seconds, double(scenesTaken_) / seconds,
+                         framesIn_ / seconds, double(scenes.noSlot) / seconds, sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());
+                scenesTaken_ = 0;
+                sceneText_.clear();
             }
             framesProbed_ = 0;
             busyNs_ = swapNs_ = fenceNs_ = 0;
