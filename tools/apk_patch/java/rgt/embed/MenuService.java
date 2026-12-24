@@ -33,8 +33,10 @@ public final class MenuService extends Service {
     private static final String ENTRY = "com.yassernull.nullgameturbo.embed.EmbeddedMenu";
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private Object menu;
-    private Method show, hide, screenTurned;
+    // Kept while Android keeps the process: coming back to the game shows the menu at once.
+    private static Object menu;
+    private static Method show, hide, screenTurned;
+
     private IBinder activity;
     private boolean ended;
 
@@ -44,6 +46,7 @@ public final class MenuService extends Service {
             if (code != SHOW) return false;
             IBinder window = data.readStrongBinder();
             main.post(() -> {
+                if (ended) return;
                 activity = window;
                 call(show, activity);
             });
@@ -55,6 +58,10 @@ public final class MenuService extends Service {
     public void onCreate() {
         super.onCreate();
         if (Build.VERSION.SDK_INT < 24) return;  // as the engine
+        if (menu != null) {
+            call(show, activity);
+            return;
+        }
         new Thread(() -> {
             try {
                 File archive = unpack(this);
@@ -67,6 +74,11 @@ public final class MenuService extends Service {
 
     private void open(File archive) {
         if (ended) return;
+        if (menu == null) load(archive);
+        call(show, activity);
+    }
+
+    private void load(File archive) {
         try {
             // Its libraries (Compose and others) are not the game's, which may have other versions of them.
             ClassLoader loader = new DexClassLoader(archive.getPath(), null, archive.getPath() + "!/lib/" + abi(), Context.class.getClassLoader());
@@ -74,12 +86,10 @@ public final class MenuService extends Service {
             show = type.getMethod("show", IBinder.class);
             hide = type.getMethod("hide");
             screenTurned = type.getMethod("screenTurned");
-            menu = type.getConstructor(Context.class, String.class).newInstance(this, archive.getPath());
+            menu = type.getConstructor(Context.class, String.class).newInstance(getApplicationContext(), archive.getPath());
         } catch (ReflectiveOperationException | LinkageError error) {
             Log.e(Engine.TAG, "The menu cannot be loaded", error);
-            return;
         }
-        call(show, activity);
     }
 
     private void call(Method method, Object... arguments) {
