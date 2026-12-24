@@ -182,8 +182,9 @@ These open-source frame generators were compared for use on Android:
      (`EGL_IMG_context_priority`), so its short passes run ahead of a
      game's long frame on a saturated GPU. The driver may grant less; the
      log reports the granted level.
-   - When the presenter is behind, frames whose refresh has passed are left
-     out; they are never queued as a catch-up burst.
+   - When the presenter is behind, frames whose refresh has passed, or that
+     leave no room for the in-between frames of a longer pair, are left out;
+     they are never queued as a catch-up burst.
 10. **Output effects.** Motion blur and frame blending (`../MotionBlur`) run on
    every frame the presenter shows, real and generated, just before it is
    queued (`setOutputEffects`). They are timed by when each frame is due on
