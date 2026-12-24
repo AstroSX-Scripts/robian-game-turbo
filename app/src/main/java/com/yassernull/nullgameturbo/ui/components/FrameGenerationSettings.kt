@@ -1,19 +1,9 @@
 package com.yassernull.nullgameturbo.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -234,42 +224,12 @@ private fun frameGenerationMode(
     enabled: Boolean,
     onSettingChange: (String, String) -> Unit,
 ) {
-    var mode by remember(saved) { mutableStateOf(MODES.firstOrNull { it.first == saved }?.first ?: MODES.first().first) }
-    var expanded by remember { mutableStateOf(false) }
-    val label = MODES.first { it.first == mode }.second
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable(enabled = enabled) { expanded = true }.padding(vertical = 4.dp)) {
-            Text(stringResource(R.string.frame_generation_mode), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-        }
-        Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
-            IconButton(onClick = { expanded = true }, enabled = enabled) {
-                Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.frame_generation_mode))
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                MODES.forEach { (value, name) ->
-                    val selected = value == mode
-                    DropdownMenuItem(
-                        modifier = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
-                        text = {
-                            Text(
-                                stringResource(name),
-                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                            )
-                        },
-                        onClick = {
-                            expanded = false
-                            if (value != mode) {
-                                mode = value
-                                onSettingChange(MODE_KEY, value)
-                            }
-                        },
-                    )
-                }
-            }
-        }
-    }
-    settingNote(
-        stringResource(R.string.frame_generation_mode_note),
-    )
+    choiceRow(
+        title = stringResource(R.string.frame_generation_mode),
+        options = MODES.map { it.first },
+        selected = MODES.firstOrNull { it.first == saved }?.first ?: MODES.first().first,
+        enabled = enabled,
+        labels = MODES.map { stringResource(it.second) },
+        note = stringResource(R.string.frame_generation_mode_note),
+    ) { onSettingChange(MODE_KEY, it) }
 }

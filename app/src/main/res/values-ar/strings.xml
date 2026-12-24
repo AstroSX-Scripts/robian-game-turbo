@@ -199,6 +199,9 @@
     <string name="texture_lod_bias">انحياز مستوى تفاصيل الخامات (LOD)</string>
     <string name="texture_lod_bias_note">القيم الموجبة تستخدم خامات أصغر: أسرع وأقل وضوحاً. القيم السالبة أحد وأبطأ (ألعاب Vulkan فقط).</string>
     <string name="texture_filtering">جودة ترشيح الخامات</string>
+    <string name="texture_filtering_performance">الأداء</string>
+    <string name="texture_filtering_balanced">متوازن</string>
+    <string name="texture_filtering_quality">الجودة</string>
     <string name="texture_filtering_performance_note">ترشيح ثنائي الخطية، والترشيح المتباين الخواص متوقف</string>
     <string name="texture_filtering_balanced_note">ترشيح ثنائي الخطية بدل الثلاثي</string>
     <string name="texture_filtering_default_note">ترشيح اللعبة الأصلي</string>

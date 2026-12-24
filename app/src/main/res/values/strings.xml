@@ -222,6 +222,9 @@
     <string name="texture_lod_bias">Mipmap LOD Bias</string>
     <string name="texture_lod_bias_note">Positive values use smaller textures: faster, blurrier. Negative values are sharper and slower (Vulkan games only).</string>
     <string name="texture_filtering">Texture Filtering Quality</string>
+    <string name="texture_filtering_performance">Performance</string>
+    <string name="texture_filtering_balanced">Balanced</string>
+    <string name="texture_filtering_quality">Quality</string>
     <string name="texture_filtering_performance_note">Bilinear filtering, anisotropic filtering off</string>
     <string name="texture_filtering_balanced_note">Bilinear instead of trilinear filtering</string>
     <string name="texture_filtering_default_note">The game\'s own filtering</string>

@@ -5,13 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.graphics.Point
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.Display
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -21,7 +18,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +34,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -48,10 +43,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -64,7 +56,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -100,16 +91,29 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.nullgameturbo.R
+import com.yassernull.nullgameturbo.core.CpuModel
 import com.yassernull.nullgameturbo.core.Preferences
 import com.yassernull.nullgameturbo.core.Upscaler
 import com.yassernull.nullgameturbo.core.VirtualAppLauncher
-import com.yassernull.nullgameturbo.core.VirtualCpuInfo
 import com.yassernull.nullgameturbo.core.VirtualMode
 import com.yassernull.nullgameturbo.core.VirtualPermissionGate
 import com.yassernull.nullgameturbo.core.VirtualSessionLog
+import com.yassernull.nullgameturbo.core.appConfigFile
+import com.yassernull.nullgameturbo.core.loadCpuTuningOptions
+import com.yassernull.nullgameturbo.core.loadGpuConfigOptions
+import com.yassernull.nullgameturbo.core.loadScreenOptions
+import com.yassernull.nullgameturbo.core.normalizedCpuInfo
+import com.yassernull.nullgameturbo.core.readAppConfig
+import com.yassernull.nullgameturbo.core.readCpuInfo
+import com.yassernull.nullgameturbo.core.readDeviceModuleProps
+import com.yassernull.nullgameturbo.core.selectedDeviceModule
 import com.yassernull.nullgameturbo.core.shareVirtualDiagnostics
+import com.yassernull.nullgameturbo.core.writeCpuModelConfig
+import com.yassernull.nullgameturbo.core.writeDeviceModuleConfig
 import com.yassernull.nullgameturbo.service.showFloatingControlsFor
 import com.yassernull.nullgameturbo.ui.components.DiagnosticText
+import com.yassernull.nullgameturbo.ui.components.configDropdownRow
+import com.yassernull.nullgameturbo.ui.components.dpiSlider
 import com.yassernull.nullgameturbo.ui.components.fpsCounterSettings
 import com.yassernull.nullgameturbo.ui.components.frameBlendingSettings
 import com.yassernull.nullgameturbo.ui.components.frameGenerationSettings
@@ -130,13 +134,10 @@ import com.yassernull.nullgameturbo.ui.home.gameHome
 import com.yassernull.nullgameturbo.ui.theme.nullGameTurboTheme
 import com.yassernull.nullgameturbo.utils.LocaleHelper
 import com.yassernull.nullgameturbo.utils.applyStatusBarColor
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.File
-import java.util.Locale
-import java.util.Properties
 
 private data class InstalledApp(val packageName: String, val label: String, val icon: Drawable, val system: Boolean)
 
@@ -651,17 +652,13 @@ private fun mainScreen(
                         settingValues["VIRTUAL_MS_COUNTER"].orEmpty(),
                         enabled = activeApp != null && settingValues["VIRTUAL_FPS_OVERLAY"] == "true",
                     ) { saveSetting("VIRTUAL_MS_COUNTER", it) }
-                    configDropdownRow(
-                        stringResource(R.string.screen_dpi),
-                        settingValues["SCREEN_DPI"].orEmpty(),
-                        listOf("Default", "Custom", "120", "160", "213", "240", "320", "400", "420", "440", "480", "560", "640"),
-                        dividerAfterFirst = true,
-                        onCustomOptionClick = {
+                    dpiSlider(
+                        storedValue = settingValues["SCREEN_DPI"].orEmpty(),
+                        onCustomClick = {
                             screenCustomField = "SCREEN_DPI"
-                            screenCustomDraft = (settingValues["SCREEN_DPI"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_DPI_CUSTOM"].orEmpty())
+                            screenCustomDraft = settingValues["SCREEN_DPI"].orEmpty().takeUnless { it == "Default" }.orEmpty()
                         },
-                        onSelect = { saveSetting("SCREEN_DPI", it) },
-                    )
+                    ) { saveSetting("SCREEN_DPI", it) }
                     Spacer(Modifier.size(20.dp))
                     Text(stringResource(R.string.section_touch), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     touchSensitivitySettings(
@@ -873,56 +870,6 @@ private fun mainScreen(
 }
 
 @Composable
-private fun configDropdownRow(
-    label: String,
-    value: String,
-    options: List<String>,
-    dividerAfterFirst: Boolean = false,
-    selectedDisplay: String = "",
-    onCustomOptionClick: (() -> Unit)? = null,
-    onSelect: (String) -> Unit,
-) {
-    var expanded by remember(label) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable { expanded = true }.padding(vertical = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.titleMedium)
-            val displayValue = if (value == "Custom" && selectedDisplay.isNotBlank()) "Custom: $selectedDisplay" else value.ifBlank { "Default" }
-            Text(displayValue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
-            IconButton(onClick = { expanded = true }) {
-                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select $label")
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    options.forEachIndexed { index, option ->
-                        val selected = value == option ||
-                            (value.isBlank() && option == "Default") ||
-                            (option == "Custom" && value.isNotBlank() && value !in options)
-                        DropdownMenuItem(
-                            modifier = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
-                            text = { Text(option, color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) },
-                            trailingIcon = if (option == "Custom" && onCustomOptionClick != null) {
-                                { Icon(Icons.Default.Edit, contentDescription = "Edit custom $label") }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                if (option == "Custom" && onCustomOptionClick != null) onCustomOptionClick() else onSelect(option)
-                                expanded = false
-                            },
-                        )
-                        if ((options.contains("Custom") && option == "Custom") || (!options.contains("Custom") && dividerAfterFirst && index == 0)) {
-                            HorizontalDivider()
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun configBooleanOverrideRow(label: String, value: String, onSelect: (String) -> Unit) {
     val selectedValue = when (value.lowercase()) {
         "true", "1" -> "On"
@@ -967,16 +914,6 @@ private fun configTextRow(
 
 private fun isCustomGpuValue(value: String, gpuNames: List<String>): Boolean = value == "Custom" || (value.isNotBlank() && value != "Default" && value !in gpuNames)
 
-private fun selectedDeviceModule(values: Map<String, String>, modules: List<DeviceModule>): String {
-    val props = values.filterKeys { it.startsWith("prop>") && it != "prop>ro.soc.model" && it != "prop>ro.soc.manufacturer" }.mapKeys { it.key.removePrefix("prop>") }
-    if (props.isEmpty()) return "Default"
-    return modules.firstOrNull { it.props == props }?.name ?: "Custom"
-}
-
-private fun readDeviceModuleProps(context: Context, packageName: String): Map<String, String> = readAppConfig(context, packageName).stringPropertyNames().asSequence()
-    .filter { it.startsWith("prop>") && it != "prop>ro.soc.model" && it != "prop>ro.soc.manufacturer" }
-    .associate { key -> key.removePrefix("prop>") to readAppConfig(context, packageName).getProperty(key) }
-
 private val customDevicePropKeys = listOf(
     "ro.product.system_ext.device",
     "ro.product.brand",
@@ -1010,45 +947,6 @@ private val customDevicePropKeys = listOf(
     "ro.product.device",
 )
 
-private fun writeDeviceModuleConfig(
-    context: Context,
-    packageName: String,
-    enabled: Boolean,
-    deviceProps: Map<String, String>,
-) {
-    val file = appConfigFile(context, packageName)
-    file.parentFile?.mkdirs()
-    val properties = readAppConfig(context, packageName)
-    properties.stringPropertyNames().filter { it.startsWith("prop>") && it != "prop>ro.soc.model" && it != "prop>ro.soc.manufacturer" }.forEach(properties::remove)
-    properties.remove("DEVICE_MODULE")
-    deviceProps.forEach { (key, value) -> properties.setProperty("prop>$key", value) }
-    properties.setProperty("ENABLED", enabled.toString())
-    file.outputStream().use { properties.store(it, null) }
-}
-
-private fun appConfigFile(context: Context, packageName: String): File = File(File(context.filesDir, "config"), packageName)
-
-private fun writeCpuModelConfig(context: Context, packageName: String, enabled: Boolean, socModel: String?, socManufacturer: String?, cpuInfo: String) {
-    val file = appConfigFile(context, packageName)
-    file.parentFile?.mkdirs()
-    val properties = readAppConfig(context, packageName)
-    if (socModel.isNullOrBlank()) {
-        properties.remove("prop>ro.soc.model")
-        properties.remove("prop>ro.soc.manufacturer")
-    } else {
-        properties.setProperty("prop>ro.soc.model", socModel)
-        if (socManufacturer.isNullOrBlank()) properties.remove("prop>ro.soc.manufacturer") else properties.setProperty("prop>ro.soc.manufacturer", socManufacturer)
-    }
-    properties.setProperty("ENABLED", enabled.toString())
-    file.outputStream().use { properties.store(it, null) }
-
-    // Per package in both modes: the virtual environment and the Magisk module
-    // companion both read cpuinfo_<package> when the profile sets a SoC model.
-    val cpuInfoFile = File(File(context.filesDir, "config"), "cpuinfo_$packageName")
-    cpuInfoFile.parentFile?.mkdirs()
-    if (socModel.isNullOrBlank() || cpuInfo.isBlank()) cpuInfoFile.delete() else cpuInfoFile.writeText(normalizedCpuInfo(cpuInfo))
-}
-
 // The virtual environment and the module's companion read cpuinfo_<package>
 // whenever the profile sets prop>ro.soc.model. Recreate it when it is missing:
 // from the bundled model with that SoC, or from the shared file older versions
@@ -1066,19 +964,6 @@ private fun ensureCpuInfoFile(context: Context, packageName: String, models: Lis
         config.mkdirs()
         target.writeText(normalizedCpuInfo(text))
     }
-}
-
-// The module serves this text as /proc/cpuinfo as is, so store the kernel layout
-// the virtual environment would produce; keep the text when it cannot be parsed.
-private fun normalizedCpuInfo(text: String): String = runCatching { VirtualCpuInfo.normalize(text) }.getOrDefault(text)
-
-private fun readCpuInfo(context: Context, packageName: String? = null): String = runCatching {
-    val config = File(context.filesDir, "config")
-    (packageName?.let { File(config, "cpuinfo_$it") }?.takeIf(File::isFile) ?: File(config, "cpuinfo").takeIf(File::isFile))?.readText().orEmpty()
-}.getOrDefault("")
-
-private fun readAppConfig(context: Context, packageName: String): Properties = Properties().apply {
-    appConfigFile(context, packageName).takeIf(File::exists)?.inputStream()?.use(::load)
 }
 
 private fun writeAppConfig(context: Context, packageName: String, enabled: Boolean, updates: Map<String, String>) {
@@ -1107,104 +992,6 @@ private fun screenFieldLabel(key: String): Int = when (key) {
     "SCREEN_FPS" -> R.string.screen_fps_short
     else -> R.string.screen_dpi
 }
-
-private data class CpuTuningOptions(val governors: List<String>, val frequencies: List<String>)
-
-private fun loadCpuTuningOptions(): CpuTuningOptions {
-    val cpu0Cpufreq = File("/sys/devices/system/cpu/cpu0/cpufreq")
-    fun readTokens(fileName: String): List<String> = runCatching {
-        File(cpu0Cpufreq, fileName).readText().trim().split(Regex("\\s+"))
-    }.getOrDefault(emptyList()).filter { it.isNotBlank() && it != "\u0000" }.distinct()
-
-    val governors = readTokens("scaling_available_governors").ifEmpty {
-        readTokens("scaling_governor")
-    }.sorted()
-    val rawFrequencies = readTokens("scaling_available_frequencies").mapNotNull(String::toLongOrNull).distinct().sorted()
-        .ifEmpty {
-            listOf("cpuinfo_min_freq", "cpuinfo_max_freq").flatMap(::readTokens).mapNotNull(String::toLongOrNull).distinct().sorted()
-        }
-    val frequencies = rawFrequencies.map(::formatCpuFrequency).distinct()
-    return CpuTuningOptions(governors, frequencies)
-}
-
-private fun formatCpuFrequency(kilohertz: Long): String {
-    val ghz = String.format(Locale.US, "%.2f", kilohertz / 1_000_000.0).trimEnd('0').trimEnd('.')
-    return "$ghz GHz"
-}
-
-private data class ScreenOptions(
-    /** Largest display mode in the current orientation; 0 when unknown. */
-    val nativeWidth: Int = 0,
-    val nativeHeight: Int = 0,
-)
-
-@Suppress("DEPRECATION")
-private fun loadScreenOptions(context: Context): ScreenOptions = runCatching {
-    val display = if (android.os.Build.VERSION.SDK_INT >= 30) {
-        context.display
-    } else {
-        (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
-    } ?: return@runCatching ScreenOptions()
-    val realSize = Point()
-    display.getRealSize(realSize)
-    val portrait = realSize.y >= realSize.x
-    fun dimensions(mode: Display.Mode): Pair<Int, Int> {
-        val shortSide = minOf(mode.physicalWidth, mode.physicalHeight)
-        val longSide = maxOf(mode.physicalWidth, mode.physicalHeight)
-        return if (portrait) shortSide to longSide else longSide to shortSide
-    }
-    val largest = display.supportedModes.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
-        ?: return@runCatching ScreenOptions()
-    val (originalWidth, originalHeight) = dimensions(largest)
-    ScreenOptions(originalWidth, originalHeight)
-}.getOrDefault(ScreenOptions())
-
-private data class GpuConfigOptions(
-    val gpuNames: List<String> = emptyList(),
-    val gpuVendors: List<String> = emptyList(),
-    val gpuTypes: List<String> = emptyList(),
-    val openGlEsVersions: List<String> = emptyList(),
-    val vulkanVersions: List<String> = emptyList(),
-    val glslVersions: List<String> = emptyList(),
-    val eglVersions: List<String> = emptyList(),
-    val deviceModules: List<DeviceModule> = emptyList(),
-    val cpuModels: List<CpuModel> = emptyList(),
-)
-
-private data class DeviceModule(val name: String, val props: Map<String, String>)
-
-private data class CpuModel(val name: String, val socModel: String, val socManufacturer: String, val cpuInfo: String)
-
-private fun loadGpuConfigOptions(context: Context): GpuConfigOptions = runCatching {
-    val config = context.assets.open("config.json").bufferedReader().use { JSONObject(it.readText()) }
-    fun values(key: String): List<String> {
-        val array = config.getJSONArray(key)
-        return List(array.length()) { index -> array.getString(index) }
-    }
-    val cpuModelsJson = config.getJSONArray("cpuModels")
-    val cpuModels = List(cpuModelsJson.length()) { index ->
-        val item = cpuModelsJson.getJSONObject(index)
-        CpuModel(item.getString("name"), item.getString("socModel"), item.optString("socManufacturer"), item.getString("cpuInfo"))
-    }
-    val modulesJson = config.getJSONArray("deviceModules")
-    val modules = List(modulesJson.length()) { index ->
-        val item = modulesJson.getJSONObject(index)
-        val propsJson = item.getJSONObject("props")
-        val props = propsJson.keys().asSequence().associateWith { key -> propsJson.getString(key) }
-        DeviceModule(item.getString("name"), props)
-    }
-    GpuConfigOptions(
-        gpuNames = values("gpuNames"),
-        gpuVendors = values("gpuVendors"),
-        gpuTypes = values("gpuTypes"),
-        openGlEsVersions = values("openGlEsVersions"),
-        vulkanVersions = values("vulkanVersions"),
-        glslVersions = values("glslVersions"),
-        eglVersions = values("eglVersions"),
-        deviceModules = modules,
-        cpuModels = cpuModels,
-    )
-}.getOrDefault(GpuConfigOptions())
 
 private fun loadApps(context: Context): List<InstalledApp> {
     @Suppress("DEPRECATION")
