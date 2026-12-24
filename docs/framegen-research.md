@@ -514,3 +514,44 @@ search returned 404 and were left out.
   phone: a burst with swap interval 0 loses all but the first few frames and
   the last. Fixed: one frame per refresh at a constant delay (`Playout`). The
   log line `playout` (on time, late, never shown) confirms or refutes it.
+
+## 2026-12-24: trials for response and quality (Adreno 750)
+
+Quality is PSNR at 960x544 over the 24 moving scenes of the device tests, on
+streams of four frames whose motion is steady, changes speed or turns back.
+Runs repeat to the last digit, so small differences are real, but only for
+these scenes. Scores above 50 dB count as 50. Nothing here was tried in a game.
+
+| Trial | Result | Kept |
+|---|---|---|
+| Camera of the pair before must match twice as well as no motion | a 30 degree turn back: 17.7 to 22.3 dB, 15.6 to 17.0 at 1920x1088; steady motion within 0.1 dB | yes |
+| Search without the camera of the pair before | steady 30 degree turn at 1920x1088: 21.1 to 17.0 dB | no |
+| Motion of the pair before as one more start | +0.03 dB, objects +0.1; crossing objects +0.8 | no, too little |
+| The same with a radius of 5 on the refining levels | +0.09 dB, objects +0.55, fast pan -0.26, for 2.5 times the positions | no |
+| Changed pixels count 3 to 16 times in the match (5.4) | fast square on a line up to +1.8 dB, objects in a pan down to -7, under grain -13 | no |
+| Guessing ahead of the newest frame, by half a frame time | 27.5 dB against 33.7 in between and 21.2 for holding the frame; see below | open |
+| `glExtrapolateTex2DQCOM` | no error, but the output is black, untouched or wrong | no |
+| `Playout`: percentile 50 to 95, lead 1, two refreshes ahead, lower start | at most 3 ms less delay in the simulation, each for repeated or late pictures | no |
+| `APerformanceHint` session for a thread with 6 ms of work at 30 and 60 Hz | the work was not done sooner (6.6 to 7.5 ms, same or later) | no |
+| `LowLatency` beside the generator at x5, a game that fills the GPU | input to finished frame 153 to 72 ms, frame rate +2%; -5% with uneven CPU times | already there |
+
+**Guessing ahead.** In the simulation a 30 fps game is shown about 76 to 100 ms
+late: one frame time, the game's own GPU time and about two refreshes. Only
+guessing removes part of the frame time: 8 ms for a quarter of a frame at 30
+fps, 17 ms for half (arithmetic, not measured).
+
+| Scene | A quarter ahead | Half ahead |
+|---|---|---|
+| Pan with an object and a HUD: guess, in between, hold | 37.7, 38.6, 26.0 dB | 34.3, 37.4, 22.5 dB |
+| Turn of 6 degrees: guess, in between, hold | 31.1, 33.6, 19.3 dB | 27.0, 33.2, 16.9 dB |
+
+What is wrong with it: a camera that stops is shown past its stop and snaps
+back, and an object over a still background is not moved ahead at all by the
+passes as they are.
+
+Sources: [Android frame pacing](https://developer.android.com/games/sdk/frame-pacing),
+[Performance Hint API](https://developer.android.com/games/optimize/adpf/performance-hint-api),
+[QCOM_frame_extrapolation](https://registry.khronos.org/OpenGL/extensions/QCOM/QCOM_frame_extrapolation.txt),
+[GFFE](https://arxiv.org/abs/2406.18551), [Mob-FGSR](https://mob-fgsr.github.io),
+[post-render warp with late input, HPG 2020](https://research.nvidia.com/sites/default/files/pubs/2020-07_Post-Render-Warp-with/HPG_2020_Latewarp_AuthorVersion_0.pdf)
+(search summaries, not read in full).
