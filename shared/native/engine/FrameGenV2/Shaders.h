@@ -22,6 +22,16 @@ layout(location = 0) in vec2 aPosition;
 void main() { gl_Position = vec4(aPosition, 0.0, 1.0); }
 )";
 
+// For the shared upscale pass, after a #version line.
+inline constexpr const char* kVertexUv = R"(
+layout(location = 0) in vec2 aPosition;
+out highp vec2 uv;
+void main() {
+    uv = aPosition * 0.5 + 0.5;
+    gl_Position = vec4(aPosition, 0.0, 1.0);
+}
+)";
+
 inline constexpr const char* kVertexLegacy = R"(#version 100
 attribute vec2 aPosition;
 void main() { gl_Position = vec4(aPosition, 0.0, 1.0); }

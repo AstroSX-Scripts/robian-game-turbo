@@ -12,7 +12,7 @@ binary (after `run.sh`, or on the binary directly):
 
 | Option | Default | |
 |---|---|---|
-| `--group=a,b` | all | `driver quality scene perf contention pacing stability thermal report` |
+| `--group=a,b` | all | `driver quality scene upscale perf contention pacing stability thermal report` |
 | `--only=text` / `--skip=text` | | tests whose name contains the text |
 | `--size=WxH` | 1920x864 | size of the timing runs |
 | `--quality-size=WxH` | 960x544 | size of the picture tests (the documented scores are at 960x544) |
@@ -80,6 +80,10 @@ pass elapsed queries put compute passes near 0 ms and their work in the next
 draw, and made a frame about four times slower; glFinish around each pass
 adds about 1.6 ms of its own and idle spikes. Stage times (one query around
 several passes) are the finest reliable split.
+
+**upscale**: the pass that upscales what the engine shows (upright and whole
+through every kind of draw, mode and switch), and generated frames upscaled
+after the engine against frames upscaled before it.
 
 **contention**: how much frame generation slows the game itself. A heavy
 shader "game" renders as fast as it can on its own thread and context, two

@@ -26,7 +26,7 @@ std::vector<Entry>& registry() {
 // Groups run in this order: the driver first, so every later test can rely
 // on a working context or skip with the driver's reason.
 int groupRank(const std::string& group) {
-    static const char* order[] = {"driver", "quality", "scene", "perf", "contention", "pacing", "stability", "thermal", "report"};
+    static const char* order[] = {"driver", "quality", "scene", "upscale", "perf", "contention", "pacing", "stability", "thermal", "report"};
     for (int i = 0; i < int(sizeof(order) / sizeof(order[0])); ++i)
         if (group == order[i]) return i;
     return 100;
@@ -57,7 +57,7 @@ void usage() {
         "  --list                 list the tests and exit\n"
         "  --only=a,b             run tests whose name contains a or b (e.g. --only=quality.turn)\n"
         "  --skip=a,b             leave out tests whose name contains a or b\n"
-        "  --group=g,h            run only these groups: driver quality scene perf contention pacing stability thermal report\n"
+        "  --group=g,h            run only these groups: driver quality scene upscale perf contention pacing stability thermal report\n"
         "  --size=WxH             size of the timing runs (default 1920x864 on the phone)\n"
         "  --quality-size=WxH     size of the quality scenes (default 960x544)\n"
         "  --frames=N             real frames per timing run (default 120)\n"

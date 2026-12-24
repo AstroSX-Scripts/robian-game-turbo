@@ -116,6 +116,11 @@ public:
     // Draws to the window after this are mixed in at |weight| over what is
     // there; 1, the default, replaces it.
     void setWeight(float weight) { weight_ = weight; }
+    // With a |mode| (OutputScale), draws to the window go to a picture of
+    // |width| x |height| instead, which upscale() draws over the window.
+    // False when that cannot be made: draws then go to the window.
+    bool setUpscale(int mode, int width, int height);
+    void upscale(int outputWidth, int outputHeight);
 
 private:
     static constexpr int kMaxLevels = 5;
@@ -207,6 +212,10 @@ private:
     GLuint composeTexture_ = 0, composeFbo_ = 0;
     int composeWidth_ = 0, composeHeight_ = 0;
     void freeCompose();
+    // What the draws to the window go to while upscaling, 0 = the window.
+    GLuint shownTexture_ = 0, shownFbo_ = 0, upscale_ = 0;
+    int shownWidth_ = 0, shownHeight_ = 0, upscaleMode_ = 0;
+    void freeUpscale();
 };
 
 // GPU time of the presenter's passes (GL_EXT_disjoint_timer_query). Results
@@ -257,6 +266,7 @@ public:
     void queued();
     // Game thread: wall time its last present call and the acquire before it took.
     void gameWaits(int64_t acquireNs, int64_t presentNs);
+    void setOutputScale(const OutputScale& scale);
 
 private:
     enum class State { Starting, Running, Failed };
@@ -353,6 +363,11 @@ private:
     uint64_t importClock_ = 0;
     Gpu gpu_;
     int frameWidth_ = 0, frameHeight_ = 0;
+    // Mode and size asked for (any thread), and what this thread last sized
+    // the window for. |upscaling_|: the frames shown go through the pass.
+    std::atomic<uint64_t> outputScale_{0};
+    uint64_t sizedScale_ = 0;
+    bool upscaling_ = false, upscaleFailed_ = false;
     int64_t lastStamp_ = 0;
     // When the previous frame was due on the display, for the output effects.
     int64_t lastShown_ = 0;

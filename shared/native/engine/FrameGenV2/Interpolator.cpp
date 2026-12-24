@@ -6,6 +6,7 @@
 #include "Shaders.h"
 #include "Switches.h"
 #include "../MotionBlur/ColorShaders.h"
+#include "../MotionBlur/UpscaleShaders.h"
 #include <algorithm>
 #include <cstring>
 #include <initializer_list>
@@ -321,6 +322,7 @@ void Gpu::release() {
                             &resolve_, &camera_, &fade_, &flowHardware_})
         deleteProgram(*program);
     releaseScenePrograms();
+    freeUpscale();
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
     vbo_ = vao_ = 0;
@@ -452,14 +454,62 @@ void Gpu::freeSized() {
 
 void Gpu::bindWindow(int width, int height) {
     if (weight_ >= 1.f) {
-        bindTarget(0, width, height);
+        bindTarget(shownFbo_, width, height);
         return;
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, shownFbo_);
     glViewport(0, 0, width, height);
     glEnable(GL_BLEND);
     glBlendColor(0.f, 0.f, 0.f, weight_);
     glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+}
+
+void Gpu::freeUpscale() {
+    deleteFramebuffer(shownFbo_);
+    deleteTexture(shownTexture_);
+    deleteProgram(upscale_);
+    shownWidth_ = shownHeight_ = upscaleMode_ = 0;
+}
+
+bool Gpu::setUpscale(int mode, int width, int height) {
+    if (mode == upscaleMode_ && (mode == 0 || (width == shownWidth_ && height == shownHeight_))) return true;
+    freeUpscale();
+    if (mode == 0) return true;
+    drainErrors();
+    const std::string variant = mode == 3 ? "#define UPSCALE_NEAREST\n"
+                              : mode == 2 ? "#define UPSCALE_SGSR\n#define SGSR_EDGE_DIRECTION\n"
+                                          : "#define UPSCALE_SGSR\n";
+    // Gathers need GLES 3.1, and both shaders the same version.
+    for (const char* header : {virtual_blur::upscaleGatherFragmentHeader, virtual_blur::upscaleFragmentHeader}) {
+        const bool gather = header == virtual_blur::upscaleGatherFragmentHeader;
+        if (gather && mode == 3) continue;
+        const std::string vertex = std::string(gather ? "#version 310 es\n" : "#version 300 es\n") + shaders::kVertexUv;
+        upscale_ = graphics(vertex.c_str(), (header + variant + virtual_blur::upscaleFragmentBody).c_str(), "upscale");
+        if (upscale_) break;
+        drainErrors();
+    }
+    shownTexture_ = makeTexture(GL_RGBA8, width, height, GL_LINEAR);
+    shownFbo_ = makeFramebuffer(shownTexture_);
+    if (!upscale_ || !shownFbo_ || glGetError() != GL_NO_ERROR) {
+        freeUpscale();
+        return false;
+    }
+    samplers(upscale_, {"currentFrame"});
+    upscaleMode_ = mode;
+    shownWidth_ = width;
+    shownHeight_ = height;
+    return true;
+}
+
+void Gpu::upscale(int outputWidth, int outputHeight) {
+    if (!shownFbo_) return;
+    bindTarget(0, outputWidth, outputHeight);
+    glUseProgram(upscale_);
+    bindTexture(0, shownTexture_);
+    glUniform4f(at(upscale_, "upscaleViewport"), 1.f / float(shownWidth_), 1.f / float(shownHeight_),
+                float(shownWidth_), float(shownHeight_));
+    glBindVertexArray(vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
 void Gpu::drawTriangle() {

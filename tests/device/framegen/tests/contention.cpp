@@ -457,6 +457,7 @@ namespace {
 enum class Upscale { None, Before, After };
 constexpr int kScreenW = 2376, kScreenH = 1080;
 
+// The pass as a game's own context has it.
 class Upscaler {
 public:
     ~Upscaler() {
@@ -487,8 +488,7 @@ public:
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return glGetError() == GL_NO_ERROR;
     }
-    // Takes the picture from the surface's corner.
-    void take(GLuint from = 0) {
+    void take(GLuint from) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, from);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo_);
         glBlitFramebuffer(0, 0, width_, height_, 0, 0, width_, height_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -553,8 +553,9 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
     std::unique_ptr<FrameSource> largeSources[2];
     Upscaler upscaler;
     if (before) FG_REQUIRE(large.init(kScreenW, kScreenH, ctx.options.source, error), "%s", error.c_str());
-    if (before || after) {
+    if (before || after)
         FG_REQUIRE(env.ensureSurface(kScreenW, kScreenH), "no %dx%d surface", kScreenW, kScreenH);
+    if (before) {
         FG_REQUIRE(upscaler.init(W, H, kSgsr, error), "%s", error.c_str());
         upscaler.take(sources[0]->framebuffer());
     }
@@ -613,13 +614,12 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
                     glDeleteSync(last);
                 }
                 if (full) upscaler.draw();
+                gpu.setUpscale(each ? 1 : 0, width, height);
                 gpu.ingest((full ? largeSources : sources)[index++ % 2]->external(), width, height);
                 if (mode.analyze) gpu.analyze();
                 glFlush();
                 auto shown = [&] {
-                    if (!each) return;
-                    upscaler.take();
-                    upscaler.draw();
+                    if (each) gpu.upscale(kScreenW, kScreenH);
                 };
                 for (int n = 1; n <= mode.generated; ++n) {
                     const float t = float(n) / float(mode.generated + 1);

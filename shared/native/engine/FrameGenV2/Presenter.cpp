@@ -61,6 +61,12 @@ Session::Session(ANativeWindow* window, int width, int height)
     ANativeWindow_acquire(window_);
 }
 
+void Session::setOutputScale(const OutputScale& scale) {
+    const bool valid = scale.mode > 0 && scale.mode < 256 && scale.width > 0 && scale.width < 65536 &&
+                       scale.height > 0 && scale.height < 65536;
+    outputScale_ = valid ? uint64_t(scale.mode) | uint64_t(scale.width) << 8 | uint64_t(scale.height) << 24 : 0;
+}
+
 Session::~Session() {
     stop();
 }
@@ -482,6 +488,12 @@ bool Session::present(int64_t when, int64_t refreshNs, bool first) {
     const int64_t shown = when > 0 ? when : nowNs();
     const int64_t interval = lastShown_ > 0 && shown > lastShown_ ? shown - lastShown_ : 0;
     lastShown_ = shown;
+    if (upscaling_) {
+        EGLint width = 0, height = 0;
+        eglQuerySurface(display_, surface_, EGL_WIDTH, &width);
+        eglQuerySurface(display_, surface_, EGL_HEIGHT, &height);
+        gpu_.upscale(width, height);
+    }
     if (auto effect = outputEffect()) {
         const int64_t effectStart = nowNs();
         effect(display_, surface_, interval);
@@ -537,7 +549,18 @@ void Session::pollVsync() {
 // would: a fixed size stops the driver pre-rotating them for a rotated display,
 // and the display hardware then shows the window black. Only scaled frames
 // (resolution override) need an explicit size, which the compositor scales.
+// Upscaled frames leave at the size they are upscaled to.
 void Session::sizeWindow(int width, int height) {
+    sizedScale_ = outputScale_.load();
+    const int scaledWidth = int(sizedScale_ >> 8 & 0xffff), scaledHeight = int(sizedScale_ >> 24 & 0xffff);
+    upscaling_ = (sizedScale_ & 0xff) != 0 && !upscaleFailed_ && scaledWidth >= width && scaledHeight >= height &&
+                 (scaledWidth > width || scaledHeight > height);
+    if (upscaling_) {
+        FGV2_LOG(ANDROID_LOG_INFO, "Upscaling every shown frame, mode %d: %dx%d to %dx%d", int(sizedScale_ & 0xff),
+                 width, height, scaledWidth, scaledHeight);
+        width = scaledWidth;
+        height = scaledHeight;
+    }
     ANativeWindow_setBuffersGeometry(window_, 0, 0, 0);
     const int nativeWidth = ANativeWindow_getWidth(window_);
     const int nativeHeight = ANativeWindow_getHeight(window_);
@@ -697,6 +720,8 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         frameWidth_ = width;
         frameHeight_ = height;
         sizeWindow(width, height);
+    } else if (outputScale_.load() != sizedScale_) {
+        sizeWindow(width, height);
     }
     const int64_t importStart = nowNs();
     const GLuint texture = import(buffer);
@@ -815,7 +840,13 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     EGLint outputWidth = 0, outputHeight = 0;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &outputWidth);
     eglQuerySurface(display_, surface_, EGL_HEIGHT, &outputHeight);
-    if (outputWidth <= 0 || outputHeight <= 0) {
+    if (!gpu_.setUpscale(upscaling_ ? int(sizedScale_ & 0xff) : 0, width, height)) {
+        FGV2_LOG(ANDROID_LOG_WARN, "Upscaling unavailable; using system scaling");
+        upscaleFailed_ = true;
+        sizeWindow(width, height);
+    }
+    // Upscaled when it is presented.
+    if (upscaling_ || outputWidth <= 0 || outputHeight <= 0) {
         outputWidth = width;
         outputHeight = height;
     }

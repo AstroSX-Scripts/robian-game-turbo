@@ -665,7 +665,8 @@ struct Window {
     int64_t lastFrameRateHintNs = 0;
     // With an upscaler the window keeps its full-size buffer: the game
     // rasterizes into a reduced region of it and the swap hook upscales that
-    // region. Otherwise the buffer itself is reduced and the compositor scales.
+    // region. With frame generation its presenter upscales what it shows and
+    // this stays off. Otherwise the buffer itself is reduced and the compositor scales.
     // Either way the game is told the reduced size and sizes its rendering by
     // it: GLES through eglQuerySurface (see fullBuffers), Vulkan through the
     // surface's extent while its swapchain images have the full size.
@@ -732,13 +733,12 @@ struct Window {
         __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Window %p resized %dx%d -> %dx%d render=%dx%d upscaler=%d",
                             native, oldWidth, oldHeight, sourceWidth, sourceHeight, width, height, upscale.load() ? 1 : 0);
     }
-    // Buffer size of a GLES frame generation redirect: the full window size
-    // while upscaling, otherwise the reduced size. Other windows keep the
-    // reduced geometry (see |upscale|).
-    int windowBufferWidth() const { return upscale.load() && !vulkan ? sourceWidth : width; }
-    int windowBufferHeight() const { return upscale.load() && !vulkan ? sourceHeight : height; }
-    int geometryWidth() const { return frameGen ? windowBufferWidth() : width; }
-    int geometryHeight() const { return frameGen ? windowBufferHeight() : height; }
+    // What the frame generation presenter upscales the shown frames to.
+    fgv2::OutputScale outputScale() const {
+        const int mode = upscalerMode.load();
+        if (!upscaleEligible || mode == virtual_blur::UpscaleOff) return {};
+        return {mode, sourceWidth, sourceHeight};
+    }
     // Vulkan: the full-size images for a swapchain requested at the reduced
     // size, or {0, 0} when it is not one.
     VkExtent2D fullVkExtent(VkExtent2D requested) const {
@@ -752,6 +752,10 @@ struct Window {
     // Follow the live setting after this frame's pass: switching on gives the
     // next buffer the full size, switching off returns to the reduced one.
     void syncUpscale() {
+        if (frameGen) {
+            fgv2::setOutputScale(frameGen, outputScale());
+            return;
+        }
         const int mode = upscalerMode.load();
         const bool wanted = upscaleEligible && !upscaleBlocked.load() && mode != virtual_blur::UpscaleOff;
         if (wanted) upscaleMode = mode;
@@ -781,7 +785,7 @@ struct Window {
         char thread[16] = {};
         prctl(PR_GET_NAME, thread, 0, 0, 0);
         if (std::strcmp(thread, "RenderThread") == 0) return;
-        int bufferWidth = windowBufferWidth(), bufferHeight = windowBufferHeight();
+        int bufferWidth = width, bufferHeight = height;
         if (bufferWidth <= 0 || bufferHeight <= 0) {
             int setWidth = 0, setHeight = 0;
             if (rememberedGameSize(native, setWidth, setHeight)) {
@@ -794,8 +798,9 @@ struct Window {
                 bufferHeight = ownHeight(native);
             }
         }
-        frameGen = fgv2::createSession(native, bufferWidth, bufferHeight);
+        frameGen = fgv2::createSession(native, bufferWidth, bufferHeight, outputScale());
         if (frameGen) {
+            upscale = false;
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
                 "Frame generation redirect %dx%d x%d", bufferWidth, bufferHeight, fgv2::multiplier());
         }
@@ -817,10 +822,12 @@ struct Window {
     // on a portrait phone). Setting them unswapped made the compositor read
     // the buffer with the wrong layout (repeated, sheared bands).
     bool fullBuffers() const { return !vulkan && !frameGen && upscale.load(); }
+    int bufferWidth() const { return fullBuffers() ? sourceWidth : width; }
+    int bufferHeight() const { return fullBuffers() ? sourceHeight : height; }
     void apply() {
         if (width > 0 && height > 0 && geometry) {
             if (fullBuffers()) geometry(native, sourceWidth, sourceHeight, 0);
-            else targetGeometry(geometryWidth(), geometryHeight(), 0);
+            else targetGeometry(width, height, 0);
         }
         // A redirect that could not start leaves the game on its window, at
         // the size it set for the redirect.
@@ -1136,7 +1143,7 @@ EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, 
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && draw != EGL_NO_SURFACE &&
         requestedWidth.load() > 0 && !fgv2::onPresenterThread()) {
         auto window = findEgl(display, draw);
-        if (window && window->upscaleEligible && !window->upscaleBlocked.load() &&
+        if (window && !window->frameGen && window->upscaleEligible && !window->upscaleBlocked.load() &&
             !virtual_blur::currentContextSupportsGles3(display))
             window->stopUpscale("context is not GLES 3");
     }
@@ -1460,8 +1467,8 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         // A redirected game resizes the buffers it renders into, never the
         // window the presenter owns.
         if (tracked->frameGen) {
-            result = tracked->targetGeometry(tracked->width > 0 ? tracked->windowBufferWidth() : width,
-                                             tracked->width > 0 ? tracked->windowBufferHeight() : height, format);
+            result = tracked->targetGeometry(tracked->width > 0 ? tracked->width : width,
+                                             tracked->width > 0 ? tracked->height : height, format);
             if (tracked->width <= 0 && result == 0) {
                 const bool reset = width <= 0 || height <= 0;
                 tracked->gameWidth = reset ? 0 : width;
@@ -1526,6 +1533,7 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
                 "EGL surface on the redirect failed (0x%x); presenting directly", eglGetError());
             fgv2::destroySession(tracked->frameGen);
+            tracked->syncUpscale();
             tracked->apply();
         }
     }
@@ -1536,10 +1544,10 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
         eglWindows[{display, surface}] = tracked;
         DIAG("EGL window surface owner=%s engine=%s window=%dx%d (as created) buffer=%dx%d resolution=%dx%d",
              surfaceOwner(), engineName(), tracked->sourceWidth, tracked->sourceHeight,
-             tracked->windowBufferWidth(), tracked->windowBufferHeight(), tracked->width, tracked->height);
+             tracked->bufferWidth(), tracked->bufferHeight(), tracked->width, tracked->height);
         __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d render=%dx%d upscaler=%d frameGen=%d window=%p game=%dx%d",
-                            tracked->windowBufferWidth(), tracked->windowBufferHeight(), tracked->width, tracked->height,
-                            tracked->upscale.load() ? upscalerMode.load() : 0, tracked->frameGen ? 1 : 0, window,
+                            tracked->bufferWidth(), tracked->bufferHeight(), tracked->width, tracked->height,
+                            tracked->frameGen ? tracked->outputScale().mode : tracked->upscale.load() ? upscalerMode.load() : 0, tracked->frameGen ? 1 : 0, window,
                             tracked->gameWidth.load(), tracked->gameHeight.load());
     } else {
         fgv2::destroySession(tracked->frameGen);
@@ -1614,8 +1622,9 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     std::unique_lock<std::mutex> renderLock;
     if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
 
-    // Upscale first (anti-aliasing runs on its smaller input): color correction, motion
-    // blur and frame generation then work on the full-size image.
+    // Upscale first (anti-aliasing runs on its smaller input): color correction and motion
+    // blur then work on the full-size image. Frame generation works on the game's own
+    // size and upscales what it shows.
     bool upscaled = false;
     if (window && window->upscale.load() && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentContext() != EGL_NO_CONTEXT) {
@@ -1738,6 +1747,7 @@ VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* inf
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
                 "Vulkan surface on the redirect failed (%d); presenting directly", result);
             fgv2::destroySession(window->frameGen);
+            window->syncUpscale();
             window->apply();
         }
     }

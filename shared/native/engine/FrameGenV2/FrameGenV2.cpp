@@ -155,7 +155,11 @@ bool onPresenterThread() {
 
 void setGeneratedFrameCallback(void (*callback)()) { gGenerated.store(callback); }
 
-std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int height) {
+void setOutputScale(const std::shared_ptr<Session>& session, const OutputScale& scale) {
+    if (session) session->setOutputScale(scale);
+}
+
+std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int height, const OutputScale& scale) {
     if (!window || width <= 0 || height <= 0 || width > 16384 || height > 16384 || onPresenterThread()) return nullptr;
     if (!ndk().ok) return nullptr;
     // Each redirect owns a thread, a GL context and full-size buffers: a game
@@ -170,6 +174,7 @@ std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int hei
         delete released;
         gLiveSessions.fetch_sub(1);
     });
+    session->setOutputScale(scale);
     if (!session->start()) {
         FGV2_LOG(ANDROID_LOG_WARN, "Redirect unavailable for %dx%d; the game presents directly", width, height);
         return nullptr;

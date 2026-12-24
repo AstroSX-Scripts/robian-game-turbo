@@ -342,16 +342,26 @@ give: all of that game's work is per pixel; the phone slowed by 8% meanwhile):
 | 1100x500 | 36.5 fps | 32.7 fps | 31.9 fps |
 | 880x400 | 53.1 fps | 46.7 fps | 45.2 fps |
 
-With an upscaler on, a GLES game's frames are upscaled before they reach the
-generator, which then works at the screen's size. Upscaling every shown picture
-after it instead costs less (`heavy_game_upscale`, SGSR to 2376x1080; the engine
-does not do this yet):
+With an upscaler on (`VIRTUAL_UPSCALER` and a lower `SCREEN_RESOLUTION`), the
+game's frames come in at their own size and the presenter upscales every picture
+it shows (`setOutputScale`, `Gpu::upscale`), for GLES and Vulkan games alike.
+They used to be upscaled before they got here, so the generator worked at the
+screen's size. The same game with SGSR to 2376x1080 (`heavy_game_upscale`):
 
 | x6 | No upscaler | Before the generator | After it |
 |---|---|---|---|
-| 1320x600 | 24.3 fps | 21.4 fps | 22.5 fps |
-| 1100x500 | 30.2 fps | 26.3 fps | 28.4 fps |
-| 880x400 | 44.6 fps | 35.5 fps | 40.8 fps |
+| 1320x600 | 23.4 fps | 20.8 fps | 22.4 fps |
+| 1100x500 | 30.1 fps | 25.8 fps | 28.0 fps |
+| 880x400 | 37.4 fps | 28.9 fps | 34.5 fps |
+
+Generated frames against the true ones at 1100x500 (`upscale.order`, dB, whole
+picture and around moving objects):
+
+| Scene | Before | After |
+|---|---|---|
+| Camera turn | 25.2 / 21.7 | 26.4 / 23.6 |
+| Pan | 32.3 / 25.1 | 31.5 / 24.5 |
+| Many objects | 27.4 / 20.4 | 26.9 / 19.9 |
 
 Earlier, a scene cut was checked to be held exactly.
 

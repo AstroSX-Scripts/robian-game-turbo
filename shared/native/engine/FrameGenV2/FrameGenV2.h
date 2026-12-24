@@ -80,11 +80,21 @@ using OutputEffect = void (*)(EGLDisplay display, EGLSurface surface, int64_t in
 using OutputEffectRelease = void (*)(EGLDisplay display, EGLSurface surface, EGLContext context);
 void setOutputEffects(OutputEffect draw, OutputEffectRelease release);
 
+// Upscaling of every frame shown, real and generated, to |width| x |height|:
+// the game's frames then come in at their own size and the motion search and
+// the in-between frames work on that. |mode| is virtual_blur::UpscaleMode,
+// 0 for none (the compositor scales).
+struct OutputScale {
+    int mode = 0, width = 0, height = 0;
+};
+// Any thread, while the session runs; applies from the next real frame on.
+void setOutputScale(const std::shared_ptr<Session>& session, const OutputScale& scale);
+
 // Creates a redirect for |window| at the given buffer size. Returns nullptr
 // when the device lacks the required APIs (Android 8.0+, GLES 3 and
 // EGL_ANDROID_get_native_client_buffer) or the presenter could not start; the
 // caller then renders to |window| as usual.
-std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int height);
+std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int height, const OutputScale& scale = {});
 
 // The window the game must render into instead of the real one.
 ANativeWindow* sessionWindow(const std::shared_ptr<Session>& session);
