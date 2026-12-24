@@ -100,6 +100,9 @@ internal interface GameMenuHost {
     val rooted: Boolean
     val virtualMode: Boolean
 
+    /** The game carries the engine itself: nothing outside its own process can be changed. */
+    val patched: Boolean
+
     /** Saves the values; null removes a key. */
     fun save(changes: Map<String, String?>)
     fun saveCpuModel(socModel: String?, socManufacturer: String?, cpuInfo: String)

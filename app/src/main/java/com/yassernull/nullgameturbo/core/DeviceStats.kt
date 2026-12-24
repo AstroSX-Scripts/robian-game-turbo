@@ -36,7 +36,7 @@ data class DeviceStats(
 }
 
 /** Reads [DeviceStats]. Not for the main thread: the ping waits for the network. */
-class DeviceStatsReader(private val context: Context) {
+class DeviceStatsReader(private val context: Context, askRoot: Boolean = true) {
     private val cpuZones: List<File> by lazy {
         File("/sys/class/thermal").listFiles { zone -> zone.name.startsWith("thermal_zone") }.orEmpty().filter { zone ->
             val type = runCatching { File(zone, "type").readText().trim().lowercase() }.getOrDefault("")
@@ -69,7 +69,7 @@ class DeviceStatsReader(private val context: Context) {
     private fun isCpu(type: String) = type.startsWith("cpu-") || type.startsWith("cpu_") || type in CPU_ZONES
 
     // Many phones hide the sensors from apps. Root is asked for once here, and read less often.
-    private val rootAllowed by lazy { CpuTuning.hasRoot() }
+    private val rootAllowed by lazy { askRoot && CpuTuning.hasRoot() }
     private var rootReadAt = 0L
     private var rootTemperature: Int? = null
 

@@ -43,6 +43,7 @@ class FloatingPanelTest {
         override val gpuName = "GPU"
         override val rooted = false
         override val virtualMode = true
+        override val patched = false
         override fun save(changes: Map<String, String?>) = Unit
         override fun saveCpuModel(socModel: String?, socManufacturer: String?, cpuInfo: String) = Unit
         override fun cpuInfo() = ""
