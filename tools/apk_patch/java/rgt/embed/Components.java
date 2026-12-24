@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.ContentProvider;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.util.Log;
 
 /**
  * Keeps the game's own Application out of the menu's process: games start their engine, services and
@@ -16,25 +17,31 @@ import android.content.pm.ApplicationInfo;
 public final class Components extends AppComponentFactory {
     private AppComponentFactory game;
 
-    private AppComponentFactory game(ClassLoader loader) throws ClassNotFoundException, IllegalAccessException, InstantiationException {
-        if (game == null) {
-            String name = Built.FACTORY;
-            game = name.isEmpty() || inMenu() ? new AppComponentFactory() : (AppComponentFactory) loader.loadClass(name).newInstance();
-        }
+    private AppComponentFactory game(ClassLoader loader) {
+        if (game == null) game = inMenu() ? new AppComponentFactory() : own(loader);
         return game;
     }
 
+    // Some games name a factory they do not have. Android then uses its own, and so does this.
+    private static AppComponentFactory own(ClassLoader loader) {
+        if (!Built.FACTORY.isEmpty()) {
+            try {
+                return (AppComponentFactory) loader.loadClass(Built.FACTORY).getDeclaredConstructor().newInstance();
+            } catch (ReflectiveOperationException | LinkageError | ClassCastException error) {
+                Log.w(Engine.TAG, "The game's component factory cannot be created; Android's own is used", error);
+            }
+        }
+        return new AppComponentFactory();
+    }
+
     private static boolean inMenu() {
-        return Application.getProcessName().endsWith(MenuService.PROCESS);
+        String process = Application.getProcessName();
+        return process != null && process.endsWith(MenuService.PROCESS);
     }
 
     @Override
     public ClassLoader instantiateClassLoader(ClassLoader loader, ApplicationInfo info) {
-        try {
-            return game(loader).instantiateClassLoader(loader, info);
-        } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException("The game's component factory cannot be created", error);
-        }
+        return game(loader).instantiateClassLoader(loader, info);
     }
 
     @Override
