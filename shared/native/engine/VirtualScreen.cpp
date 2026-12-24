@@ -724,6 +724,7 @@ struct Window {
     Window(ANativeWindow* value, bool upscaleCandidate, bool vulkanWindow = false)
         : native(value), vulkan(vulkanWindow), gameWindow(upscaleCandidate) {
         ANativeWindow_acquire(native);
+        gameWindows += gameWindow;
         measure(ownWidth(native), ownHeight(native));
         upscaleMode = upscalerMode.load();
         upscale = upscaleEligible && upscaleMode.load() != virtual_blur::UpscaleOff;
@@ -741,10 +742,14 @@ struct Window {
             width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
             width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
     }
-    // A dialog, menu or toast of the Android UI over the game. Its frames are not
-    // the game's: not counted, not capped, and shown without effects.
+    // Windows of this process a game draws into itself.
+    static inline std::atomic<int> gameWindows{0};
+    // A dialog, menu or toast of the Android UI over the game, or a view layer as
+    // large as the screen while the game draws into a surface of its own. Its frames
+    // are not the game's: not counted, not capped, and shown without effects.
     bool overGame() const {
-        return !gameWindow && sourceWidth > 0 && sourceHeight > 0 && !coversScreen(sourceWidth, sourceHeight);
+        return !gameWindow && sourceWidth > 0 && sourceHeight > 0 &&
+            (gameWindows.load() > 0 || !coversScreen(sourceWidth, sourceHeight));
     }
     // A GLES window resized or rotated since it was measured (a game that
     // creates its surface before turning to landscape, a dialog that grows):
@@ -821,6 +826,7 @@ struct Window {
     ~Window() {
         if (displayMetricSourceActive) setDisplayedSourceActive(false);
         fgv2::destroySession(frameGen);
+        gameWindows -= gameWindow;
         ANativeWindow_release(native);
     }
     // Starts the redirect at the size the game will render at. Android's own
@@ -1078,7 +1084,10 @@ EGLBoolean swapWithDisplayMetric(const std::shared_ptr<Window>& window, EGLDispl
     return result;
 }
 void applyEglSwapInterval(EGLDisplay display, EGLSurface surface, bool force = false) {
-    if (!swapIntervalEgl || surface == EGL_NO_SURFACE || !findEgl(display, surface)) return;
+    if (!swapIntervalEgl || surface == EGL_NO_SURFACE) return;
+    const auto window = findEgl(display, surface);
+    // Android's own UI follows the display; uncapped, a menu over the game stutters.
+    if (!window || !window->gameWindow) return;
     EglKey key{display, surface};
     bool uncapped = bypassVsync.load();
     EGLint requested = 1;
@@ -1105,7 +1114,8 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
     if (!swapIntervalEgl) return EGL_FALSE;
     if (fgv2::onPresenterThread()) return swapIntervalEgl(display, requested);
     EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
-    bool tracked = surface != EGL_NO_SURFACE && bool(findEgl(display, surface));
+    const auto window = surface != EGL_NO_SURFACE ? findEgl(display, surface) : nullptr;
+    const bool tracked = window && window->gameWindow;
     EglKey key{display, surface};
     if (tracked) { std::lock_guard<std::mutex> lock(registry); requestedSwapIntervals[key] = requested; }
     bool uncapped = tracked && bypassVsync.load();
@@ -1662,7 +1672,8 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     auto window = findEgl(d, s);
     if (window && !window->gameWindow) {
         window->followWindowSize();
-        if (window->overGame()) return call(false);
+        // Reduced ones are redrawn whole: their damage is in the window's own pixels.
+        if (window->overGame()) return call(window->width > 0);
     }
     swapping = true;
     std::unique_lock<std::mutex> renderLock;
@@ -1855,7 +1866,7 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                          window->width, window->height, window->sourceWidth, window->sourceHeight, "Vulkan swapchain");
     if (result == VK_SUCCESS && info && out) {
         std::lock_guard<std::mutex> lock(registry);
-        if (window && (window->frameGen || window->overGame())) vkSwapchains[*out] = window;
+        if (window && (window->frameGen || !window->gameWindow)) vkSwapchains[*out] = window;
         else vkSwapchains.erase(*out);
         if (window && window->upscaleEligible) vkUpscaleTargets[*out] = {window, upscaled};
         else vkUpscaleTargets.erase(*out);
