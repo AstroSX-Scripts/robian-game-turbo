@@ -229,9 +229,22 @@ int takeSlot(const std::shared_ptr<Device>& device, size_t bytes) {
         destroy(*it);
         it = gRetired.erase(it);
     }
-    int best = -1;
-    for (int i = 0; i < kSlots; ++i)
-        if (gSlots[i].state == Slot::Free && (best < 0 || gSlots[i].used < gSlots[best].used)) best = i;
+    auto longestFree = [] {
+        int best = -1;
+        for (int i = 0; i < kSlots; ++i)
+            if (gSlots[i].state == Slot::Free && (best < 0 || gSlots[i].used < gSlots[best].used)) best = i;
+        return best;
+    };
+    int best = longestFree();
+    if (best < 0) {
+        // Captures of frames cut short: their image never went to the screen
+        // and may be gone.
+        for (auto& [image, final] : gFinals) {
+            freeSlot(final.slot);
+            final.slot = -1;
+        }
+        best = longestFree();
+    }
     if (best < 0) {
         ++gStats.noSlot;
         return -1;

@@ -289,7 +289,7 @@ int main(int argc, char** argv) {
              for (int i = 0; i < 4; ++i)
                  if (!game.frame(i, Game::Whole, why)) return false;
              const tap::Stats stats = tap::takeStats();
-             why = std::to_string(stats.captured) + " of 4 captured after 24 new swapchains";
+             why = std::to_string(stats.captured) + " of 4 captured after 24 new swapchains, " + std::to_string(stats.noSlot) + " without a buffer, " + std::to_string(stats.apart) + " apart";
              return stats.captured == 3 && stats.noSlot == 0;
          }},
         {"scenetap.stops_without_reader", [](std::string& why) {
