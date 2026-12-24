@@ -72,6 +72,9 @@ namespace gles {
 void notifyBindFramebuffer(unsigned target, unsigned framebuffer);
 }
 
+// Captures the next frame whole, as if the capture interval had run out.
+void requestCapture();
+
 // Tests: every emitted line also goes here.
 void setLineSink(void (*sink)(const char* line));
 

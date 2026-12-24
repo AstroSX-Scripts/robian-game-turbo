@@ -43,6 +43,7 @@ std::atomic<long long> gFrame{0};
 std::atomic<bool> gCapturing{false};
 std::atomic<int> gCaptureLines{0};
 std::atomic<bool> gCaptureCut{false};
+std::atomic<bool> gCaptureRequested{false};
 
 std::mutex gFrameMutex;
 Clock::time_point gIntervalStart{};
@@ -269,8 +270,9 @@ void frameEnd(const char* api) {
             gIntervalStart = now;
         }
         gFrame.fetch_add(1, std::memory_order_relaxed);
-        if (gOptions.captureEverySeconds > 0 &&
-            std::chrono::duration<double>(now - gLastCapture).count() >= gOptions.captureEverySeconds) {
+        const bool requested = gCaptureRequested.exchange(false);
+        if (requested || (gOptions.captureEverySeconds > 0 &&
+                          std::chrono::duration<double>(now - gLastCapture).count() >= gOptions.captureEverySeconds)) {
             gLastCapture = now;
             gCaptureLines = 0;
             gCaptureCut = false;
@@ -279,6 +281,8 @@ void frameEnd(const char* api) {
         }
     }
 }
+
+void requestCapture() { gCaptureRequested = true; }
 
 void* route(const char* name, void* resolved) {
     if (!enabled() || !name || !resolved) return resolved;
