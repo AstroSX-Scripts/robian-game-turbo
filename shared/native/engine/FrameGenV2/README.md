@@ -119,6 +119,11 @@ These open-source frame generators were compared for use on Android:
      so the display got the first two or three and the last. In the pacing
      test a 15 fps game gets a new picture on 25% of the refreshes from
      bursts and on all of them this way.
+   - The rate is the one the display really runs at (`DisplayRate`, read from
+     `EGL_COMPOSITE_INTERVAL_ANDROID`), up to the one asked for. Android may
+     run a 120 Hz display at 60. On a real layer of an Adreno 750 phone, 120
+     frames a second then showed 60, and at 60 Hz with three refreshes ahead
+     31 of 60 were shown; two ahead showed all of them.
    - A real frame is shown a constant time after the game queued it: the 85th
      percentile of what the last 32 pairs needed for their first in-between
      frame to be on time. In-between frames follow the content's own time, so

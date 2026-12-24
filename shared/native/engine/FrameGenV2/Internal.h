@@ -300,6 +300,7 @@ private:
     // Reads back when earlier presents reached the display
     // (EGL_ANDROID_get_frame_timestamps): a refresh on the display's vsync
     // grid, and which frames came late or never.
+    float displayHz(const Pacing& settings);
     void pollVsync();
     void hintFrameRate();
 
@@ -341,6 +342,7 @@ private:
     PFNEGLDUPNATIVEFENCEFDANDROIDPROC dupFence_ = nullptr;
     PFNEGLPRESENTATIONTIMEANDROIDPROC presentationTime_ = nullptr;
     PFNEGLGETNEXTFRAMEIDANDROIDPROC nextFrameId_ = nullptr;
+    PFNEGLGETCOMPOSITORTIMINGANDROIDPROC compositorTiming_ = nullptr;
     PFNEGLGETFRAMETIMESTAMPSANDROIDPROC frameTimestamps_ = nullptr;
     bool timestamps_ = false;
     struct Presented {
@@ -351,6 +353,7 @@ private:
     };
     std::deque<Presented> pendingFrames_;
     int64_t vsyncRef_ = 0;
+    DisplayRate displayRate_;
     Playout playout_;
     Backlog backlog_;
     int capPhases_ = 0;

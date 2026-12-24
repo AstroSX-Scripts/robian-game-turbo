@@ -333,6 +333,7 @@ bool Session::setupEgl() {
     if (hasExtension(extensions, "EGL_ANDROID_get_frame_timestamps")) {
         nextFrameId_ = proc<PFNEGLGETNEXTFRAMEIDANDROIDPROC>("eglGetNextFrameIdANDROID");
         frameTimestamps_ = proc<PFNEGLGETFRAMETIMESTAMPSANDROIDPROC>("eglGetFrameTimestampsANDROID");
+        compositorTiming_ = proc<PFNEGLGETCOMPOSITORTIMINGANDROIDPROC>("eglGetCompositorTimingANDROID");
         timestamps_ = nextFrameId_ && frameTimestamps_ &&
                       eglSurfaceAttrib(display_, surface_, EGL_TIMESTAMPS_ANDROID, EGL_TRUE) == EGL_TRUE;
     }
@@ -520,6 +521,27 @@ bool Session::present(int64_t when, int64_t refreshNs, bool first) {
         FGV2_LOG(ANDROID_LOG_WARN, "Window lost (0x%x); frames are dropped until the game recreates it", error);
     }
     return false;
+}
+
+// The hint for the display's rate is only a hint, and the rate changes while a
+// game runs.
+float Session::displayHz(const Pacing& settings) {
+    const float asked = settings.displayHz > 0.f ? settings.displayHz : 60.f;
+    if (timestamps_ && compositorTiming_ && displayRate_.due(nowNs())) {
+        const EGLint name = EGL_COMPOSITE_INTERVAL_ANDROID;
+        EGLnsecsANDROID interval = 0;
+        const float before = displayRate_.limit(asked);
+        if (compositorTiming_(display_, surface_, 1, &name, &interval) == EGL_TRUE &&
+            displayRate_.found(int64_t(interval)) && displayRate_.limit(asked) != before) {
+            FGV2_LOG(ANDROID_LOG_INFO, "The display runs at %.0f Hz, %.0f asked for", 1e9 / double(interval), asked);
+            // Planned in refreshes of the old length.
+            playout_ = Playout{};
+            backlog_ = Backlog{};
+            realOnly_ = RealOnly{};
+            displayPhases_ = 0;
+        }
+    }
+    return displayRate_.limit(asked);
 }
 
 void Session::pollVsync() {
@@ -762,7 +784,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     // Output cap: the game's frames plus the in-between frames stay within
     // it; the game's own rate is never limited. More frames than the display
     // has refreshes are drawn only for a cap above its rate.
-    const float displayHz = settings.displayHz > 0.f ? settings.displayHz : 60.f;
+    const float displayHz = this->displayHz(settings);
     const int64_t refresh = int64_t(1e9 / double(displayHz));
     if (phases > 1) {
         capPhases_ = capPhases(capPhases_, settings.outputCapFps, period_);
@@ -996,7 +1018,7 @@ void Session::run() {
                      keepUp_.level,
                      current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
                      framesCapped_ / seconds,
-                     current.displayHz);
+                     displayRate_.limit(current.displayHz > 0.f ? current.displayHz : 60.f));
             FGV2_LOG(ANDROID_LOG_INFO,
                      "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s, left out to catch up %.1f/s; "
                      "%.1f ms behind the game, first frame %.1f ms after its pair, game frames drawn %.1f ms after their present",

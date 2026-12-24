@@ -614,6 +614,36 @@ struct RealOnly {
     }
 };
 
+// The rate the display really runs at. Android may run it below its fastest
+// mode, or below the rate asked for: at 120 frames a second on 60 Hz half the
+// frames were never shown.
+struct DisplayRate {
+    static constexpr int64_t kCheckNs = 100000000LL;
+    static constexpr double kSlower = 1.1;
+
+    int64_t checkedNs = 0;
+    int64_t refreshNs = 0, seenNs = 0;  // 0 = not known
+
+    bool due(int64_t nowNs) {
+        if (checkedNs > 0 && nowNs - checkedNs < kCheckNs) return false;
+        checkedNs = nowNs;
+        return true;
+    }
+    static bool same(int64_t a, int64_t b) { return std::llabs(a - b) * 20 <= std::max(a, b); }
+    // A rate counts once two checks in a row found it. True: it changed.
+    bool found(int64_t intervalNs) {
+        const bool twice = intervalNs > 0 && same(intervalNs, seenNs);
+        seenNs = intervalNs;
+        if (!twice || same(intervalNs, refreshNs)) return false;
+        refreshNs = intervalNs;
+        return true;
+    }
+    // |hz|: the rate asked for, which stays the limit.
+    float limit(float hz) const {
+        return refreshNs > 0 && double(refreshNs) > kSlower * 1e9 / double(hz) ? float(1e9 / double(refreshNs)) : hz;
+    }
+};
+
 // Smoothed real-frame period from consecutive queue timestamps. Gaps longer
 // than maxNs (pauses, loading) are ignored.
 inline double updatePeriod(double periodNs, int64_t previousNs, int64_t currentNs, int64_t maxNs) {
