@@ -386,6 +386,7 @@ bool Game::frame(int index, Kind kind, std::string& error) {
     pass.renderPass = g.scenePass;
     pass.framebuffer = g.target;
     pass.renderArea.extent = {uint32_t(g.width), uint32_t(g.height)};
+    clears[1].depthStencil.depth = farthest;
     pass.clearValueCount = 2;
     pass.pClearValues = clears;
     g.CmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);

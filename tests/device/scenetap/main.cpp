@@ -215,6 +215,30 @@ int main(int argc, char** argv) {
         {"scenetap.depth_d32s8", [](std::string& why) { return captures(1320, 600, VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
         {"scenetap.depth_d24s8", [](std::string& why) { return captures(1280, 720, VK_FORMAT_D24_UNORM_S8_UINT, why); }},
         {"scenetap.depth_d16_odd_size", [](std::string& why) { return captures(1067, 601, VK_FORMAT_D16_UNORM, why); }},
+        {"scenetap.which_side_is_far", [](std::string& why) {
+            for (const float farthest : {0.f, 1.f}) {
+                Game game;
+                if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
+                game.farthest = farthest;
+                tap::Frame frame;
+                for (int i = 0; i < 3; ++i) {
+                    if (!game.frame(i, Game::Whole, why)) return false;
+                    const int64_t queued = nowNs();
+                    game.finish(i);
+                    if (!tap::acquire(queued, frame)) continue;
+                    tap::release(frame);
+                    if (frame.farthest != farthest) {
+                        why = "cleared to " + std::to_string(farthest) + ", reported " + std::to_string(frame.farthest);
+                        return false;
+                    }
+                }
+                if (!frame.buffer) {
+                    why = "no capture";
+                    return false;
+                }
+            }
+            return true;
+        }},
         {"scenetap.frames_in_flight", [](std::string& why) {
              // Frames are taken two late, as the presenter does; one in four is never taken.
              Game game;

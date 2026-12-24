@@ -19,7 +19,7 @@
 namespace rgt::scene_tap {
 namespace {
 
-constexpr int kSlots = 5;
+constexpr int kSlots = 6;
 constexpr size_t kMaxFinalImages = 8;
 constexpr size_t kMaxPresented = 4;
 // Presents without a reader after which nothing is copied.
@@ -75,6 +75,7 @@ struct Image {
     VkFormat format = VK_FORMAT_UNDEFINED;
     uint32_t width = 0, height = 0;
     bool plain = false;  // one 2D layer and sample, may be copied from
+    float farthest = -1;  // what its depth was last cleared to
 };
 struct View {
     VkImage image = VK_NULL_HANDLE;
@@ -82,7 +83,7 @@ struct View {
 };
 struct Attachment {
     uint32_t index = VK_ATTACHMENT_UNUSED;
-    bool loaded = false;
+    bool loaded = false, cleared = false;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;  // when the pass begins
 };
 struct Pass {
@@ -305,6 +306,7 @@ int capture(VkCommandBuffer commands, const Pass& pass, const View& colorView, c
     slot.frame.color = frame.color;
     slot.frame.depthOffset = 0;
     slot.frame.colorOffset = frame.colorOffset;
+    slot.frame.farthest = depth.farthest;
 
     const Device& d = *device->second;
     const VkImageAspectFlags depthAspects = VK_IMAGE_ASPECT_DEPTH_BIT | (hasStencil(depth.format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
@@ -343,19 +345,29 @@ int capture(VkCommandBuffer commands, const Pass& pass, const View& colorView, c
     return index;
 }
 
+void depthCleared(VkImage image, float to) {
+    auto found = gImages.find(image);
+    if (found != gImages.end()) found->second.farthest = to;
+}
+
 // The pass that draws the HUD: it goes on drawing into the finished picture
 // (another pass drew it since the last copy to the screen) and still has the
 // scene's depth attached. Both must be loaded, so both hold this frame.
 void beginning(VkCommandBuffer commands, const VkRenderPassBeginInfo* begin) {
     if (tInternal > 0 || !begin) return;
     std::lock_guard<std::mutex> lock(gMutex);
-    if (gFinals.empty() || gFailed) return;
+    if (gFailed) return;
     auto pass = gPasses.find(begin->renderPass);
     auto framebuffer = gFramebuffers.find(begin->framebuffer);
     if (pass == gPasses.end() || framebuffer == gFramebuffers.end()) return;
     const std::vector<VkImageView>& views = framebuffer->second;
     const Attachment& color = pass->second.color;
     const Attachment& depth = pass->second.depth;
+    if (depth.cleared && depth.index < views.size() && depth.index < begin->clearValueCount && begin->pClearValues) {
+        auto view = gViews.find(views[depth.index]);
+        if (view != gViews.end()) depthCleared(view->second.image, begin->pClearValues[depth.index].depthStencil.depth);
+    }
+    if (gFinals.empty()) return;
     if (color.index >= views.size()) return;
     auto colorView = gViews.find(views[color.index]);
     if (colorView == gViews.end()) return;
@@ -401,7 +413,7 @@ void copied(VkCommandBuffer commands, VkImage from, VkImage to) {
 
 // ---- Hooks: slot 0 behind an export hook, slot 1 behind a proc address ----
 
-enum Function { kCreateImage, kCreateView, kCreatePass, kCreateFramebuffer, kSwapchainImages, kBeginPass, kCopyImage, kBlitImage, kFunctions };
+enum Function { kCreateImage, kCreateView, kCreatePass, kCreateFramebuffer, kSwapchainImages, kBeginPass, kCopyImage, kBlitImage, kClearDepth, kFunctions };
 void* gOriginals[kFunctions][2];
 void* gTargets[kFunctions];
 template <class F> F original(Function function, int slot) { return reinterpret_cast<F>(gOriginals[function][slot]); }
@@ -436,7 +448,7 @@ VkResult createPass(VkDevice device, const VkRenderPassCreateInfo* info, const V
         if (!reference || reference->attachment >= info->attachmentCount) return;
         const VkAttachmentDescription& description = info->pAttachments[reference->attachment];
         to = {reference->attachment, description.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD && description.initialLayout != VK_IMAGE_LAYOUT_UNDEFINED,
-              description.initialLayout};
+              description.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR, description.initialLayout};
     };
     if (info->subpassCount > 0) {
         const VkSubpassDescription& first = info->pSubpasses[0];
@@ -487,6 +499,16 @@ void blitImage(VkCommandBuffer commands, VkImage from, VkImageLayout fromLayout,
     original<PFN_vkCmdBlitImage>(kBlitImage, S)(commands, from, fromLayout, to, toLayout, count, regions, filter);
 }
 
+template <int S>
+void clearDepth(VkCommandBuffer commands, VkImage image, VkImageLayout layout, const VkClearDepthStencilValue* value, uint32_t count,
+                const VkImageSubresourceRange* ranges) {
+    if (tInternal == 0 && value) {
+        std::lock_guard<std::mutex> lock(gMutex);
+        depthCleared(image, value->depth);
+    }
+    original<PFN_vkCmdClearDepthStencilImage>(kClearDepth, S)(commands, image, layout, value, count, ranges);
+}
+
 struct Entry {
     const char* name;
     void* wrapper[2];
@@ -501,6 +523,7 @@ const Entry kEntries[kFunctions] = {
     SCENE_ENTRY("vkCmdBeginRenderPass", beginPass),
     SCENE_ENTRY("vkCmdCopyImage", copyImage),
     SCENE_ENTRY("vkCmdBlitImage", blitImage),
+    SCENE_ENTRY("vkCmdClearDepthStencilImage", clearDepth),
 };
 #undef SCENE_ENTRY
 int indexOf(const char* name) {

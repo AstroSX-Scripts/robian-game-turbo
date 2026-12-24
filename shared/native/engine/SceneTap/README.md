@@ -3,8 +3,8 @@
 Copies the depth buffer and the picture without the HUD out of a Vulkan game's
 own frame, for frame generation.
 
-**State:** the copies are made and matched to the frames the generator takes
-in, and reported in the log. The generator does not use them yet.
+The copies are matched to the frames the generator takes in. What it does with
+them is in `../FrameGenV2/README.md`, "The game's scene".
 
 ## Turning it on
 
@@ -16,12 +16,14 @@ Off by default. Frame generation must be on, and the game restarted:
 `adb logcat -s SceneTap FrameGenV2` then shows, with the generator's report
 (made-up numbers):
 
-    scene: captured 40.0 of 40.0 presents/s, matched to 40.0 of 40.0 frames/s, no buffer free 0.0/s, recorded apart 0.0/s; 1320x600, 93% of it as shown, depth 0.00012 to 0.41000, sky or empty 21%
+    scene: captured 40.0 of 40.0 presents/s, matched to 40.0 of 40.0 frames/s, used for 40.0, no buffer free 0.0/s, recorded apart 0.0/s; 1320x600, 93% of it as shown (31% as the frame before), depth 0.00012 to 0.41000, cleared to 0, sky or empty 21%
 
 *As shown* is the check that a capture belongs to its frame: the share of
 pixels with the shown frame's colour. Only the HUD should differ. A low number
 in a moving scene means a wrong match, or a pass after the HUD that changes the
-whole picture. *Recorded apart* counts frames whose passes are spread over
+whole picture. *As the frame before* should be lower while the scene moves.
+*Cleared to* is the depth of the far side, 0 or 1; -1 means that no clear was
+seen, and the generator then leaves the capture alone. *Recorded apart* counts frames whose passes are spread over
 command buffers; those are not captured.
 
 ## How it finds the HUD

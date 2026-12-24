@@ -27,6 +27,9 @@ struct Frame {
     Depth depth = Depth::Float32;
     Color color = Color::Rgba8;
     size_t depthOffset = 0, colorOffset = 0, bytes = 0;
+    // The depth the game clears to: 0 when larger values are nearer, 1 when
+    // smaller ones are. Below 0: not seen.
+    float farthest = -1;
     uint64_t slot = 0;
 };
 

@@ -45,6 +45,8 @@ public:
     // The picture that went to the screen in the last frame.
     const std::vector<uint32_t>& screen();
     bool supported(VkFormat depthFormat) const;
+    // What the scene's depth is cleared to: 0, or 1 as with smaller values nearer.
+    float farthest = 0;
     static constexpr int kFrames = 3;  // in flight
 
 private:
