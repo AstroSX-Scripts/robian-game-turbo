@@ -342,12 +342,13 @@ private:
     std::deque<Presented> pendingFrames_;
     int64_t vsyncRef_ = 0;
     Playout playout_;
+    Backlog backlog_;
     int capPhases_ = 0;
     int displayPhases_ = 0;  // capPhases_ for the display's own rate
     uint64_t framesCrossFaded_ = 0, lastQueued_ = 0;
     uint64_t framesCapped_ = 0;  // real frames the output cap left without in-between frames
     // Frames queued for a refresh of their own that came on it, later, never.
-    uint64_t framesOnTime_ = 0, framesLate_ = 0, framesLost_ = 0;
+    uint64_t framesOnTime_ = 0, framesLate_ = 0, framesLost_ = 0, framesCaughtUp_ = 0;
     std::vector<Import> imports_;
     uint64_t importClock_ = 0;
     Gpu gpu_;

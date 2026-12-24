@@ -529,20 +529,61 @@ struct Playout {
         return shownNs == 0 || stampNs + delayNs < nowNs + startNs;
     }
 
+    void startEarlier(int64_t refreshNs) {
+        startNs = std::min(startNs + refreshNs / 4, kAheadRefreshes * refreshNs + refreshNs * 3 / 4);
+        lateHistory = 0;
+        clean = 0;
+        calm = std::min(calm * 2, kMaxCalm);
+    }
+
     // The first in-between frame of a pair reached the display, on time or not.
     void firstShown(bool late, int64_t refreshNs) {
         lateHistory = (lateHistory << 1) | (late ? 1u : 0u);
         if (__builtin_popcount(lateHistory) >= kLateFirsts) {
-            startNs = std::min(startNs + refreshNs / 4, kAheadRefreshes * refreshNs + refreshNs * 3 / 4);
-            lateHistory = 0;
-            clean = 0;
-            calm = std::min(calm * 2, kMaxCalm);
+            startEarlier(refreshNs);
         } else if (late) {
             clean = 0;
         } else if (++clean >= calm) {
             startNs = std::max(startNs - refreshNs / 4, 2 * refreshNs);
             clean = 0;
         }
+    }
+};
+
+// Android shows queued frames in order, one a refresh. With a frame for every
+// refresh, one that comes late pushes all after it a refresh back, for good:
+// the picture is a refresh later than planned, and every pair's first frame
+// looks late, which raised Playout::startNs to its maximum too. One in-between
+// frame left out lets the queue catch up. When it falls back again soon, the
+// wait before the next one doubles, so the picture does not skip all the time,
+// and the pairs' first frames start earlier.
+struct Backlog {
+    static constexpr int kPushed = 8;  // frames in a row pushed back
+    static constexpr int64_t kWaitNs = 1000000000LL, kMaxWaitNs = 32000000000LL;
+    static constexpr int64_t kCalmNs = 10000000000LL;  // this long after a skip it did not fail
+
+    int64_t lastNs = 0, skippedNs = 0, waitNs = kWaitNs;  // refreshes asked for
+    bool late = false;
+    int pushed = 0;
+    bool again = false;  // the last skip came soon after the one before
+
+    // A frame reached the display. True: it was late only because the one
+    // before it was.
+    bool shown(int64_t targetNs, bool lateNow, int64_t refreshNs) {
+        const bool chained = lateNow && late && targetNs - lastNs < refreshNs * 3 / 2;
+        lastNs = targetNs;
+        late = lateNow;
+        if (targetNs > skippedNs) pushed = chained ? pushed + 1 : 0;
+        return chained;
+    }
+    // Whether to leave out the in-between frame for |targetNs|.
+    bool skip(int64_t targetNs) {
+        if (pushed < kPushed || (skippedNs > 0 && targetNs - skippedNs < waitNs)) return false;
+        again = skippedNs > 0 && targetNs - skippedNs < std::max(kCalmNs, 2 * waitNs);
+        waitNs = again ? std::min(2 * waitNs, kMaxWaitNs) : kWaitNs;
+        skippedNs = targetNs;
+        pushed = 0;
+        return true;
     }
 };
 

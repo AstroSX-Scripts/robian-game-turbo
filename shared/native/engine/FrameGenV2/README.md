@@ -131,6 +131,15 @@ These open-source frame generators were compared for use on Android:
      longer pairs had also raised the delay, from 124 to 136 ms. What stays of
      the delay is mostly the game's own GPU time (`game frames drawn ... ms
      after their present` in the `playout` log line).
+   - By the log, Android shows these frames in order, one a refresh, so with
+     a frame for every refresh a late one pushes all after it back for good
+     (GTA at x9 and x16: 38 frames a second on their refresh, 81 one later,
+     none lost). Every pair's first frame then looked late too, and the start
+     rose to its maximum. `Backlog` leaves one in-between frame out so the
+     queue catches up, less often when it falls back again. In the pacing test
+     a 25 to 35 fps game goes from 99% late frames or more to under 10%, with 7
+     to 15 ms less delay, for a few repeated pictures a minute. A GPU too slow
+     for the first frame to be on time gains nothing.
    - A pair taken in late still starts on the next free refresh, down to two
      refreshes ahead (`kLeadRefreshes`): its first frame may come late, but no
      refresh is given up in advance.

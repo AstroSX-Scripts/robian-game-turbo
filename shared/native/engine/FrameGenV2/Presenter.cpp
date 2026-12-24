@@ -526,7 +526,8 @@ void Session::pollVsync() {
             if (value <= 0) ++framesLost_;
             else if (late) ++framesLate_;
             else ++framesOnTime_;
-            if (frame.first) playout_.firstShown(late, frame.refreshNs);
+            const bool pushed = backlog_.shown(frame.target, value > 0 && late, frame.refreshNs);
+            if (frame.first && !pushed) playout_.firstShown(late, frame.refreshNs);
         }
         pendingFrames_.pop_front();
     }
@@ -862,6 +863,11 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
             if (frame == 1) playout_.firstShown(true, refresh);
             continue;
         }
+        if (frame < shown && backlog_.skip(target)) {
+            ++framesCaughtUp_;
+            if (backlog_.again) playout_.startEarlier(refresh);
+            continue;
+        }
         // Merged frames lie evenly around their refresh's time, so its picture
         // does not move; otherwise the last one drawn is the one shown.
         const int parts = extras.frames(frame, shown);
@@ -959,12 +965,12 @@ void Session::run() {
                      framesCapped_ / seconds,
                      current.displayHz);
             FGV2_LOG(ANDROID_LOG_INFO,
-                     "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s; "
+                     "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s, left out to catch up %.1f/s; "
                      "%.1f ms behind the game, first frame %.1f ms after its pair, game frames drawn %.1f ms after their present",
-                     framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds,
+                     framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds, framesCaughtUp_ / seconds,
                      double(playout_.delayNs) / 1e6, double(playout_.startNs) / 1e6, readyStat_.mean());
             readyStat_.clear();
-            framesOnTime_ = framesLate_ = framesLost_ = 0;
+            framesOnTime_ = framesLate_ = framesLost_ = framesCaughtUp_ = 0;
             const uint64_t queuedNow = queued_.load();
             const double presents = double(framesIn_ + framesGenerated_);
             FGV2_LOG(ANDROID_LOG_INFO,

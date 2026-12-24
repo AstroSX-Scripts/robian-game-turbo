@@ -16,19 +16,24 @@ struct Shown {
     double biggest;  // most content time between two refreshes, in refreshes
     double delayMs;  // display time behind content time, on average
     double generated;  // in-between frames a second
+    double late;       // share of the frames shown after their refresh
+    double startMs;    // Playout::startNs at the end
+    int held;          // refreshes that repeat a picture
 };
 
 // Presents the pairs of a game at 120 Hz as Session::processFrame does, or all
 // at once with |burst|, through Android's queue: three buffers acquired at
 // most, one more waiting that the next one replaces, and a compositor that
-// decides |ahead| refreshes before each one.
+// decides |ahead| refreshes before each one. |inOrder|: as Android shows frames
+// that ask for a time, none replaced, one a refresh.
 Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, double phase, double ahead, bool burst,
-           double take = 0, int multiplier = 0, int extra = 0) {
-    struct Frame { int64_t queued, done, desired; double content; };
+           double take = 0, int multiplier = 0, int extra = 0, bool inOrder = false) {
+    struct Frame { int64_t queued, done, desired; double content; bool first; };
     const int64_t R = 8333333;
     Playout playout;
+    Backlog backlog;
+    size_t reported = 0;
     std::vector<Frame> frames;
-    std::deque<std::pair<size_t, int64_t>> firsts;  // first frame of each batch and its target
     std::vector<int64_t> shownAt;
     std::deque<size_t> pending;
     size_t next = 0;
@@ -41,7 +46,7 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
     const auto display = [&](int64_t until) {
         for (; refresh < until; refresh += R) {
             const int64_t decided = refresh - int64_t(ahead * double(R));
-            const auto room = [&] { return pending.size() + (showing ? 1 : 0) < 3; };
+            const auto room = [&] { return inOrder || pending.size() + (showing ? 1 : 0) < 3; };
             if (waiting >= 0 && room()) { pending.push_back(size_t(waiting)); waiting = -1; }
             for (; next < frames.size() && frames[next].queued <= decided; ++next) {
                 if (waiting < 0 && room()) pending.push_back(next);
@@ -51,6 +56,7 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
             while (!pending.empty() && frames[pending.front()].desired <= refresh && frames[pending.front()].done <= decided) {
                 latest = int(pending.front());
                 pending.pop_front();
+                if (inOrder) break;
             }
             if (latest >= 0) {
                 showing = true;
@@ -66,10 +72,10 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
         const int64_t ready = stamps[n] + int64_t(gameGpu);
         now = std::max(now, ready) + int64_t(take);
         display(now - 4 * R);
-        while (!firsts.empty() && firsts.front().second < now - 5 * R) {
-            const int64_t at = shownAt[firsts.front().first];
-            playout.firstShown(at == 0 || at > firsts.front().second + R / 2, R);
-            firsts.pop_front();
+        for (; reported < frames.size() && frames[reported].desired + R / 2 < now - 5 * R; ++reported) {
+            const int64_t at = shownAt[reported], target = frames[reported].desired + R / 2;
+            const bool pushed = backlog.shown(target, at > target + R / 2, R);
+            if (frames[reported].first && !pushed) playout.firstShown(at == 0 || at > target + R / 2, R);
         }
         gpu = std::max(gpu, now) + int64_t(analysis);
         const Playout::Batch batch = playout.plan(stamps[n - 1], stamps[n], ready, now, R, R);
@@ -80,16 +86,21 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
             if (!burst) now = std::max(now, target - Playout::kAheadRefreshes * R);
             now += 400000;
             if (slot < batch.refreshes && now > target - R) continue;
+            if (slot < batch.refreshes && backlog.skip(target)) {
+                if (backlog.again) playout.startEarlier(R);
+                continue;
+            }
             gpu = std::max(gpu, now) + int64_t(phase) * parts;
-            if (slot == 1) firsts.push_back({frames.size(), target});
             frames.push_back({now, gpu, target - R / 2,
-                              double(stamps[n - 1]) + double(stamps[n] - stamps[n - 1]) * slot / batch.refreshes});
+                              double(stamps[n - 1]) + double(stamps[n] - stamps[n - 1]) * slot / batch.refreshes, slot == 1});
             shownAt.push_back(0);
             if (slot < batch.refreshes) generated += parts;
         }
     }
     display(now);
     Shown result{};
+    result.startMs = double(playout.startNs) / 1e6;
+    for (size_t i = 0; i < reported; ++i) result.late += shownAt[i] > frames[i].desired + R ? 1.0 / double(reported) : 0;
     result.generated = double(generated) / (double(stamps.back() - stamps[0]) / 1e9);
     int count = 0;
     for (size_t i = 1; i < screen.size(); ++i) {
@@ -97,6 +108,7 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
         const double step = (screen[i].second - screen[i - 1].second) / double(R);
         ++count;
         if (step > 0.01) ++result.fresh;
+        else ++result.held;
         result.biggest = std::max(result.biggest, step);
         result.delayMs += (double(screen[i].first) - screen[i].second) / 1e6;
     }
@@ -595,6 +607,20 @@ int main() {
                     assert(game == &steady60 || some.fresh > plain.fresh - 0.03);
                     assert(game == &steady60 || most.generated > 150);
                 }
+            }
+        }
+
+        // Frames shown in order: a late one does not leave all after it late.
+        for (const double ms : {28.4, 34.0, 39.0}) {
+            std::mt19937 random(3);
+            std::uniform_real_distribution<double> part(0.6, 1.4);
+            std::vector<int64_t> stamps{1000000000LL};
+            while (stamps.back() < 61000000000LL) stamps.push_back(stamps.back() + int64_t(ms * 1e6 * part(random)));
+            for (const double ahead : {1.4, 2.0}) {
+                const Shown shown = play(stamps, 28e6, 5e6, 1.9e6, ahead, false, 0.7e6, 0, 0, true);
+                std::printf("in order, %.0f ms a game frame, compositor %.1f ahead: late %.0f%%, start %.1f ms, delay %.0f ms, %d pictures repeated in a minute\n",
+                            ms, ahead, 100 * shown.late, shown.startMs, shown.delayMs, shown.held);
+                assert(shown.late < 0.15 && shown.delayMs < 65 + ms && shown.held < 15);
             }
         }
 
