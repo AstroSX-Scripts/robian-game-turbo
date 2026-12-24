@@ -116,17 +116,17 @@
     <string name="frame_generation_max_fps">أقصى فريمات مع المولّد</string>
     <string name="frame_generation_max_fps_default">افتراضي (120)</string>
     <string name="frame_generation_max_fps_unlimited">Max (بلا حد)</string>
-    <string name="frame_generation_max_fps_note">أقصى عدد فريمات في الثانية: فريمات اللعبة والمولّدة مع بعض. فريمات اللعبة نفسها ما تتحدد أبدًا، والمولّد يكمّل الباقي لين المستوى اللي فوق. لعبة على 60 فريم مع حد 120 تاخذ x2، وعلى 30 فريم x4. Max يشيل الحد. اللي فوق سرعة الشاشة ياخذ من الـ GPU، وما يبان إلا مع دمج الإطارات (Frame Blending).</string>
+    <string name="frame_generation_max_fps_note">أقصى عدد للإطارات في الثانية، ويشمل إطارات اللعبة والإطارات المولّدة معًا. لا يُحدَّد عدد إطارات اللعبة نفسها أبدًا، ويُكمل المولّد الباقي حتى المستوى المحدد أعلاه. اللعبة التي تعمل بـ60 إطارًا مع حد 120 تحصل على x2، والتي تعمل بـ30 إطارًا تحصل على x4. الخيار Max يزيل الحد. ما يتجاوز سرعة الشاشة يستهلك معالج الرسوميات ولا يظهر إلا مع دمج الإطارات.</string>
     <string name="frame_generation_resolution">دقة الفريم المولد</string>
-    <string name="frame_generation_resolution_note" formatted="false">القيمة الأقل تخفف رسم كل فريم مولد وتترك للعبة وقتًا أكبر على الـ GPU، لكن صورته أنعم. فريمات اللعبة الأصلية تبقى بدقتها الكاملة. يتغير واللعبة شغالة.</string>
+    <string name="frame_generation_resolution_note" formatted="false">القيمة الأقل تخفف رسم كل إطار مولّد وتترك للعبة وقتًا أكبر على معالج الرسوميات، لكن صورته تكون أنعم. تبقى إطارات اللعبة الأصلية بدقتها الكاملة. يُطبَّق التغيير أثناء تشغيل اللعبة.</string>
     <string name="frame_generation_mode">الوضع</string>
     <string name="frame_generation_mode_quality">الجودة</string>
     <string name="frame_generation_mode_game_first">اللعبة أولًا</string>
     <string name="frame_generation_hw_motion">بحث الحركة بالعتاد</string>
-    <string name="frame_generation_hw_motion_note">تجريبي، لمعالجات رسوميات Adreno 7xx بس. محرك الحركة اللي داخل الـ GPU يحسب كيف تحركت الصورة، فمولد الفريمات يصرف وقت GPU أقل على هالحساب. التغيير يتطبق واللعبة شغالة. على غيرها ما يسوي شي.</string>
+    <string name="frame_generation_hw_motion_note">تجريبي، لمعالجات رسوميات Adreno 7xx فقط. يحسب محرك الحركة داخل معالج الرسوميات كيف تحركت الصورة، فيستهلك مولّد الإطارات وقتًا أقل في هذا الحساب. يُطبَّق التغيير أثناء تشغيل اللعبة، ولا يفعل شيئًا على المعالجات الأخرى.</string>
     <string name="frame_generation_force">فرض التوليد</string>
-    <string name="frame_generation_force_note">كل فريم من اللعبة ياخذ مستوى التوليد كامل، لين حد أقصى fps المولّد، حتى لو التوليد تأخر أو بطّأ اللعبة. ويتجاوز وضع اللعبة أولًا بعد. التغيير يتطبق واللعبة شغالة. الشاشة ما تعرض فريمات بالثانية أكثر من معدل تحديثها.</string>
-    <string name="frame_generation_mode_note">التغيير يتطبق واللعبة شغالة. الفريمات المولّدة تبقى دايمًا بالدقة الكاملة. اللعبة أولًا يحافظ على فريمات اللعبة نفسها: يوقف التوليد نص ثانية كل شوي عشان يقيسها، ويولّد فريمات أقل (لين x2) إذا التوليد بطّأ اللعبة.</string>
+    <string name="frame_generation_force_note">يحصل كل إطار من اللعبة على مستوى التوليد كاملًا، حتى الحد الأقصى للإطارات المولّدة، وإن تأخر التوليد أو أبطأ اللعبة. ويتجاوز كذلك وضع «اللعبة أولًا». يُطبَّق التغيير أثناء تشغيل اللعبة. لا تعرض الشاشة إطارات في الثانية أكثر من معدل تحديثها.</string>
+    <string name="frame_generation_mode_note">يُطبَّق التغيير أثناء تشغيل اللعبة، وتبقى الإطارات المولّدة دائمًا بالدقة الكاملة. يحافظ وضع «اللعبة أولًا» على إطارات اللعبة نفسها: يوقف التوليد نصف ثانية من حين لآخر لقياسها، ويولّد إطارات أقل (حتى x2) إذا أبطأ التوليد اللعبة.</string>
     <string name="motion_blur_strength">قوة التأثير (0–8)</string>
     <string name="motion_blur_exposure">التعريض (1–50 مللي ثانية)</string>
     <string name="motion_blur_quality">مقياس صور الحركة</string>
@@ -154,7 +154,7 @@
     <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الكراش من الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
     <string name="settings_logs">السجلات</string>
     <string name="settings_logs_on">مفعّل: يتم تسجيل سجل الجلسة وأحداث كل لعبة.</string>
-    <string name="settings_logs_off">متوقف: لا يتم تسجيل شيء. يطبَّق فورًا، والألعاب الشغالة تتوقف عن التسجيل.</string>
+    <string name="settings_logs_off">متوقف: لا يتم تسجيل شيء. يُطبَّق فورًا، وتتوقف الألعاب العاملة عن التسجيل.</string>
     <string name="settings_shizuku_not_running">شغّل شيزيكو أولًا. لن يتوفر الوصول إلى Android/data حتى تعمل الخدمة.</string>
     <string name="settings_shizuku_permission_granted">متصل ومصرح. يمكن للتطبيقات الافتراضية الوصول إلى مجلدات Android/data وAndroid/obb الحقيقية.</string>
     <string name="settings_shizuku_permission_missing">شيزيكو يعمل، لكن لم تُمنح الصلاحية بعد.</string>
