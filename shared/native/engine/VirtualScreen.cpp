@@ -1766,6 +1766,9 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (holds && result) pacer->hold(*pacer->marks);
     else if (pacer && pacer->marks) pacer->release();
     swapping = false;
+    // The swap worked: no error of the engine's own queries may be left for the
+    // caller. Android's UI renderer aborts the app on one.
+    if (result) eglGetError();
     return result;
 }
 
