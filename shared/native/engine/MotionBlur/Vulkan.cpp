@@ -165,6 +165,7 @@ void destroyedChain(VkDevice device,VkSwapchainKHR handle,const VkAllocationCall
         auto b=blendChains.find(handle);if(b!=blendChains.end()){retiredBlend=std::move(b->second);blendChains.erase(b);}
         auto u=upscaleChains.find(handle);if(u!=upscaleChains.end()){retiredUpscale=std::move(u->second);upscaleChains.erase(u);}
         auto f=antiAliasChains.find(handle);if(f!=antiAliasChains.end()){retiredAntiAlias=std::move(f->second);antiAliasChains.erase(f);}}
+    rgt::scene_tap::destroySwapchain(handle);
     retired.reset();retiredUpscale.reset();retiredAntiAlias.reset();retiredBlend.reset();originalDestroySwapchain(device,handle,allocator);
 }
 void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){

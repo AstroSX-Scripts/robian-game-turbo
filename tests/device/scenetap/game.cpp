@@ -51,6 +51,7 @@ struct Game::Impl {
     VkPhysicalDeviceMemoryProperties memory{};
     float timestampNs = 1;
     int width = 0, height = 0;
+    VkFormat depthFormat{};
     bool stencil = false, tapped = false;
     struct Image {
         VkImage image{};
@@ -60,7 +61,7 @@ struct Game::Impl {
     VkRenderPass scenePass{}, hudPass{};
     VkFramebuffer target{};
     VkCommandPool pool{};
-    VkCommandBuffer commands[kFrames]{};
+    VkCommandBuffer commands[kFrames * 2]{};  // the second half for Split
     VkFence fences[kFrames]{};
     VkQueryPool queries{};
     VkBuffer readback{};
@@ -158,15 +159,21 @@ struct Game::Impl {
         b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
     }
+    bool createTargets();
+    void destroyTargets() {
+        for (Image* image : {&color, &depth, &screens[0], &screens[1], &screens[2]}) {
+            if (image->view) DestroyImageView(device, image->view, nullptr);
+            if (image->image) DestroyImage(device, image->image, nullptr);
+            if (image->memory) FreeMemory(device, image->memory, nullptr);
+            *image = {};
+        }
+        if (target) DestroyFramebuffer(device, target, nullptr);
+        target = {};
+    }
     void stop() {
         if (device) {
             DeviceWaitIdle(device);
-            for (Image* image : {&color, &depth, &screens[0], &screens[1], &screens[2]}) {
-                if (image->view) DestroyImageView(device, image->view, nullptr);
-                if (image->image) DestroyImage(device, image->image, nullptr);
-                if (image->memory) FreeMemory(device, image->memory, nullptr);
-            }
-            if (target) DestroyFramebuffer(device, target, nullptr);
+            destroyTargets();
             if (scenePass) DestroyRenderPass(device, scenePass, nullptr);
             if (hudPass) DestroyRenderPass(device, hudPass, nullptr);
             for (VkFence fence : fences)
@@ -194,9 +201,10 @@ VkResult plainDevice(PFN_vkCreateDevice create, VkPhysicalDevice physical, const
                      VkDevice* out) {
     return create(physical, info, allocator, out);
 }
+uint64_t gSwapchain = 0x5C;
 VkSwapchainKHR swapchainHandle() {
     VkSwapchainKHR handle{};
-    const uint64_t value = 0x5C;
+    const uint64_t value = gSwapchain;
     std::memcpy(&handle, &value, sizeof(handle));
     return handle;
 }
@@ -206,6 +214,47 @@ int64_t nowNs() {
     return int64_t(t.tv_sec) * 1000000000LL + t.tv_nsec;
 }
 }  // namespace
+
+bool Game::Impl::createTargets() {
+    const VkImageUsageFlags copies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT | (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
+    if (!create(color, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies, VK_IMAGE_ASPECT_COLOR_BIT) ||
+        !create(depth, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | copies, depthAspect))
+        return false;
+    gScreens.clear();
+    for (auto& screen : screens) {
+        if (!create(screen, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+        gScreens.push_back(screen.image);
+    }
+    if (tapped) {
+        const auto images = reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(
+            rgt::scene_tap::route("vkGetSwapchainImagesKHR", reinterpret_cast<void*>(&swapchainImages)));
+        VkImage got[kFrames];
+        uint32_t want = kFrames;
+        images(device, swapchainHandle(), &want, got);
+    }
+    const VkImageView views[] = {color.view, depth.view};
+    VkFramebufferCreateInfo framebuffer{};
+    framebuffer.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    framebuffer.renderPass = scenePass;
+    framebuffer.attachmentCount = 2;
+    framebuffer.pAttachments = views;
+    framebuffer.width = uint32_t(width);
+    framebuffer.height = uint32_t(height);
+    framebuffer.layers = 1;
+    return CreateFramebuffer(device, &framebuffer, nullptr, &target) == VK_SUCCESS;
+}
+
+bool Game::recreate(std::string& error) {
+    Impl& g = *impl_;
+    g.DeviceWaitIdle(g.device);
+    if (g.tapped) rgt::scene_tap::destroySwapchain(swapchainHandle());
+    ++gSwapchain;
+    g.destroyTargets();
+    if (g.createTargets()) return true;
+    error = "images";
+    return false;
+}
 
 Game::Game() = default;
 Game::~Game() {
@@ -276,35 +325,10 @@ bool Game::start(int width, int height, VkFormat depthFormat, bool tapped, std::
 #undef GAME_LOAD
     g.GetDeviceQueue(g.device, 0, 0, &g.queue);
 
-    const VkImageUsageFlags copies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    g.depthFormat = depthFormat;
     g.stencil = depthFormat != VK_FORMAT_D16_UNORM && depthFormat != VK_FORMAT_D32_SFLOAT && depthFormat != VK_FORMAT_X8_D24_UNORM_PACK32;
-    const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT | (g.stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
-    if (!g.create(g.color, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies, VK_IMAGE_ASPECT_COLOR_BIT) ||
-        !g.create(g.depth, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | copies, depthAspect))
-        return fail("images");
-    gScreens.clear();
-    for (auto& screen : g.screens) {
-        if (!g.create(screen, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies, VK_IMAGE_ASPECT_COLOR_BIT)) return fail("images");
-        gScreens.push_back(screen.image);
-    }
-    if (tapped) {
-        const auto images = reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(
-            rgt::scene_tap::route("vkGetSwapchainImagesKHR", reinterpret_cast<void*>(&swapchainImages)));
-        VkImage got[kFrames];
-        uint32_t want = kFrames;
-        images(g.device, swapchainHandle(), &want, got);
-    }
     if (!g.createPass(depthFormat, false, g.scenePass) || !g.createPass(depthFormat, true, g.hudPass)) return fail("render passes");
-    const VkImageView views[] = {g.color.view, g.depth.view};
-    VkFramebufferCreateInfo framebuffer{};
-    framebuffer.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-    framebuffer.renderPass = g.scenePass;
-    framebuffer.attachmentCount = 2;
-    framebuffer.pAttachments = views;
-    framebuffer.width = uint32_t(width);
-    framebuffer.height = uint32_t(height);
-    framebuffer.layers = 1;
-    if (g.CreateFramebuffer(g.device, &framebuffer, nullptr, &g.target) != VK_SUCCESS) return fail("framebuffer");
+    if (!g.createTargets()) return fail("images");
 
     VkCommandPoolCreateInfo pool{};
     pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
@@ -313,7 +337,7 @@ bool Game::start(int width, int height, VkFormat depthFormat, bool tapped, std::
     VkCommandBufferAllocateInfo buffers{};
     buffers.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     buffers.commandPool = g.pool;
-    buffers.commandBufferCount = kFrames;
+    buffers.commandBufferCount = kFrames * 2;
     g.AllocateCommandBuffers(g.device, &buffers, g.commands);
     VkFenceCreateInfo fence{};
     fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
@@ -343,7 +367,7 @@ bool Game::start(int width, int height, VkFormat depthFormat, bool tapped, std::
     return true;
 }
 
-bool Game::frame(int index, bool sceneOnly, std::string& error) {
+bool Game::frame(int index, Kind kind, std::string& error) {
     Impl& g = *impl_;
     const int slot = index % kFrames;
     g.WaitForFences(g.device, 1, &g.fences[slot], VK_TRUE, 2000000000ULL);
@@ -367,36 +391,44 @@ bool Game::frame(int index, bool sceneOnly, std::string& error) {
     g.CmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     g.fill(cmd, sceneOf(index, g.width, g.height), true);
     g.CmdEndRenderPass(cmd);
-    if (!sceneOnly) {
+    if (kind == Split) {
+        g.EndCommandBuffer(cmd);
+        cmd = g.commands[kFrames + slot];
+        g.BeginCommandBuffer(cmd, &begin);
+    }
+    if (kind != Menu) {
         pass.renderPass = g.hudPass;
         pass.clearValueCount = 0;
         g.CmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
         g.fill(cmd, hudOf(index, g.width, g.height), false);
         g.CmdEndRenderPass(cmd);
     }
-    g.barrier(cmd, g.color.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    g.barrier(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkImageCopy whole{};
-    whole.srcSubresource = whole.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    whole.extent = {uint32_t(g.width), uint32_t(g.height), 1};
-    g.CmdCopyImage(cmd, g.color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
-    g.CmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.queries, uint32_t(slot * 2 + 1));
-    g.barrier(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    VkBufferImageCopy back{};
-    back.imageSubresource = whole.srcSubresource;
-    back.imageExtent = whole.extent;
-    g.CmdCopyImageToBuffer(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g.readback, 1, &back);
+    if (kind != Uncopied) {
+        g.barrier(cmd, g.color.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        g.barrier(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageCopy whole{};
+        whole.srcSubresource = whole.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        whole.extent = {uint32_t(g.width), uint32_t(g.height), 1};
+        g.CmdCopyImage(cmd, g.color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+        g.CmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.queries, uint32_t(slot * 2 + 1));
+        g.barrier(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        VkBufferImageCopy back{};
+        back.imageSubresource = whole.srcSubresource;
+        back.imageExtent = whole.extent;
+        g.CmdCopyImageToBuffer(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g.readback, 1, &back);
+    } else g.CmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.queries, uint32_t(slot * 2 + 1));
     g.EndCommandBuffer(cmd);
 
     VkSubmitInfo submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &cmd;
+    const VkCommandBuffer both[] = {g.commands[slot], g.commands[kFrames + slot]};
+    submit.commandBufferCount = kind == Split ? 2 : 1;
+    submit.pCommandBuffers = both;
     if (g.QueueSubmit(g.queue, 1, &submit, g.fences[slot]) != VK_SUCCESS) {
         error = "vkQueueSubmit";
         return false;
     }
-    if (g.tapped) {
+    if (g.tapped && kind != Unpresented && kind != Uncopied) {
         const VkSwapchainKHR chain = swapchainHandle();
         const uint32_t image = uint32_t(slot);
         VkPresentInfoKHR present{};

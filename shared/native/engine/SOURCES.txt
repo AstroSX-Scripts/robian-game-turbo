@@ -19,4 +19,5 @@ RenderTap/RenderTapVulkanMap.cpp
 RenderTap/RenderTapInstall.cpp
 SceneTap/SceneTap.cpp
 SceneTap/SceneTapVulkan.cpp
+SceneTap/SceneTapGles.cpp
 SceneTap/SceneTapInstall.cpp

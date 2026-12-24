@@ -100,9 +100,12 @@ struct Slot {
     uint64_t used = 0;
 };
 // An image the game copies to the screen: passes drawn into it since the last
-// copy, and this frame's capture.
+// copy, the command buffer they are recorded in, and this frame's capture.
+// Within one command buffer the order of recording is the GPU's; a frame
+// recorded across several is not captured.
 struct Final {
     int passes = 0, slot = -1;
+    VkCommandBuffer commands = VK_NULL_HANDLE;
 };
 struct Presented {
     int64_t startNs;
@@ -159,6 +162,21 @@ void destroy(Slot& slot) {
 }
 void freeSlot(int index) {
     if (index >= 0 && gSlots[index].state != Slot::Held) gSlots[index].state = Slot::Free;
+}
+
+void dropFinal(VkImage image) {
+    auto found = gFinals.find(image);
+    if (found == gFinals.end()) return;
+    freeSlot(found->second.slot);
+    gFinals.erase(found);
+}
+void dropScreens(const std::vector<VkImage>& images) {
+    for (VkImage image : images) {
+        auto screen = gScreens.find(image);
+        if (screen == gScreens.end()) continue;
+        freeSlot(screen->second);
+        gScreens.erase(screen);
+    }
 }
 
 bool allocate(Slot& slot, const std::shared_ptr<Device>& device, size_t bytes) {
@@ -330,6 +348,12 @@ void beginning(VkCommandBuffer commands, const VkRenderPassBeginInfo* begin) {
     if (colorView == gViews.end()) return;
     auto final = gFinals.find(colorView->second.image);
     if (final == gFinals.end()) return;
+    if (final->second.commands != commands) {
+        freeSlot(final->second.slot);
+        if (final->second.passes > 0) ++gStats.apart;
+        final->second = {};
+        final->second.commands = commands;
+    }
     const bool drawn = final->second.passes++ > 0;
     if (!drawn || final->second.slot >= 0 || !color.loaded || !depth.loaded || depth.index >= views.size()) return;
     auto depthView = gViews.find(views[depth.index]);
@@ -341,19 +365,25 @@ void beginning(VkCommandBuffer commands, const VkRenderPassBeginInfo* begin) {
     final->second.slot = capture(commands, pass->second, colorView->second, depthView->second);
 }
 
-void copied(VkImage from, VkImage to) {
+void copied(VkCommandBuffer commands, VkImage from, VkImage to) {
     if (tInternal > 0) return;
     std::lock_guard<std::mutex> lock(gMutex);
     auto screen = gScreens.find(to);
     if (screen == gScreens.end()) return;
     auto found = gFinals.find(from);
     if (found == gFinals.end()) {
-        if (gFinals.size() >= kMaxFinalImages) gFinals.clear();
+        while (gFinals.size() >= kMaxFinalImages) dropFinal(gFinals.begin()->first);
         found = gFinals.emplace(from, Final{}).first;
     }
     freeSlot(screen->second);  // a frame recorded into this image and never presented
-    screen->second = found->second.slot;
-    found->second = {};
+    Final& final = found->second;
+    if (final.passes > 0 && final.commands != commands) {
+        ++gStats.apart;
+        freeSlot(final.slot);
+        final.slot = -1;
+    }
+    screen->second = final.slot;
+    final = {};
 }
 
 // ---- Hooks: slot 0 behind an export hook, slot 1 behind a proc address ----
@@ -368,7 +398,7 @@ VkResult createImage(VkDevice device, const VkImageCreateInfo* info, const VkAll
     const VkResult result = original<PFN_vkCreateImage>(kCreateImage, S)(device, info, allocator, out);
     if (result == VK_SUCCESS && info && out) {
         std::lock_guard<std::mutex> lock(gMutex);
-        gFinals.erase(*out);  // the handle of an image that is gone
+        dropFinal(*out);  // the handle of an image that is gone
         gImages[*out] = {device, info->format, info->extent.width, info->extent.height,
                          info->imageType == VK_IMAGE_TYPE_2D && info->samples == VK_SAMPLE_COUNT_1_BIT &&
                              (info->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) && !(info->flags & VK_IMAGE_CREATE_PROTECTED_BIT)};
@@ -422,12 +452,7 @@ VkResult swapchainImages(VkDevice device, VkSwapchainKHR swapchain, uint32_t* co
     std::lock_guard<std::mutex> lock(gMutex);
     auto& known = gSwapchains[swapchain];
     if (known.size() == *count && std::equal(known.begin(), known.end(), images)) return result;
-    for (VkImage old : known) {
-        auto screen = gScreens.find(old);
-        if (screen == gScreens.end()) continue;
-        freeSlot(screen->second);
-        gScreens.erase(screen);
-    }
+    dropScreens(known);
     known.assign(images, images + *count);
     for (VkImage image : known) gScreens[image] = -1;
     return result;
@@ -439,13 +464,13 @@ template <int S> void beginPass(VkCommandBuffer commands, const VkRenderPassBegi
 template <int S>
 void copyImage(VkCommandBuffer commands, VkImage from, VkImageLayout fromLayout, VkImage to, VkImageLayout toLayout, uint32_t count,
                const VkImageCopy* regions) {
-    copied(from, to);
+    copied(commands, from, to);
     original<PFN_vkCmdCopyImage>(kCopyImage, S)(commands, from, fromLayout, to, toLayout, count, regions);
 }
 template <int S>
 void blitImage(VkCommandBuffer commands, VkImage from, VkImageLayout fromLayout, VkImage to, VkImageLayout toLayout, uint32_t count,
                const VkImageBlit* regions, VkFilter filter) {
-    copied(from, to);
+    copied(commands, from, to);
     original<PFN_vkCmdBlitImage>(kBlitImage, S)(commands, from, fromLayout, to, toLayout, count, regions, filter);
 }
 
@@ -565,6 +590,15 @@ void destroyDevice(VkDevice handle) {
     gFinals.clear();
     gScreens.clear();
     gSwapchains.clear();
+}
+
+void destroySwapchain(VkSwapchainKHR swapchain) {
+    if (!enabled()) return;
+    std::lock_guard<std::mutex> lock(gMutex);
+    auto found = gSwapchains.find(swapchain);
+    if (found == gSwapchains.end()) return;
+    dropScreens(found->second);
+    gSwapchains.erase(found);
 }
 
 void presenting(const VkPresentInfoKHR& info, int64_t nowNs) {

@@ -29,9 +29,17 @@ public:
     ~Game();
     // |tapped|: calls go through SceneTap's wrappers, as a hooked game's do.
     bool start(int width, int height, VkFormat depthFormat, bool tapped, std::string& error);
-    // Records and submits a frame and "presents" it. |sceneOnly|: a menu
-    // frame, one pass and no HUD pass.
-    bool frame(int index, bool sceneOnly, std::string& error);
+    enum Kind {
+        Whole,
+        Menu,         // one pass, no HUD pass
+        Unpresented,  // recorded and submitted, never shown
+        Uncopied,     // stops after the HUD
+        Split,        // the HUD and the copy in a command buffer of their own
+    };
+    // Records and submits a frame and "presents" it.
+    bool frame(int index, Kind kind, std::string& error);
+    // A new swapchain and final image, as after a change of resolution.
+    bool recreate(std::string& error);
     // Waits for a frame; its GPU time in milliseconds.
     double finish(int index);
     // The picture that went to the screen in the last frame.

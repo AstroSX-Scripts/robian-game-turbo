@@ -3,6 +3,7 @@
 // tests/device/run.sh --suite=scenetap.
 #include "game.h"
 #include "SceneTap/SceneTap.h"
+#include "SceneTap/SceneTapGles.h"
 #include <dlfcn.h>
 #include <algorithm>
 #include <cmath>
@@ -76,6 +77,91 @@ void ask() {
     if (tap::acquire(0, frame)) tap::release(frame);
 }
 
+// A GLES 3.1 context on this thread, as the presenter has.
+bool context(std::string& why) {
+    static int state = 0;
+    if (state) return state > 0;
+    state = -1;
+    fgtest::gl::Libraries libraries;
+    if (!fgtest::gl::load(libraries, why)) return false;
+    const EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    EGLConfig config;
+    EGLint count = 0;
+    const EGLint attributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE};
+    const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_NONE};
+    const EGLint size[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+    if (!eglInitialize(display, nullptr, nullptr) || !eglBindAPI(EGL_OPENGL_ES_API) ||
+        !eglChooseConfig(display, attributes, &config, 1, &count) || !count) {
+        why = "no EGL display";
+        return false;
+    }
+    const EGLContext made = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+    const EGLSurface surface = eglCreatePbufferSurface(display, config, size);
+    if (!eglMakeCurrent(display, surface, surface, made)) {
+        why = "no GLES 3.1 context";
+        return false;
+    }
+    state = 1;
+    return true;
+}
+
+// GLES reads the capture of frame |i| and compares it with the shown picture
+// of that frame, and of one that shows something else.
+bool readByGles(VkFormat format, std::string& why) {
+    constexpr int kWidth = 1320, kHeight = 600;
+    if (!context(why)) return false;
+    Game game;
+    if (!game.start(kWidth, kHeight, format, true, why)) return false;
+    ask();
+    GLuint textures[2] = {};
+    glGenTextures(2, textures);
+    tap::Frame frame;
+    for (const int i : {0, 60, 61}) {
+        if (i == 61) tap::release(frame);
+        if (!game.frame(i, Game::Whole, why)) return false;
+        const int64_t queued = nowNs();
+        const auto& pixels = game.screen();
+        const bool got = tap::acquire(queued, frame);
+        if (!i) continue;
+        if (!got) {
+            why = "no capture";
+            return false;
+        }
+        glBindTexture(GL_TEXTURE_2D, textures[i - 60]);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, kWidth, kHeight);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    }
+    // Truth on the probe's own grid.
+    const auto scene = sceneOf(61, kWidth, kHeight), hud = hudOf(61, kWidth, kHeight);
+    int outside = 0, sky = 0;
+    float highest = 0;
+    for (int i = 0; i < 64 * 36; ++i) {
+        const int x = (i % 64 * 2 + 1) * kWidth / 128, y = (i / 64 * 2 + 1) * kHeight / 72;
+        const Rect under = at(scene, x, y, 0, kSky);
+        if (at(hud, x, y, 0, under.rgba).rgba == under.rgba) ++outside;
+        if (under.depth <= 0) ++sky;
+        highest = std::max(highest, under.depth);
+    }
+    tap::GlReader reader;
+    tap::Probe own, other;
+    const bool ok = reader.probe(frame, textures[1], own) && reader.probe(frame, textures[0], other);
+    reader.release();
+    tap::release(frame);
+    glDeleteTextures(2, textures);
+    if (!ok) {
+        why = "GLES cannot read the buffer";
+        return false;
+    }
+    const float samples = 64.f * 36.f;
+    char text[200];
+    std::snprintf(text, sizeof(text), "%.1f%% as shown (HUD aside %.1f%%), %.1f%% of the previous frame; depth to %.4f (%.4f), sky %.1f%% (%.1f%%)",
+                  100.f * own.same, 100.f * float(outside) / samples, 100.f * other.same, own.highest, highest, 100.f * own.cleared,
+                  100.f * float(sky) / samples);
+    why = text;
+    return std::fabs(own.same - float(outside) / samples) < 0.001f && other.same < own.same - 0.005f && own.lowest == 0 &&
+           std::fabs(own.highest - highest) < 1e-4f && std::fabs(own.cleared - float(sky) / samples) < 0.001f;
+}
+
 struct Check {
     const char* name;
     std::function<bool(std::string&)> run;  // fills the reason on failure
@@ -92,7 +178,7 @@ bool captures(int width, int height, VkFormat format, std::string& why) {
     int matched = 0;
     constexpr int kFrames = 12;
     for (int i = 0; i < kFrames; ++i) {
-        if (!game.frame(i, false, why)) return false;
+        if (!game.frame(i, Game::Whole, why)) return false;
         const int64_t queued = nowNs();
         game.finish(i);
         tap::Frame frame;
@@ -137,7 +223,7 @@ int main(int argc, char** argv) {
              std::vector<int64_t> queued;
              int matched = 0;
              for (int i = 0; i < 40; ++i) {
-                 if (!game.frame(i, false, why)) return false;
+                 if (!game.frame(i, Game::Whole, why)) return false;
                  queued.push_back(nowNs());
                  const int take = i - 2;
                  if (take < 1 || take % 4 == 3) continue;
@@ -160,7 +246,7 @@ int main(int argc, char** argv) {
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
              for (int i = 0; i < 9; ++i) {
                  const bool menu = i % 3 == 2;
-                 if (!game.frame(i, menu, why)) return false;
+                 if (!game.frame(i, menu ? Game::Menu : Game::Whole, why)) return false;
                  const int64_t queued = nowNs();
                  game.finish(i);
                  tap::Frame frame;
@@ -173,13 +259,46 @@ int main(int argc, char** argv) {
              }
              return true;
          }},
+        {"scenetap.gles_reads_d32", [](std::string& why) { return readByGles(VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
+        {"scenetap.gles_reads_d24", [](std::string& why) { return readByGles(VK_FORMAT_D24_UNORM_S8_UINT, why); }},
+        {"scenetap.gles_reads_d16", [](std::string& why) { return readByGles(VK_FORMAT_D16_UNORM, why); }},
+        {"scenetap.split_frames_have_none", [](std::string& why) {
+             Game game;
+             if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
+             ask();
+             tap::takeStats();
+             for (int i = 0; i < 9; ++i)
+                 if (!game.frame(i, i % 3 == 2 ? Game::Split : Game::Whole, why)) return false;
+             const tap::Stats stats = tap::takeStats();
+             why = std::to_string(stats.captured) + " captured, " + std::to_string(stats.apart) + " reported apart";
+             return stats.captured == 5 && stats.apart == 3;
+         }},
+        {"scenetap.no_buffer_lost", [](std::string& why) {
+             // New swapchains with a frame recorded and never shown, or cut short.
+             Game game;
+             if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
+             for (int i = 0; i < 24; ++i) {
+                 for (const Game::Kind kind : {Game::Whole, Game::Whole, i % 2 ? Game::Uncopied : Game::Unpresented}) {
+                     ask();
+                     if (!game.frame(i, kind, why)) return false;
+                 }
+                 if (!game.recreate(why)) return false;
+             }
+             ask();
+             tap::takeStats();
+             for (int i = 0; i < 4; ++i)
+                 if (!game.frame(i, Game::Whole, why)) return false;
+             const tap::Stats stats = tap::takeStats();
+             why = std::to_string(stats.captured) + " of 4 captured after 24 new swapchains";
+             return stats.captured == 3 && stats.noSlot == 0;
+         }},
         {"scenetap.stops_without_reader", [](std::string& why) {
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
              ask();
              tap::takeStats();
              for (int i = 0; i < 60; ++i)
-                 if (!game.frame(i, false, why)) return false;
+                 if (!game.frame(i, Game::Whole, why)) return false;
              const tap::Stats stats = tap::takeStats();
              why = std::to_string(stats.captured) + " of " + std::to_string(stats.presented) + " captured, " + std::to_string(stats.noSlot) + " without a buffer";
              return stats.presented == 60 && stats.captured > 20 && stats.captured < 40 && stats.noSlot == 0;
@@ -192,7 +311,7 @@ int main(int argc, char** argv) {
                  ask();
                  tap::takeStats();
                  for (int i = 0; i < 6; ++i)
-                     if (!game.frame(i, false, why)) return false;
+                     if (!game.frame(i, Game::Whole, why)) return false;
                  if (tapped && tap::takeStats().captured != 5) {
                      why = "nothing was captured";
                      return false;
@@ -220,7 +339,7 @@ int main(int argc, char** argv) {
                      tap::takeStats();
                      for (int i = 0; i < 120; ++i) {
                          ask();
-                         if (!game.frame(i, false, why)) return false;
+                         if (!game.frame(i, Game::Whole, why)) return false;
                          const double took = game.finish(i);
                          if (i >= 40) times.push_back(took);
                      }

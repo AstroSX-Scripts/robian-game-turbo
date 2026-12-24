@@ -37,15 +37,10 @@ struct Frame {
 bool acquire(int64_t stampNs, Frame& out);
 void release(const Frame& frame);
 
-// What a captured frame looks like, from a grid of its pixels read by the CPU.
-struct Look {
-    float lowest = 0, highest = 0;  // depth values, as the game stores them
-    float cleared = 0;              // share of pixels at depth 0 or 1: sky, or nothing drawn
-};
-bool inspect(const Frame& frame, Look& out);
-
 struct Stats {
-    uint64_t presented = 0, captured = 0, noSlot = 0;
+    uint64_t presented = 0, captured = 0;
+    uint64_t noSlot = 0;  // every buffer was in use
+    uint64_t apart = 0;   // the frame was recorded across command buffers
 };
 Stats takeStats();
 

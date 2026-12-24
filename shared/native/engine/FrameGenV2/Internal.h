@@ -1,6 +1,7 @@
 #pragma once
 #include "FrameGenV2.h"
 #include "Pacing.h"
+#include "../SceneTap/SceneTapGles.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl31.h>
@@ -87,6 +88,8 @@ public:
 
     // Copies a frame into the ring. False when textures cannot be allocated.
     bool ingest(GLuint externalTexture, int width, int height);
+    // The frame taken in last, as the game showed it.
+    GLuint currentColor() const { return current_ >= 0 ? frames_[current_].color : 0; }
     bool hasPair() const { return previous_ >= 0 && current_ >= 0 && interpolation_ && sizeInterpolates_; }
     // Estimates motion between the previous and current frame once.
     void analyze();
@@ -355,6 +358,7 @@ private:
     void checkScene(int64_t stamp);
     uint64_t scenesTaken_ = 0;
     int64_t sceneLookedAt_ = 0;
+    rgt::scene_tap::GlReader sceneReader_;
     std::string sceneText_;
     uint64_t phaseHistogram_[17] = {};  // real frames by phases shown (index 16 = more)
     uint64_t framesBudgetCut_ = 0, framesGuardCut_ = 0;  // real frames with fewer phases than the cap allowed

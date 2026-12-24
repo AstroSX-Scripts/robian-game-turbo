@@ -13,9 +13,16 @@ Off by default. Frame generation must be on, and the game restarted:
 - `VIRTUAL_FRAMEGEN_SCENE=true` in the game's profile, or
 - `su -c setprop debug.rgt.scene_tap 1`
 
-`adb logcat -s SceneTap FGv2` then shows, with the generator's report:
+`adb logcat -s SceneTap FrameGenV2` then shows, with the generator's report
+(made-up numbers):
 
-    scene: captured 40.0 of 40.0 presents/s, matched to 40.0 of 40.0 frames/s, ...; 1320x600, depth 0.00012 to 0.41, sky or empty 21%
+    scene: captured 40.0 of 40.0 presents/s, matched to 40.0 of 40.0 frames/s, no buffer free 0.0/s, recorded apart 0.0/s; 1320x600, 93% of it as shown, depth 0.00012 to 0.41000, sky or empty 21%
+
+*As shown* is the check that a capture belongs to its frame: the share of
+pixels with the shown frame's colour. Only the HUD should differ. A low number
+in a moving scene means a wrong match, or a pass after the HUD that changes the
+whole picture. *Recorded apart* counts frames whose passes are spread over
+command buffers; those are not captured.
 
 ## How it finds the HUD
 
@@ -34,6 +41,9 @@ this way has none either, and frame generation works as without SceneTap.
   game's command buffer changes, so nothing has to be restored.
 - One `AHardwareBuffer` blob holds both pictures. Depth formats cannot be
   shared as images between Vulkan and GLES, bytes can.
+- The rule runs while the game records, not in GPU order, so it only holds
+  within one command buffer; the picture's passes and its copy to the screen
+  must share one.
 - Captures are matched to frames by time (present start against the buffer
   queue's timestamp): frames can be dropped on the way, so counting fails.
 - Nothing is copied unless a reader asked within the last 30 presents.

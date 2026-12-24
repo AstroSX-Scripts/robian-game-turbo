@@ -20,6 +20,7 @@ using CreateDevice = VkResult (*)(PFN_vkCreateDevice, VkPhysicalDevice, const Vk
 VkResult createDevice(CreateDevice next, PFN_vkCreateDevice original, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
                       const VkAllocationCallbacks* allocator, VkDevice* out);
 void destroyDevice(VkDevice device);
+void destroySwapchain(VkSwapchainKHR swapchain);
 // The hooks, for installVulkan (SceneTapInstall.cpp).
 int hookCount();
 const char* hookName(int index);

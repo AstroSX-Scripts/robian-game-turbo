@@ -340,6 +340,7 @@ void Session::teardownEgl() {
     if (context_ != EGL_NO_CONTEXT && eglGetCurrentContext() == context_) {
         if (auto release = outputEffectRelease()) release(display_, surface_, context_);
         timer_.release();
+        sceneReader_.release();
         gpu_.release();
         dropImports();
     }
@@ -627,13 +628,14 @@ void Session::checkScene(int64_t stamp) {
     rgt::scene_tap::Frame scene;
     if (!rgt::scene_tap::acquire(stamp, scene)) return;
     ++scenesTaken_;
-    // Once per report: the CPU reads the buffer slowly.
-    rgt::scene_tap::Look look;
-    if (sceneLookedAt_ != reportAt_ && rgt::scene_tap::inspect(scene, look)) {
+    // Once per report: it waits for the GPU.
+    rgt::scene_tap::Probe probe;
+    if (sceneLookedAt_ != reportAt_ && scene.width == frameWidth_ && scene.height == frameHeight_ &&
+        sceneReader_.probe(scene, gpu_.currentColor(), probe)) {
         sceneLookedAt_ = reportAt_;
-        char text[128];
-        std::snprintf(text, sizeof(text), "%dx%d, depth %.5f to %.5f, sky or empty %.0f%%", scene.width, scene.height, look.lowest,
-                      look.highest, 100.f * look.cleared);
+        char text[160];
+        std::snprintf(text, sizeof(text), "%dx%d, %.0f%% of it as shown, depth %.5f to %.5f, sky or empty %.0f%%", scene.width, scene.height,
+                      100.f * probe.same, probe.lowest, probe.highest, 100.f * probe.cleared);
         sceneText_ = text;
     }
     rgt::scene_tap::release(scene);
@@ -672,7 +674,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     submitNs_ += nowNs() - submitStart;
     timer_.end();
     releaseImage(image);
-    checkScene(stamp);
+    if (ingested) checkScene(stamp);
     if (!ingested || surfaceLost_) return;
     ++framesIn_;
 
@@ -991,9 +993,9 @@ void Session::run() {
             }
             if (rgt::scene_tap::enabled()) {
                 const rgt::scene_tap::Stats scenes = rgt::scene_tap::takeStats();
-                FGV2_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, no buffer free %.1f/s; %s",
+                FGV2_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, no buffer free %.1f/s, recorded apart %.1f/s; %s",
                          double(scenes.captured) / seconds, double(scenes.presented) / seconds, double(scenesTaken_) / seconds,
-                         framesIn_ / seconds, double(scenes.noSlot) / seconds, sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());
+                         framesIn_ / seconds, double(scenes.noSlot) / seconds, double(scenes.apart) / seconds, sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());
                 scenesTaken_ = 0;
                 sceneText_.clear();
             }
