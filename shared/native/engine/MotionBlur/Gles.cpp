@@ -4,6 +4,7 @@
 #include "FxaaShaders.h"
 #include "SmaaShaders.h"
 #include "FrameBlendShaders.h"
+#include "ColorShaders.h"
 #include "SmaaTextures.h"
 #include "../VirtualScreen.h"
 #include "../Engine.h"
@@ -254,7 +255,7 @@ bool texture(State& s,GLuint& out,int w,int h) {
     return target(s,out);
 }
 bool initializeColorState(ColorState& s,int width,int height) {
-    constexpr const char* fragment="#version 300 es\nprecision highp float;uniform sampler2D currentFrame;uniform vec3 colorGain;uniform float colorSaturation;in vec2 uv;out vec4 color;void main(){vec4 source=texture(currentFrame,uv);float luma=dot(source.rgb,vec3(0.2126,0.7152,0.0722));vec3 rgb=mix(vec3(luma),source.rgb,colorSaturation)*colorGain;color=vec4(rgb,source.a);}";
+    const std::string fragment=std::string(colorFragmentHeader)+colorCorrectFunction+colorFragmentBody;
     s.width=width;s.height=height;
     glGenTextures(1,&s.source);
     glBindTexture(GL_TEXTURE_2D,s.source);
@@ -264,7 +265,7 @@ bool initializeColorState(ColorState& s,int width,int height) {
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     glGenVertexArrays(1,&s.vao);
-    s.program=program(fragment);
+    s.program=program(fragment.c_str());
     if(!s.source||!s.vao||!s.program||glGetError()!=GL_NO_ERROR)return false;
     return true;
 }
@@ -653,8 +654,7 @@ void drawColorCorrectionGles(EGLDisplay display,EGLSurface surface) {
     glBindVertexArray(state.vao);
     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.source);glBindSampler(1,0);
     glUseProgram(state.program);
-    glUniform3f(glGetUniformLocation(state.program,"colorGain"),options.colorRed,options.colorGreen,options.colorBlue);
-    glUniform1f(glGetUniformLocation(state.program,"colorSaturation"),options.colorSaturation);
+    glUniform4f(glGetUniformLocation(state.program,"colorCorrection"),options.colorRed,options.colorGreen,options.colorBlue,options.colorSaturation);
     glDrawArrays(GL_TRIANGLES,0,3);
     const GLenum restore=GLenum(defaultDrawBuffer);
     glDrawBuffers(1,&restore);

@@ -96,7 +96,8 @@ void recordFps(bool generated) {
 void recordGeneratedFrame() { recordFps(true); }
 // Frame generation's output, real and generated frames alike: frame blending
 // first (the frames merged into each refresh), then motion blur, timed by
-// when each frame is shown. The presenter's surface is never multisampled.
+// when each frame is shown. The presenter has already corrected the colors.
+// Its surface is never multisampled.
 void presenterEffects(EGLDisplay display, EGLSurface surface, int64_t intervalNs) {
     virtual_blur::drawFrameBlendGles(display, surface, false, intervalNs);
     virtual_blur::drawGles(display, surface, intervalNs);
@@ -224,6 +225,7 @@ void applyConfig(std::istream& input) {
     fgv2::setForceGeneration(forceGeneration);
     fgv2::setGeneratedScale(frameGenScale);
     fgv2::setFrameBlending(options.frameBlend);
+    fgv2::setColorCorrection(options.colorRed, options.colorGreen, options.colorBlue, options.colorSaturation);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
@@ -1631,11 +1633,12 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
 
     // With frame generation, motion blur and frame blending apply to what
     // the presenter shows (presenterEffects): on the game's frames they
-    // would smear the images the motion is estimated from.
+    // would smear the images the motion is estimated from. Color correction
+    // is part of the presenter's own draws (fgv2::setColorCorrection).
     const bool outputEffects = !(window && window->frameGen);
     const bool blur = outputEffects && virtual_blur::enabled();
     const bool frameBlend = outputEffects && virtual_blur::frameBlendEnabled();
-    const bool colorCorrection = virtual_blur::colorCorrectionEnabled();
+    const bool colorCorrection = outputEffects && virtual_blur::colorCorrectionEnabled();
     const bool antiAlias = !upscaled && virtual_blur::antiAliasing() != virtual_blur::AntiAliasOff;
     const bool sameReadAndDraw = (blur || frameBlend || colorCorrection || antiAlias) && eglGetCurrentDisplay() == d &&
         eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentSurface(EGL_READ) == s;

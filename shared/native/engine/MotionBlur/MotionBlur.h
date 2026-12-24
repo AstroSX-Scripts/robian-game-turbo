@@ -93,8 +93,8 @@ VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
                         bool* upscaled = nullptr);
 // upscaleMode applies to upscaled swapchains: Off and Nearest blit the corner
 // (bilinear, as the compositor would, or nearest), the SGSR modes run SGSR.
-// |outputEffects|: motion blur and frame blending apply. Off for a
-// swapchain that frame generation presents from: they apply to its output.
+// |outputEffects|: motion blur, frame blending and color correction apply. Off
+// for a swapchain that frame generation presents from: they apply to its output.
 VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original,
                  int upscaleMode = UpscaleOff, bool outputEffects = true);
 }

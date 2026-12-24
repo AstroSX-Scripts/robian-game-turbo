@@ -35,7 +35,8 @@ times stages on the CPU instead of with GPU timer queries.
 the extensions the presenter needs (image import, native buffers) and those
 it can use (timer queries, `GL_QCOM_motion_estimation`, high context
 priority); all engine programs build, and how long that takes; a frame
-imported from an AHardwareBuffer comes out with the right colour; the Vulkan
+imported from an AHardwareBuffer comes out with the right colour; colour
+correction reaches real, in-between and cross-faded frames; the Vulkan
 loader lists the GPU.
 
 **quality**: one test per synthetic scene with a known true in-between

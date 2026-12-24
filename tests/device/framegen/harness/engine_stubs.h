@@ -4,4 +4,6 @@
 namespace fgtest {
 // Hardware motion search (setHardwareMotion), read by Gpu::analyze().
 extern bool gHardwareMotion;
+// Color correction (setColorCorrection): gains, saturation.
+extern float gColor[4];
 }  // namespace fgtest

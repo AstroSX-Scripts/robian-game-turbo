@@ -138,9 +138,20 @@ out vec4 oLuma;
 void main() { oLuma = vec4(texture(uSource, gl_FragCoord.xy * uScale).r); }
 )";
 
+// How the passes that draw the window end: |color| as the display gets it,
+// with the color correction of MotionBlur/ColorShaders.h (colorCorrect(), put
+// in front of this by windowFragment()). In the last draw it costs no pass of
+// its own, needs nothing read back from the window, and the motion search has
+// already seen the game's own colors.
+inline constexpr const char* kShown = R"(
+uniform mediump vec4 uColor;  // setColorCorrection
+mediump vec4 shown(mediump vec3 color) {
+    return vec4(uColor == vec4(1.0) ? color : colorCorrect(color, uColor), 1.0);
+}
+)";
+
 // Presents a real frame.
-inline constexpr const char* kBlit = R"(#version 300 es
-precision mediump float;
+inline constexpr const char* kBlit = R"(
 uniform sampler2D uSource;
 uniform highp vec2 uInvOutput;
 uniform int uUpright;  // 1: the source has the window's own orientation
@@ -148,13 +159,12 @@ out vec4 oColor;
 void main() {
     highp vec2 uv = gl_FragCoord.xy * uInvOutput;
     if (uUpright == 0) uv.y = 1.0 - uv.y;
-    oColor = vec4(texture(uSource, uv).rgb, 1.0);
+    oColor = shown(texture(uSource, uv).rgb);
 }
 )";
 
 // Cross-fade of two real frames, for game rates where the motion between them is tiny.
-inline constexpr const char* kMix = R"(#version 300 es
-precision mediump float;
+inline constexpr const char* kMix = R"(
 uniform sampler2D uPrevious;
 uniform sampler2D uCurrent;
 uniform highp vec2 uInvOutput;
@@ -163,7 +173,7 @@ out vec4 oColor;
 void main() {
     highp vec2 uv = gl_FragCoord.xy * uInvOutput;
     uv.y = 1.0 - uv.y;
-    oColor = vec4(mix(texture(uPrevious, uv).rgb, texture(uCurrent, uv).rgb, uT), 1.0);
+    oColor = shown(mix(texture(uPrevious, uv).rgb, texture(uCurrent, uv).rgb, uT));
 }
 )";
 
@@ -1564,8 +1574,6 @@ const float kPickArc = 4.0;    // on the arc of the turning camera
 )";
 
 inline constexpr const char* kCompose = R"(
-precision highp float;
-precision highp int;
 uniform mediump sampler2D uPrev;
 uniform mediump sampler2D uCur;
 uniform highp sampler2D uPicks;
@@ -1598,14 +1606,9 @@ mediump vec3 passes(vec2 x, vec2 v, mediump vec3 still) {
     return moved;
 }
 
-void main() {
-    vec2 uv = gl_FragCoord.xy * uInvOutput;
-    uv.y = 1.0 - uv.y;
-    if (vStats.r > 0.5 && cameraTrust() < uCameraTrust) {
-        if (uT < 0.5) oColor = vec4(texture(uPrev, uv).rgb, 1.0);
-        else oColor = vec4(texture(uCur, uv).rgb, 1.0);
-        return;
-    }
+mediump vec3 between(vec2 uv) {
+    if (vStats.r > 0.5 && cameraTrust() < uCameraTrust)
+        return uT < 0.5 ? texture(uPrev, uv).rgb : texture(uCur, uv).rgb;
     vec2 x = uv * uSourceSize;
     vec4 pick = texelFetch(uPicks, min(ivec2(x * 0.5), uPickGrid - 1), 0);
     mediump vec3 a = texture(uPrev, uv).rgb;
@@ -1613,8 +1616,7 @@ void main() {
     int kind = int(pick.w + 0.5);
     if ((kind & 2) != 0 || all(lessThan(abs(b - a), vec3(1.5 / 255.0)))) {
         a = mix(a, b, uT);
-        oColor = vec4((kind & 1) != 0 ? passes(x, pick.xy, a) : a, 1.0);
-        return;
+        return (kind & 1) != 0 ? passes(x, pick.xy, a) : a;
     }
     vec2 p = x - uT * pick.xy, c = x + (1.0 - uT) * pick.xy;
     mediump float side = pick.z;
@@ -1629,7 +1631,13 @@ void main() {
     }
     if (side < 1.5) a = texture(uPrev, p * uInvSource).rgb;
     if (side < 0.5 || side > 1.5) b = texture(uCur, c * uInvSource).rgb;
-    oColor = vec4(side > 1.5 ? b : side > 0.5 ? a : mix(a, b, uT), 1.0);
+    return side > 1.5 ? b : side > 0.5 ? a : mix(a, b, uT);
+}
+
+void main() {
+    vec2 uv = gl_FragCoord.xy * uInvOutput;
+    uv.y = 1.0 - uv.y;
+    oColor = shown(between(uv));
 }
 )";
 
