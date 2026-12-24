@@ -21,6 +21,7 @@ get_filename_component(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 # its ctest entries with the label "device".
 set(DEVICE_TEST_TARGETS "" CACHE INTERNAL "")
 add_subdirectory(framegen)
+add_subdirectory(rendertap)
 
 add_custom_target(device_tests
     COMMAND ${CMAKE_CTEST_COMMAND} -L device --output-on-failure

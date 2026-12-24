@@ -7,6 +7,7 @@
 #   tests/device/run.sh --root                  # run as root (reads the GPU clock and temperature)
 #   tests/device/run.sh --compare               # fail on numbers worse than the previous run
 #   tests/device/run.sh --list                  # list the tests
+#   tests/device/run.sh --suite=rendertap       # RenderTap on the black hole scene (branch depth)
 #   tests/device/run.sh --build-only | --clean
 #
 # Any other argument goes to the test binary (see --help there). Each run's
@@ -19,6 +20,7 @@ build="${DEVICE_BUILD_DIR:-$repo/build/device}"
 runs="$build/runs"
 
 root=0
+suite=framegen
 build_only=0
 clean=0
 compare=0
@@ -29,8 +31,9 @@ for arg in "$@"; do
         --build-only) build_only=1 ;;
         --clean) clean=1 ;;
         --compare) compare=1 ;;
+        --suite=*) suite="${arg#--suite=}" ;;
         -h|--help)
-            sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
             echo
             pass+=("--help")
             ;;
@@ -55,7 +58,11 @@ fi
 cmake --build "$build" || die "build failed"
 [ "$build_only" = 1 ] && exit 0
 
-bin="$build/framegen/framegen_device_test"
+case "$suite" in
+    framegen) bin="$build/framegen/framegen_device_test" ;;
+    rendertap) bin="$build/rendertap/rendertap_device_test" ;;
+    *) die "unknown suite $suite (framegen, rendertap)" ;;
+esac
 pacing="$build/framegen/framegen_pacing_test"
 [ -x "$bin" ] || die "$bin was not built"
 
@@ -102,7 +109,11 @@ run_tests() {
 }
 
 status=0
-if [ "$listing" = 0 ]; then
+if [ "$suite" = rendertap ]; then
+    # RenderTap's own log of the scene goes next to this run's output.
+    extra=("--log=$runs/$stamp.rendertap.txt")
+fi
+if [ "$listing" = 0 ] && [ "$suite" = framegen ]; then
     # The engine's pacing unit test first: pure C++, no GPU.
     echo "== framegen_pacing_test"
     if run_tests "$pacing" >"$runs/$stamp.pacing.log" 2>&1; then
