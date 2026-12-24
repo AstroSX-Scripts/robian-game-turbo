@@ -2145,9 +2145,13 @@ void installVirtualRasterHooks() {
         hook(gl3, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl3);
         hook(gl, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl>), blitGl);
         hook(gl3, "glBlitFramebuffer", reinterpret_cast<void*>(blitFramebuffer<&blitGl3>), blitGl3);
-        hook(gl, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl>), getIntegerGl);
-        hook(gl1, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl1>), getIntegerGl1);
-        hook(gl3, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl3>), getIntegerGl3);
+        // Hooked already where the profile names a GPU; both then share the hook.
+        if (!chainGlGetIntegerv(2, getInteger<&getIntegerGl>, &getIntegerGl))
+            hook(gl, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl>), getIntegerGl);
+        if (!chainGlGetIntegerv(1, getInteger<&getIntegerGl1>, &getIntegerGl1))
+            hook(gl1, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl1>), getIntegerGl1);
+        if (!chainGlGetIntegerv(3, getInteger<&getIntegerGl3>, &getIntegerGl3))
+            hook(gl3, "glGetIntegerv", reinterpret_cast<void*>(getInteger<&getIntegerGl3>), getIntegerGl3);
         hook(gl, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl>), getFloatGl);
         hook(gl1, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl1>), getFloatGl1);
         hook(gl3, "glGetFloatv", reinterpret_cast<void*>(getFloat<&getFloatGl3>), getFloatGl3);

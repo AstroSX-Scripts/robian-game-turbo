@@ -54,9 +54,11 @@ bool configured = false;
 using GetString = const GLubyte* (*)(GLenum);
 GetString originalGl = nullptr;
 GetString originalGl1 = nullptr;
+GetString originalGl3 = nullptr;  // libGLESv3, on phones where it is a library of its own
 using GetInteger = void (*)(GLenum, GLint*);
 GetInteger originalInteger = nullptr;
 GetInteger originalInteger1 = nullptr;
+GetInteger originalInteger3 = nullptr;
 PFNEGLGETPROCADDRESSPROC originalEglProc = nullptr;
 PFNEGLQUERYSTRINGPROC originalEglQuery = nullptr;
 PFNEGLINITIALIZEPROC originalEglInitialize = nullptr;
@@ -78,17 +80,21 @@ const GLubyte* renderer(GetString original, GLenum name) {
     if (value && name == GL_SHADING_LANGUAGE_VERSION && !glslVersion.empty()) return reinterpret_cast<const GLubyte*>(glslVersion.c_str());
     return value;
 }
-void getInteger(GetInteger original, GLenum name, GLint* value) {
-    original(name, value);
+// The raster hooks' part of the same calls, by GLES library: a function takes one inline hook.
+GetInteger nextInteger = nullptr, nextInteger1 = nullptr, nextInteger3 = nullptr;
+void getInteger(GetInteger next, GetInteger original, GLenum name, GLint* value) {
+    (next ? next : original)(name, value);
     if (value && glMajor >= 0 && originalGl && originalGl(GL_VERSION)) {
         if (name == 0x821B) *value = glMajor;
         if (name == 0x821C) *value = glMinor;
     }
 }
-void glInteger(GLenum name, GLint* value) { getInteger(originalInteger, name, value); }
-void glInteger1(GLenum name, GLint* value) { getInteger(originalInteger1, name, value); }
+void glInteger(GLenum name, GLint* value) { getInteger(nextInteger, originalInteger, name, value); }
+void glInteger1(GLenum name, GLint* value) { getInteger(nextInteger1, originalInteger1, name, value); }
+void glInteger3(GLenum name, GLint* value) { getInteger(nextInteger3, originalInteger3, name, value); }
 const GLubyte* glString(GLenum name) { return renderer(originalGl, name); }
 const GLubyte* glString1(GLenum name) { return renderer(originalGl1, name); }
+const GLubyte* glString3(GLenum name) { return renderer(originalGl3, name); }
 const char* eglQuery(EGLDisplay display, EGLint name);
 EGLBoolean hookEglInitialize(EGLDisplay display, EGLint* major, EGLint* minor);
 
@@ -217,6 +223,14 @@ bool hook(void* library, const char* symbol, void* replacement, Function* origin
 }
 }
 
+bool chainGlGetIntegerv(int library, GetInteger replacement, GetInteger* original) {
+    GetInteger hooked = library == 1 ? originalInteger1 : library == 3 ? originalInteger3 : originalInteger;
+    if (!hooked) return false;
+    *original = hooked;
+    (library == 1 ? nextInteger1 : library == 3 ? nextInteger3 : nextInteger) = replacement;
+    return true;
+}
+
 void* virtualVulkanProc(const char* name, void* resolved) {
     if (std::strcmp(name, "vkGetPhysicalDeviceProperties") == 0 && originalVkProperties)
         return reinterpret_cast<void*>(vkProperties);
@@ -259,12 +273,17 @@ void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& values
     // Keep public graphics libraries loaded for the lifetime of the guest.
     void* gl = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
     void* gl1 = dlopen("libGLESv1_CM.so", RTLD_NOW | RTLD_LOCAL);
+    void* gl3 = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
     hook(gl, "glGetString", reinterpret_cast<void*>(glString), &originalGl);
     if (gl1 && (!gl || dlsym(gl1, "glGetString") != dlsym(gl, "glGetString")))
         hook(gl1, "glGetString", reinterpret_cast<void*>(glString1), &originalGl1);
+    if (gl3 && (!gl || dlsym(gl3, "glGetString") != dlsym(gl, "glGetString")))
+        hook(gl3, "glGetString", reinterpret_cast<void*>(glString3), &originalGl3);
     hook(gl, "glGetIntegerv", reinterpret_cast<void*>(glInteger), &originalInteger);
     if (gl1 && (!gl || dlsym(gl1, "glGetIntegerv") != dlsym(gl, "glGetIntegerv")))
         hook(gl1, "glGetIntegerv", reinterpret_cast<void*>(glInteger1), &originalInteger1);
+    if (gl3 && (!gl || dlsym(gl3, "glGetIntegerv") != dlsym(gl, "glGetIntegerv")))
+        hook(gl3, "glGetIntegerv", reinterpret_cast<void*>(glInteger3), &originalInteger3);
     void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
     installVirtualGraphicsResolvers();
     hook(egl, "eglQueryString", reinterpret_cast<void*>(eglQuery), &originalEglQuery);
