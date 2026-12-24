@@ -784,7 +784,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const int lost = int(int64_t(queued - keepUpQueued_)) - 1 - leftOut_;
     keepUpQueued_ = queued;
     leftOut_ = 0;
-    apartNs_ = 0;
+    apartNs_ = realOnly ? int64_t(RealOnly::kApart * double(refresh)) : 0;
     int stride = 1, extra = 0;
     if (phases > 1) {
         const int level = keepUp_.level, each = std::min(phases, displayPhases_);
@@ -805,6 +805,10 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     }
     pollVsync();
     planStat_.add(double(nowNs() - planStart) / 1e6);
+    // This frame's image went back: a frame that found the reader full comes in
+    // now. Nothing else wakes this thread for it, and the game's next one would
+    // replace it.
+    takeQueued();
 
     EGLint outputWidth = 0, outputHeight = 0;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &outputWidth);
@@ -822,7 +826,6 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         timer_.end();
         if (realOnly) {
             const int64_t target = realOnly_.next(nowNs(), vsyncRef_, refresh);
-            apartNs_ = int64_t(RealOnly::kApart * double(refresh));
             present(target, refresh);
             waitUntil(target - refresh);
         } else {
@@ -929,10 +932,11 @@ void Session::run() {
         }
         AImage* image = inflight_.front().image;
         const int fence = inflight_.front().fence;
-        const int64_t readyNs = inflight_.front().readyNs;
+        const int64_t readyNs = inflight_.front().readyNs, stamp = inflight_.front().stamp;
         inflight_.pop_front();
         if (fence >= 0 && !gpuWait) close(fence);
         const int64_t busyStart = nowNs();
+        if (stamp > 0 && readyNs > stamp && readyNs - stamp < 1000000000LL) readyStat_.add(double(readyNs - stamp) / 1e6);
         submitNs_ = waitedNs_ = 0;
         processFrame(image, gpuWait ? fence : -1, readyNs > 0 ? readyNs : busyStart);
         submitStat_.add(double(submitNs_) / 1e6);
@@ -955,9 +959,10 @@ void Session::run() {
                      current.displayHz);
             FGV2_LOG(ANDROID_LOG_INFO,
                      "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s; "
-                     "%.1f ms behind the game, first frame %.1f ms after its pair",
+                     "%.1f ms behind the game, first frame %.1f ms after its pair, game frames drawn %.1f ms after their present",
                      framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds,
-                     double(playout_.delayNs) / 1e6, double(playout_.startNs) / 1e6);
+                     double(playout_.delayNs) / 1e6, double(playout_.startNs) / 1e6, readyStat_.mean());
+            readyStat_.clear();
             framesOnTime_ = framesLate_ = framesLost_ = 0;
             const uint64_t queuedNow = queued_.load();
             const double presents = double(framesIn_ + framesGenerated_);

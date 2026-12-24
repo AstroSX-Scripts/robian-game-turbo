@@ -108,6 +108,7 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
 struct Load {
     double game, analysis, draw;  // GPU ms: a game frame, a pair, an in-between frame
     bool first;                   // the engine's work goes before the game's
+    double late = 0;              // ms from the end of a game frame's work to its fence
 };
 
 struct Kept {
@@ -128,7 +129,8 @@ struct Run {
 
 // A game, Session's loop and the GPU they share, in steps of
 // 0.1 ms on a 120 Hz display. play() above gets every game frame; here they are
-// replaced as in the reader: two held, a third that newer ones replace.
+// replaced as in the reader: two held, a third that newer ones replace. The
+// third comes in when a new frame arrives or Session looks for it.
 Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool force, const Run& run = {}) {
     constexpr int64_t kStep = 100000, R = 8333333, kStart = 1000000000LL;
     const int64_t kEnd = kStart + run.seconds * 1000000000LL;
@@ -151,13 +153,19 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         if (last > 0 && game[size_t(id)].stamp - last < apart) ++leftOut;
         else held.push_back(id);
     };
+    const auto collect = [&] {
+        if (waiting < 0 || held.size() >= 2) return;
+        take(waiting);
+        waiting = -1;
+    };
+    const auto done = [&](int id) { return game[size_t(id)].done > 0 && game[size_t(id)].done <= now; };
     const auto step = [&] {
         if (now >= nextGame && theirs.size() < 3) {
             const int id = int(game.size());
             game.push_back({now, 0});
             theirs.push_back({int64_t(load.game * 1e6), id});
-            if (waiting < 0 && held.size() < 2) take(id);
-            else waiting = id;
+            waiting = id;
+            collect();
             tick = std::max(tick + period, now);
             if (run.hitchMs > 0 && now >= hitch) {
                 tick += int64_t(run.hitchMs * 1e6);
@@ -166,7 +174,6 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
             }
             nextGame = tick + int64_t(uneven(random) * double(period));
         }
-        if (waiting >= 0 && held.size() < 2) { take(waiting); waiting = -1; }
         now += kStep;
         for (int64_t left = kStep; left > 0 && (!ours.empty() || !theirs.empty());) {
             const bool mine = !ours.empty() && (load.first || theirs.empty() || turn);
@@ -176,7 +183,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
             left -= used;
             if (queue.front().left > 0) continue;
             const int id = queue.front().id;
-            if (!mine && id >= 0) game[size_t(id)].done = now;
+            if (!mine && id >= 0) game[size_t(id)].done = now + int64_t(load.late * 1e6);
             else if (!mine) {}
             else if (id >= 0) presented[size_t(id)] = now;
             queue.pop_front();
@@ -202,8 +209,9 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     int taken = 0, pairs = 0, real = 0, generated = 0, changes = 0, last = 0;
     double span = 0, delay = 0;
     while (now < kEnd) {
-        while (held.empty() || game[size_t(held.front())].done == 0) step();
-        while (held.size() >= 2 && playout.missed(game[size_t(held.front())].stamp, now) && game[size_t(held[1])].done > 0)
+        collect();
+        while (held.empty() || !done(held.front())) step();
+        while (held.size() >= 2 && playout.missed(game[size_t(held.front())].stamp, now) && done(held[1]))
             held.pop_front();
         const Game frame = game[size_t(held.front())];
         held.pop_front();
@@ -219,6 +227,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         ++taken;
         if (control && realOnly.update(measured, R)) {
             apart = int64_t(RealOnly::kApart * R);
+            collect();
             ++real;
             pictures.push_back({int(presented.size()), double(frame.stamp)});
             const int64_t target = realOnly.next(now, R, R);
@@ -235,6 +244,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         const KeepUp::Plan plan = control ? keep.plan(displayed, highest, force)
                                           : KeepUp::Plan{displayed, 1, highest, true};
         apart = plan.stride > 1 ? int64_t((plan.stride - 0.5) * measured) : 0;
+        collect();
         if (startOver || !plan.generate) {
             ++real;
             pictures.push_back({int(presented.size()), double(frame.stamp)});
@@ -701,13 +711,33 @@ int main() {
                         // Force: more frames where the GPU has room for them,
                         // never real frames only, less late than without KeepUp.
                         assert(forced.game > 0.8 * after.game && forced.real < 0.05 && forced.delayMs < std::max(before.delayMs + 1, 75.0));
-                        if (uncapped && fps > 30 && load.game <= 3) assert(forced.generated > (load.draw < 2 ? 3 : 1.5) * after.generated);
+                        if (uncapped && fps > 30 && load.game <= 3 && load.draw < 2) assert(forced.generated > 3 * after.generated);
                         // Room for extra frames: most of them stay.
                         if (uncapped && fps < 60 && load.game <= 3 && load.draw < 2) assert(after.generated > 0.95 * before.generated);
                     }
                 }
             }
         }
+    }
+    // With costlier frames the gain of Force swings between 1.3 and 1.9 with
+    // the game's exact rate: over several rates.
+    for (const bool first : {false, true}) {
+        double gain = 0;
+        for (const double fps : {57.0, 58.0, 59.0, 60.0, 61.0, 62.0, 63.0}) {
+            const Load load{3, 9.5, 3, first};
+            const double more = keepUp(fps, load, true, true, true).generated / keepUp(fps, load, true, true, false).generated;
+            assert(more > 1.2);
+            gain += more / 7;
+        }
+        std::printf("3.0 ms a frame, engine first %d: Force generates %.2f times as many\n", first, gain);
+        assert(gain > 1.4);
+    }
+    // A game whose frames finish long after their present: a frame that finds
+    // the reader full is taken in, not replaced by the next one.
+    for (const bool force : {false, true}) {
+        const Kept kept = keepUp(29.4, {20.4, 5, 1.9, false, 35}, false, true, force, {0.9});
+        std::printf("frames done late, Force %d: game %.1f, taken %.1f, apart %.0f ms, delay %.0f ms\n", force, kept.game, kept.taken, kept.spanMs, kept.delayMs);
+        assert(kept.taken > 0.97 * kept.game && kept.delayMs < 130);
     }
     // Five minutes of an uneven game: the level settles.
     std::puts("five minutes, no cap: level changes a minute after the first one");

@@ -123,6 +123,14 @@ These open-source frame generators were compared for use on Android:
      frame to be on time. In-between frames follow the content's own time, so
      uneven game frames do not show as uneven motion. The log line `playout`
      tells how many frames came on their refresh, late or never.
+   - The reader holds two images. A frame that finds it full waits in its
+     queue, and the game's next frame replaces it. It is taken in as soon as
+     the image before it goes back, not when the next frame wakes the
+     presenter. In the pacing test a 29.4 fps game whose frames finish 35 ms
+     after their work lost 6 of them a second before that, and none now; the
+     longer pairs had also raised the delay, from 124 to 136 ms. What stays of
+     the delay is mostly the game's own GPU time (`game frames drawn ... ms
+     after their present` in the `playout` log line).
    - A pair taken in late still starts on the next free refresh, down to two
      refreshes ahead (`kLeadRefreshes`): its first frame may come late, but no
      refresh is given up in advance.
