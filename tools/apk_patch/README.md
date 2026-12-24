@@ -45,4 +45,5 @@ game's activity. Neither needs a permission.
 - At a lower resolution, touches of games that read them from their views are
   scaled by the size the engine sees the game draw at. Not tried in a game yet.
 - Not in the menu, as they are the app's: the overview, device and GPU identity,
-  DPI, touch sensitivity, CPU settings, the menu's looks.
+  DPI, touch sensitivity, CPU settings, the menu's looks, and
+  every floating counter but FPS.
