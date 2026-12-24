@@ -91,6 +91,7 @@ pbuffer, so eglSwapBuffers to a window is not in it.
 `heavy_game` does it with a game that fills the GPU at about 29 fps and
 1320x600, the modes by turns for a second each, so a phone that warms up slows
 them alike. `heavy_game_resolution` repeats it at lower resolutions.
+`heavy_game_upscale` adds SGSR to the screen's size, before or after the engine.
 
 **pacing**: the engine's pacing code (`PhaseBudget`, `capPhases`,
 `planPhases`) fed with this phone's measured costs, for 60 fps x2 at 120 Hz,

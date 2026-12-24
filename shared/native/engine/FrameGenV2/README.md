@@ -342,6 +342,17 @@ give: all of that game's work is per pixel; the phone slowed by 8% meanwhile):
 | 1100x500 | 36.5 fps | 32.7 fps | 31.9 fps |
 | 880x400 | 53.1 fps | 46.7 fps | 45.2 fps |
 
+With an upscaler on, a GLES game's frames are upscaled before they reach the
+generator, which then works at the screen's size. Upscaling every shown picture
+after it instead costs less (`heavy_game_upscale`, SGSR to 2376x1080; the engine
+does not do this yet):
+
+| x6 | No upscaler | Before the generator | After it |
+|---|---|---|---|
+| 1320x600 | 24.3 fps | 21.4 fps | 22.5 fps |
+| 1100x500 | 30.2 fps | 26.3 fps | 28.4 fps |
+| 880x400 | 44.6 fps | 35.5 fps | 40.8 fps |
+
 Earlier, a scene cut was checked to be held exactly.
 
 Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.

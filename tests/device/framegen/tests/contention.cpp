@@ -8,6 +8,7 @@
 #include "fgtest.h"
 #include "pipeline.h"
 #include "stats.h"
+#include "../../../../shared/native/engine/MotionBlur/UpscaleShaders.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -451,13 +452,79 @@ FG_TEST(contention, context_switch,
 // in by turns, nothing timed or waited for inside a frame.
 namespace {
 
+// Where the picture is brought to the screen's size: by the system (nothing to
+// do here), once per game frame before the engine, or on every shown picture.
+enum class Upscale { None, Before, After };
+constexpr int kScreenW = 2376, kScreenH = 1080;
+
+class Upscaler {
+public:
+    ~Upscaler() {
+        if (program_) glDeleteProgram(program_);
+        if (vao_) glDeleteVertexArrays(1, &vao_);
+        if (fbo_) glDeleteFramebuffers(1, &fbo_);
+        if (texture_) glDeleteTextures(1, &texture_);
+    }
+    bool init(int width, int height, const char* variant, std::string& error) {
+        width_ = width;
+        height_ = height;
+        const char* vertex = "#version 310 es\nout highp vec2 uv;\nvoid main() {\n"
+                             "uv = vec2(gl_VertexID == 1 ? 2.0 : 0.0, gl_VertexID == 2 ? 2.0 : 0.0);\n"
+                             "gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n}\n";
+        const std::string fragment =
+            std::string(virtual_blur::upscaleGatherFragmentHeader) + variant + virtual_blur::upscaleFragmentBody;
+        program_ = buildProgram(vertex, fragment.c_str(), error);
+        if (!program_) return false;
+        glGenVertexArrays(1, &vao_);
+        glGenTextures(1, &texture_);
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+        for (GLenum name : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_2D, name, GL_CLAMP_TO_EDGE);
+        for (GLenum name : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_2D, name, GL_LINEAR);
+        glGenFramebuffers(1, &fbo_);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return glGetError() == GL_NO_ERROR;
+    }
+    // Takes the picture from the surface's corner.
+    void take(GLuint from = 0) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, from);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo_);
+        glBlitFramebuffer(0, 0, width_, height_, 0, 0, width_, height_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    void draw() {
+        GLint vao = 0;
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+        glBindVertexArray(vao_);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, kScreenW, kScreenH);
+        glUseProgram(program_);
+        glUniform4f(glGetUniformLocation(program_, "upscaleViewport"), 1.f / float(width_), 1.f / float(height_),
+                    float(width_), float(height_));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(GLuint(vao));
+    }
+    GLuint texture() const { return texture_; }
+
+private:
+    int width_ = 0, height_ = 0;
+    GLuint program_ = 0, vao_ = 0, texture_ = 0, fbo_ = 0;
+};
+
+constexpr const char* kSgsr = "#define UPSCALE_SGSR\n";
+
 struct Heavy {
     const char* key;
     bool engine, analyze;
     int generated;
     bool crossFade;
-    std::vector<double> slower;  // ms a game frame, against the game alone in the same round
+    std::vector<double> slower{};  // ms a game frame, against the game alone in the same round
     double ms = 0, perGame = 0, cost = 0;
+    Upscale upscale = Upscale::None;
 };
 
 constexpr double kHeavyMs = 34;
@@ -475,6 +542,26 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
         sources[n] = FrameSource::create(env, ctx.options.source, W, H, error);
         FG_REQUIRE(sources[n] != nullptr, "%s", error.c_str());
         drawn.draw(gpuScene("pan"), 10 + n, *sources[n]);
+    }
+    // The engine at the screen's size, for frames upscaled before it.
+    bool before = false, after = false;
+    for (const Heavy& mode : modes) {
+        before |= mode.upscale == Upscale::Before;
+        after |= mode.upscale == Upscale::After;
+    }
+    Pipeline large(env);
+    std::unique_ptr<FrameSource> largeSources[2];
+    Upscaler upscaler;
+    if (before) FG_REQUIRE(large.init(kScreenW, kScreenH, ctx.options.source, error), "%s", error.c_str());
+    if (before || after) {
+        FG_REQUIRE(env.ensureSurface(kScreenW, kScreenH), "no %dx%d surface", kScreenW, kScreenH);
+        FG_REQUIRE(upscaler.init(W, H, kSgsr, error), "%s", error.c_str());
+        upscaler.take(sources[0]->framebuffer());
+    }
+    for (int n = 0; n < 2 && before; ++n) {
+        largeSources[n] = FrameSource::create(env, ctx.options.source, kScreenW, kScreenH, error);
+        FG_REQUIRE(largeSources[n] != nullptr, "%s", error.c_str());
+        drawn.draw(gpuScene("pan"), 10 + n, *largeSources[n]);
     }
     glFinish();
     Game game(env, W, H);
@@ -495,11 +582,13 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
     steps = game.steps();
     // A new size starts at the clock the last one left.
     std::this_thread::sleep_for(std::chrono::milliseconds(700));
-    fgv2::Gpu& gpu = pipeline.gpu();
     int index = 0;
     for (int round = 0; round < kRounds; ++round) {
         double alone = 0;
         for (Heavy& mode : modes) {
+            const bool full = mode.upscale == Upscale::Before, each = mode.upscale == Upscale::After;
+            fgv2::Gpu& gpu = full ? large.gpu() : pipeline.gpu();
+            const int width = full ? kScreenW : W, height = full ? kScreenH : H;
             uint64_t seen = game.frames(), begin = 0;
             int done = 0;
             gHardwareMotion = std::string(mode.key).find("_hw") != std::string::npos;
@@ -523,16 +612,24 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
                     glClientWaitSync(last, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
                     glDeleteSync(last);
                 }
-                gpu.ingest(sources[index++ % 2]->external(), W, H);
+                if (full) upscaler.draw();
+                gpu.ingest((full ? largeSources : sources)[index++ % 2]->external(), width, height);
                 if (mode.analyze) gpu.analyze();
                 glFlush();
+                auto shown = [&] {
+                    if (!each) return;
+                    upscaler.take();
+                    upscaler.draw();
+                };
                 for (int n = 1; n <= mode.generated; ++n) {
                     const float t = float(n) / float(mode.generated + 1);
-                    if (mode.crossFade) gpu.drawMix(t, W, H);
-                    else gpu.drawPhase(t, W, H);
+                    if (mode.crossFade) gpu.drawMix(t, width, height);
+                    else gpu.drawPhase(t, width, height);
+                    shown();
                     glFlush();
                 }
-                gpu.drawCurrent(W, H);
+                gpu.drawCurrent(width, height);
+                shown();
                 last = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
                 glFlush();
                 ++done;
@@ -590,4 +687,26 @@ FG_TEST(contention, heavy_game_resolution, "the same heavy game and x2, x6 at lo
         last = modes[0].ms;
     }
     FG_CHECK(std::abs(last / first - 1) < 0.1, "the GPU's speed changed meanwhile: %.1f and %.1f ms", first, last);
+}
+
+// SGSR before the engine makes it work at the screen's size; after it, every
+// shown picture is upscaled.
+FG_TEST(contention, heavy_game_upscale, "the heavy game at lower resolutions, upscaled to 2376x1080 before or after the engine") {
+    const int sizes[][2] = {{1320, 600}, {1100, 500}, {880, 400}};
+    int steps = 0;
+    for (const auto& size : sizes) {
+        std::vector<Heavy> modes{{"alone", false, false, 0, false}, {"x2", true, true, 1, false},
+                                 {"x2_before", true, true, 1, false}, {"x2_after", true, true, 1, false},
+                                 {"x6", true, true, 5, false}, {"x6_before", true, true, 5, false},
+                                 {"x6_after", true, true, 5, false}};
+        for (Heavy& mode : modes) {
+            const std::string key = mode.key;
+            if (key.find("before") != std::string::npos) mode.upscale = Upscale::Before;
+            if (key.find("after") != std::string::npos) mode.upscale = Upscale::After;
+        }
+        measureHeavy(ctx, size[0], size[1], steps, modes, 4);
+        if (modes[0].ms <= 0) return;
+        for (const Heavy& mode : modes)
+            ctx.metric("upscale_" + std::to_string(size[1]) + "_" + mode.key + "_cost_ms", mode.cost, "ms", true);
+    }
 }
