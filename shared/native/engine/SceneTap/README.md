@@ -23,7 +23,7 @@ pixels with the shown frame's colour. Only the HUD should differ. A low number
 in a moving scene means a wrong match, or a pass after the HUD that changes the
 whole picture. *As the frame before* should be lower while the scene moves.
 *Cleared to* is the depth of the far side, 0 or 1; -1 means that no clear was
-seen, and the generator then leaves the capture alone. *Recorded apart* counts frames whose passes are spread over
+seen, and the generator then uses the picture but not the depth. *Recorded apart* counts frames whose passes are spread over
 command buffers; those are not captured.
 
 ## How it finds the HUD

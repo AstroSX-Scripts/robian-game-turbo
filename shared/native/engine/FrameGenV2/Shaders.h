@@ -1376,7 +1376,7 @@ void main() {
     float zeroError = bestError;
     float bestNear = 0.0, near = 0.0;
 #ifdef SCENE
-    haveDepth = haveScene();
+    haveDepth = depthKnown();
 #endif
     bestError += depthError(x, best, bestNear);
     float kind = 1.0;
@@ -1584,8 +1584,19 @@ void main() {
         side = own.z;
         best = matchError(x, v);
         if (edge) {
-            float e = matchError(x, other.xy);
-            if (e + 0.005 < best) { best = e; v = other.xy; side = other.z; }
+            float e = matchError(x, other.xy), tie = 0.005, cost = 0.0, otherCost = 0.0;
+#ifdef SCENE
+            // As between blocks: no motion connects two surfaces, and the
+            // nearer one wins a tie.
+            if (depthKnown()) {
+                vec2 ends = depthsOf(x, v, uT), otherEnds = depthsOf(x, other.xy, uT);
+                float apart = min(otherEnds.x, otherEnds.y) - min(ends.x, ends.y);
+                if (side < 0.5) cost = kDepthError * depthCost(ends);
+                if (other.z < 0.5) otherCost = kDepthError * depthCost(otherEnds);
+                if (abs(apart) > kSameSurface) tie = apart > 0.0 ? -kNearerWins : kNearerWins;
+            }
+#endif
+            if (e + otherCost + tie < best + cost) { best = e; v = other.xy; side = other.z; }
         }
     }
     // Standing still wins only by more than 0.02: not worth its reads when the

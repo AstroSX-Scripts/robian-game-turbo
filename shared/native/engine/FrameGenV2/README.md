@@ -434,13 +434,17 @@ At least 40% of a grid of pixels must have the shown frame's colours in both
 captures. Otherwise (a fade, a loading screen, a wrong match, no capture) the
 pair is made as without SceneTap.
 
+Without the depth's direction (SceneTap saw no clear) only the picture is used.
+
 Device test (`tests/device/run.sh --group=scene`, Adreno 750, mean PSNR of the
 phases 1/4, 1/2 and 3/4 at 960x544, without to with): see-through panels over a
-pan 26.63 to 36.01 dB and over a 6 degree turn 23.84 to 37.02, a turning map
-24.53 to 36.78, a still car on a moving road 25.74 to 38.53, layers that pass
-each other 33.70 to 35.29. Nearly all of it comes from the HUD; the depth adds
-up to 0.6 dB. No scene loses more than 0.03 dB. The scenes are synthetic and
-their captures exact; a game's are not measured.
+pan 26.63 to 36.02 dB and over a 6 degree turn 23.84 to 36.92, a turning map
+24.53 to 36.78, a still car on a moving road 25.74 to 38.58, layers that pass
+each other 33.70 to 35.38. Nearly all of it comes from the HUD; the depth adds
+up to 0.7 dB to a picture and up to 1.6 on moving objects, and takes up to 0.4
+from turns. No picture loses more than 0.03 dB; the objects of one scene lose
+0.41. The scenes are synthetic and their captures exact; a game's are not
+measured.
 
 Cost: 0.8 ms of GPU time per real frame at 1320x600 and 2.1 to 2.3 at 2400x1080,
 besides SceneTap's own copy.

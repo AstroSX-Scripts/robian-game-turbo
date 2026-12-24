@@ -337,10 +337,10 @@ bool Session::setupEgl() {
 
 void Session::teardownEgl() {
     if (display_ == EGL_NO_DISPLAY) return;
+    returnScenes(true);
     if (context_ != EGL_NO_CONTEXT && eglGetCurrentContext() == context_) {
         if (auto release = outputEffectRelease()) release(display_, surface_, context_);
         timer_.release();
-        returnScenes(true);
         sceneReader_.release();
         gpu_.release();
         dropImports();
@@ -633,7 +633,7 @@ void Session::takeScene(int64_t stamp) {
     if (!rgt::scene_tap::acquire(stamp, scene)) return;
     ++scenesTaken_;
     const bool fits = scene.width == frameWidth_ && scene.height == frameHeight_;
-    if (fits && scene.farthest >= 0.f) {
+    if (fits) {
         SceneFrame frame;
         frame.buffer = sceneReader_.buffer(scene);
         frame.width = scene.width;
@@ -643,6 +643,7 @@ void Session::takeScene(int64_t stamp) {
         frame.depth = int(scene.depth);
         frame.color = int(scene.color);
         frame.reversed = scene.farthest < 0.5f;
+        frame.depthKnown = scene.farthest >= 0.f;
         if (gpu_.ingestScene(frame)) ++scenesUsed_;
     }
     // Once per report: it waits for the GPU. A capture that belongs to the
@@ -667,7 +668,7 @@ void Session::takeScene(int64_t stamp) {
 }
 
 void Session::returnScenes(bool all) {
-    if (all && !scenesHeld_.empty()) glFinish();
+    if (all && !scenesHeld_.empty() && eglGetCurrentContext() == context_) glFinish();
     while (!scenesHeld_.empty()) {
         const HeldScene& held = scenesHeld_.front();
         if (!all && clientWaitSync_(display_, held.sync, 0, 0) == EGL_TIMEOUT_EXPIRED_KHR) return;

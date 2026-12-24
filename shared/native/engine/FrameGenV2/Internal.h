@@ -85,6 +85,7 @@ struct SceneFrame {
     int depthWord = 0, colorWord = 0;  // where each starts, in 32-bit words
     int depth = 0, color = 0;          // formats, see kSceneBuffer
     bool reversed = true;              // larger depth values are nearer
+    bool depthKnown = true;            // false: which are nearer is not known, only the picture is used
 };
 
 // All GPU work of the presenter. Requires the presenter's context current.

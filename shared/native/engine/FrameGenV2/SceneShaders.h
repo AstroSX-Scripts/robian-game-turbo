@@ -31,11 +31,13 @@ vec3 sceneColor(ivec2 at) {
 // Does the capture show the frame? 1 when enough of a grid of its pixels has
 // the shown frame's colours; the rest is HUD. A fade, a loading screen or a
 // pass that changes the whole picture after the capture fails this, and the
-// pair is made from the shown frames. x: this frame, y: this and the last.
+// pair is made from the shown frames. x: this frame (2 with its depth), y: this
+// and the last, w: the depth of both is known.
 inline constexpr const char* kSceneCheck = R"(
 layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
 uniform mediump sampler2D uShown;
 uniform highp sampler2D uLast;
+uniform int uDepthKnown;
 layout(rgba32f, binding = 0) writeonly uniform highp image2D uOut;
 shared uint sSame;
 const ivec2 kGrid = ivec2(64, 36);
@@ -56,7 +58,8 @@ void main() {
     if (gl_LocalInvocationIndex == 0u) {
         float share = float(sSame) / float(kGrid.x * kGrid.y);
         bool ok = share >= kEnough;
-        imageStore(uOut, ivec2(0), vec4(ok ? 1.0 : 0.0, ok && texelFetch(uLast, ivec2(0), 0).x > 0.5 ? 1.0 : 0.0, share, 0.0));
+        float now = ok ? 1.0 + float(uDepthKnown) : 0.0, both = min(now, texelFetch(uLast, ivec2(0), 0).x);
+        imageStore(uOut, ivec2(0), vec4(now, both > 0.5 ? 1.0 : 0.0, share, both > 1.5 ? 1.0 : 0.0));
     }
 }
 )";
@@ -141,7 +144,7 @@ const float kSameSurface = 0.25;
 const float kDepthError = 0.06;  // luma difference a connection of two surfaces counts as
 const float kNearerWins = 0.015;   // luma difference that does not outweigh being nearer
 
-bool haveScene() { return texelFetch(uScene, ivec2(0), 0).y > 0.5; }
+bool depthKnown() { return texelFetch(uScene, ivec2(0), 0).w > 0.5; }
 float depthAt(highp sampler2D depth, vec2 at) {
     ivec2 size = textureSize(depth, 0);
     return texelFetch(depth, clamp(ivec2(floor(at * 0.5)), ivec2(0), size - 1), 0).r;

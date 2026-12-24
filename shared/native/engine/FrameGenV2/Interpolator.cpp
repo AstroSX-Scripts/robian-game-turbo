@@ -570,6 +570,7 @@ bool Gpu::ingestScene(const SceneFrame& scene) {
         glUniform1i(at(program, "uDepth"), scene.depth);
         glUniform1i(at(program, "uColor"), scene.color);
         glUniform1i(at(program, "uReversed"), scene.reversed ? 1 : 0);
+        glUniform1i(at(program, "uDepthKnown"), scene.depthKnown ? 1 : 0);
         glBindImageTexture(0, target, 0, GL_FALSE, 0, GL_WRITE_ONLY, format);
         glDispatchCompute(GLuint(groupsX), GLuint(groupsY), 1);
     };
@@ -763,8 +764,9 @@ bool Gpu::estimateHardware() {
 void Gpu::analyze() {
     if (!hasPair()) return;
     refreshSwitches();
-    if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
-    if (!frames_[current_].pyramid) buildPyramid(frames_[current_]);
+    // A kept pyramid is of the shown frame, HUD and all.
+    if (!frames_[previous_].pyramid || scenePair()) buildPyramid(frames_[previous_]);
+    if (!frames_[current_].pyramid || scenePair()) buildPyramid(frames_[current_]);
     if (switches().fades != 0) matchFade();
     if (scenePair()) findHud();
     if (!estimateHardware()) {

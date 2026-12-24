@@ -6,6 +6,7 @@
 #include "fgtest.h"
 #include "pipeline.h"
 #include "source.h"
+#include "../../../../shared/native/engine/FrameGenV2/Switches.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -248,6 +249,69 @@ FG_TEST(scene, half_a_pair, "a pair with one scene missing comes out as without 
             FG_CHECK(q >= 45.0, "scene of frame %d alone changes phase %zu: %.2f dB", i, p + 1, q);
         }
     }
+}
+
+// Frames in a row as a game gives them: captures come and go, one shows
+// another picture, some have no known far side. Every pair must come out as in
+// a stream where all frames have a capture, or none has.
+FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong captures come out as in a whole stream") {
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    Env& env = ctx.gl();
+    FG_REQUIRE(env.ensureSurface(W, H), "no surface");
+    std::string error;
+    auto source = FrameSource::create(env, ctx.options.source, W, H, error);
+    FG_REQUIRE(source, "frame source: %s", error.c_str());
+    // s: scene, d: scene without its depth's direction, n: none, x: another picture
+    const std::string stream = "nsssnssxssddsnns";
+    Case c;
+    c.scene.bvx = 14;
+    c.scene.bvy = 3;
+    c.scene.objects = {{W * 0.1f, H * 0.4f, 190, 140, 34, -4, 11}};
+    c.hud = glass;
+    std::vector<Pictures> frames;
+    for (size_t i = 0; i < stream.size(); ++i) frames.push_back(draw(c, float(i), W, H));
+    auto take = [&](fgv2::Gpu& gpu, size_t i, char kind) {
+        source->upload(frames[i].shown);
+        FG_REQUIRE(gpu.ingest(source->external(), W, H), "ingest failed");
+        if (kind == 'n') return;
+        Image other;
+        if (kind == 'x') other.assign(frames[i].scene.size(), 90);
+        Buffer buffer;
+        fgv2::SceneFrame scene = buffer.fill(kind == 'x' ? other : frames[i].scene, depthOf(c.scene, float(i), W, H), W, H);
+        scene.depthKnown = kind != 'd';
+        FG_REQUIRE(gpu.ingestScene(scene), "ingestScene failed");
+    };
+    const fgv2::Switches usual = fgv2::switches();
+    for (const int fades : {1, 0}) {
+        fgv2::Switches changed = usual;
+        changed.fades = fades;
+        fgv2::setSwitches(changed);
+        fgv2::Gpu running, all, none;
+        for (fgv2::Gpu* gpu : {&running, &all, &none})
+            FG_REQUIRE(gpu->init(true) && gpu->interpolationAvailable(), "Gpu::init(true) failed");
+        for (size_t i = 0; i < stream.size(); ++i) {
+            const bool usable = i > 0 && std::strchr("sd", stream[i - 1]) && std::strchr("sd", stream[i]);
+            take(running, i, stream[i]);
+            take(all, i, 's');
+            take(none, i, 'n');
+            if (i == 0) continue;
+            const Image truth = draw(c, float(i) - 0.5f, W, H).shown;
+            double q[2];
+            int k = 0;
+            for (fgv2::Gpu* gpu : {&running, usable ? &all : &none}) {
+                gpu->analyze();
+                gpu->drawPhase(0.5f, W, H);
+                const Image out = env.read(W, H);
+                q[k++] = std::max(psnr(truth, out, W, H, true), psnr(truth, out, W, H, false));
+            }
+            // The camera model of a pair starts from the last pair's.
+            (usable ? none : all).analyze();
+            ctx.info("%c%c fades %d: %6.2f dB, %6.2f in the whole stream", stream[i - 1], stream[i], fades, q[0], q[1]);
+            FG_CHECK(q[0] >= q[1] - 0.5, "pair %zu (%c%c), fades %d: %.2f dB, %.2f in the whole stream", i, stream[i - 1], stream[i], fades, q[0], q[1]);
+        }
+        for (fgv2::Gpu* gpu : {&running, &all, &none}) gpu->release();
+    }
+    fgv2::setSwitches(usual);
 }
 
 FG_TEST(scene, formats, "every depth and picture format the capture may have reads the same") {
