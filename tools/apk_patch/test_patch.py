@@ -9,18 +9,23 @@ from pathlib import Path
 
 import apkzip
 import axml
+import bundle
 import catalog
 import patch_apk
 
 ANDROID = axml.ANDROID_NS
 
 
-def manifest(utf8: bool, activities=(), has_code=None, extra=()) -> bytes:
+def manifest(utf8: bool, activities=(), has_code=None, extra=(), split="") -> bytes:
     """A small compiled manifest whose only attribute name with an id is android:name."""
     blank = axml.Manifest.__new__(axml.Manifest)
     blank.strings, blank.ids, blank.nodes, blank.utf8 = [], [], [], utf8
     blank.attribute_name("name")
     package, value = blank.string("package"), blank.string("com.example.\u0644\u0639\u0628\u0629")
+    named = struct.pack("<IIIHBBI", axml.NONE, package, value, 8, 0, axml.STRING, value)
+    if split:
+        key, value = blank.string("split"), blank.string(split)
+        named += struct.pack("<IIIHBBI", axml.NONE, key, value, 8, 0, axml.STRING, value)
     names = [blank.string(ANDROID), blank.string("manifest"), blank.string("application")]
 
     def element(tag, attributes=b"", count=0):
@@ -30,7 +35,7 @@ def manifest(utf8: bool, activities=(), has_code=None, extra=()) -> bytes:
     def end(tag):
         blank.nodes.append(axml.Node(axml.END, bytearray(struct.pack("<HHIIIII", axml.END, 16, 24, 1, axml.NONE, axml.NONE, tag))))
 
-    element(names[1], struct.pack("<IIIHBBI", axml.NONE, package, value, 8, 0, axml.STRING, value), 1)
+    element(names[1], named, len(named) // 20)
     element(names[2])
     end(names[2])
     end(names[1])
@@ -102,6 +107,71 @@ class RefusalTest(unittest.TestCase):
         self.assertEqual(choose(["classes.dex"]), ["arm64-v8a"])
         with self.assertRaisesRegex(patch_apk.PatchError, "x86"):
             choose(["lib/x86/libgame.so"])
+
+
+def part(split="", names=(), activities=()) -> patch_apk.Part:
+    raw = manifest(True, activities, split=split)
+    return patch_apk.Part(Path("x.apk"), ["AndroidManifest.xml", *names], raw, axml.Manifest(raw))
+
+
+class SplitTest(unittest.TestCase):
+    def test_the_library_goes_beside_the_games_own(self):
+        base, arm64, arm, x86 = part(), part("config.arm64_v8a", ["lib/arm64-v8a/g.so"]), part("config.armeabi_v7a", ["lib/armeabi-v7a/g.so"]), \
+            part("config.x86", ["lib/x86/g.so"])
+        feature = part("maps.config.arm64_v8a", ["lib/arm64-v8a/m.so"])
+        variant = part("config.arm64_v8a", ["lib/arm64-v8a/g.so"])
+        places = patch_apk.library_places
+        self.assertEqual(places(base, [feature, arm64, variant, arm, x86, part("config.en")]), {"arm64-v8a": [arm64, variant], "armeabi-v7a": [arm]})
+        self.assertEqual(places(base, [part("config.en")]), {"arm64-v8a": [base]})
+        self.assertEqual(places(base, [feature]), {"arm64-v8a": [feature]})
+        own = part("", ["lib/arm64-v8a/g.so"])
+        self.assertEqual(places(own, [feature]), {"arm64-v8a": [own]})
+        with self.assertRaisesRegex(patch_apk.PatchError, "x86"):
+            places(base, [x86])
+
+    def test_bases_are_told_from_splits_by_their_manifest(self):
+        base, split, whole = part(), part("config.en"), part()
+        self.assertEqual(patch_apk.games({"splits/a.apk": split, "splits/b.apk": base, "standalones/c.apk": whole}), [(base, [split]), (whole, [])])
+        with self.assertRaisesRegex(patch_apk.PatchError, "base"):
+            patch_apk.games({"a.apk": split})
+        with self.assertRaisesRegex(patch_apk.PatchError, "all parts"):
+            patch_apk.inspect([], split.manifest)
+
+    def test_required_splits_are_fine_when_they_are_there(self):
+        needy = axml.Manifest(manifest(True, [""], extra=[("meta-data", {"name": "com.android.vending.splits.required", "value": True})]))
+        patch_apk.inspect([], needy, has_splits=True)
+
+    def test_processes_of_splits_count(self):
+        base, feature = part(activities=["", ":a"]), part("maps", activities=["", ":a", ":map"])
+        self.assertEqual(patch_apk.patch_manifest(base.raw, [feature.manifest])[1], ["", ":a", ":map"])
+
+    def test_only_the_apks_of_an_archive_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder) / "a.xapk", Path(folder) / "b.xapk"
+            with zipfile.ZipFile(source, "w") as archive:
+                archive.writestr("manifest.json", b"{}" * 90, zipfile.ZIP_DEFLATED)
+                archive.writestr("Android/obb/", b"")
+                archive.writestr("Android/obb/main.obb", bytes(range(256)) * 99)
+                archive.writestr("../base.apk", b"old base")
+                archive.writestr("config.en.APK", b"old split")
+            names = bundle.apks(source)
+            self.assertEqual(names, ["../base.apk", "config.en.APK"])
+            (Path(folder) / "in").mkdir()
+            paths = bundle.extract(source, names, Path(folder) / "in")
+            self.assertEqual([path.read_bytes() for path in paths.values()], [b"old base", b"old split"])
+            self.assertTrue(all(path.parent.name == "in" for path in paths.values()))
+            paths["../base.apk"].write_bytes(b"the new base" * 9)
+            bundle.replace(source, target, paths)
+            with zipfile.ZipFile(source) as old, zipfile.ZipFile(target) as new:
+                self.assertIsNone(new.testzip())
+                self.assertEqual(new.namelist(), old.namelist())
+                self.assertEqual(new.read("../base.apk"), b"the new base" * 9)
+                for name in ("manifest.json", "Android/obb/main.obb", "config.en.APK"):
+                    self.assertEqual(new.read(name), old.read(name))
+                    self.assertEqual(new.getinfo(name).compress_type, old.getinfo(name).compress_type)
+            with zipfile.ZipFile(source, "a") as archive:
+                archive.writestr("AndroidManifest.xml", b"")
+            self.assertEqual(bundle.apks(source), [], "an APK with APKs in its files is an APK")
 
 
 class ZipTest(unittest.TestCase):

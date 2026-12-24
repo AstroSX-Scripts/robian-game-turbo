@@ -1,11 +1,13 @@
 # Engine inside a game's APK
 
-Puts the shared graphics engine and an in-game menu into any game's APK. The
+Puts the shared graphics engine and an in-game menu into any game's APK, or into
+a game split into several (`.apks`, `.apkm`, `.xapk`). The
 patched game needs neither the app, nor the virtual environment, nor root.
 
 ```bash
 tools/apk_patch/patch_apk.py game.apk               # writes game_turbo.apk beside it
 tools/apk_patch/patch_apk.py game.apk other.apk --force
+tools/apk_patch/patch_apk.py game.apks              # writes game_turbo.apks beside it
 python3 tools/apk_patch/test_patch.py               # tests, no Android tools needed
 ```
 
@@ -14,6 +16,17 @@ NDK (`ANDROID_HOME`, or `sdk.dir` in `local.properties`). Signs with
 `~/.android/debug.keystore`; another key: `--keystore`, `--alias` and the
 password in `RGT_KEY_PASSWORD`. Use one key every time: Android only updates an
 installed game signed with the same one, and uninstalling deletes its saves.
+
+## Split games
+
+The game stays split. Its base APK gets the menu and the manifest change, the
+split with its libraries for each ABI gets the engine's, and every part is
+signed with the one key, as Android demands. All else in the file, `.obb` data
+included, is copied as it is.
+
+Android does not open these files itself: install the result with an app for
+split APKs, such as SAI, or unpack it and use `adb install-multiple`. Encrypted
+`.apkm` files (the older kind) cannot be read.
 
 ## New features
 
@@ -38,8 +51,8 @@ game's activity. Neither needs a permission.
 
 ## Limits
 
-- One APK: split games (`.xapk`, `.apks`) have to be merged first. ARM only, and
-  the engine needs Android 7.
+- ARM only, and the engine needs Android 7. A base APK of a split game alone is
+  refused: pass the file with all parts.
 - A game that checks its own signature may refuse to start. This tool does not
   get around that.
 - At a lower resolution, touches of games that read them from their views are
