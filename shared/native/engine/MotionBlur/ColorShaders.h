@@ -25,14 +25,15 @@ constexpr const char* colorFragmentHeader = "#version 300 es\nprecision highp fl
 constexpr const char* colorFragmentBody = R"GLSL(
 #if defined(COLOR_VULKAN)
 layout(local_size_x = 8, local_size_y = 8) in;
-// Binding 4 of the motion blur set: the full-size output image, in place.
-layout(set = 0, binding = 4, rgba8) uniform image2D frame;
-layout(push_constant) uniform Constants { vec2 extent; vec4 correction; } pc;
+// Corrected in place. |swapped|: the copy of a BGRA image, red and blue swapped.
+layout(set = 0, binding = 0, rgba8) uniform image2D frame;
+layout(push_constant) uniform Constants { vec4 correction; vec2 extent; float swapped; } pc;
 void main() {
     ivec2 at = ivec2(gl_GlobalInvocationID.xy);
     if (at.x >= int(pc.extent.x) || at.y >= int(pc.extent.y)) return;
     vec4 source = imageLoad(frame, at);
-    imageStore(frame, at, vec4(colorCorrect(source.rgb, pc.correction), source.a));
+    vec3 rgb = colorCorrect(pc.swapped > 0.5 ? source.bgr : source.rgb, pc.correction);
+    imageStore(frame, at, vec4(pc.swapped > 0.5 ? rgb.bgr : rgb, source.a));
 }
 #else
 uniform sampler2D currentFrame;
