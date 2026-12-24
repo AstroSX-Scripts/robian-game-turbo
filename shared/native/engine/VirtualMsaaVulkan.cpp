@@ -14,6 +14,7 @@
 #include "Hook.h"
 #include "Engine.h"
 #include "RenderTap/RenderTap.h"
+#include "SceneTap/SceneTapVulkan.h"
 #include <vulkan/vulkan.h>
 #include <android/log.h>
 #include <dlfcn.h>
@@ -438,19 +439,19 @@ void installVulkan() {
     });
 }
 
-void traceVulkan() {
-#define TRACE(symbol, original) \
-    original = reinterpret_cast<decltype(original)>(rgt::render_tap::engineOriginal(symbol, reinterpret_cast<void*>(original)));
-    TRACE("vkCreateImage", createImageVk)
-    TRACE("vkCreateImageView", createViewVk)
-    TRACE("vkCreateRenderPass", createPassVk)
-    TRACE("vkCreateRenderPass2", createPass2Vk)
-    TRACE("vkCreateGraphicsPipelines", createPipelinesVk)
-    TRACE("vkCmdBeginRenderPass", beginPassVk)
-    TRACE("vkCmdBeginRenderPass2", beginPass2Vk)
-    TRACE("vkCmdResolveImage", resolveVk)
-    TRACE("vkCmdBeginRendering", beginRenderingVk)
-#undef TRACE
+void chainVulkan(void* (*chain)(const char* name, void* original)) {
+#define CHAIN(symbol, original) \
+    original = reinterpret_cast<decltype(original)>(chain(symbol, reinterpret_cast<void*>(original)));
+    CHAIN("vkCreateImage", createImageVk)
+    CHAIN("vkCreateImageView", createViewVk)
+    CHAIN("vkCreateRenderPass", createPassVk)
+    CHAIN("vkCreateRenderPass2", createPass2Vk)
+    CHAIN("vkCreateGraphicsPipelines", createPipelinesVk)
+    CHAIN("vkCmdBeginRenderPass", beginPassVk)
+    CHAIN("vkCmdBeginRenderPass2", beginPass2Vk)
+    CHAIN("vkCmdResolveImage", resolveVk)
+    CHAIN("vkCmdBeginRendering", beginRenderingVk)
+#undef CHAIN
 }
 
 void deviceCreated(VkPhysicalDevice physical, VkDevice device) {
@@ -472,7 +473,7 @@ void* routeVulkan(const char* name, void* resolved) {
     if (!active.load(std::memory_order_relaxed) || !name || !resolved || std::strncmp(name, "vk", 2) != 0) return nullptr;
 #define ROUTE(symbol, original, replacement) \
     if (std::strcmp(name, symbol) == 0) { \
-        if (!original) original = reinterpret_cast<decltype(original)>(rgt::render_tap::route(name, resolved)); \
+        if (!original) original = reinterpret_cast<decltype(original)>(rgt::scene_tap::route(name, rgt::render_tap::route(name, resolved))); \
         return reinterpret_cast<void*>(replacement); \
     }
     ROUTE("vkCreateImage", createImageVk, createdImage)

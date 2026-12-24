@@ -2,6 +2,8 @@
 #include "Engine.h"
 #include "VirtualTexture.h"
 #include "VirtualMsaa.h"
+#include "SceneTap/SceneTap.h"
+#include "SceneTap/SceneTapVulkan.h"
 #include "GlesRaster.h"
 #include "MotionBlur/MotionBlur.h"
 #include "MotionBlur/FrameRateLimits.h"
@@ -1837,6 +1839,8 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     }
     if (overGame) return presentVk(queue, info);
     pacer->wait();
+    if (info) rgt::scene_tap::presenting(*info, nowNs());
+    rgt::scene_tap::Internal sceneInternal;
     // A swapchain created full size keeps its pass when the upscaler is turned
     // off: Off then blits bilinearly, as the compositor would.
     // Frame generation shows these frames itself, with the output effects.
@@ -1949,7 +1953,7 @@ void* virtualScreenProc(const char* name, void* resolved) {
     if (void* msaa = virtual_msaa::route(name, resolved)) return msaa;
     void* routed = virtual_blur::routeVulkan(name, resolved);
     // Functions no engine feature claims get RenderTap's wrapper (when it is on).
-    return routed == resolved ? rgt::render_tap::route(name, resolved) : routed;
+    return routed == resolved ? rgt::scene_tap::route(name, rgt::render_tap::route(name, resolved)) : routed;
 }
 
 void installVirtualRasterHooks();
@@ -2001,15 +2005,17 @@ void applyConfigText(const std::string& text) {
 #if RGT_HAS_LIVE_CONFIG_FILE
 void setLiveConfigPath(const std::string& path) {
     liveConfigPath = path;
-    nextLiveConfigCheckNs = 0;
-    refreshLiveConfig();
     {
-        // RenderTap reads its keys once, before its hooks go in.
+        // Read once, before the hooks go in (motion blur in the profile
+        // installs them while the profile is applied).
         std::ifstream input(path);
         std::stringstream profile;
         profile << input.rdbuf();
         rgt::render_tap::configure(rgt::render_tap::optionsFromProfile(profile.str()));
+        rgt::scene_tap::configure(rgt::scene_tap::wantedBy(profile.str()));
     }
+    nextLiveConfigCheckNs = 0;
+    refreshLiveConfig();
     installVirtualPresentationHooks();
 }
 #endif
@@ -2162,11 +2168,15 @@ void installVirtualPresentationHooks() {
     // including sessions that enable frame generation after the game starts.
     virtual_blur::installVulkan();
     installVirtualGraphicsResolvers();
+    // SceneTap comes after the engine's hooks and before RenderTap, which goes
+    // behind both: a function has one hook and a chain of originals.
+    rgt::scene_tap::installVulkan(&rgt::render_tap::engineOriginal);
     // Last, so every engine hook is in place and RenderTap leaves those alone.
     rgt::render_tap::setMutePredicate(&fgv2::onPresenterThread);
     rgt::render_tap::install();
-    // Functions the engine hooked reach RenderTap from behind those hooks.
-    virtual_msaa::traceVulkan();
+    virtual_msaa::chainVulkan([](const char* name, void* original) {
+        return rgt::scene_tap::behind(name, rgt::render_tap::engineOriginal(name, original));
+    });
     swapchainVk = reinterpret_cast<decltype(swapchainVk)>(
         rgt::render_tap::engineOriginal("vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainVk)));
     __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d", requestedWidth.load(), requestedHeight.load());
