@@ -40,7 +40,7 @@ class DeviceStatsReader(private val context: Context) {
     private val cpuZones: List<File> by lazy {
         File("/sys/class/thermal").listFiles { zone -> zone.name.startsWith("thermal_zone") }.orEmpty().filter { zone ->
             val type = runCatching { File(zone, "type").readText().trim().lowercase() }.getOrDefault("")
-            (type.startsWith("cpu-") || type.startsWith("cpu_") || type in CPU_ZONES) && temperature(zone) != null
+            isCpu(type) && temperature(zone) != null
         }
     }
     private var pingedAt = 0L
@@ -58,7 +58,7 @@ class DeviceStatsReader(private val context: Context) {
         }
         val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         return DeviceStats(
-            cpuTemperature = cpuZones.mapNotNull(::temperature).maxOrNull(),
+            cpuTemperature = cpuZones.mapNotNull(::temperature).maxOrNull() ?: temperatureWithRoot(),
             deviceTemperature = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)?.takeIf { it > 0 }?.let { (it + 5) / 10 },
             usedMemory = memory.totalMem - memory.availMem,
             totalMemory = memory.totalMem,
@@ -66,8 +66,28 @@ class DeviceStatsReader(private val context: Context) {
         )
     }
 
-    private fun temperature(zone: File): Int? {
-        val raw = runCatching { File(zone, "temp").readText().trim().toInt() }.getOrNull() ?: return null
+    private fun isCpu(type: String) = type.startsWith("cpu-") || type.startsWith("cpu_") || type in CPU_ZONES
+
+    // Many phones hide the sensors from apps. Root is asked for once here, and read less often.
+    private val rootAllowed by lazy { CpuTuning.hasRoot() }
+    private var rootReadAt = 0L
+    private var rootTemperature: Int? = null
+
+    private fun temperatureWithRoot(): Int? {
+        val now = SystemClock.elapsedRealtime()
+        if (rootReadAt != 0L && now - rootReadAt < ROOT_INTERVAL_MS) return rootTemperature
+        rootReadAt = now
+        if (!rootAllowed) return null
+        rootTemperature = CpuTuning.run("for z in /sys/class/thermal/thermal_zone*; do echo \$(cat \$z/type) \$(cat \$z/temp 2>/dev/null); done")
+            ?.lines()?.map { it.trim().lowercase().split(' ') }
+            ?.filter { it.size == 2 && isCpu(it[0]) }?.mapNotNull { degrees(it[1]) }?.maxOrNull()
+        return rootTemperature
+    }
+
+    private fun temperature(zone: File): Int? = runCatching { File(zone, "temp").readText() }.getOrNull()?.let(::degrees)
+
+    private fun degrees(text: String): Int? {
+        val raw = text.trim().toIntOrNull() ?: return null
         return (if (raw >= 1000) raw / 1000 else raw).takeIf { it in 1..150 }
     }
 
@@ -85,6 +105,7 @@ class DeviceStatsReader(private val context: Context) {
         const val PING_HOST = "1.1.1.1"
         const val PING_PORT = 443
         const val PING_TIMEOUT_MS = 1500
+        const val ROOT_INTERVAL_MS = 3000L
         const val PING_INTERVAL_MS = 2000L
     }
 }

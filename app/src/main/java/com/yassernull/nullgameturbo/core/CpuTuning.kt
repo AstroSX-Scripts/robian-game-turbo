@@ -25,10 +25,10 @@ object CpuTuning {
     private val SAFE = Regex("[A-Za-z0-9_-]+")
     private val SAVED_LINE = Regex("(\\d+) ([A-Za-z0-9_-]+) (\\d+) (\\d+)")
 
-    @Volatile private var root: Boolean? = null
+    @Volatile private var root = false
 
-    /** Whether the user gives this app root. Asked once. */
-    fun hasRoot(): Boolean = root ?: (PermissionManager.isRootAvailable() && run("id") != null).also { root = it }
+    /** Whether the user gives this app root. A refusal is not kept: root may be given later. */
+    fun hasRoot(): Boolean = root || (PermissionManager.isRootAvailable() && run("id") != null).also { root = it }
 
     /** The commands for [values], or none when they ask for nothing. */
     fun commands(values: Map<String, String>): List<String> {
@@ -78,7 +78,7 @@ object CpuTuning {
         "echo $highest > $path/scaling_max_freq; echo $lowest > $path/scaling_min_freq; echo $governor > $path/scaling_governor"
     }
 
-    private fun run(command: String): String? = try {
+    internal fun run(command: String): String? = try {
         val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText()
         if (process.waitFor() == 0) output else null.also { Log.w(TAG, "Root command failed: ${output.take(200)}") }
