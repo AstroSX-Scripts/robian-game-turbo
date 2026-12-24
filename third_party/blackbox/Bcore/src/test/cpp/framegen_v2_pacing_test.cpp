@@ -225,7 +225,7 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     while (now < kEnd) {
         collect();
         while (held.empty() || !done(held.front())) step();
-        while (held.size() >= 2 && playout.missed(game[size_t(held.front())].stamp, now) && done(held[1]))
+        while (held.size() >= 2 && playout.missed(game[size_t(held.front())].stamp, now, measured) && done(held[1]))
             held.pop_front();
         const Game frame = game[size_t(held.front())];
         held.pop_front();

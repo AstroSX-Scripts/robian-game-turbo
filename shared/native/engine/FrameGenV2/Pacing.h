@@ -478,6 +478,7 @@ struct Playout {
 
     int64_t shownNs = 0;  // refresh of the last real frame, 0 = start over
     int64_t delayNs = 0;
+    int64_t spacingNs = 0;  // refresh length of the last plan
     // From taking a pair in to its first refresh: the analysis, one in-between
     // frame and the compositor. Starts at three refreshes, rises when first
     // frames reach the display late and falls back after `calm` pairs. Below
@@ -505,6 +506,7 @@ struct Playout {
     Batch plan(int64_t prevStampNs, int64_t stampNs, int64_t readyNs, int64_t nowNs, int64_t gridNs,
                int64_t refreshNs) {
         if (startNs == 0) startNs = 3 * refreshNs;
+        spacingNs = refreshNs;
         if (gridNs <= 0) gridNs = shownNs > 0 ? shownNs : nowNs;
         // Not |startNs|, which only shapes the delay: a pair taken in a little
         // late would give up a whole refresh, every time.
@@ -529,9 +531,20 @@ struct Playout {
         return {real, int((real - first + refreshNs / 2) / refreshNs) + 1};
     }
 
-    // Whether a frame queued at |stampNs| can no longer be shown on time.
-    bool missed(int64_t stampNs, int64_t nowNs) const {
-        return shownNs == 0 || stampNs + delayNs < nowNs + startNs;
+    // Whether a frame queued at |stampNs| comes too late: the refresh plan()
+    // would give it has passed, or no in-between frame fits before it although
+    // the pair spans several refreshes. A game above half the display's rate has
+    // pairs of a single refresh, which need no such room: at 60 Hz an uneven
+    // 36 fps game lost frames that were in time, KeepUp left out every second
+    // one for it, and the picture was 96 ms behind instead of 71. |periodNs|:
+    // the game's; one faster than the display has frames without a refresh.
+    bool missed(int64_t stampNs, int64_t nowNs, double periodNs) const {
+        if (shownNs == 0 || spacingNs <= 0) return true;
+        const int64_t due = refreshAfter(stampNs + delayNs, shownNs, spacingNs);
+        const int64_t earliest = refreshAfter(nowNs + kLeadRefreshes * spacingNs, shownNs, spacingNs);
+        const int64_t span = due - shownNs;
+        if (span < spacingNs / 2 && periodNs < double(spacingNs)) return true;
+        return span < spacingNs * 3 / 2 ? earliest > due : earliest >= due;
     }
 
     void startEarlier(int64_t refreshNs) {

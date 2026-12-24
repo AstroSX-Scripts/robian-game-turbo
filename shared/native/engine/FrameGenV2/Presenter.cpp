@@ -986,7 +986,7 @@ void Session::run() {
         if (!done) continue;  // still rendering: take in new frames meanwhile
         // Behind the game: when this frame's refresh has passed and a later one
         // has finished too, go to that one.
-        while (inflight_.size() >= 2 && playout_.missed(inflight_.front().stamp, nowNs()) &&
+        while (inflight_.size() >= 2 && playout_.missed(inflight_.front().stamp, nowNs(), period_) &&
                pollFence(inflight_[1].fence, 0)) {
             ndk().imageDelete(inflight_.front().image, inflight_.front().fence);
             inflight_.pop_front();

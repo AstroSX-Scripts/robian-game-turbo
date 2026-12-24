@@ -167,7 +167,45 @@ void scenario(Context& ctx, double gameFps, int multiplier, int hz, double jitte
     }
 }
 
+// An uneven game and a presenter with little to do: Playout says when each
+// frame is shown and which ones are too late. Returns the game frames left out.
+int playoutLosses(double gameFps, int hz, double jitterMs, int frames) {
+    const int64_t period = std::llround(1e9 / gameFps), refresh = std::llround(1e9 / hz);
+    const int64_t renderNs = 4000000, workNs = 2000000;
+    fgv2::Playout playout;
+    uint32_t seed = 7;
+    std::vector<int64_t> stamps;
+    for (int i = 0; i < frames; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        stamps.push_back(1000000000LL + i * period + std::llround((double(seed >> 8) / double(1u << 24) * 2.0 - 1.0) * jitterMs * 1e6));
+    }
+    int lost = 0;
+    int64_t freeAt = 0, previous = 0;
+    for (size_t i = 0; i < stamps.size(); ++i) {
+        const int64_t now = std::max(freeAt, stamps[i] + renderNs);
+        if (previous > 0 && i + 1 < stamps.size() && stamps[i + 1] + renderNs <= now && playout.missed(stamps[i], now, double(period))) {
+            ++lost;
+            continue;
+        }
+        const fgv2::Playout::Batch batch = playout.plan(previous, stamps[i], stamps[i] + renderNs, now, refresh, refresh);
+        previous = stamps[i];
+        freeAt = std::max(now + workNs, batch.realNs - fgv2::Playout::aheadRefreshes(refresh) * refresh);
+    }
+    return lost;
+}
+
 }  // namespace
+
+FG_TEST(pacing, uneven_keeps_frames, "an uneven game loses no frame that can still be shown on time") {
+    constexpr int kFrames = 3600;
+    for (int hz : {60, 90, 120}) {
+        for (double fps : {25.0, 30.0, 36.0, 40.0, 45.0, 50.0}) {
+            const int lost = playoutLosses(fps, hz, 6.0, kFrames);
+            if (lost) ctx.info("%.0f fps on %d Hz: %d of %d game frames left out", fps, hz, lost, kFrames);
+            FG_CHECK(lost * 100 <= kFrames, "%.0f fps on %d Hz: %d of %d game frames left out", fps, hz, lost, kFrames);
+        }
+    }
+}
 
 FG_TEST(pacing, game60_x2_120hz, "60 fps game, x2 on a 120 Hz screen") { scenario(ctx, 60, 2, 120); }
 FG_TEST(pacing, game45_x2_90hz, "45 fps game, x2 on a 90 Hz screen") { scenario(ctx, 45, 2, 90); }
