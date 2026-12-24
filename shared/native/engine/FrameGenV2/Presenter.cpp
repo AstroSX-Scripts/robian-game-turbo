@@ -528,7 +528,9 @@ void Session::pollVsync() {
         EGLnsecsANDROID value = 0;
         const Presented& frame = pendingFrames_.front();
         if (frameTimestamps_(display_, surface_, frame.id, 1, &name, &value) != EGL_TRUE) {
-            pendingFrames_.pop_front();  // too old or unknown
+            // Replaced in the queue: Android forgets such a frame.
+            if (frame.target > 0) ++framesLost_;
+            pendingFrames_.pop_front();
             continue;
         }
         if (value == EGL_TIMESTAMP_PENDING_ANDROID) break;
@@ -888,7 +890,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     for (int frame = 1; frame <= shown; ++frame) {
         const int slot = (frame * batch.refreshes + shown / 2) / shown;
         const int64_t target = batch.realNs - (batch.refreshes - slot) * refresh;
-        if (!waitUntil(target - Playout::kAheadRefreshes * refresh)) return;
+        if (!waitUntil(target - Playout::aheadRefreshes(refresh) * refresh)) return;
         // Too late for its refresh: it would only replace the next one.
         if (frame < shown && nowNs() > target - refresh) {
             if (frame == 1) playout_.firstShown(true, refresh);

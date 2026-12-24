@@ -450,7 +450,7 @@ inline int64_t batchStart(int64_t lastPresentNs, int64_t stepNs, int64_t nowNs) 
 // A burst does not work: with swap interval 0 Android keeps one frame waiting
 // and replaces it with the next one queued, so of 16 frames queued at once the
 // display got the first two or three and the last, whatever times they asked
-// for. The caller queues each frame kAheadRefreshes before its refresh.
+// for. The caller queues each frame aheadRefreshes() before its refresh.
 //
 // The delay runs from a real frame's queue time to its refresh. It is the 85th
 // percentile of what the last kWindow pairs needed for their first in-between
@@ -460,6 +460,11 @@ inline int64_t batchStart(int64_t lastPresentNs, int64_t stepNs, int64_t nowNs) 
 struct Playout {
     static constexpr int kWindow = 32;
     static constexpr int kAheadRefreshes = 3;
+    // Android takes in fewer waiting frames on a slow display. Measured on an
+    // Adreno 750: three refreshes ahead, 60 Hz showed 31 of 60 frames a second,
+    // two ahead all of them; 120 Hz shows all of them at three.
+    static constexpr int64_t kSlowRefreshNs = 10000000LL;
+    static int aheadRefreshes(int64_t refreshNs) { return refreshNs < kSlowRefreshNs ? kAheadRefreshes : 2; }
     static constexpr int kLeadRefreshes = 2;  // least time from taking a pair in to its first refresh
     static constexpr int64_t kMaxPairNs = 250000000LL;  // longer: a pause, start over
     static constexpr int kLateFirsts = 3;               // late first frames, of the last 32, that raise startNs

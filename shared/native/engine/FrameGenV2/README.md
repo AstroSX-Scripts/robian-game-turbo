@@ -110,7 +110,8 @@ These open-source frame generators were compared for use on Android:
    constant delay behind the game (`Playout` in `Pacing.h`):
    - The game's frame rate comes first: it is never paced to the display and
      never waits for the presenter.
-   - Frames are queued one at a time, three refreshes before their own, with
+   - Frames are queued one at a time, three refreshes before their own (two
+     below 100 Hz, `Playout::aheadRefreshes`), with
      `eglPresentationTimeANDROID` on the vsync grid read back with
      `EGL_ANDROID_get_frame_timestamps`. They used to go out as one burst per
      real frame: with swap interval 0 Android keeps one frame waiting and
