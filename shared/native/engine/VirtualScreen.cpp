@@ -746,15 +746,25 @@ struct Window {
     }
     // A GLES window resized or rotated since it was measured (a game that
     // creates its surface before turning to landscape, a dialog that grows):
-    // the reduced size and the upscaler follow from the next frame on.
+    // the reduced size and the upscaler follow from the next frame on, and so
+    // do the buffers of a redirect, which nothing else resizes.
     void followWindowSize() {
-        if (vulkan || frameGen) return;
+        if (vulkan) return;
         const int ownW = ownWidth(native), ownH = ownHeight(native);
         if (ownW <= 0 || ownH <= 0 || (ownW == measuredWidth && ownH == measuredHeight)) return;
         const int oldWidth = sourceWidth, oldHeight = sourceHeight;
         {
             std::lock_guard<std::mutex> lock(registry);
             measure(ownW, ownH);
+        }
+        if (frameGen) {
+            // Unless the game chose a size itself: it sets the next one too.
+            if (width > 0 && height > 0) targetGeometry(width, height, 0);
+            else if (gameWidth.load() <= 0) targetGeometry(ownW, ownH, 0);
+            fgv2::setOutputScale(frameGen, outputScale());
+            __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen", "Window %p resized %dx%d -> %dx%d, redirect render=%dx%d",
+                                native, oldWidth, oldHeight, sourceWidth, sourceHeight, width, height);
+            return;
         }
         const int mode = upscalerMode.load();
         if (upscaleEligible && mode != virtual_blur::UpscaleOff && !upscaleBlocked.load()) upscaleMode = mode;
