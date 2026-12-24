@@ -24,7 +24,9 @@ The wrappers reach the game two ways:
   (`RenderTapInstall.cpp`). A symbol the engine already hooked (the swap,
   `glBindFramebuffer`, texture and MSAA hooks) is left to the engine: the
   hook registry in `Hook.h` refuses a second hook on one address and logs
-  who hooked it first.
+  who hooked it first. The Vulkan ones that matter (images, render passes,
+  pipelines, the swapchain) are wrapped behind the engine's hook instead
+  (`engineOriginal()`), so the log shows what the driver gets.
 - **Pointers.** `eglGetProcAddress`, `vkGetInstanceProcAddr` and
   `vkGetDeviceProcAddr` hand out a wrapper in place of the driver's pointer
   (`route()`, called from `virtualScreenProc`). This is how Vulkan device
@@ -82,12 +84,35 @@ carries its number, `f<frame>`, and the thread, `t<tid>`.
 | `uniform prog P loc 3 uViewProj mat4 x1[0..] ... (projection?)` | uniform values; a matrix that looks like a projection is marked |
 | `depth texture N WxH ...` / `depth renderbuffer N ...` | depth storage, the thing frame generation needs most |
 | `fbo: fbo F COLOR0=... DEPTH_STENCIL=rb N WxH DEPTH24_STENCIL8` | a framebuffer as it is put together |
+| `=== map begin f40: 95 render passes, ...` then `map 1: ...` | Vulkan: the frame map, below |
 | `vk image ... DEPTH`, `vk render pass ...`, `vk pipeline ... depth test 1 write 1` | the Vulkan side of the same: depth images, load and store ops, depth state |
 | `frame f40 vulkan: recorded 4 render passes (2 with depth), 900 draws ...` | Vulkan per-frame totals |
 | `engine cannot hook 0x...: render_tap hooked it first` (or the other way) | two hooks on one function; the engine's wins |
 
 The swap line of a frame shows after the frame's end lines, because the frame
 is closed before the swap runs.
+
+### The Vulkan frame map
+
+Every `RENDER_TAP_CAPTURE_EVERY` seconds one frame is written as a short list,
+in the order the GPU runs it, whatever thread recorded it. It is written a few
+lines a frame, because logcat drops the lines of a process that writes hundreds
+at once. For the same reason a Vulkan frame's every call (`=== capture`) goes
+out only when `RENDER_TAP_FILE` is set.
+
+| Line | Meaning |
+|---|---|
+| `pass draws 201 verts 60300 ...` | a render pass, with the draws of its secondary command buffers |
+| `depth test 201 write 201 compare 0x40` | draws with depth test and write; one bit per `VkCompareOp` (0x40 greater or equal and 0x10 greater: reversed depth) |
+| `viewport 1280x720 area 1600x720` | the part drawn into, and the pass's area: a smaller viewport is a dynamic resolution |
+| `i2 1600x720 format 130 DEPTH sampled clear(0)/dont_care` | an attachment: image number, size, `VkFormat`, load and store. `dont_care` after the slash: the depth never reaches memory |
+| `i4 ... SCREEN` | a swapchain image: the pass that draws it is the last one, usually with the HUD |
+| `depth i2 ...: attachment -> shader_read` | the game reads its own depth from here on |
+| `copy`, `blit`, `resolve`, `compute xN` | work between passes |
+
+`N recorded before the map` in the first line counts command buffers the map
+could not see into. Depth state set dynamically is not seen, and a pass with
+several subpasses is one line.
 
 What to look for in a game, for frame generation:
 
@@ -108,7 +133,8 @@ draws the black hole scene of the app's test screen (the grid twice, with
 depth, then the hole and a HUD bar) through RenderTap and checks that the log
 holds the shaders, the uniforms, the depth attachment, both passes, one whole
 frame and the camera values of every frame. The log is kept in
-`build/device/runs/`.
+`build/device/runs/`. The `vulkan.*` checks put a small deferred frame through
+the Vulkan wrappers with a made-up driver.
 
 In the app, the black hole test screen turns RenderTap on when
 `debug.rgt.render_tap` is 1. That scene draws its grid at z = 0 with no depth

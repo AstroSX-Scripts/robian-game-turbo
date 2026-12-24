@@ -88,14 +88,17 @@ OBSERVED = {
     "vulkan": {
         "before": [
             "vkQueuePresentKHR", "vkCmdBeginRenderPass", "vkCmdBeginRenderPass2", "vkCmdBeginRendering",
-            "vkCmdEndRenderPass", "vkCmdEndRendering", "vkCmdDraw", "vkCmdDrawIndexed", "vkCmdDrawIndirect",
+            "vkCmdDraw", "vkCmdDrawIndexed", "vkCmdDrawIndirect",
             "vkCmdDrawIndexedIndirect", "vkCmdDrawIndirectCount", "vkCmdDrawIndexedIndirectCount",
             "vkCmdPushConstants", "vkQueueSubmit", "vkQueueSubmit2", "vkUpdateDescriptorSets",
-            "vkCmdBindPipeline", "vkCmdBindDescriptorSets",
+            "vkCmdBindPipeline", "vkBeginCommandBuffer", "vkCmdExecuteCommands", "vkCmdSetViewport",
+            "vkCmdDispatch", "vkCmdDispatchIndirect", "vkCmdCopyImage", "vkCmdBlitImage", "vkCmdResolveImage",
+            "vkCmdPipelineBarrier", "vkCmdPipelineBarrier2",
         ],
         "after": [
             "vkCreateImage", "vkCreateRenderPass", "vkCreateRenderPass2", "vkCreateFramebuffer",
             "vkCreateShaderModule", "vkCreateGraphicsPipelines", "vkMapMemory", "vkCreateImageView",
+            "vkCreateSwapchainKHR", "vkGetSwapchainImagesKHR",
         ],
     },
 }

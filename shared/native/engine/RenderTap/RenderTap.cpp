@@ -25,6 +25,7 @@ namespace rgt::render_tap {
 // Defined by the API sources; called at each frame end.
 void glesFrameEnd(bool report);
 void vulkanFrameEnd(bool report);
+void vulkanMapRequest();
 
 namespace {
 constexpr const char* kTag = "RenderTap";
@@ -274,10 +275,16 @@ void frameEnd(const char* api) {
         if (requested || (gOptions.captureEverySeconds > 0 &&
                           std::chrono::duration<double>(now - gLastCapture).count() >= gOptions.captureEverySeconds)) {
             gLastCapture = now;
-            gCaptureLines = 0;
-            gCaptureCut = false;
-            emitf("=== capture begin f%lld: every call of this frame, in order", frameNumber());
-            gCapturing = true;
+            const bool vulkan = std::strcmp(api, "vulkan") == 0;
+            if (vulkan) vulkanMapRequest();
+            // A Vulkan frame is tens of thousands of calls and logcat keeps
+            // the first few hundred: whole frames go to a file only.
+            if (!vulkan || gFile || gSink) {
+                gCaptureLines = 0;
+                gCaptureCut = false;
+                emitf("=== capture begin f%lld: every call of this frame, in order", frameNumber());
+                gCapturing = true;
+            }
         }
     }
 }

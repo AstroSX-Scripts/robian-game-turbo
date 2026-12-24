@@ -5,6 +5,7 @@
 // calls per frame. Run with tests/device/run.sh --suite=rendertap.
 #include "gl_loader.h"
 #include "blackhole_scene.h"
+#include "vulkan_map_checks.h"
 #include "RenderTap/RenderTap.h"
 #include <chrono>
 #include <cmath>
@@ -224,6 +225,8 @@ int main(int argc, char** argv) {
              return directNs > 0 && wrappedNs - directNs < 20000;
          }},
     };
+    // After the scene: both count RenderTap's frames.
+    for (auto& check : vulkanMapChecks(list)) checks.push_back({check.name, check.run});
 
     int failed = 0, ran = 0;
     for (const Check& check : checks) {

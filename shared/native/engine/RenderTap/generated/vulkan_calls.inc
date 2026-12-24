@@ -653,6 +653,7 @@ template <int S> void rt_w_vkFreeCommandBuffers(VkDevice device, VkCommandPool c
 template <int S> VkResult rt_w_vkBeginCommandBuffer(VkCommandBuffer commandBuffer, const VkCommandBufferBeginInfo *pBeginInfo) {
     Call c(kApi, 57);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("pBeginInfo", pBeginInfo); }
+    if (c.active()) before_vkBeginCommandBuffer(commandBuffer, pBeginInfo);
     VkResult r = reinterpret_cast<VkResult (*)(VkCommandBuffer, const VkCommandBufferBeginInfo *)>(original(57, S))(commandBuffer, pBeginInfo);
     if (c.logging()) c.ret(r);
     return r;
@@ -683,6 +684,7 @@ template <int S> void rt_w_vkCmdCopyBuffer(VkCommandBuffer commandBuffer, VkBuff
 template <int S> void rt_w_vkCmdCopyImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout, VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount, const VkImageCopy *pRegions) {
     Call c(kApi, 61);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("srcImage", srcImage); c.arg("srcImageLayout", srcImageLayout); c.arg("dstImage", dstImage); c.arg("dstImageLayout", dstImageLayout); c.arg("regionCount", regionCount); c.arg("pRegions", pRegions); }
+    if (c.active()) before_vkCmdCopyImage(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout, regionCount, pRegions);
     reinterpret_cast<void (*)(VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32_t, const VkImageCopy *)>(original(61, S))(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout, regionCount, pRegions);
 }
 // 62: void vkCmdCopyBufferToImage(VkCommandBuffer commandBuffer, VkBuffer srcBuffer, VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount, const VkBufferImageCopy *pRegions)
@@ -713,6 +715,7 @@ template <int S> void rt_w_vkCmdFillBuffer(VkCommandBuffer commandBuffer, VkBuff
 template <int S> void rt_w_vkCmdPipelineBarrier(VkCommandBuffer commandBuffer, VkPipelineStageFlags srcStageMask, VkPipelineStageFlags dstStageMask, VkDependencyFlags dependencyFlags, uint32_t memoryBarrierCount, const VkMemoryBarrier *pMemoryBarriers, uint32_t bufferMemoryBarrierCount, const VkBufferMemoryBarrier *pBufferMemoryBarriers, uint32_t imageMemoryBarrierCount, const VkImageMemoryBarrier *pImageMemoryBarriers) {
     Call c(kApi, 66);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("srcStageMask", Hex{static_cast<unsigned long long>(srcStageMask)}); c.arg("dstStageMask", Hex{static_cast<unsigned long long>(dstStageMask)}); c.arg("dependencyFlags", Hex{static_cast<unsigned long long>(dependencyFlags)}); c.arg("memoryBarrierCount", memoryBarrierCount); c.arg("pMemoryBarriers", pMemoryBarriers); c.arg("bufferMemoryBarrierCount", bufferMemoryBarrierCount); c.arg("pBufferMemoryBarriers", pBufferMemoryBarriers); c.arg("imageMemoryBarrierCount", imageMemoryBarrierCount); c.arg("pImageMemoryBarriers", pImageMemoryBarriers); }
+    if (c.active()) before_vkCmdPipelineBarrier(commandBuffer, srcStageMask, dstStageMask, dependencyFlags, memoryBarrierCount, pMemoryBarriers, bufferMemoryBarrierCount, pBufferMemoryBarriers, imageMemoryBarrierCount, pImageMemoryBarriers);
     reinterpret_cast<void (*)(VkCommandBuffer, VkPipelineStageFlags, VkPipelineStageFlags, VkDependencyFlags, uint32_t, const VkMemoryBarrier *, uint32_t, const VkBufferMemoryBarrier *, uint32_t, const VkImageMemoryBarrier *)>(original(66, S))(commandBuffer, srcStageMask, dstStageMask, dependencyFlags, memoryBarrierCount, pMemoryBarriers, bufferMemoryBarrierCount, pBufferMemoryBarriers, imageMemoryBarrierCount, pImageMemoryBarriers);
 }
 // 67: void vkCmdBeginQuery(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t query, VkQueryControlFlags flags)
@@ -749,6 +752,7 @@ template <int S> void rt_w_vkCmdCopyQueryPoolResults(VkCommandBuffer commandBuff
 template <int S> void rt_w_vkCmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCount, const VkCommandBuffer *pCommandBuffers) {
     Call c(kApi, 72);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("commandBufferCount", commandBufferCount); c.arg("pCommandBuffers", pCommandBuffers); }
+    if (c.active()) before_vkCmdExecuteCommands(commandBuffer, commandBufferCount, pCommandBuffers);
     reinterpret_cast<void (*)(VkCommandBuffer, uint32_t, const VkCommandBuffer *)>(original(72, S))(commandBuffer, commandBufferCount, pCommandBuffers);
 }
 // 73: VkResult vkCreateEvent(VkDevice device, const VkEventCreateInfo *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkEvent *pEvent)
@@ -960,7 +964,6 @@ template <int S> void rt_w_vkCmdBindPipeline(VkCommandBuffer commandBuffer, VkPi
 template <int S> void rt_w_vkCmdBindDescriptorSets(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint, VkPipelineLayout layout, uint32_t firstSet, uint32_t descriptorSetCount, const VkDescriptorSet *pDescriptorSets, uint32_t dynamicOffsetCount, const uint32_t *pDynamicOffsets) {
     Call c(kApi, 101);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("pipelineBindPoint", pipelineBindPoint); c.arg("layout", layout); c.arg("firstSet", firstSet); c.arg("descriptorSetCount", descriptorSetCount); c.arg("pDescriptorSets", pDescriptorSets); c.arg("dynamicOffsetCount", dynamicOffsetCount); c.arg("pDynamicOffsets", pDynamicOffsets); }
-    if (c.active()) before_vkCmdBindDescriptorSets(commandBuffer, pipelineBindPoint, layout, firstSet, descriptorSetCount, pDescriptorSets, dynamicOffsetCount, pDynamicOffsets);
     reinterpret_cast<void (*)(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout, uint32_t, uint32_t, const VkDescriptorSet *, uint32_t, const uint32_t *)>(original(101, S))(commandBuffer, pipelineBindPoint, layout, firstSet, descriptorSetCount, pDescriptorSets, dynamicOffsetCount, pDynamicOffsets);
 }
 // 102: void vkCmdClearColorImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout imageLayout, const VkClearColorValue *pColor, uint32_t rangeCount, const VkImageSubresourceRange *pRanges)
@@ -973,12 +976,14 @@ template <int S> void rt_w_vkCmdClearColorImage(VkCommandBuffer commandBuffer, V
 template <int S> void rt_w_vkCmdDispatch(VkCommandBuffer commandBuffer, uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) {
     Call c(kApi, 103);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("groupCountX", groupCountX); c.arg("groupCountY", groupCountY); c.arg("groupCountZ", groupCountZ); }
+    if (c.active()) before_vkCmdDispatch(commandBuffer, groupCountX, groupCountY, groupCountZ);
     reinterpret_cast<void (*)(VkCommandBuffer, uint32_t, uint32_t, uint32_t)>(original(103, S))(commandBuffer, groupCountX, groupCountY, groupCountZ);
 }
 // 104: void vkCmdDispatchIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset)
 template <int S> void rt_w_vkCmdDispatchIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset) {
     Call c(kApi, 104);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("buffer", buffer); c.arg("offset", offset); }
+    if (c.active()) before_vkCmdDispatchIndirect(commandBuffer, buffer, offset);
     reinterpret_cast<void (*)(VkCommandBuffer, VkBuffer, VkDeviceSize)>(original(104, S))(commandBuffer, buffer, offset);
 }
 // 105: void vkCmdSetEvent(VkCommandBuffer commandBuffer, VkEvent event, VkPipelineStageFlags stageMask)
@@ -1055,6 +1060,7 @@ template <int S> void rt_w_vkGetRenderAreaGranularity(VkDevice device, VkRenderP
 template <int S> void rt_w_vkCmdSetViewport(VkCommandBuffer commandBuffer, uint32_t firstViewport, uint32_t viewportCount, const VkViewport *pViewports) {
     Call c(kApi, 115);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("firstViewport", firstViewport); c.arg("viewportCount", viewportCount); c.arg("pViewports", pViewports); }
+    if (c.active()) before_vkCmdSetViewport(commandBuffer, firstViewport, viewportCount, pViewports);
     reinterpret_cast<void (*)(VkCommandBuffer, uint32_t, uint32_t, const VkViewport *)>(original(115, S))(commandBuffer, firstViewport, viewportCount, pViewports);
 }
 // 116: void vkCmdSetScissor(VkCommandBuffer commandBuffer, uint32_t firstScissor, uint32_t scissorCount, const VkRect2D *pScissors)
@@ -1149,6 +1155,7 @@ template <int S> void rt_w_vkCmdDrawIndexedIndirect(VkCommandBuffer commandBuffe
 template <int S> void rt_w_vkCmdBlitImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout, VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount, const VkImageBlit *pRegions, VkFilter filter) {
     Call c(kApi, 130);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("srcImage", srcImage); c.arg("srcImageLayout", srcImageLayout); c.arg("dstImage", dstImage); c.arg("dstImageLayout", dstImageLayout); c.arg("regionCount", regionCount); c.arg("pRegions", pRegions); c.arg("filter", filter); }
+    if (c.active()) before_vkCmdBlitImage(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout, regionCount, pRegions, filter);
     reinterpret_cast<void (*)(VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32_t, const VkImageBlit *, VkFilter)>(original(130, S))(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout, regionCount, pRegions, filter);
 }
 // 131: void vkCmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout imageLayout, const VkClearDepthStencilValue *pDepthStencil, uint32_t rangeCount, const VkImageSubresourceRange *pRanges)
@@ -1167,6 +1174,7 @@ template <int S> void rt_w_vkCmdClearAttachments(VkCommandBuffer commandBuffer, 
 template <int S> void rt_w_vkCmdResolveImage(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout, VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount, const VkImageResolve *pRegions) {
     Call c(kApi, 133);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("srcImage", srcImage); c.arg("srcImageLayout", srcImageLayout); c.arg("dstImage", dstImage); c.arg("dstImageLayout", dstImageLayout); c.arg("regionCount", regionCount); c.arg("pRegions", pRegions); }
+    if (c.active()) before_vkCmdResolveImage(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout, regionCount, pRegions);
     reinterpret_cast<void (*)(VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32_t, const VkImageResolve *)>(original(133, S))(commandBuffer, srcImage, srcImageLayout, dstImage, dstImageLayout, regionCount, pRegions);
 }
 // 134: void vkCmdBeginRenderPass(VkCommandBuffer commandBuffer, const VkRenderPassBeginInfo *pRenderPassBegin, VkSubpassContents contents)
@@ -1186,7 +1194,6 @@ template <int S> void rt_w_vkCmdNextSubpass(VkCommandBuffer commandBuffer, VkSub
 template <int S> void rt_w_vkCmdEndRenderPass(VkCommandBuffer commandBuffer) {
     Call c(kApi, 136);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); }
-    if (c.active()) before_vkCmdEndRenderPass(commandBuffer);
     reinterpret_cast<void (*)(VkCommandBuffer)>(original(136, S))(commandBuffer);
 }
 // 137: VkResult vkEnumerateInstanceVersion(uint32_t *pApiVersion)
@@ -1507,6 +1514,7 @@ template <int S> void rt_w_vkGetPrivateData(VkDevice device, VkObjectType object
 template <int S> void rt_w_vkCmdPipelineBarrier2(VkCommandBuffer commandBuffer, const VkDependencyInfo *pDependencyInfo) {
     Call c(kApi, 183);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); c.arg("pDependencyInfo", pDependencyInfo); }
+    if (c.active()) before_vkCmdPipelineBarrier2(commandBuffer, pDependencyInfo);
     reinterpret_cast<void (*)(VkCommandBuffer, const VkDependencyInfo *)>(original(183, S))(commandBuffer, pDependencyInfo);
 }
 // 184: void vkCmdWriteTimestamp2(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 stage, VkQueryPool queryPool, uint32_t query)
@@ -1607,7 +1615,6 @@ template <int S> void rt_w_vkCmdBeginRendering(VkCommandBuffer commandBuffer, co
 template <int S> void rt_w_vkCmdEndRendering(VkCommandBuffer commandBuffer) {
     Call c(kApi, 199);
     if (c.logging()) { c.arg("commandBuffer", commandBuffer); }
-    if (c.active()) before_vkCmdEndRendering(commandBuffer);
     reinterpret_cast<void (*)(VkCommandBuffer)>(original(199, S))(commandBuffer);
 }
 // 200: void vkCmdSetCullMode(VkCommandBuffer commandBuffer, VkCullModeFlags cullMode)
@@ -1743,6 +1750,7 @@ template <int S> VkResult rt_w_vkCreateSwapchainKHR(VkDevice device, const VkSwa
     Call c(kApi, 220);
     if (c.logging()) { c.arg("device", device); c.arg("pCreateInfo", pCreateInfo); c.arg("pAllocator", pAllocator); c.arg("pSwapchain", pSwapchain); }
     VkResult r = reinterpret_cast<VkResult (*)(VkDevice, const VkSwapchainCreateInfoKHR *, const VkAllocationCallbacks *, VkSwapchainKHR *)>(original(220, S))(device, pCreateInfo, pAllocator, pSwapchain);
+    if (c.active()) after_vkCreateSwapchainKHR(r, device, pCreateInfo, pAllocator, pSwapchain);
     if (c.logging()) c.ret(r);
     return r;
 }
@@ -1757,6 +1765,7 @@ template <int S> VkResult rt_w_vkGetSwapchainImagesKHR(VkDevice device, VkSwapch
     Call c(kApi, 222);
     if (c.logging()) { c.arg("device", device); c.arg("swapchain", swapchain); c.arg("pSwapchainImageCount", pSwapchainImageCount); c.arg("pSwapchainImages", pSwapchainImages); }
     VkResult r = reinterpret_cast<VkResult (*)(VkDevice, VkSwapchainKHR, uint32_t *, VkImage *)>(original(222, S))(device, swapchain, pSwapchainImageCount, pSwapchainImages);
+    if (c.active()) after_vkGetSwapchainImagesKHR(r, device, swapchain, pSwapchainImageCount, pSwapchainImages);
     if (c.logging()) c.ret(r);
     return r;
 }
