@@ -7,6 +7,7 @@ give real results on a computer (a computer has another GPU, or none).
 | Suite | What it covers |
 |---|---|
 | [`framegen/`](framegen/README.md) | Frame generation (`shared/native/engine/FrameGenV2`): driver, picture quality, GPU ms per frame, frame drops at 60/90/120 Hz, pacing, long runs, throttling |
+| `rendertap/` (`run.sh --suite=rendertap`) | RenderTap (`shared/native/engine/RenderTap`, branch `depth`): every GL call of the black hole scene logged, its depth, passes and camera values |
 
 ## Set up Termux once
 
