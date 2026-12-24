@@ -38,7 +38,35 @@ GLuint storage(int width, int height) {
     return texture;
 }
 
-// EGLImage over a GL texture; upload() writes the texture directly.
+// Pixels from the CPU reach a source by a blit out of this texture. Written
+// straight into a texture an EGLImage was made from, an Adreno driver gives the
+// texture new storage and the image keeps showing the old picture.
+class Staging {
+public:
+    ~Staging() {
+        if (framebuffer_) glDeleteFramebuffers(1, &framebuffer_);
+        if (texture_) glDeleteTextures(1, &texture_);
+    }
+    void copyTo(GLuint framebuffer, const std::vector<unsigned char>& rgba, int width, int height) {
+        if (!texture_) {
+            texture_ = storage(width, height);
+            framebuffer_ = framebufferFor(texture_);
+        }
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+        glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+private:
+    GLuint texture_ = 0, framebuffer_ = 0;
+};
+
+// EGLImage over a GL texture.
 class GlTextureSource : public FrameSource {
 public:
     explicit GlTextureSource(Env& env) : env_(env) {}
@@ -68,16 +96,14 @@ public:
         return glGetError() == GL_NO_ERROR || (error = "GL error while importing the EGLImage", false);
     }
     void upload(const std::vector<unsigned char>& rgba) override {
-        glBindTexture(GL_TEXTURE_2D, texture_);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-        glBindTexture(GL_TEXTURE_2D, 0);
+        staging_.copyTo(framebuffer_, rgba, width, height);
     }
     GLuint framebuffer() const override { return framebuffer_; }
     GLuint external() const override { return external_; }
 
 private:
     Env& env_;
+    Staging staging_;
     GLuint texture_ = 0, framebuffer_ = 0, external_ = 0;
     EGLImageKHR image_ = EGL_NO_IMAGE_KHR;
 };
@@ -115,8 +141,7 @@ constexpr uint64_t kUsageSampled = 1ull << 8;        // AHARDWAREBUFFER_USAGE_GP
 constexpr uint64_t kUsageColorOutput = 1ull << 9;    // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
 
 // A GPU-only AHardwareBuffer, like the buffers a game queues to the reader.
-// upload() goes through a staging texture and a blit, since the buffer has no
-// CPU access (as a game's buffers have none).
+// It has no CPU access, as a game's buffers have none.
 class HardwareBufferSource : public FrameSource {
 public:
     explicit HardwareBufferSource(Env& env) : env_(env) {}
@@ -124,8 +149,6 @@ public:
         if (external_) glDeleteTextures(1, &external_);
         if (framebuffer_) glDeleteFramebuffers(1, &framebuffer_);
         if (target_) glDeleteTextures(1, &target_);
-        if (stagingFbo_) glDeleteFramebuffers(1, &stagingFbo_);
-        if (staging_) glDeleteTextures(1, &staging_);
         if (image_ != EGL_NO_IMAGE_KHR) env_.destroyImage(env_.display, image_);
         if (buffer_) bufferApi().release(buffer_);
     }
@@ -166,18 +189,7 @@ public:
         return glGetError() == GL_NO_ERROR || (error = "GL error while importing the AHardwareBuffer", false);
     }
     void upload(const std::vector<unsigned char>& rgba) override {
-        if (!staging_) {
-            staging_ = storage(width, height);
-            stagingFbo_ = framebufferFor(staging_);
-        }
-        glBindTexture(GL_TEXTURE_2D, staging_);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, stagingFbo_);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_);
-        glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        staging_.copyTo(framebuffer_, rgba, width, height);
     }
     GLuint framebuffer() const override { return framebuffer_; }
     GLuint external() const override { return external_; }
@@ -186,7 +198,8 @@ private:
     Env& env_;
     void* buffer_ = nullptr;
     EGLImageKHR image_ = EGL_NO_IMAGE_KHR;
-    GLuint target_ = 0, framebuffer_ = 0, external_ = 0, staging_ = 0, stagingFbo_ = 0;
+    Staging staging_;
+    GLuint target_ = 0, framebuffer_ = 0, external_ = 0;
 };
 #endif
 
