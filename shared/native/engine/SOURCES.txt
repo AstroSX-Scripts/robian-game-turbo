@@ -11,3 +11,8 @@ VirtualMsaa.cpp
 VirtualMsaaVulkan.cpp
 VirtualTexture.cpp
 MotionBlur/SmaaTextures.cpp
+RenderTap/RenderTap.cpp
+RenderTap/RenderTapGles.cpp
+RenderTap/RenderTapEgl.cpp
+RenderTap/RenderTapVulkan.cpp
+RenderTap/RenderTapInstall.cpp

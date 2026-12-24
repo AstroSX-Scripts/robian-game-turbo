@@ -8,6 +8,7 @@
 #include "FrameGenV2/FrameGenV2.h"
 #include "FrameGenV2/Switches.h"
 #include "Hook.h"
+#include "RenderTap/RenderTap.h"
 #include <android/log.h>
 #include <android/native_window.h>
 #include <EGL/egl.h>
@@ -1200,6 +1201,7 @@ void viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
 void scissor(GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) { if(passThrough())scissorGl(x,y,w,h);else raster.scissor(x, y, w, h); } }
 void bindFramebuffer(GLenum target, GLuint name) {
     if (!bindGl) return;
+    rgt::render_tap::gles::notifyBindFramebuffer(target, name);
     if (passThrough()) { bindGl(target, name); return; }
     if (name == 0) name = redirectFramebuffer;
     raster.bind(target, name);
@@ -1591,6 +1593,9 @@ bool rotatedWindow(ANativeWindow* window) {
 
 template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (swapping || fgv2::onPresenterThread()) return call(false);
+    // The game's frame ends here; what the engine draws from here on is not the game's.
+    rgt::render_tap::frameEnd("egl");
+    rgt::render_tap::Mute tapMute;
     refreshLiveConfig();
     auto window = findEgl(d, s);
     if (window && !window->gameWindow) {
@@ -1812,6 +1817,8 @@ VkResult acquiredVk(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout,
 }
 
 VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
+    rgt::render_tap::frameEnd("vulkan");
+    rgt::render_tap::Mute tapMute;
     const int64_t presentStart = nowNs();
     refreshLiveConfig();
     std::shared_ptr<Pacer> pacer;
@@ -1940,7 +1947,9 @@ void* virtualScreenProc(const char* name, void* resolved) {
 #undef RESOLVE
     if (void* texture = virtual_texture::route(name, resolved)) return texture;
     if (void* msaa = virtual_msaa::route(name, resolved)) return msaa;
-    return virtual_blur::routeVulkan(name,resolved);
+    void* routed = virtual_blur::routeVulkan(name, resolved);
+    // Functions no engine feature claims get RenderTap's wrapper (when it is on).
+    return routed == resolved ? rgt::render_tap::route(name, resolved) : routed;
 }
 
 void installVirtualRasterHooks();
@@ -1994,6 +2003,13 @@ void setLiveConfigPath(const std::string& path) {
     liveConfigPath = path;
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
+    {
+        // RenderTap reads its keys once, before its hooks go in.
+        std::ifstream input(path);
+        std::stringstream profile;
+        profile << input.rdbuf();
+        rgt::render_tap::configure(rgt::render_tap::optionsFromProfile(profile.str()));
+    }
     installVirtualPresentationHooks();
 }
 #endif
@@ -2146,6 +2162,9 @@ void installVirtualPresentationHooks() {
     // including sessions that enable frame generation after the game starts.
     virtual_blur::installVulkan();
     installVirtualGraphicsResolvers();
+    // Last, so every engine hook is in place and RenderTap leaves those alone.
+    rgt::render_tap::setMutePredicate(&fgv2::onPresenterThread);
+    rgt::render_tap::install();
     __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d", requestedWidth.load(), requestedHeight.load());
     DIAG("Hooks ready resolution=%dx%d engine so far=%s", requestedWidth.load(), requestedHeight.load(), engineName());
 }

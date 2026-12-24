@@ -1,5 +1,6 @@
 // Settings the engine reads once, before the game draws, from the profile text.
 #include "Engine.h"
+#include "RenderTap/RenderTap.h"
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -91,5 +92,7 @@ void applyLaunchText(const std::string& profile) {
     setGpuConfig(gpu);
     setTextureSettings(bias, filtering, anisotropy);
     setMsaa(samples);
+    // Experimental call logging (branch depth): installed after the engine's hooks.
+    render_tap::configure(render_tap::optionsFromProfile(profile));
 }
 }  // namespace rgt::engine
