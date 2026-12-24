@@ -136,5 +136,6 @@ bool load(Libraries& libraries, std::string& error);
 #define glUseProgram (*fgtest::gl::glUseProgram)
 #define glVertexAttribPointer (*fgtest::gl::glVertexAttribPointer)
 #define glViewport (*fgtest::gl::glViewport)
+#define glScissor (*fgtest::gl::glScissor)
 #endif  // FGTEST_GL_LOADER_IMPL
 #endif  // __cplusplus

@@ -316,6 +316,23 @@ finest level (3.0 ms a real frame at any multiplier); a radius of 2 there saved
 the resolution gave the game back 1.4 fps. The GPU times in the `timing ms` log
 line are far too low on this GPU (0.24 ms for the analysis, which takes about 5).
 
+At 1320x600 beside a game that fills the GPU at 29.6 fps (`heavy_game` in the
+contention tests; rounds within 0.3 ms of each other):
+
+| | Game | Cost a game frame |
+|---|---|---|
+| Real frames only | 28.7 fps | 1.1 ms |
+| + analysis | 26.0 fps | 4.7 ms |
+| x2 | 25.7 fps | 5.1 ms |
+| x3 | 25.5 fps | 5.4 ms |
+| x6 | 24.8 fps | 6.5 ms |
+| x6, hardware motion search | 24.9 fps | 6.3 ms |
+| x6, cross-fade without analysis | 28.0 fps | 2.0 ms |
+
+So a lower multiplier gives such a game almost nothing back. Of the 3.6 ms of
+analysis the coarse search levels take 1.2, the finest 1.1, the camera model
+and the scene statistics 0.6 and the rest 0.7. Scene captures are not in it.
+
 Earlier, a scene cut was checked to be held exactly.
 
 Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.

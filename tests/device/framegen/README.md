@@ -88,6 +88,9 @@ frame beside it, in each mode (its game-frame draw only, x1, x2 cross-fade,
 x2 optical flow, x4 cross-fade). Reports the game's fps, ms and slowdown
 against the game alone, and the presenter's frames and ms. Presents go to a
 pbuffer, so eglSwapBuffers to a window is not in it.
+`heavy_game` does it with a game that fills the GPU at about 29 fps and
+1320x600, the modes by turns for a second each, so a phone that warms up slows
+them alike.
 
 **pacing**: the engine's pacing code (`PhaseBudget`, `capPhases`,
 `planPhases`) fed with this phone's measured costs, for 60 fps x2 at 120 Hz,

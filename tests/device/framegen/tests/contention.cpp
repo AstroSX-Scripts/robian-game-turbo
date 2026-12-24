@@ -8,6 +8,7 @@
 #include "fgtest.h"
 #include "pipeline.h"
 #include "stats.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -199,6 +200,8 @@ public:
     }
 
     void setSteps(int steps) { steps_ = steps; }
+    // Draw calls the frame is split into, for the GPU to change over between.
+    void setBands(int bands) { bands_ = bands; }
     // The presenter's passes drawn by the game itself, on its own context,
     // after each of its frames (no second context on the GPU).
     void setInlinePasses(bool on) { inline_ = on; }
@@ -258,7 +261,14 @@ private:
             for (uint64_t n = 0; !stopping_; ++n) {
                 glUniform1f(uTime, float(n) * 0.01f);
                 glUniform1i(uSteps, steps_.load());
-                glDrawArrays(GL_TRIANGLES, 0, 3);
+                const int bands = bands_.load();
+                if (bands > 1) glEnable(GL_SCISSOR_TEST);
+                for (int band = 0; band < bands; ++band) {
+                    const int from = height_ * band / bands, to = height_ * (band + 1) / bands;
+                    if (bands > 1) glScissor(0, from, width_, to - from);
+                    glDrawArrays(GL_TRIANGLES, 0, 3);
+                }
+                if (bands > 1) glDisable(GL_SCISSOR_TEST);
                 if (inline_) {
                     presenterPasses(passProgram, uInvSize, passTargets, width_, height_);
                     glUseProgram(program);
@@ -298,7 +308,7 @@ private:
     int width_, height_;
     std::thread thread_;
     std::atomic<bool> stopping_{false};
-    std::atomic<int> steps_{8};
+    std::atomic<int> steps_{8}, bands_{1};
     std::atomic<bool> inline_{false};
     std::atomic<uint64_t> frames_{0};
     std::mutex mutex_;
@@ -435,4 +445,119 @@ FG_TEST(contention, context_switch,
     measure("same_context", "+ inside the game's context", alone, nullptr, nullptr);
     game.setInlinePasses(false);
     game.stop();
+}
+
+// The engine alone beside the game: two frames of a scene drawn before, taken
+// in by turns, nothing timed or waited for inside a frame.
+FG_TEST(contention, heavy_game,
+        "a game that fills the GPU at about 29 fps and 1320x600: what each multiplier takes from its frame rate") {
+    Env& env = ctx.gl();
+    constexpr int W = 1320, H = 600, kRounds = 6;
+    constexpr double kAloneMs = 34;
+    Pipeline pipeline(env);
+    std::string error;
+    FG_REQUIRE(pipeline.init(W, H, ctx.options.source, error), "%s", error.c_str());
+    std::unique_ptr<FrameSource> sources[2];
+    GpuScene drawn;
+    FG_REQUIRE(drawn.init(error), "%s", error.c_str());
+    for (int n = 0; n < 2; ++n) {
+        sources[n] = FrameSource::create(env, ctx.options.source, W, H, error);
+        FG_REQUIRE(sources[n] != nullptr, "%s", error.c_str());
+        drawn.draw(gpuScene("pan"), 10 + n, *sources[n]);
+    }
+    glFinish();
+    Game game(env, W, H);
+    FG_REQUIRE(game.start(error), "%s", error.c_str());
+    game.setSteps(512);
+    game.setBands(30);
+    // The GPU's clock follows the load for a second or two: a short look at it
+    // would count the slow start.
+    for (int round = 0; round < 8; ++round) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        game.take();
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        const double ms = meanOf(game.take());
+        if (ms <= 0) continue;
+        if (std::abs(ms / kAloneMs - 1) < 0.03) break;
+        game.setSteps(std::clamp(int(double(game.steps()) * kAloneMs / ms + 0.5), 1, 200000));
+    }
+    struct Heavy {
+        const char* key;
+        bool engine, analyze;
+        int generated;
+        bool crossFade;
+        std::vector<double> slower;  // ms a game frame, against the game alone in the same round
+        double ms = 0, perGame = 0;
+    };
+    std::vector<Heavy> modes{{"alone", false, false, 0, false}, {"real", true, false, 0, false},
+                             {"analysis", true, true, 0, false}, {"x2", true, true, 1, false},
+                             {"x3", true, true, 2, false}, {"x6", true, true, 5, false},
+                             {"x6_crossfade", true, false, 5, true}, {"analysis_hw", true, true, 0, false},
+                             {"x6_hw", true, true, 5, false}};
+    fgv2::Gpu& gpu = pipeline.gpu();
+    int index = 0;
+    for (int round = 0; round < kRounds; ++round) {
+        double alone = 0;
+        for (Heavy& mode : modes) {
+            uint64_t seen = game.frames(), begin = 0;
+            int done = 0;
+            gHardwareMotion = std::string(mode.key).find("_hw") != std::string::npos;
+            GLsync last = nullptr;
+            const auto start = Clock::now();
+            bool measuring = false;
+            while (Clock::now() - start < std::chrono::milliseconds(1000)) {
+                if (!measuring && Clock::now() - start > std::chrono::milliseconds(200)) {
+                    game.take();
+                    begin = game.frames();
+                    done = 0;
+                    measuring = true;
+                }
+                const uint64_t now = game.frames();
+                if (!mode.engine || now == seen) {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                    continue;
+                }
+                seen = now;
+                if (last) {
+                    glClientWaitSync(last, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
+                    glDeleteSync(last);
+                }
+                gpu.ingest(sources[index++ % 2]->external(), W, H);
+                if (mode.analyze) gpu.analyze();
+                glFlush();
+                for (int n = 1; n <= mode.generated; ++n) {
+                    const float t = float(n) / float(mode.generated + 1);
+                    if (mode.crossFade) gpu.drawMix(t, W, H);
+                    else gpu.drawPhase(t, W, H);
+                    glFlush();
+                }
+                gpu.drawCurrent(W, H);
+                last = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                glFlush();
+                ++done;
+            }
+            const uint64_t games = game.frames() - begin;
+            const double ms = meanOf(game.take());
+            if (last) {
+                glClientWaitSync(last, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
+                glDeleteSync(last);
+            }
+            if (!mode.engine) alone = ms;
+            mode.ms += ms / kRounds;
+            mode.perGame += games > 0 ? double(done) / double(games) / kRounds : 0;
+            mode.slower.push_back(ms - alone);
+        }
+    }
+    gHardwareMotion = false;
+    game.stop();
+    ctx.info("%dx%d, game shader %d steps, medians of %d rounds", W, H, game.steps(), kRounds);
+    const double alone = modes[0].ms;
+    for (Heavy& mode : modes) {
+        std::sort(mode.slower.begin(), mode.slower.end());
+        const double cost = (mode.slower[kRounds / 2 - 1] + mode.slower[kRounds / 2]) / 2;
+        ctx.info("%-13s game %5.1f fps, %+5.1f ms a game frame (%.1f to %.1f), %.2f engine frames a game frame", mode.key,
+                 1000 / (alone + cost), cost, mode.slower.front(), mode.slower.back(), mode.perGame);
+        ctx.metric(std::string("heavy_") + mode.key + "_cost_ms", cost, "ms", true);
+    }
+    FG_CHECK(alone > 0.8 * kAloneMs && alone < 1.3 * kAloneMs, "the game alone took %.1f ms, not about %.0f", alone, kAloneMs);
 }
