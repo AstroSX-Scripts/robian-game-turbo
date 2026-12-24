@@ -15,6 +15,7 @@
 #include <vector>
 #include "engine/Engine.h"
 #include "engine/FrameGenV2/FrameGenV2.h"
+#include "engine/RenderTap/RenderTap.h"
 
 namespace {
 constexpr const char* kTag = "VirtualFrameGen";
@@ -512,6 +513,11 @@ Java_top_niunaijun_blackbox_core_NativeCore_startVirtualTestScene(JNIEnv* env, j
     }
     rgt::engine::setFpsPublisher(publish);
     rgt::engine::startFrameGenerationOutput();
+    // RenderTap on the black hole scene: `su -c setprop debug.rgt.render_tap 1`,
+    // then open the test screen; the scene's calls go to logcat (tag RenderTap).
+    rgt::render_tap::configure(rgt::render_tap::optionsFromProfile(""));
+    rgt::render_tap::setMutePredicate(&fgv2::onPresenterThread);
+    rgt::render_tap::install();
     scene = std::make_unique<Scene>(window, width, height);
     scene->yaw = cameraYaw.load();
     scene->pitch = cameraPitch.load();
