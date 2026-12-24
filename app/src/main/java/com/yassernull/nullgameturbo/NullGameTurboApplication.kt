@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Display
+import com.yassernull.nullgameturbo.core.CpuTuning
 import com.yassernull.nullgameturbo.core.Msaa
 import com.yassernull.nullgameturbo.core.ShizukuFileProxy
 import com.yassernull.nullgameturbo.core.TextureQuality
@@ -54,7 +55,6 @@ class NullGameTurboApplication : Application() {
                         config.getProperty("SCREEN_RESOLUTION", ""),
                         config.getProperty("SCREEN_FPS", ""),
                         config.getProperty("SCREEN_DPI", ""),
-                        config.getProperty("SCREEN_MODES", ""),
                         config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean(),
                         config.getProperty("VIRTUAL_FRAMEGEN_LEVEL", "2").toIntOrNull() ?: 2,
                     )
@@ -137,6 +137,8 @@ class NullGameTurboApplication : Application() {
         runCatching { BlackBoxCore.get().doCreate() }
             .onFailure { Log.e(TAG, "Could not start virtual environment services", it) }
         if (BlackBoxCore.get().isMainProcess()) {
+            // Left changed when this app was killed during a game.
+            Thread({ CpuTuning.restore(this) }, "cpu-restore").start()
             runCatching { ShizukuFileProxy.init(this) }
                 .onFailure { Log.w(TAG, "Could not initialize Shizuku file proxy", it) }
         }

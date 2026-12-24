@@ -54,7 +54,7 @@ internal object VirtualAppLauncher {
                 }
             }
         } else {
-            Log.w(TAG, "Google Play services are unavailable on the host; virtual Google setup skipped")
+            Log.w(TAG, "Virtual Google setup skipped, not on this phone: ${googlePackages - availableGooglePackages.toSet()}")
         }
         if (!packageManager.isInstalled(packageName, userId)) {
             val installed = core.installPackageAsUser(packageName, userId)

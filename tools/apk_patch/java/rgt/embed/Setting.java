@@ -33,8 +33,10 @@ final class Setting {
         } else {
             boolean percent = type.equals("resolution");
             add(json.optJSONArray("first"), texts);
+            JSONArray values = json.optJSONArray("values");
+            for (int i = 0; values != null && i < values.length(); i++) add(values.optJSONArray(i), texts);
             int step = Math.max(1, json.optInt("step", 1)), most = json.optInt("max");
-            for (int value = json.optInt("min"); value <= most; value += step) {
+            for (int value = json.optInt("min"); values == null && value <= most; value += step) {
                 String text = json.optString("prefix") + value + json.optString("suffix");
                 if (!percent) add(Integer.toString(value), text);
                 else if (value >= 100) add("Default", text);

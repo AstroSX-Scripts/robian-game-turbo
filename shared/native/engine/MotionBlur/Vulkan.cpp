@@ -20,9 +20,11 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+#include <utility>
 #include <time.h>
 
-// Vulkan motion blur and upscaler. Frame generation is not implemented here:
+// The Vulkan effects: upscaler, anti-aliasing, frame blending, motion blur and
+// color correction. Frame generation is not implemented here:
 // FrameGenV2 receives Vulkan frames through its own redirected window (see
 // FrameGenV2/).
 namespace virtual_blur {
@@ -52,6 +54,7 @@ PFN_vkGetPhysicalDeviceQueueFamilyProperties familyProperties=nullptr;
 PFN_vkGetPhysicalDeviceFormatProperties formatProperties=nullptr;
 PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR surfaceCaps=nullptr;
 std::once_flag installOnce;
+constexpr uint64_t kMostPixels=16777216;
 std::atomic_bool installed{false};
 uint64_t nowNs(){timespec t{};clock_gettime(CLOCK_MONOTONIC,&t);return uint64_t(t.tv_sec)*1000000000+t.tv_nsec;}
 struct Device {
@@ -62,76 +65,60 @@ struct Device {
     // The queue family of a device created with exactly one, else UINT32_MAX.
     uint32_t onlyFamily=UINT32_MAX;
 };
-struct Image {VkImage handle=VK_NULL_HANDLE;VkDeviceMemory memory=VK_NULL_HANDLE;VkImageView view=VK_NULL_HANDLE;};
+struct Image {
+    VkImage handle=VK_NULL_HANDLE;VkDeviceMemory memory=VK_NULL_HANDLE;VkImageView view=VK_NULL_HANDLE;
+    // For a copy of a BGRA image, whose red and blue are swapped in |view|: with them in order.
+    VkImageView ordered=VK_NULL_HANDLE;
+    void release(const Device& device){
+        auto& a=device.api;auto d=device.handle;
+        for(VkImageView v:{view,ordered})if(v)a.DestroyImageView(d,v,nullptr);
+        if(handle)a.DestroyImage(d,handle,nullptr);
+        if(memory)a.FreeMemory(d,memory,nullptr);
+        *this={};
+    }
+};
 struct Slot {
     VkCommandBuffer command=VK_NULL_HANDLE;
     VkFence fence=VK_NULL_HANDLE;
     VkSemaphore ready=VK_NULL_HANDLE;
 };
-struct Chain {
+// What the effects of a swapchain have in common: they run on the queue that
+// presents it, between the app's present and the driver's.
+struct Effect {
     std::shared_ptr<Device> device;
-    VkSwapchainKHR handle;VkExtent2D extent,historyExtent;VkFormat format;
-    Settings options;
+    VkSwapchainKHR handle=VK_NULL_HANDLE;
+    VkExtent2D extent{};VkFormat format=VK_FORMAT_UNDEFINED;
+    // The queue families of a concurrent swapchain; empty for an exclusive
+    // one, which the presenting family owns when it is presented.
     std::vector<uint32_t> sharing;
+    uint32_t family=UINT32_MAX;VkQueue queue=VK_NULL_HANDLE;
+    // The swapchain's images, and per image what a pass over it takes.
     std::vector<VkImage> images;std::vector<Slot> slots;
-    Image frames[2],raw,flow,output,guide;
-    VkSampler sampler=VK_NULL_HANDLE;
-    VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;
-    VkPipelineLayout layout=VK_NULL_HANDLE;
-    VkPipeline pipelines[4]{};VkDescriptorPool descriptorsPool=VK_NULL_HANDLE;
-    VkDescriptorSet sets[4]{};VkCommandPool commands=VK_NULL_HANDLE;
-    uint32_t family=UINT32_MAX,write=0,generation=0;uint64_t last=0,memoryBytes=0;
-    bool prepared=false,initialized=false,history=false,failed=false,announced=false,colorAnnounced=false;
-    VkQueue queue = VK_NULL_HANDLE;
+    VkCommandPool commands=VK_NULL_HANDLE;
+    // initialized: a pass was submitted since its images were made, so they have their layouts.
+    bool prepared=false,initialized=false,submitted=false,failed=false;
     std::mutex mutex;
-    Chain(std::shared_ptr<Device> d,VkSwapchainKHR chain,const VkSwapchainCreateInfoKHR& info):
-        device(d),handle(chain),extent(info.imageExtent),format(info.imageFormat){
-        options=settings();historyExtent={(extent.width+options.scale-1)/options.scale,(extent.height+options.scale-1)/options.scale};
-        if(info.imageSharingMode==VK_SHARING_MODE_CONCURRENT&&info.pQueueFamilyIndices)
-            sharing.assign(info.pQueueFamilyIndices,info.pQueueFamilyIndices+info.queueFamilyIndexCount);
-    }
-    ~Chain(){release();}
-    void release(){
-        auto& a=device->api;auto d=device->handle;
-        // Retirement is outside the per-frame path. Drain both submissions and present waits.
-        if(prepared||commands)a.DeviceWaitIdle(d);
-        for(auto& s:slots){
-            if(s.fence)a.DestroyFence(d,s.fence,nullptr);
-            if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
-        }
-        if(commands)a.DestroyCommandPool(d,commands,nullptr);
-        for(auto p:pipelines)if(p)a.DestroyPipeline(d,p,nullptr);
-        if(descriptorsPool)a.DestroyDescriptorPool(d,descriptorsPool,nullptr);
-        if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
-        if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
-        if(sampler)a.DestroySampler(d,sampler,nullptr);
-        for(auto i:{frames[0],frames[1],raw,flow,output,guide}){
-            if(i.view)a.DestroyImageView(d,i.view,nullptr);
-            if(i.handle)a.DestroyImage(d,i.handle,nullptr);
-            if(i.memory)a.FreeMemory(d,i.memory,nullptr);
-        }
-    }
+    bool attach();
+    void detach();
+    bool idle();
+};
+struct UpscaleChain;struct AntiAliasChain;struct BlendChain;struct BlurChain;struct ColorChain;
+struct Swapchain {
+    std::shared_ptr<Device> device;
+    VkExtent2D extent{};VkFormat format=VK_FORMAT_UNDEFINED;
+    std::vector<uint32_t> sharing;
+    // Its images can be copied out and written back (effectsSupported).
+    bool effects=false;
+    // Each made the first time it is on.
+    std::shared_ptr<UpscaleChain> upscale;std::shared_ptr<AntiAliasChain> antiAlias;
+    std::shared_ptr<BlendChain> blend;std::shared_ptr<BlurChain> blur;std::shared_ptr<ColorChain> color;
 };
 struct Queue {std::shared_ptr<Device> device;uint32_t family;};
 std::mutex registry;
 std::map<VkDevice,std::shared_ptr<Device>> devices;
 std::map<VkQueue,Queue> queues;
-std::map<VkSwapchainKHR,std::shared_ptr<Chain>> chains;
-struct UpscaleChain;
-std::map<VkSwapchainKHR,std::shared_ptr<UpscaleChain>> upscaleChains;
-struct AntiAliasChain;
-std::map<VkSwapchainKHR,std::shared_ptr<AntiAliasChain>> antiAliasChains;
-VkDevice antiAliasDevice(const AntiAliasChain& chain);
-struct BlendChain;
-std::map<VkSwapchainKHR,std::shared_ptr<BlendChain>> blendChains;
-VkDevice blendDevice(const BlendChain& chain);
-VkDevice upscaleDevice(const UpscaleChain& chain);
+std::map<VkSwapchainKHR,Swapchain> swapchains;
 std::shared_ptr<Device> findDevice(VkDevice device){std::lock_guard<std::mutex> lock(registry);auto i=devices.find(device);return i==devices.end()?nullptr:i->second;}
-std::shared_ptr<Chain> findChain(VkSwapchainKHR chain) {
-    std::lock_guard<std::mutex> lock(registry);
-    auto found = chains.find(chain);
-    return found == chains.end() ? nullptr : found->second;
-}
 VkResult createdDevice(VkPhysicalDevice physical,const VkDeviceCreateInfo* info,const VkAllocationCallbacks* allocator,VkDevice* out){
     VkResult result=rgt::scene_tap::createDevice(&virtual_texture::createDevice,originalCreateDevice,physical,info,allocator,out);
     if(result!=VK_SUCCESS||!out)return result;
@@ -159,117 +146,62 @@ void gotQueue2(VkDevice device,const VkDeviceQueueInfo2* info,VkQueue* queue){
     std::lock_guard<std::mutex> lock(registry);queues[*queue]={d,info->queueFamilyIndex};
 }
 void destroyedChain(VkDevice device,VkSwapchainKHR handle,const VkAllocationCallbacks* allocator){
-    std::shared_ptr<Chain> retired;std::shared_ptr<UpscaleChain> retiredUpscale;std::shared_ptr<AntiAliasChain> retiredAntiAlias;
-    std::shared_ptr<BlendChain> retiredBlend;
-    {std::lock_guard<std::mutex> lock(registry);auto i=chains.find(handle);if(i!=chains.end()){retired=std::move(i->second);chains.erase(i);}
-        auto b=blendChains.find(handle);if(b!=blendChains.end()){retiredBlend=std::move(b->second);blendChains.erase(b);}
-        auto u=upscaleChains.find(handle);if(u!=upscaleChains.end()){retiredUpscale=std::move(u->second);upscaleChains.erase(u);}
-        auto f=antiAliasChains.find(handle);if(f!=antiAliasChains.end()){retiredAntiAlias=std::move(f->second);antiAliasChains.erase(f);}}
+    Swapchain retired;
+    {std::lock_guard<std::mutex> lock(registry);auto i=swapchains.find(handle);if(i!=swapchains.end()){retired=std::move(i->second);swapchains.erase(i);}}
     rgt::scene_tap::destroySwapchain(handle);
-    retired.reset();retiredUpscale.reset();retiredAntiAlias.reset();retiredBlend.reset();originalDestroySwapchain(device,handle,allocator);
+    retired={};originalDestroySwapchain(device,handle,allocator);
 }
 void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
-    std::vector<std::shared_ptr<Chain>> retired;std::vector<std::shared_ptr<UpscaleChain>> retiredUpscale;
-    std::vector<std::shared_ptr<AntiAliasChain>> retiredAntiAlias;std::vector<std::shared_ptr<BlendChain>> retiredBlend;
+    std::vector<Swapchain> retired;
     {std::lock_guard<std::mutex> lock(registry);
-        for(auto i=blendChains.begin();i!=blendChains.end();)if(blendDevice(*i->second)==device){retiredBlend.push_back(std::move(i->second));i=blendChains.erase(i);}else ++i;
-        for(auto i=antiAliasChains.begin();i!=antiAliasChains.end();)if(antiAliasDevice(*i->second)==device){retiredAntiAlias.push_back(std::move(i->second));i=antiAliasChains.erase(i);}else ++i;
-        for(auto i=chains.begin();i!=chains.end();)if(i->second->device->handle==device){retired.push_back(std::move(i->second));i=chains.erase(i);}else ++i;
-        for(auto i=upscaleChains.begin();i!=upscaleChains.end();)if(upscaleDevice(*i->second)==device){retiredUpscale.push_back(std::move(i->second));i=upscaleChains.erase(i);}else ++i;
+        for(auto i=swapchains.begin();i!=swapchains.end();)if(i->second.device->handle==device){retired.push_back(std::move(i->second));i=swapchains.erase(i);}else ++i;
         for(auto i=queues.begin();i!=queues.end();)if(i->second.device->handle==device)i=queues.erase(i);else ++i;
         devices.erase(device);}
-    retired.clear();retiredUpscale.clear();retiredAntiAlias.clear();retiredBlend.clear();rgt::scene_tap::destroyDevice(device);virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
+    retired.clear();rgt::scene_tap::destroyDevice(device);virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
 }
-bool allocate(Chain& s,Image& image,uint32_t width,uint32_t height,VkImageUsageFlags usage,
-              VkFormat format=VK_FORMAT_R8G8B8A8_UNORM){
-    auto& a=s.device->api;auto d=s.device->handle;
-    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};info.imageType=VK_IMAGE_TYPE_2D;info.format=format;
-    info.extent={width,height,1};info.mipLevels=info.arrayLayers=1;info.samples=VK_SAMPLE_COUNT_1_BIT;
-    info.tiling=VK_IMAGE_TILING_OPTIMAL;info.usage=usage;info.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
-    if(a.CreateImage(d,&info,nullptr,&image.handle)!=VK_SUCCESS)return false;
-    VkMemoryRequirements req{};a.GetImageMemoryRequirements(d,image.handle,&req);
-    uint64_t budget=uint64_t(s.options.memoryMb)*1024*1024;
-    if(req.size>budget||s.memoryBytes+req.size>budget)return false;
-    uint32_t memory=UINT32_MAX;
-    for(uint32_t i=0;i<s.device->memory.memoryTypeCount;++i)if((req.memoryTypeBits&(1u<<i))&&
-        (s.device->memory.memoryTypes[i].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)){memory=i;break;}
-    if(memory==UINT32_MAX)return false;
-    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};allocation.allocationSize=req.size;allocation.memoryTypeIndex=memory;
-    if(a.AllocateMemory(d,&allocation,nullptr,&image.memory)!=VK_SUCCESS||a.BindImageMemory(d,image.handle,image.memory,0)!=VK_SUCCESS)return false;
-    s.memoryBytes+=req.size;
-    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};view.image=image.handle;view.viewType=VK_IMAGE_VIEW_TYPE_2D;view.format=info.format;
-    view.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-    return a.CreateImageView(d,&view,nullptr,&image.view)==VK_SUCCESS;
-}
-bool pipeline(Chain& s,const uint32_t* code,size_t bytes,VkPipeline& out,const char* name){
-    auto& a=s.device->api;auto d=s.device->handle;VkShaderModule module=VK_NULL_HANDLE;
-    VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};info.codeSize=bytes;info.pCode=code;
-    VkResult moduleResult=a.CreateShaderModule(d,&info,nullptr,&module);
-    if(moduleResult!=VK_SUCCESS){__android_log_print(ANDROID_LOG_WARN,"VirtualMotionBlur","Shader module %s failed VkResult=%d",name,int(moduleResult));return false;}
-    VkComputePipelineCreateInfo p{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};p.stage={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-    p.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;p.stage.module=module;p.stage.pName="main";p.layout=s.layout;
-    VkResult result=a.CreateComputePipelines(d,VK_NULL_HANDLE,1,&p,nullptr,&out);a.DestroyShaderModule(d,module,nullptr);
-    if(result!=VK_SUCCESS){
-        __android_log_print(ANDROID_LOG_WARN,"VirtualMotionBlur","Compute pipeline %s failed VkResult=%d",name,int(result));
-        if(out)a.DestroyPipeline(d,out,nullptr);
-        out=VK_NULL_HANDLE;return false;
-    }
-    return true;
-}
-bool initialize(Chain& s,uint32_t family){
-    auto& a=s.device->api;auto d=s.device->handle;
-    if(s.device->protectedQueues||family>=s.device->families.size())return false;
-    auto required=VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT;
-    if((s.device->families[family].queueFlags&required)!=required)return false;
-    if(s.sharing.empty()&&s.device->createdFamilies!=1)return false;
-    if(!s.sharing.empty()&&std::find(s.sharing.begin(),s.sharing.end(),family)==s.sharing.end())return false;
+// The swapchain's images, and for each a command buffer, a fence (signaled) and
+// a semaphore. False when the presenting queue cannot run the passes.
+bool Effect::attach(){
+    auto& a=device->api;auto d=device->handle;
+    const auto required=VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT;
+    if(device->protectedQueues||family>=device->families.size()||(device->families[family].queueFlags&required)!=required||
+       (!sharing.empty()&&std::find(sharing.begin(),sharing.end(),family)==sharing.end()))return false;
     uint32_t count=0;
-    if(a.GetSwapchainImagesKHR(d,s.handle,&count,nullptr)!=VK_SUCCESS||!count)return false;
-    s.images.resize(count);if(a.GetSwapchainImagesKHR(d,s.handle,&count,s.images.data())!=VK_SUCCESS)return false;
-    for(auto& image:s.frames)if(!allocate(s,image,s.historyExtent.width,s.historyExtent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT))return false;
-    if(s.options.scale>1&&!allocate(s,s.raw,s.extent.width,s.extent.height,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT))return false;
-    if(!allocate(s,s.flow,(s.historyExtent.width+15)/16,(s.historyExtent.height+15)/16,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT)||
-       !allocate(s,s.guide,1,1,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT)||
-       !allocate(s,s.output,s.extent.width,s.extent.height,VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_STORAGE_BIT))return false;
-    VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sample.minFilter=sample.magFilter=VK_FILTER_LINEAR;
-    sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if(a.CreateSampler(d,&sample,nullptr,&s.sampler)!=VK_SUCCESS)return false;
-    VkDescriptorSetLayoutBinding bindings[8]{};
-    for(unsigned i=0;i<8;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;
-        bindings[i].descriptorType=i==2||i==4||i==6?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;}
-    VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};setLayout.bindingCount=8;setLayout.pBindings=bindings;
-    if(a.CreateDescriptorSetLayout(d,&setLayout,nullptr,&s.descriptors)!=VK_SUCCESS)return false;
-    VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT,0,32};
-    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};layout.setLayoutCount=1;layout.pSetLayouts=&s.descriptors;
-    layout.pushConstantRangeCount=1;layout.pPushConstantRanges=&constants;
-    if(a.CreatePipelineLayout(d,&layout,nullptr,&s.layout)!=VK_SUCCESS||!pipeline(s,guideShader,sizeof(guideShader),s.pipelines[0],"guide")||
-       !pipeline(s,motionShader,sizeof(motionShader),s.pipelines[1],"motion")||!pipeline(s,resolveShader,sizeof(resolveShader),s.pipelines[2],"resolve")||
-       !pipeline(s,colorShader,sizeof(colorShader),s.pipelines[3],"color"))return false;
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,20},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,12}};
-    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pool.maxSets=4;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
-    if(a.CreateDescriptorPool(d,&pool,nullptr,&s.descriptorsPool)!=VK_SUCCESS)return false;
-    VkDescriptorSetLayout layouts[]={s.descriptors,s.descriptors,s.descriptors,s.descriptors};VkDescriptorSetAllocateInfo sets{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    sets.descriptorPool=s.descriptorsPool;sets.descriptorSetCount=4;sets.pSetLayouts=layouts;
-    if(a.AllocateDescriptorSets(d,&sets,s.sets)!=VK_SUCCESS)return false;
-    for(unsigned n=0;n<4;++n){
-        unsigned current=n%2;
-        Image images[]={s.frames[1-current],n>=2&&s.raw.handle?s.raw:s.frames[current],s.flow,s.flow,s.output,s.guide,s.guide,s.frames[current]};
-        VkDescriptorImageInfo imageInfo[8]{};VkWriteDescriptorSet writes[8]{};
-        for(unsigned i=0;i<8;++i){imageInfo[i]={bindings[i].descriptorType==VK_DESCRIPTOR_TYPE_STORAGE_IMAGE?VK_NULL_HANDLE:s.sampler,images[i].view,VK_IMAGE_LAYOUT_GENERAL};
-            writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};writes[i].dstSet=s.sets[n];writes[i].dstBinding=i;writes[i].descriptorCount=1;
-            writes[i].descriptorType=bindings[i].descriptorType;writes[i].pImageInfo=&imageInfo[i];}
-        // Resolve uses full-detail raw input; estimation uses the smaller history.
-        a.UpdateDescriptorSets(d,8,writes,0,nullptr);
-    }
-    VkCommandPoolCreateInfo commandPool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};commandPool.queueFamilyIndex=family;commandPool.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    if(a.CreateCommandPool(d,&commandPool,nullptr,&s.commands)!=VK_SUCCESS)return false;
-    s.family=family;s.slots.resize(count);
-    for(auto& slot:s.slots){
-        VkCommandBufferAllocateInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};command.commandPool=s.commands;command.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;command.commandBufferCount=1;
-        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fence.flags=VK_FENCE_CREATE_SIGNALED_BIT;VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        if(a.AllocateCommandBuffers(d,&command,&slot.command)!=VK_SUCCESS||a.CreateFence(d,&fence,nullptr,&slot.fence)!=VK_SUCCESS||a.CreateSemaphore(d,&semaphore,nullptr,&slot.ready)!=VK_SUCCESS)return false;
+    if(a.GetSwapchainImagesKHR(d,handle,&count,nullptr)!=VK_SUCCESS||!count)return false;
+    images.resize(count);if(a.GetSwapchainImagesKHR(d,handle,&count,images.data())!=VK_SUCCESS)return false;
+    VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};pool.queueFamilyIndex=family;
+    pool.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    if(a.CreateCommandPool(d,&pool,nullptr,&commands)!=VK_SUCCESS)return false;
+    slots.resize(count);
+    for(auto& slot:slots){
+        VkCommandBufferAllocateInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};command.commandPool=commands;
+        command.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;command.commandBufferCount=1;
+        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fence.flags=VK_FENCE_CREATE_SIGNALED_BIT;
+        VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        if(a.AllocateCommandBuffers(d,&command,&slot.command)!=VK_SUCCESS||a.CreateFence(d,&fence,nullptr,&slot.fence)!=VK_SUCCESS||
+           a.CreateSemaphore(d,&semaphore,nullptr,&slot.ready)!=VK_SUCCESS)return false;
     }
     return true;
+}
+// Undoes attach(). An effect's images may be destroyed after it.
+void Effect::detach(){
+    if(!device)return;
+    auto& a=device->api;auto d=device->handle;
+    // Retirement is outside the per-frame path. Drain both submissions and present waits.
+    if(submitted)a.DeviceWaitIdle(d);
+    for(auto& s:slots){
+        if(s.fence)a.DestroyFence(d,s.fence,nullptr);
+        if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
+    }
+    slots.clear();
+    if(commands)a.DestroyCommandPool(d,commands,nullptr);
+    commands=VK_NULL_HANDLE;prepared=initialized=submitted=false;
+}
+// Waits for every pass submitted.
+bool Effect::idle(){
+    std::vector<VkFence> fences;
+    for(auto& slot:slots)fences.push_back(slot.fence);
+    return fences.empty()||device->api.WaitForFences(device->handle,uint32_t(fences.size()),fences.data(),VK_TRUE,1000000000ULL)==VK_SUCCESS;
 }
 void barrier(const Api& api,VkCommandBuffer cmd,VkImage image,VkImageLayout from,VkImageLayout to,VkAccessFlags destination){
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};b.oldLayout=from;b.newLayout=to;
@@ -277,77 +209,64 @@ void barrier(const Api& api,VkCommandBuffer cmd,VkImage image,VkImageLayout from
     b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=image;b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     api.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&b);
 }
-void barrier(Chain& s,VkCommandBuffer cmd,VkImage image,VkImageLayout from,VkImageLayout to,VkAccessFlags destination){
-    barrier(s.device->api,cmd,image,from,to,destination);
+// How a presented image gets into the effects' RGBA8 images and back. The
+// 8-bit formats are copied bit for bit, so shaders see the values the display
+// gets, those of an sRGB swapchain included, with red and blue swapped for BGRA.
+// Others (RGB565, 10 bits, half float) are converted by blits, through 8 bits.
+enum class Transfer {None,Copy,Blit};
+Transfer transferOf(VkFormat format){
+    switch(format){
+        case VK_FORMAT_R8G8B8A8_UNORM:case VK_FORMAT_R8G8B8A8_SRGB:case VK_FORMAT_B8G8R8A8_UNORM:case VK_FORMAT_B8G8R8A8_SRGB:
+            return Transfer::Copy;
+        case VK_FORMAT_R5G6B5_UNORM_PACK16:case VK_FORMAT_B5G6R5_UNORM_PACK16:case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+        case VK_FORMAT_A2R10G10B10_UNORM_PACK32:case VK_FORMAT_R16G16B16A16_SFLOAT:
+            return Transfer::Blit;
+        default:return Transfer::None;
+    }
 }
-bool record(Chain& s,Slot& slot,uint32_t index,bool blurFrame,float strength,const Settings& color,bool correct){
-    auto& a=s.device->api;auto cmd=slot.command;
-    if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if(a.BeginCommandBuffer(cmd,&begin)!=VK_SUCCESS)return false;
-    if(!s.initialized)for(auto i:{s.frames[0],s.frames[1],s.raw,s.flow,s.output,s.guide})
-        if(i.handle)barrier(s,cmd,i.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
-    auto image=s.images[index];auto current=s.frames[s.write].handle;
-    barrier(s,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
-    barrier(s,cmd,current,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-    VkImageBlit blit{};blit.srcSubresource=blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
-    blit.srcOffsets[1]=blit.dstOffsets[1]={int32_t(s.extent.width),int32_t(s.extent.height),1};
-    if(s.raw.handle){
-        barrier(s,cmd,s.raw.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-        a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,s.raw.handle,VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_NEAREST);
-        barrier(s,cmd,s.raw.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+bool swapsChannels(VkFormat format){return format==VK_FORMAT_B8G8R8A8_UNORM||format==VK_FORMAT_B8G8R8A8_SRGB;}
+void transfer(const Effect& e,VkCommandBuffer cmd,VkImage from,VkImageLayout fromLayout,VkImage to,VkImageLayout toLayout){
+    const VkImageSubresourceLayers layers{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+    if(transferOf(e.format)==Transfer::Copy){
+        VkImageCopy whole{};whole.srcSubresource=whole.dstSubresource=layers;whole.extent={e.extent.width,e.extent.height,1};
+        e.device->api.CmdCopyImage(cmd,from,fromLayout,to,toLayout,1,&whole);
+    }else{
+        VkImageBlit whole{};whole.srcSubresource=whole.dstSubresource=layers;
+        whole.srcOffsets[1]=whole.dstOffsets[1]={int32_t(e.extent.width),int32_t(e.extent.height),1};
+        e.device->api.CmdBlitImage(cmd,from,fromLayout,to,toLayout,1,&whole,VK_FILTER_NEAREST);
     }
-    blit.dstOffsets[1]={int32_t(s.historyExtent.width),int32_t(s.historyExtent.height),1};
-    a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,current,VK_IMAGE_LAYOUT_GENERAL,1,&blit,s.options.scale>1?VK_FILTER_LINEAR:VK_FILTER_NEAREST);
-    barrier(s,cmd,current,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
-    if(blurFrame){
-        for(unsigned stage=0;stage<3u;++stage){
-            float constants[]={float(stage==2?s.extent.width:s.historyExtent.width),float(stage==2?s.extent.height:s.historyExtent.height),
-                strength,s.options.debug?1.f:0.f,float(s.extent.width)/s.historyExtent.width,float(s.extent.height)/s.historyExtent.height};
-            a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.sets[s.write+(stage==2?2:0)],0,nullptr);
-            a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
-            Image out=stage==0?s.guide:stage==1?s.flow:s.output;
-            barrier(s,cmd,out.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
-            a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.pipelines[stage]);
-            uint32_t w=stage==0?1:stage==1?(s.historyExtent.width+15)/16:s.extent.width;
-            uint32_t h=stage==0?1:stage==1?(s.historyExtent.height+15)/16:s.extent.height;
-            a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
-            barrier(s,cmd,out.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,stage==2?VK_ACCESS_TRANSFER_READ_BIT:VK_ACCESS_SHADER_READ_BIT);
-        }
-    }else if(correct){
-        // No blur this frame: the color pass works on a full-size copy.
-        barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-        blit.dstOffsets[1]=blit.srcOffsets[1];
-        a.CmdBlitImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_NEAREST);
-    }
-    if(correct){
-        barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
-        float constants[]={float(s.extent.width),float(s.extent.height),0.f,0.f,color.colorRed,color.colorGreen,color.colorBlue,color.colorSaturation};
-        a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.sets[s.write+2],0,nullptr);
-        a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
-        a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.pipelines[3]);
-        a.CmdDispatch(cmd,(s.extent.width+7)/8,(s.extent.height+7)/8,1);
-        barrier(s,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
-    }
-    const bool written=blurFrame||correct;
-    if(written){
-        barrier(s,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-        blit.dstOffsets[1]=blit.srcOffsets[1];
-        a.CmdBlitImage(cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_NEAREST);
-    }
-    barrier(s,cmd,image,written?VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
-    return a.EndCommandBuffer(cmd)==VK_SUCCESS;
 }
-// Upscaler. The game renders its own extent into the top-left corner of
-// full-size swapchain images (a framebuffer may be smaller than its
-// attachments). At present the corner is copied out bit for bit and scaled
-// back over the whole image, so the game's channel order and sRGB encoding
-// pass through unchanged and SGSR sees the gamma-encoded values it expects.
+// The presented |image| into |target| (general layout), left readable by
+// shaders. |image| must go through copyIn or keepImage next.
+void copyOut(const Effect& e,VkCommandBuffer cmd,VkImage image,VkImage target){
+    auto& a=e.device->api;
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
+    barrier(a,cmd,target,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+    transfer(e,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,target,VK_IMAGE_LAYOUT_GENERAL);
+    barrier(a,cmd,target,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_TRANSFER_READ_BIT);
+}
+// |result|, readable by transfers, over the presented |image|.
+void copyIn(const Effect& e,VkCommandBuffer cmd,VkImage result,VkImage image){
+    auto& a=e.device->api;
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+    transfer(e,cmd,result,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
+}
+// The frame is shown as it was copied out.
+void keepImage(const Effect& e,VkCommandBuffer cmd,VkImage image){
+    barrier(e.device->api,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
+}
+// Gives new images the general layout.
+void initializeLayouts(const Api& a,VkCommandBuffer cmd,std::initializer_list<VkImage> images){
+    for(VkImage image:images)if(image)barrier(a,cmd,image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
+}
 // FXAA and SMAA over one image: input (an RGBA8 view, sampled) -> output
 // (RGBA8, storage), both |extent|. Each mode is made the first time it is used.
 struct AntiAliasUnit {
     VkExtent2D extent{};
-    VkImageView input=VK_NULL_HANDLE;
+    // edgeInput: with red and blue in order, for SMAA's luma.
+    VkImageView input=VK_NULL_HANDLE,edgeInput=VK_NULL_HANDLE;
+    void setInput(const Image& image,VkExtent2D size){extent=size;input=image.view;edgeInput=image.ordered?image.ordered:image.view;}
     Image output;
     VkSampler linear=VK_NULL_HANDLE,point=VK_NULL_HANDLE;
     bool outputInitialized=false;
@@ -373,22 +292,19 @@ struct AntiAliasUnit {
         for(VkSampler* sampler:{&linear,&point})if(*sampler){a.DestroySampler(d,*sampler,nullptr);*sampler=VK_NULL_HANDLE;}
         if(staging){a.DestroyBuffer(d,staging,nullptr);staging=VK_NULL_HANDLE;}
         if(stagingMemory){a.FreeMemory(d,stagingMemory,nullptr);stagingMemory=VK_NULL_HANDLE;}
-        for(Image* i:{&output,&edges,&blend,&area,&search}){
-            if(i->view)a.DestroyImageView(d,i->view,nullptr);
-            if(i->handle)a.DestroyImage(d,i->handle,nullptr);
-            if(i->memory)a.FreeMemory(d,i->memory,nullptr);
-            *i=Image{};
-        }
+        for(Image* i:{&output,&edges,&blend,&area,&search})i->release(device);
         fxaaSet=VK_NULL_HANDLE;for(auto& set:smaaSets)set=VK_NULL_HANDLE;
         fxaaReady=smaaReady=outputInitialized=smaaInitialized=false;
     }
 };
-struct UpscaleChain {
-    std::shared_ptr<Device> device;
-    VkSwapchainKHR handle=VK_NULL_HANDLE;
-    VkExtent2D input{},output{};VkFormat format=VK_FORMAT_UNDEFINED;
-    uint32_t family=UINT32_MAX;
-    std::vector<VkImage> images;std::vector<Slot> slots;
+// Upscaler. The game renders its own extent into the top-left corner of
+// full-size swapchain images (a framebuffer may be smaller than its
+// attachments). At present the corner is copied out bit for bit and scaled
+// back over the whole image, so the game's channel order and sRGB encoding
+// pass through unchanged and SGSR sees the gamma-encoded values it expects.
+struct UpscaleChain : Effect {
+    // The corner; |extent| is the size of the images.
+    VkExtent2D input{};
     // source: the corner, in the swapchain format (blits) viewed as RGBA8 (shader).
     // result: the SGSR output, copied bit for bit into the swapchain image.
     Image source,result;
@@ -400,53 +316,39 @@ struct UpscaleChain {
     VkPipelineLayout layout=VK_NULL_HANDLE;
     VkPipeline pipelines[2]{};
     VkDescriptorPool pool=VK_NULL_HANDLE;VkDescriptorSet set=VK_NULL_HANDLE;
-    VkCommandPool commands=VK_NULL_HANDLE;
-    bool initialized=false,failed=false;int announced=-1;
-    std::mutex mutex;
+    int announced=-1;
     ~UpscaleChain(){release();}
     void release(){
         if(!device)return;
+        detach();
         auto& a=device->api;auto d=device->handle;
-        if(commands||!slots.empty())a.DeviceWaitIdle(d);
-        for(auto& s:slots){
-            if(s.fence)a.DestroyFence(d,s.fence,nullptr);
-            if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
-        }
-        slots.clear();
-        if(commands)a.DestroyCommandPool(d,commands,nullptr);
         for(auto& p:pipelines)if(p){a.DestroyPipeline(d,p,nullptr);p=VK_NULL_HANDLE;}
         antiAlias.release(*device);
         if(pool)a.DestroyDescriptorPool(d,pool,nullptr);
         if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
         if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
         if(sampler)a.DestroySampler(d,sampler,nullptr);
-        for(auto* i:{&source,&result}){
-            if(i->view)a.DestroyImageView(d,i->view,nullptr);
-            if(i->handle)a.DestroyImage(d,i->handle,nullptr);
-            if(i->memory)a.FreeMemory(d,i->memory,nullptr);
-            *i=Image{};
-        }
-        commands=VK_NULL_HANDLE;pool=VK_NULL_HANDLE;layout=VK_NULL_HANDLE;descriptors=VK_NULL_HANDLE;sampler=VK_NULL_HANDLE;
+        for(Image* i:{&source,&result})i->release(*device);
+        pool=VK_NULL_HANDLE;layout=VK_NULL_HANDLE;descriptors=VK_NULL_HANDLE;sampler=VK_NULL_HANDLE;
     }
 };
-VkDevice upscaleDevice(const UpscaleChain& chain){return chain.device?chain.device->handle:VK_NULL_HANDLE;}
 std::shared_ptr<UpscaleChain> findUpscale(VkSwapchainKHR chain){
     std::lock_guard<std::mutex> lock(registry);
-    auto found=upscaleChains.find(chain);
-    return found==upscaleChains.end()?nullptr:found->second;
+    auto found=swapchains.find(chain);
+    return found==swapchains.end()?nullptr:found->second.upscale;
 }
-bool upscaleFormat(VkFormat format){
-    return format==VK_FORMAT_R8G8B8A8_UNORM||format==VK_FORMAT_R8G8B8A8_SRGB||
-           format==VK_FORMAT_B8G8R8A8_UNORM||format==VK_FORMAT_B8G8R8A8_SRGB;
-}
+// |orderedFormat|: also a view with that format (Image::ordered). |budget|:
+// bytes left to use, none allocated past it.
 bool allocateDeviceImage(const Device& device,Image& image,VkExtent2D extent,VkFormat format,VkImageUsageFlags usage,
-                         VkImageCreateFlags flags,VkFormat viewFormat){
+                         VkFormat viewFormat,VkFormat orderedFormat=VK_FORMAT_UNDEFINED,uint64_t* budget=nullptr){
     auto& a=device.api;auto d=device.handle;
-    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};info.flags=flags;info.imageType=VK_IMAGE_TYPE_2D;info.format=format;
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};info.imageType=VK_IMAGE_TYPE_2D;info.format=format;
+    if(viewFormat!=format||(orderedFormat!=VK_FORMAT_UNDEFINED&&orderedFormat!=format))info.flags=VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
     info.extent={extent.width,extent.height,1};info.mipLevels=info.arrayLayers=1;info.samples=VK_SAMPLE_COUNT_1_BIT;
     info.tiling=VK_IMAGE_TILING_OPTIMAL;info.usage=usage;info.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
     if(a.CreateImage(d,&info,nullptr,&image.handle)!=VK_SUCCESS){image.handle=VK_NULL_HANDLE;return false;}
     VkMemoryRequirements req{};a.GetImageMemoryRequirements(d,image.handle,&req);
+    if(budget){if(req.size>*budget)return false;*budget-=req.size;}
     uint32_t memory=UINT32_MAX;
     for(uint32_t i=0;i<device.memory.memoryTypeCount;++i)if((req.memoryTypeBits&(1u<<i))&&
         (device.memory.memoryTypes[i].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)){memory=i;break;}
@@ -457,11 +359,22 @@ bool allocateDeviceImage(const Device& device,Image& image,VkExtent2D extent,VkF
     VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};view.image=image.handle;view.viewType=VK_IMAGE_VIEW_TYPE_2D;view.format=viewFormat;
     view.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     if(a.CreateImageView(d,&view,nullptr,&image.view)!=VK_SUCCESS){image.view=VK_NULL_HANDLE;return false;}
+    if(orderedFormat==VK_FORMAT_UNDEFINED)return true;
+    view.format=orderedFormat;
+    if(a.CreateImageView(d,&view,nullptr,&image.ordered)!=VK_SUCCESS){image.ordered=VK_NULL_HANDLE;return false;}
     return true;
 }
-bool allocateUpscaleImage(UpscaleChain& u,Image& image,VkExtent2D extent,VkFormat format,VkImageUsageFlags usage,
-                          VkImageCreateFlags flags,VkFormat viewFormat){
-    return allocateDeviceImage(*u.device,image,extent,format,usage,flags,viewFormat);
+// An RGBA8 image of |extent|, for the copy of a presented image or what comes of it.
+bool allocateWorkImage(const Device& device,Image& image,VkExtent2D extent,VkImageUsageFlags usage,
+                       VkFormat orderedFormat=VK_FORMAT_UNDEFINED,uint64_t* budget=nullptr){
+    return allocateDeviceImage(device,image,extent,VK_FORMAT_R8G8B8A8_UNORM,usage,VK_FORMAT_R8G8B8A8_UNORM,orderedFormat,budget);
+}
+VkFormat orderedFormat(VkFormat swapchain){return swapsChannels(swapchain)?VK_FORMAT_B8G8R8A8_UNORM:VK_FORMAT_UNDEFINED;}
+bool createSampler(const Device& device,VkFilter filter,VkSampler& out){
+    VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sample.minFilter=sample.magFilter=filter;
+    sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    if(device.api.CreateSampler(device.handle,&sample,nullptr,&out)==VK_SUCCESS)return true;
+    out=VK_NULL_HANDLE;return false;
 }
 bool computePipeline(const Device& device,VkPipelineLayout layout,const uint32_t* code,size_t bytes,VkPipeline& out){
     auto& a=device.api;auto d=device.handle;VkShaderModule module=VK_NULL_HANDLE;
@@ -473,9 +386,6 @@ bool computePipeline(const Device& device,VkPipelineLayout layout,const uint32_t
     if(result!=VK_SUCCESS){out=VK_NULL_HANDLE;return false;}
     return true;
 }
-bool upscalePipeline(UpscaleChain& u,const uint32_t* code,size_t bytes,VkPipeline& out){
-    return computePipeline(*u.device,u.layout,code,bytes,out);
-}
 // The FXAA dispatch over a width x height image whose descriptor set is bound:
 // binding 0 samples the input, binding 1 is the output.
 void dispatchFxaa(const Api& a,VkCommandBuffer cmd,VkPipelineLayout layout,uint32_t width,uint32_t height){
@@ -485,16 +395,56 @@ void dispatchFxaa(const Api& a,VkCommandBuffer cmd,VkPipelineLayout layout,uint3
     a.CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
     a.CmdDispatch(cmd,(width+7)/8,(height+7)/8,1);
 }
+const char* antiAliasName(int mode){return mode==AntiAliasSmaa?"SMAA":"FXAA";}
+constexpr unsigned kMostBindings=8;
+VkDescriptorType bindingType(unsigned storage,unsigned i){return storage>>i&1?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;}
+// A descriptor set layout of |count| compute bindings: storage images where
+// the bits of |storage| are set, combined image samplers elsewhere; its
+// pipeline layout with |constants| bytes of push constants; and a pool for
+// |sets| sets.
+bool descriptorLayout(const Device& device,unsigned count,unsigned storage,uint32_t constants,uint32_t sets,
+                      VkDescriptorSetLayout& descriptors,VkPipelineLayout& layout,VkDescriptorPool& pool){
+    auto& a=device.api;auto d=device.handle;
+    VkDescriptorSetLayoutBinding bindings[kMostBindings]{};unsigned stored=0;
+    for(unsigned i=0;i<count;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;
+        bindings[i].descriptorType=bindingType(storage,i);stored+=storage>>i&1;}
+    VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};setLayout.bindingCount=count;setLayout.pBindings=bindings;
+    if(a.CreateDescriptorSetLayout(d,&setLayout,nullptr,&descriptors)!=VK_SUCCESS)return false;
+    VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT,0,constants};
+    VkPipelineLayoutCreateInfo pipelineLayout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};pipelineLayout.setLayoutCount=1;pipelineLayout.pSetLayouts=&descriptors;
+    pipelineLayout.pushConstantRangeCount=1;pipelineLayout.pPushConstantRanges=&range;
+    if(a.CreatePipelineLayout(d,&pipelineLayout,nullptr,&layout)!=VK_SUCCESS)return false;
+    const VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,stored*sets},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,(count-stored)*sets}};
+    VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};poolInfo.maxSets=sets;poolInfo.poolSizeCount=count>stored?2:1;poolInfo.pPoolSizes=sizes;
+    return a.CreateDescriptorPool(d,&poolInfo,nullptr,&pool)==VK_SUCCESS;
+}
+// Writes |count| bindings of |set|: |images[i]| with |samplers[i]|, or as
+// storage images where the bits of |storage| are set.
+void writeSet(const Device& device,VkDescriptorSet set,unsigned count,unsigned storage,const VkImageView* images,const VkSampler* samplers){
+    VkDescriptorImageInfo infos[kMostBindings]{};VkWriteDescriptorSet writes[kMostBindings]{};
+    for(unsigned i=0;i<count;++i){
+        infos[i]={storage>>i&1?VK_NULL_HANDLE:samplers[i],images[i],VK_IMAGE_LAYOUT_GENERAL};
+        writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};writes[i].dstSet=set;writes[i].dstBinding=i;writes[i].descriptorCount=1;
+        writes[i].descriptorType=bindingType(storage,i);writes[i].pImageInfo=&infos[i];
+    }
+    device.api.UpdateDescriptorSets(device.handle,count,writes,0,nullptr);
+}
+bool allocateSets(const Device& device,VkDescriptorPool pool,VkDescriptorSetLayout layout,uint32_t count,VkDescriptorSet* out){
+    const VkDescriptorSetLayout layouts[4]={layout,layout,layout,layout};
+    VkDescriptorSetAllocateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};info.descriptorPool=pool;info.descriptorSetCount=count;info.pSetLayouts=layouts;
+    return device.api.AllocateDescriptorSets(device.handle,&info,out)==VK_SUCCESS;
+}
 // Whether a swapchain like |info| can be enlarged and upscaled on |d|.
 bool upscaleSupported(const std::shared_ptr<Device>& d,const VkSwapchainCreateInfoKHR& info,VkExtent2D to){
     if(!d||!d->ready||d->protectedQueues||d->createdFamilies!=1||d->onlyFamily>=d->families.size())return false;
     if(!(d->families[d->onlyFamily].queueFlags&VK_QUEUE_COMPUTE_BIT))return false;
     // Shared presentable images are not in the present layout the pass expects.
     if(info.presentMode==VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR||info.presentMode==VK_PRESENT_MODE_SHARED_CONTINUOUS_REFRESH_KHR)return false;
-    if(!surfaceCaps||!formatProperties||info.imageArrayLayers!=1||(info.flags&VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR)||!upscaleFormat(info.imageFormat))return false;
+    if(!surfaceCaps||!formatProperties||info.imageArrayLayers!=1||(info.flags&VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR)||
+       transferOf(info.imageFormat)!=Transfer::Copy)return false;
     const VkExtent2D from=info.imageExtent;
     if(!from.width||!from.height||to.width<from.width||to.height<from.height||(to.width==from.width&&to.height==from.height)||
-       uint64_t(to.width)*to.height>16777216)return false;
+       uint64_t(to.width)*to.height>kMostPixels)return false;
     VkSurfaceCapabilitiesKHR caps{};
     const auto transfers=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if(surfaceCaps(d->physical,info.surface,&caps)!=VK_SUCCESS||(caps.supportedUsageFlags&transfers)!=transfers||
@@ -508,113 +458,30 @@ bool upscaleSupported(const std::shared_ptr<Device>& d,const VkSwapchainCreateIn
 // Everything that does not need the swapchain: done before it is created, so
 // a failure leaves the game's own swapchain untouched.
 bool prepareUpscale(UpscaleChain& u){
-    auto& a=u.device->api;auto d=u.device->handle;
-    if(!allocateUpscaleImage(u,u.source,u.input,u.format,
-           VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,VK_FORMAT_R8G8B8A8_UNORM)||
-       !allocateUpscaleImage(u,u.result,u.output,VK_FORMAT_R8G8B8A8_UNORM,
-           VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,0,VK_FORMAT_R8G8B8A8_UNORM))return false;
-    VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sample.minFilter=sample.magFilter=VK_FILTER_LINEAR;
-    sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if(a.CreateSampler(d,&sample,nullptr,&u.sampler)!=VK_SUCCESS)return false;
-    VkDescriptorSetLayoutBinding bindings[2]{};
-    for(unsigned i=0;i<2;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;}
-    bindings[0].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;bindings[1].descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};setLayout.bindingCount=2;setLayout.pBindings=bindings;
-    if(a.CreateDescriptorSetLayout(d,&setLayout,nullptr,&u.descriptors)!=VK_SUCCESS)return false;
-    VkPushConstantRange constants{VK_SHADER_STAGE_COMPUTE_BIT,0,24};
-    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};layout.setLayoutCount=1;layout.pSetLayouts=&u.descriptors;
-    layout.pushConstantRangeCount=1;layout.pPushConstantRanges=&constants;
-    if(a.CreatePipelineLayout(d,&layout,nullptr,&u.layout)!=VK_SUCCESS||
-       !upscalePipeline(u,sgsrUpscaleShader,sizeof(sgsrUpscaleShader),u.pipelines[0])||
-       !upscalePipeline(u,sgsrQualityUpscaleShader,sizeof(sgsrQualityUpscaleShader),u.pipelines[1]))return false;
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,1}};
-    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pool.maxSets=1;pool.poolSizeCount=2;pool.pPoolSizes=sizes;
-    if(a.CreateDescriptorPool(d,&pool,nullptr,&u.pool)!=VK_SUCCESS)return false;
-    VkDescriptorSetAllocateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};set.descriptorPool=u.pool;set.descriptorSetCount=1;set.pSetLayouts=&u.descriptors;
-    if(a.AllocateDescriptorSets(d,&set,&u.set)!=VK_SUCCESS)return false;
-    VkDescriptorImageInfo images[]={{u.sampler,u.source.view,VK_IMAGE_LAYOUT_GENERAL},{VK_NULL_HANDLE,u.result.view,VK_IMAGE_LAYOUT_GENERAL}};
-    VkWriteDescriptorSet writes[2]{};
-    for(unsigned i=0;i<2;++i){writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};writes[i].dstSet=u.set;writes[i].dstBinding=i;
-        writes[i].descriptorCount=1;writes[i].descriptorType=bindings[i].descriptorType;writes[i].pImageInfo=&images[i];}
-    a.UpdateDescriptorSets(d,2,writes,0,nullptr);
-    VkCommandPoolCreateInfo commandPool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};commandPool.queueFamilyIndex=u.family;
-    commandPool.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    return a.CreateCommandPool(d,&commandPool,nullptr,&u.commands)==VK_SUCCESS;
-}
-// Per-image command buffers, once the swapchain exists.
-bool attachUpscale(UpscaleChain& u){
-    auto& a=u.device->api;auto d=u.device->handle;
-    uint32_t count=0;
-    if(a.GetSwapchainImagesKHR(d,u.handle,&count,nullptr)!=VK_SUCCESS||!count)return false;
-    u.images.resize(count);if(a.GetSwapchainImagesKHR(d,u.handle,&count,u.images.data())!=VK_SUCCESS)return false;
-    u.slots.resize(count);
-    for(auto& slot:u.slots){
-        VkCommandBufferAllocateInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};command.commandPool=u.commands;
-        command.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;command.commandBufferCount=1;
-        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fence.flags=VK_FENCE_CREATE_SIGNALED_BIT;
-        VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        if(a.AllocateCommandBuffers(d,&command,&slot.command)!=VK_SUCCESS||a.CreateFence(d,&fence,nullptr,&slot.fence)!=VK_SUCCESS||
-           a.CreateSemaphore(d,&semaphore,nullptr,&slot.ready)!=VK_SUCCESS)return false;
-    }
+    const Device& device=*u.device;
+    if(!allocateDeviceImage(device,u.source,u.input,u.format,
+           VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_FORMAT_R8G8B8A8_UNORM,orderedFormat(u.format))||
+       !allocateWorkImage(device,u.result,u.extent,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT)||
+       !createSampler(device,VK_FILTER_LINEAR,u.sampler)||
+       !descriptorLayout(device,2,0b10,24,1,u.descriptors,u.layout,u.pool)||
+       !computePipeline(device,u.layout,sgsrUpscaleShader,sizeof(sgsrUpscaleShader),u.pipelines[0])||
+       !computePipeline(device,u.layout,sgsrQualityUpscaleShader,sizeof(sgsrQualityUpscaleShader),u.pipelines[1])||
+       !allocateSets(device,u.pool,u.descriptors,1,&u.set))return false;
+    const VkImageView images[]={u.source.view,u.result.view};const VkSampler samplers[]={u.sampler,VK_NULL_HANDLE};
+    writeSet(device,u.set,2,0b10,images,samplers);
     return true;
-}
-const char* antiAliasName(int mode){return mode==AntiAliasSmaa?"SMAA":"FXAA";}
-// A descriptor set layout of |count| compute bindings: combined image
-// samplers, but for storage images from |storage| on; its pipeline layout with
-// |constants| bytes of push constants; and a pool for |sets| sets.
-bool descriptorLayout(const Device& device,unsigned count,unsigned storage,uint32_t constants,uint32_t sets,
-                      VkDescriptorSetLayout& descriptors,VkPipelineLayout& layout,VkDescriptorPool& pool){
-    auto& a=device.api;auto d=device.handle;
-    VkDescriptorSetLayoutBinding bindings[6]{};
-    for(unsigned i=0;i<count;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;
-        bindings[i].descriptorType=i>=storage?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;}
-    VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};setLayout.bindingCount=count;setLayout.pBindings=bindings;
-    if(a.CreateDescriptorSetLayout(d,&setLayout,nullptr,&descriptors)!=VK_SUCCESS)return false;
-    VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT,0,constants};
-    VkPipelineLayoutCreateInfo pipelineLayout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};pipelineLayout.setLayoutCount=1;pipelineLayout.pSetLayouts=&descriptors;
-    pipelineLayout.pushConstantRangeCount=1;pipelineLayout.pPushConstantRanges=&range;
-    if(a.CreatePipelineLayout(d,&pipelineLayout,nullptr,&layout)!=VK_SUCCESS)return false;
-    VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,storage*sets},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,(count-storage)*sets}};
-    VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};poolInfo.maxSets=sets;poolInfo.poolSizeCount=2;poolInfo.pPoolSizes=sizes;
-    return a.CreateDescriptorPool(d,&poolInfo,nullptr,&pool)==VK_SUCCESS;
-}
-// Writes |count| bindings of |set|: |images[i]| with |samplers[i]|, or as
-// storage images from |storage| on.
-void writeSet(const Device& device,VkDescriptorSet set,unsigned count,unsigned storage,const VkImageView* images,const VkSampler* samplers){
-    VkDescriptorImageInfo infos[6]{};VkWriteDescriptorSet writes[6]{};
-    for(unsigned i=0;i<count;++i){
-        infos[i]={i>=storage?VK_NULL_HANDLE:samplers[i],images[i],VK_IMAGE_LAYOUT_GENERAL};
-        writes[i]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};writes[i].dstSet=set;writes[i].dstBinding=i;writes[i].descriptorCount=1;
-        writes[i].descriptorType=i>=storage?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;writes[i].pImageInfo=&infos[i];
-    }
-    device.api.UpdateDescriptorSets(device.handle,count,writes,0,nullptr);
-}
-bool allocateSets(const Device& device,VkDescriptorPool pool,VkDescriptorSetLayout layout,uint32_t count,VkDescriptorSet* out){
-    VkDescriptorSetLayout layouts[3]={layout,layout,layout};
-    VkDescriptorSetAllocateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};info.descriptorPool=pool;info.descriptorSetCount=count;info.pSetLayouts=layouts;
-    return device.api.AllocateDescriptorSets(device.handle,&info,out)==VK_SUCCESS;
 }
 bool prepareAntiAliasCommon(const Device& device,AntiAliasUnit& u){
-    auto& a=device.api;auto d=device.handle;
-    if(!u.output.handle&&!allocateDeviceImage(device,u.output,u.extent,VK_FORMAT_R8G8B8A8_UNORM,
-           VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,0,VK_FORMAT_R8G8B8A8_UNORM))return false;
-    for(VkSampler* sampler:{&u.linear,&u.point}){
-        if(*sampler)continue;
-        VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        sample.minFilter=sample.magFilter=sampler==&u.linear?VK_FILTER_LINEAR:VK_FILTER_NEAREST;
-        sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        if(a.CreateSampler(d,&sample,nullptr,sampler)!=VK_SUCCESS){*sampler=VK_NULL_HANDLE;return false;}
-    }
-    return true;
+    return (u.output.handle||allocateWorkImage(device,u.output,u.extent,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT))&&
+           (u.linear||createSampler(device,VK_FILTER_LINEAR,u.linear))&&(u.point||createSampler(device,VK_FILTER_NEAREST,u.point));
 }
 bool prepareFxaaUnit(const Device& device,AntiAliasUnit& u){
     if(!prepareAntiAliasCommon(device,u)||
-       !descriptorLayout(device,2,1,24,1,u.fxaaDescriptors,u.fxaaLayout,u.fxaaPool)||
+       !descriptorLayout(device,2,0b10,24,1,u.fxaaDescriptors,u.fxaaLayout,u.fxaaPool)||
        !computePipeline(device,u.fxaaLayout,fxaaShader,sizeof(fxaaShader),u.fxaaPipeline)||
        !allocateSets(device,u.fxaaPool,u.fxaaDescriptors,1,&u.fxaaSet))return false;
     const VkImageView images[]={u.input,u.output.view};const VkSampler samplers[]={u.linear,VK_NULL_HANDLE};
-    writeSet(device,u.fxaaSet,2,1,images,samplers);
+    writeSet(device,u.fxaaSet,2,0b10,images,samplers);
     return true;
 }
 bool prepareSmaaUnit(const Device& device,AntiAliasUnit& u){
@@ -622,10 +489,9 @@ bool prepareSmaaUnit(const Device& device,AntiAliasUnit& u){
     const auto sampledStorage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT;
     const auto lookup=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if(!prepareAntiAliasCommon(device,u)||
-       !allocateDeviceImage(device,u.edges,u.extent,VK_FORMAT_R8G8B8A8_UNORM,sampledStorage,0,VK_FORMAT_R8G8B8A8_UNORM)||
-       !allocateDeviceImage(device,u.blend,u.extent,VK_FORMAT_R8G8B8A8_UNORM,sampledStorage,0,VK_FORMAT_R8G8B8A8_UNORM)||
-       !allocateDeviceImage(device,u.area,{uint32_t(smaaAreaWidth),uint32_t(smaaAreaHeight)},VK_FORMAT_R8G8_UNORM,lookup,0,VK_FORMAT_R8G8_UNORM)||
-       !allocateDeviceImage(device,u.search,{uint32_t(smaaSearchWidth),uint32_t(smaaSearchHeight)},VK_FORMAT_R8_UNORM,lookup,0,VK_FORMAT_R8_UNORM))return false;
+       !allocateWorkImage(device,u.edges,u.extent,sampledStorage)||!allocateWorkImage(device,u.blend,u.extent,sampledStorage)||
+       !allocateDeviceImage(device,u.area,{uint32_t(smaaAreaWidth),uint32_t(smaaAreaHeight)},VK_FORMAT_R8G8_UNORM,lookup,VK_FORMAT_R8G8_UNORM)||
+       !allocateDeviceImage(device,u.search,{uint32_t(smaaSearchWidth),uint32_t(smaaSearchHeight)},VK_FORMAT_R8_UNORM,lookup,VK_FORMAT_R8_UNORM))return false;
     // Both lookup textures in one host-visible staging buffer.
     const VkDeviceSize areaBytes=VkDeviceSize(smaaAreaWidth)*smaaAreaHeight*2,searchBytes=VkDeviceSize(smaaSearchWidth)*smaaSearchHeight;
     VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};buffer.size=areaBytes+searchBytes;
@@ -644,7 +510,7 @@ bool prepareSmaaUnit(const Device& device,AntiAliasUnit& u){
     std::memcpy(mapped,smaaAreaTexture,size_t(areaBytes));
     std::memcpy(static_cast<unsigned char*>(mapped)+areaBytes,smaaSearchTexture,size_t(searchBytes));
     a.UnmapMemory(d,u.stagingMemory);
-    if(!descriptorLayout(device,6,5,32,3,u.smaaDescriptors,u.smaaLayout,u.smaaPool)||
+    if(!descriptorLayout(device,6,0b100000,32,3,u.smaaDescriptors,u.smaaLayout,u.smaaPool)||
        !computePipeline(device,u.smaaLayout,smaaEdgesShader,sizeof(smaaEdgesShader),u.smaaPipelines[0])||
        !computePipeline(device,u.smaaLayout,smaaWeightsShader,sizeof(smaaWeightsShader),u.smaaPipelines[1])||
        !computePipeline(device,u.smaaLayout,smaaBlendShader,sizeof(smaaBlendShader),u.smaaPipelines[2])||
@@ -654,8 +520,8 @@ bool prepareSmaaUnit(const Device& device,AntiAliasUnit& u){
     const VkImageView outputs[3]={u.edges.view,u.blend.view,u.output.view};
     const VkSampler samplers[6]={u.linear,u.linear,u.linear,u.linear,u.point,VK_NULL_HANDLE};
     for(int i=0;i<3;++i){
-        const VkImageView images[6]={u.input,u.edges.view,u.blend.view,u.area.view,u.search.view,outputs[i]};
-        writeSet(device,u.smaaSets[i],6,5,images,samplers);
+        const VkImageView images[6]={i?u.input:u.edgeInput,u.edges.view,u.blend.view,u.area.view,u.search.view,outputs[i]};
+        writeSet(device,u.smaaSets[i],6,0b100000,images,samplers);
     }
     return true;
 }
@@ -675,13 +541,12 @@ bool prepareAntiAlias(const Device& device,AntiAliasUnit& u,int mode){
 // Records |mode| from u.input, which shaders must be able to read, into
 // u.output, left readable by transfers.
 void recordAntiAlias(const Api& a,VkCommandBuffer cmd,AntiAliasUnit& u,int mode){
-    const auto readWrite=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
     const uint32_t width=u.extent.width,height=u.extent.height;
-    if(!u.outputInitialized){barrier(a,cmd,u.output.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);u.outputInitialized=true;}
+    if(!u.outputInitialized){initializeLayouts(a,cmd,{u.output.handle});u.outputInitialized=true;}
     barrier(a,cmd,u.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
     if(mode==AntiAliasSmaa){
         if(!u.smaaInitialized){
-            for(VkImage i:{u.edges.handle,u.blend.handle})barrier(a,cmd,i,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);
+            initializeLayouts(a,cmd,{u.edges.handle,u.blend.handle});
             VkBufferImageCopy copies[2]{};
             copies[0].imageSubresource=copies[1].imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
             copies[0].imageExtent={uint32_t(smaaAreaWidth),uint32_t(smaaAreaHeight),1};
@@ -713,13 +578,9 @@ void recordAntiAlias(const Api& a,VkCommandBuffer cmd,AntiAliasUnit& u,int mode)
     }
     barrier(a,cmd,u.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
 }
-bool recordUpscale(UpscaleChain& u,Slot& slot,VkImage image,int mode,int antiAlias){
-    auto& a=u.device->api;auto cmd=slot.command;
-    if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if(a.BeginCommandBuffer(cmd,&begin)!=VK_SUCCESS)return false;
-    const auto readWrite=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
-    if(!u.initialized)for(auto i:{u.source.handle,u.result.handle})barrier(a,cmd,i,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);
+void recordUpscale(UpscaleChain& u,VkCommandBuffer cmd,VkImage image,int mode,int antiAlias){
+    auto& a=u.device->api;
+    if(!u.initialized)initializeLayouts(a,cmd,{u.source.handle,u.result.handle});
     barrier(a,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
     barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
     VkImageCopy corner{};corner.srcSubresource=corner.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
@@ -738,59 +599,102 @@ bool recordUpscale(UpscaleChain& u,Slot& slot,VkImage image,int mode,int antiAli
         barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
         barrier(a,cmd,u.result.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
         const float constants[]={1.f/u.input.width,1.f/u.input.height,float(u.input.width),float(u.input.height),
-                                 float(u.output.width),float(u.output.height)};
+                                 float(u.extent.width),float(u.extent.height)};
         a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,u.pipelines[mode==UpscaleSgsrQuality?1:0]);
         a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,u.layout,0,1,&u.set,0,nullptr);
         a.CmdPushConstants(cmd,u.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
-        a.CmdDispatch(cmd,(u.output.width+7)/8,(u.output.height+7)/8,1);
+        a.CmdDispatch(cmd,(u.extent.width+7)/8,(u.extent.height+7)/8,1);
         barrier(a,cmd,u.result.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
         VkImageCopy whole{};whole.srcSubresource=whole.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
-        whole.extent={u.output.width,u.output.height,1};
+        whole.extent={u.extent.width,u.extent.height,1};
         a.CmdCopyImage(cmd,u.result.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&whole);
     }else{
         // Same formats on both sides, so the blit filters in the game's encoding.
         barrier(a,cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
         VkImageBlit blit{};blit.srcSubresource=blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
         blit.srcOffsets[1]={int32_t(u.input.width),int32_t(u.input.height),1};
-        blit.dstOffsets[1]={int32_t(u.output.width),int32_t(u.output.height),1};
+        blit.dstOffsets[1]={int32_t(u.extent.width),int32_t(u.extent.height),1};
         a.CmdBlitImage(cmd,u.source.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,
                        mode==UpscaleNearest?VK_FILTER_NEAREST:VK_FILTER_LINEAR);
     }
     barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
-    return a.EndCommandBuffer(cmd)==VK_SUCCESS;
 }
-// Submits the upscale of the presented image. |ready| is signaled when it is
-// done; it stays null when the frame is presented as it is.
-VkResult upscaleFrame(UpscaleChain& u,VkQueue queue,const VkPresentInfoKHR& info,int mode,VkSemaphore& ready){
-    ready=VK_NULL_HANDLE;
-    std::lock_guard<std::mutex> lock(u.mutex);
+// The |member| effect of the swapchain |handle| presented on |queue|, made on
+// first use (prepareEffect does the rest); null when the swapchain takes no
+// effects or another queue family presents it now.
+template<class T> std::shared_ptr<T> findEffect(VkQueue queue,VkSwapchainKHR handle,std::shared_ptr<T> Swapchain::*member){
+    std::lock_guard<std::mutex> lock(registry);
+    auto found=swapchains.find(handle);
+    auto presenting=queues.find(queue);
+    if(found==swapchains.end()||!found->second.effects||presenting==queues.end()||presenting->second.device!=found->second.device)return nullptr;
+    const Swapchain& chain=found->second;
+    auto& effect=found->second.*member;
+    if(!effect){
+        effect=std::make_shared<T>();
+        effect->device=chain.device;effect->handle=handle;effect->extent=chain.extent;effect->format=chain.format;
+        effect->sharing=chain.sharing;effect->family=presenting->second.family;
+    }
+    return effect->family==presenting->second.family?effect:nullptr;
+}
+// Makes |e|'s resources on first use; false when it cannot run.
+template<class T> bool prepareEffect(T& e,const char* tag,const char* name){
+    if(e.failed||e.prepared)return !e.failed;
+    e.prepared=(!e.slots.empty()||e.attach())&&e.prepare();
+    if(!e.prepared){
+        e.failed=true;
+        e.release();
+        __android_log_print(ANDROID_LOG_WARN,tag,"Vulkan %s unavailable for swapchain %ux%u format=%d",name,e.extent.width,e.extent.height,int(e.format));
+    }
+    return e.prepared;
+}
+// Has |record|(command buffer, presented image) record a pass of |e| and
+// submits it in place of the present's own wait: the wait semaphores of |info|
+// are consumed exactly once, here, and |ready| is signaled when the pass is
+// done. |ready| stays null when the frame is to be presented as it is.
+template<class Record> VkResult submitEffect(Effect& e,VkQueue queue,const VkPresentInfoKHR& info,VkSemaphore& ready,const char* tag,Record record){
     const uint32_t index=info.pImageIndices[0];
-    if(u.failed||index>=u.slots.size())return VK_SUCCESS;
-    auto& a=u.device->api;const VkDevice device=u.device->handle;
-    auto& slot=u.slots[index];
+    if(e.failed||index>=e.slots.size())return VK_SUCCESS;
+    auto& a=e.device->api;const VkDevice device=e.device->handle;
+    Slot& slot=e.slots[index];
     // The image was presented before, so its last pass has long finished.
     const VkResult waited=a.WaitForFences(device,1,&slot.fence,VK_TRUE,1000000000ULL);
     if(waited==VK_ERROR_DEVICE_LOST)return waited;
     if(waited!=VK_SUCCESS)return VK_SUCCESS;
-    int antiAlias=antiAliasing();
-    if(antiAlias!=AntiAliasOff){
-        u.antiAlias.extent=u.input;u.antiAlias.input=u.source.view;
-        if(!prepareAntiAlias(*u.device,u.antiAlias,antiAlias))antiAlias=AntiAliasOff;
-    }
-    if(!recordUpscale(u,slot,u.images[index],mode,antiAlias)||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
-        u.failed=true;
-        __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","Vulkan upscale pass could not be recorded");
+    // Passes share images, and only one queue runs them in order.
+    if(e.queue!=queue){if(e.queue&&!e.idle())return VK_SUCCESS;e.queue=queue;}
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    bool recorded=a.ResetCommandBuffer(slot.command,0)==VK_SUCCESS&&a.BeginCommandBuffer(slot.command,&begin)==VK_SUCCESS;
+    if(recorded){record(slot.command,e.images[index]);recorded=a.EndCommandBuffer(slot.command)==VK_SUCCESS;}
+    if(!recorded||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
+        e.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,tag,"Vulkan pass could not be recorded");
         return VK_SUCCESS;
     }
-    // The app's wait semaphores are consumed exactly once, by this submission.
     std::vector<VkPipelineStageFlags> stages(info.waitSemaphoreCount,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.waitSemaphoreCount=info.waitSemaphoreCount;submit.pWaitSemaphores=info.pWaitSemaphores;submit.pWaitDstStageMask=stages.data();
     submit.commandBufferCount=1;submit.pCommandBuffers=&slot.command;
     submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&slot.ready;
     const VkResult status=a.QueueSubmit(queue,1,&submit,slot.fence);
-    if(status!=VK_SUCCESS){u.failed=true;return status;}
-    u.initialized=true;ready=slot.ready;
+    if(status!=VK_SUCCESS){
+        e.failed=true;
+        __android_log_print(ANDROID_LOG_WARN,tag,"Vulkan pass could not be submitted VkResult=%d",int(status));
+        return status;
+    }
+    e.initialized=e.submitted=true;
+    ready=slot.ready;
+    return VK_SUCCESS;
+}
+VkResult upscaleFrame(UpscaleChain& u,VkQueue queue,const VkPresentInfoKHR& info,int mode,VkSemaphore& ready){
+    std::lock_guard<std::mutex> lock(u.mutex);
+    int antiAlias=antiAliasing();
+    if(antiAlias!=AntiAliasOff){
+        u.antiAlias.setInput(u.source,u.input);
+        if(!prepareAntiAlias(*u.device,u.antiAlias,antiAlias))antiAlias=AntiAliasOff;
+    }
+    const VkResult status=submitEffect(u,queue,info,ready,"VirtualUpscale",
+        [&](VkCommandBuffer cmd,VkImage image){recordUpscale(u,cmd,image,mode,antiAlias);});
+    if(!ready)return status;
     if(antiAlias!=AntiAliasOff&&u.antiAlias.announced!=antiAlias){
         u.antiAlias.announced=antiAlias;
         __android_log_print(ANDROID_LOG_INFO,"VirtualAntiAlias","Vulkan %s active on the upscaler input %ux%u",
@@ -799,260 +703,83 @@ VkResult upscaleFrame(UpscaleChain& u,VkQueue queue,const VkPresentInfoKHR& info
     if(u.announced!=mode){
         u.announced=mode;
         __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","Vulkan upscaler mode=%d %ux%u -> %ux%u",mode,
-                            u.input.width,u.input.height,u.output.width,u.output.height);
+                            u.input.width,u.input.height,u.extent.width,u.extent.height);
     }
-    return VK_SUCCESS;
+    return status;
 }
-// Anti-aliasing of a swapchain that is not upscaled: the presented image is
-// copied out, filtered and copied back over it. Made the first time it is on,
-// for swapchains the blur pass could use (transfer usage, 8-bit RGBA/BGRA).
-struct AntiAliasChain {
-    std::shared_ptr<Device> device;
-    VkSwapchainKHR handle=VK_NULL_HANDLE;
-    VkExtent2D extent{};VkFormat format=VK_FORMAT_UNDEFINED;
-    uint32_t family=UINT32_MAX;
-    std::vector<VkImage> images;std::vector<Slot> slots;
-    // The image, in the swapchain format viewed as RGBA8 (shaders); the unit's
-    // output is copied bit for bit into the swapchain image.
+// Anti-aliasing of a swapchain that is not upscaled.
+struct AntiAliasChain : Effect {
+    // The presented image; the unit's output is copied back over it.
     Image source;
     AntiAliasUnit unit;
-    VkCommandPool commands=VK_NULL_HANDLE;
-    bool prepared=false,initialized=false,failed=false;
-    std::mutex mutex;
     ~AntiAliasChain(){release();}
-    void release(){
-        if(!device)return;
-        auto& a=device->api;auto d=device->handle;
-        if(commands||!slots.empty())a.DeviceWaitIdle(d);
-        for(auto& s:slots){
-            if(s.fence)a.DestroyFence(d,s.fence,nullptr);
-            if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
-        }
-        slots.clear();
-        if(commands)a.DestroyCommandPool(d,commands,nullptr);
-        commands=VK_NULL_HANDLE;
-        unit.release(*device);
-        if(source.view)a.DestroyImageView(d,source.view,nullptr);
-        if(source.handle)a.DestroyImage(d,source.handle,nullptr);
-        if(source.memory)a.FreeMemory(d,source.memory,nullptr);
-        source=Image{};
+    void release(){if(device){detach();unit.release(*device);source.release(*device);}}
+    bool prepare(){
+        if(!allocateWorkImage(*device,source,extent,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,orderedFormat(format)))return false;
+        unit.setInput(source,extent);
+        return true;
     }
 };
-VkDevice antiAliasDevice(const AntiAliasChain& chain){return chain.device?chain.device->handle:VK_NULL_HANDLE;}
-// The images of swapchain |handle|, and for each a command buffer, a fence
-// (signaled) and a semaphore, from a new pool on |family|.
-bool prepareSlots(const Device& device,VkSwapchainKHR handle,uint32_t family,std::vector<VkImage>& images,
-                  std::vector<Slot>& slots,VkCommandPool& commands){
-    auto& a=device.api;auto d=device.handle;
-    uint32_t count=0;
-    if(a.GetSwapchainImagesKHR(d,handle,&count,nullptr)!=VK_SUCCESS||!count)return false;
-    images.resize(count);if(a.GetSwapchainImagesKHR(d,handle,&count,images.data())!=VK_SUCCESS)return false;
-    VkCommandPoolCreateInfo commandPool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};commandPool.queueFamilyIndex=family;
-    commandPool.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    if(a.CreateCommandPool(d,&commandPool,nullptr,&commands)!=VK_SUCCESS)return false;
-    slots.resize(count);
-    for(auto& slot:slots){
-        VkCommandBufferAllocateInfo command{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};command.commandPool=commands;
-        command.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;command.commandBufferCount=1;
-        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fence.flags=VK_FENCE_CREATE_SIGNALED_BIT;
-        VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        if(a.AllocateCommandBuffers(d,&command,&slot.command)!=VK_SUCCESS||a.CreateFence(d,&fence,nullptr,&slot.fence)!=VK_SUCCESS||
-           a.CreateSemaphore(d,&semaphore,nullptr,&slot.ready)!=VK_SUCCESS)return false;
-    }
-    return true;
-}
-// Submits |slot|'s commands on |queue| in place of the present's own wait:
-// the app's wait semaphores of |info| are consumed exactly once, here, and
-// slot.ready is signaled when the pass is done.
-VkResult submitSlot(const Device& device,VkQueue queue,const VkPresentInfoKHR& info,Slot& slot){
-    std::vector<VkPipelineStageFlags> stages(info.waitSemaphoreCount,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.waitSemaphoreCount=info.waitSemaphoreCount;submit.pWaitSemaphores=info.pWaitSemaphores;submit.pWaitDstStageMask=stages.data();
-    submit.commandBufferCount=1;submit.pCommandBuffers=&slot.command;
-    submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&slot.ready;
-    return device.api.QueueSubmit(queue,1,&submit,slot.fence);
-}
-bool prepareAntiAliasChain(AntiAliasChain& f){
-    if(f.device->protectedQueues||f.family>=f.device->families.size()||
-       !(f.device->families[f.family].queueFlags&VK_QUEUE_COMPUTE_BIT))return false;
-    if(!prepareSlots(*f.device,f.handle,f.family,f.images,f.slots,f.commands))return false;
-    if(!allocateDeviceImage(*f.device,f.source,f.extent,f.format,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,VK_FORMAT_R8G8B8A8_UNORM))return false;
-    f.unit.extent=f.extent;f.unit.input=f.source.view;
-    return true;
-}
-bool recordAntiAliasChain(AntiAliasChain& f,Slot& slot,VkImage image,int mode){
-    auto& a=f.device->api;auto cmd=slot.command;
-    if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if(a.BeginCommandBuffer(cmd,&begin)!=VK_SUCCESS)return false;
-    const auto readWrite=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
-    if(!f.initialized){barrier(a,cmd,f.source.handle,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);f.initialized=true;}
-    barrier(a,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
-    barrier(a,cmd,f.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-    VkImageCopy whole{};whole.srcSubresource=whole.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
-    whole.extent={f.extent.width,f.extent.height,1};
-    a.CmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,f.source.handle,VK_IMAGE_LAYOUT_GENERAL,1,&whole);
-    barrier(a,cmd,f.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
-    recordAntiAlias(a,cmd,f.unit,mode);
-    barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-    a.CmdCopyImage(cmd,f.unit.output.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&whole);
-    barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
-    return a.EndCommandBuffer(cmd)==VK_SUCCESS;
-}
-// The anti-aliasing chain of |handle| presented on |queue|, made on first
-// use; null when the swapchain cannot take the pass.
-std::shared_ptr<AntiAliasChain> findAntiAlias(VkQueue queue,VkSwapchainKHR handle){
-    std::lock_guard<std::mutex> lock(registry);
-    auto found=antiAliasChains.find(handle);
-    if(found!=antiAliasChains.end())return found->second;
-    auto chain=chains.find(handle);
-    auto presenting=queues.find(queue);
-    if(chain==chains.end()||presenting==queues.end()||presenting->second.device!=chain->second->device)return nullptr;
-    const Chain& c=*chain->second;
-    auto f=std::make_shared<AntiAliasChain>();
-    f->device=c.device;f->handle=handle;f->extent=c.extent;f->format=c.format;f->family=presenting->second.family;
-    // An exclusive image used by more than one queue family would need
-    // ownership transfers; a concurrent one must include this family.
-    if((c.sharing.empty()&&c.device->createdFamilies!=1)||
-       (!c.sharing.empty()&&std::find(c.sharing.begin(),c.sharing.end(),f->family)==c.sharing.end()))f->failed=true;
-    antiAliasChains[handle]=f;
-    return f;
-}
-// Submits |mode| over the presented image. |ready| is signaled when it is
-// done; it stays null when the frame is presented as it is.
 VkResult antiAliasFrame(VkQueue queue,const VkPresentInfoKHR& info,int mode,VkSemaphore& ready){
-    ready=VK_NULL_HANDLE;
-    auto f=findAntiAlias(queue,info.pSwapchains[0]);
+    auto f=findEffect(queue,info.pSwapchains[0],&Swapchain::antiAlias);
     if(!f)return VK_SUCCESS;
     std::lock_guard<std::mutex> lock(f->mutex);
-    if(f->failed)return VK_SUCCESS;
-    {
-        std::lock_guard<std::mutex> registryLock(registry);
-        auto presenting=queues.find(queue);
-        if(presenting==queues.end()||presenting->second.family!=f->family)return VK_SUCCESS;
-    }
-    if(!f->prepared){
-        f->prepared=prepareAntiAliasChain(*f);
-        if(!f->prepared){
-            f->failed=true;
-            f->release();
-            __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","Vulkan anti-aliasing unavailable for swapchain %ux%u",f->extent.width,f->extent.height);
-            return VK_SUCCESS;
-        }
-    }
-    if(!prepareAntiAlias(*f->device,f->unit,mode))return VK_SUCCESS;
-    const uint32_t index=info.pImageIndices[0];
-    if(index>=f->slots.size())return VK_SUCCESS;
-    auto& a=f->device->api;const VkDevice device=f->device->handle;
-    auto& slot=f->slots[index];
-    // The image was presented before, so its last pass has long finished.
-    const VkResult waited=a.WaitForFences(device,1,&slot.fence,VK_TRUE,1000000000ULL);
-    if(waited==VK_ERROR_DEVICE_LOST)return waited;
-    if(waited!=VK_SUCCESS)return VK_SUCCESS;
-    if(!recordAntiAliasChain(*f,slot,f->images[index],mode)||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
-        f->failed=true;
-        __android_log_print(ANDROID_LOG_WARN,"VirtualAntiAlias","Vulkan anti-aliasing pass could not be recorded");
-        return VK_SUCCESS;
-    }
-    const VkResult status=submitSlot(*f->device,queue,info,slot);
-    if(status!=VK_SUCCESS){f->failed=true;return status;}
-    ready=slot.ready;
-    if(f->unit.announced!=mode){
+    if(!prepareEffect(*f,"VirtualAntiAlias","anti-aliasing")||!prepareAntiAlias(*f->device,f->unit,mode))return VK_SUCCESS;
+    const VkResult status=submitEffect(*f,queue,info,ready,"VirtualAntiAlias",[&](VkCommandBuffer cmd,VkImage image){
+        auto& a=f->device->api;
+        if(!f->initialized)initializeLayouts(a,cmd,{f->source.handle});
+        copyOut(*f,cmd,image,f->source.handle);
+        recordAntiAlias(a,cmd,f->unit,mode);
+        copyIn(*f,cmd,f->unit.output.handle,image);
+    });
+    if(ready&&f->unit.announced!=mode){
         f->unit.announced=mode;
         __android_log_print(ANDROID_LOG_INFO,"VirtualAntiAlias","Vulkan %s active %ux%u",antiAliasName(mode),f->extent.width,f->extent.height);
     }
-    return VK_SUCCESS;
+    return status;
 }
-// Frame blending of a swapchain: the presented image is copied out, blended
-// into the history (half float) and, unless it starts the history over,
-// copied back over the image. Made the first time it is on, for swapchains
-// the blur pass could use (transfer usage, 8-bit RGBA/BGRA).
-struct BlendChain {
-    std::shared_ptr<Device> device;
-    VkSwapchainKHR handle=VK_NULL_HANDLE;
-    VkExtent2D extent{};VkFormat format=VK_FORMAT_UNDEFINED;
-    uint32_t family=UINT32_MAX;
-    std::vector<VkImage> images;std::vector<Slot> slots;
-    // source: the image in the swapchain format viewed as RGBA8; output is
-    // copied bit for bit into the swapchain image.
+// Frame blending of a swapchain: the presented image is blended into the
+// history (half float) and, unless it starts the history over, replaced by it.
+struct BlendChain : Effect {
     Image source,history,output;
     VkSampler sampler=VK_NULL_HANDLE;
     VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;VkPipelineLayout layout=VK_NULL_HANDLE;
     VkDescriptorPool pool=VK_NULL_HANDLE;VkDescriptorSet set=VK_NULL_HANDLE;VkPipeline pipeline=VK_NULL_HANDLE;
-    VkCommandPool commands=VK_NULL_HANDLE;
     uint64_t last=0;unsigned version=0;
-    bool prepared=false,initialized=false,valid=false,failed=false,announced=false;
-    std::mutex mutex;
+    bool valid=false,announced=false;
     ~BlendChain(){release();}
     void release(){
         if(!device)return;
+        detach();
         auto& a=device->api;auto d=device->handle;
-        if(commands||!slots.empty())a.DeviceWaitIdle(d);
-        for(auto& s:slots){
-            if(s.fence)a.DestroyFence(d,s.fence,nullptr);
-            if(s.ready)a.DestroySemaphore(d,s.ready,nullptr);
-        }
-        slots.clear();
-        if(commands)a.DestroyCommandPool(d,commands,nullptr);
         if(pipeline)a.DestroyPipeline(d,pipeline,nullptr);
         if(pool)a.DestroyDescriptorPool(d,pool,nullptr);
         if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
         if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
         if(sampler)a.DestroySampler(d,sampler,nullptr);
-        commands=VK_NULL_HANDLE;pipeline=VK_NULL_HANDLE;pool=VK_NULL_HANDLE;layout=VK_NULL_HANDLE;
+        pipeline=VK_NULL_HANDLE;pool=VK_NULL_HANDLE;layout=VK_NULL_HANDLE;
         descriptors=VK_NULL_HANDLE;sampler=VK_NULL_HANDLE;set=VK_NULL_HANDLE;
-        for(Image* i:{&source,&history,&output}){
-            if(i->view)a.DestroyImageView(d,i->view,nullptr);
-            if(i->handle)a.DestroyImage(d,i->handle,nullptr);
-            if(i->memory)a.FreeMemory(d,i->memory,nullptr);
-            *i=Image{};
-        }
-        initialized=valid=false;
+        for(Image* i:{&source,&history,&output})i->release(*device);
+        valid=false;
+    }
+    bool prepare(){
+        // Half-float storage images are required of every Vulkan device.
+        if(!allocateWorkImage(*device,source,extent,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)||
+           !allocateDeviceImage(*device,history,extent,VK_FORMAT_R16G16B16A16_SFLOAT,VK_IMAGE_USAGE_STORAGE_BIT,VK_FORMAT_R16G16B16A16_SFLOAT)||
+           !allocateWorkImage(*device,output,extent,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT)||
+           !createSampler(*device,VK_FILTER_NEAREST,sampler)||
+           !descriptorLayout(*device,3,0b110,16,1,descriptors,layout,pool)||!allocateSets(*device,pool,descriptors,1,&set)||
+           !computePipeline(*device,layout,frameBlendShader,sizeof(frameBlendShader),pipeline))return false;
+        const VkImageView views[3]={source.view,history.view,output.view};
+        const VkSampler samplers[3]={sampler,VK_NULL_HANDLE,VK_NULL_HANDLE};
+        writeSet(*device,set,3,0b110,views,samplers);
+        return true;
     }
 };
-VkDevice blendDevice(const BlendChain& chain){return chain.device?chain.device->handle:VK_NULL_HANDLE;}
-bool prepareBlendChain(BlendChain& b){
-    auto& a=b.device->api;auto d=b.device->handle;
-    if(b.device->protectedQueues||b.family>=b.device->families.size()||
-       !(b.device->families[b.family].queueFlags&VK_QUEUE_COMPUTE_BIT))return false;
-    if(!prepareSlots(*b.device,b.handle,b.family,b.images,b.slots,b.commands))return false;
-    // Half-float storage images are required of every Vulkan device.
-    if(!allocateDeviceImage(*b.device,b.source,b.extent,b.format,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,VK_FORMAT_R8G8B8A8_UNORM)||
-       !allocateDeviceImage(*b.device,b.history,b.extent,VK_FORMAT_R16G16B16A16_SFLOAT,VK_IMAGE_USAGE_STORAGE_BIT,0,
-           VK_FORMAT_R16G16B16A16_SFLOAT)||
-       !allocateDeviceImage(*b.device,b.output,b.extent,VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,0,
-           VK_FORMAT_R8G8B8A8_UNORM))return false;
-    VkSamplerCreateInfo sample{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    sample.minFilter=sample.magFilter=VK_FILTER_NEAREST;
-    sample.addressModeU=sample.addressModeV=sample.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if(a.CreateSampler(d,&sample,nullptr,&b.sampler)!=VK_SUCCESS){b.sampler=VK_NULL_HANDLE;return false;}
-    if(!descriptorLayout(*b.device,3,1,16,1,b.descriptors,b.layout,b.pool)||
-       !allocateSets(*b.device,b.pool,b.descriptors,1,&b.set)||
-       !computePipeline(*b.device,b.layout,frameBlendShader,sizeof(frameBlendShader),b.pipeline))return false;
-    const VkImageView views[3]={b.source.view,b.history.view,b.output.view};
-    const VkSampler samplers[3]={b.sampler,VK_NULL_HANDLE,VK_NULL_HANDLE};
-    writeSet(*b.device,b.set,3,1,views,samplers);
-    return true;
-}
-bool recordBlendChain(BlendChain& b,Slot& slot,VkImage image,float weight){
-    auto& a=b.device->api;auto cmd=slot.command;
-    if(a.ResetCommandBuffer(cmd,0)!=VK_SUCCESS)return false;
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if(a.BeginCommandBuffer(cmd,&begin)!=VK_SUCCESS)return false;
-    const auto readWrite=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
-    if(!b.initialized){
-        for(VkImage i:{b.source.handle,b.history.handle,b.output.handle})
-            barrier(a,cmd,i,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,readWrite);
-        b.initialized=true;
-    }
-    barrier(a,cmd,image,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_TRANSFER_READ_BIT);
-    barrier(a,cmd,b.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-    VkImageCopy whole{};whole.srcSubresource=whole.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
-    whole.extent={b.extent.width,b.extent.height,1};
-    a.CmdCopyImage(cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,b.source.handle,VK_IMAGE_LAYOUT_GENERAL,1,&whole);
-    barrier(a,cmd,b.source.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+void recordBlend(BlendChain& b,VkCommandBuffer cmd,VkImage image,float weight){
+    auto& a=b.device->api;
+    if(!b.initialized)initializeLayouts(a,cmd,{b.source.handle,b.history.handle,b.output.handle});
+    copyOut(b,cmd,image,b.source.handle);
     // The previous frame's blend is read here; its output copy must be done.
     barrier(a,cmd,b.history.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
     barrier(a,cmd,b.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
@@ -1061,86 +788,265 @@ bool recordBlendChain(BlendChain& b,Slot& slot,VkImage image,float weight){
     a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,b.layout,0,1,&b.set,0,nullptr);
     a.CmdPushConstants(cmd,b.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
     a.CmdDispatch(cmd,(b.extent.width+7)/8,(b.extent.height+7)/8,1);
-    if(weight<1.f){
-        barrier(a,cmd,b.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
-        barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_ACCESS_TRANSFER_WRITE_BIT);
-        a.CmdCopyImage(cmd,b.output.handle,VK_IMAGE_LAYOUT_GENERAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&whole);
-        barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
-    }else{
-        // Starting over: the frame is shown as it is.
-        barrier(a,cmd,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,0);
-    }
-    return a.EndCommandBuffer(cmd)==VK_SUCCESS;
+    // Starting over: the frame is shown as it is.
+    if(weight>=1.f){keepImage(b,cmd,image);return;}
+    barrier(a,cmd,b.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
+    copyIn(b,cmd,b.output.handle,image);
 }
-// The blend chain of |handle| presented on |queue|, made on first use; null
-// when the swapchain cannot take the pass.
-std::shared_ptr<BlendChain> findBlend(VkQueue queue,VkSwapchainKHR handle){
-    std::lock_guard<std::mutex> lock(registry);
-    auto found=blendChains.find(handle);
-    if(found!=blendChains.end())return found->second;
-    auto chain=chains.find(handle);
-    auto presenting=queues.find(queue);
-    if(chain==chains.end()||presenting==queues.end()||presenting->second.device!=chain->second->device)return nullptr;
-    const Chain& c=*chain->second;
-    auto b=std::make_shared<BlendChain>();
-    b->device=c.device;b->handle=handle;b->extent=c.extent;b->format=c.format;b->family=presenting->second.family;
-    // As for anti-aliasing: no ownership transfers between queue families.
-    if((c.sharing.empty()&&c.device->createdFamilies!=1)||
-       (!c.sharing.empty()&&std::find(c.sharing.begin(),c.sharing.end(),b->family)==c.sharing.end()))b->failed=true;
-    blendChains[handle]=b;
-    return b;
-}
-// Blends the presented image into the swapchain's history. |ready| is
-// signaled when it is done; it stays null when the frame is presented as it is.
 VkResult blendFrame(VkQueue queue,const VkPresentInfoKHR& info,VkSemaphore& ready){
-    ready=VK_NULL_HANDLE;
     const Settings options=settings();
     if(options.frameBlend<=0.f||options.displayHz<=0.f)return VK_SUCCESS;
-    auto b=findBlend(queue,info.pSwapchains[0]);
+    auto b=findEffect(queue,info.pSwapchains[0],&Swapchain::blend);
     if(!b)return VK_SUCCESS;
     std::lock_guard<std::mutex> lock(b->mutex);
-    if(b->failed)return VK_SUCCESS;
-    {
-        std::lock_guard<std::mutex> registryLock(registry);
-        auto presenting=queues.find(queue);
-        if(presenting==queues.end()||presenting->second.family!=b->family)return VK_SUCCESS;
-    }
-    if(!b->prepared){
-        b->prepared=prepareBlendChain(*b);
-        if(!b->prepared){
-            b->failed=true;
-            b->release();
-            __android_log_print(ANDROID_LOG_WARN,"VirtualFrameBlend","Vulkan frame blending unavailable for swapchain %ux%u",b->extent.width,b->extent.height);
-            return VK_SUCCESS;
-        }
-    }
-    const uint32_t index=info.pImageIndices[0];
-    if(index>=b->slots.size())return VK_SUCCESS;
-    auto& a=b->device->api;const VkDevice device=b->device->handle;
-    auto& slot=b->slots[index];
-    const VkResult waited=a.WaitForFences(device,1,&slot.fence,VK_TRUE,1000000000ULL);
-    if(waited==VK_ERROR_DEVICE_LOST)return waited;
-    if(waited!=VK_SUCCESS){b->valid=false;return VK_SUCCESS;}
+    if(!prepareEffect(*b,"VirtualFrameBlend","frame blending"))return VK_SUCCESS;
     const uint64_t now=nowNs();
     float weight=frameBlendWeight(options,b->last?int64_t(now-b->last):0);
     // A settings change starts over.
     if(!b->valid||b->version!=configGeneration())weight=1.f;
-    if(!recordBlendChain(*b,slot,b->images[index],weight)||a.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
-        b->failed=true;
-        __android_log_print(ANDROID_LOG_WARN,"VirtualFrameBlend","Vulkan frame blending pass could not be recorded");
-        return VK_SUCCESS;
-    }
-    const VkResult status=submitSlot(*b->device,queue,info,slot);
-    if(status!=VK_SUCCESS){b->failed=true;return status;}
-    ready=slot.ready;
-    b->last=now;b->version=configGeneration();b->valid=true;
+    const VkResult status=submitEffect(*b,queue,info,ready,"VirtualFrameBlend",
+        [&](VkCommandBuffer cmd,VkImage image){recordBlend(*b,cmd,image,weight);});
+    b->valid=ready!=VK_NULL_HANDLE;
+    if(!ready)return status;
+    b->last=now;b->version=configGeneration();
     if(!b->announced&&weight<1.f){
         b->announced=true;
         __android_log_print(ANDROID_LOG_INFO,"VirtualFrameBlend","Vulkan active %ux%u to %.0f Hz, shutter %.0f%%",
                             b->extent.width,b->extent.height,options.displayHz,options.frameBlend*100.f);
     }
-    return VK_SUCCESS;
+    return status;
 }
+// Color correction in place, of an RGBA8 storage image the size of the effect.
+struct ColorUnit {
+    VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;VkPipelineLayout layout=VK_NULL_HANDLE;
+    VkDescriptorPool pool=VK_NULL_HANDLE;VkDescriptorSet set=VK_NULL_HANDLE;VkPipeline pipeline=VK_NULL_HANDLE;
+    bool announced=false;
+    void release(const Device& device){
+        auto& a=device.api;auto d=device.handle;
+        if(pipeline)a.DestroyPipeline(d,pipeline,nullptr);
+        if(pool)a.DestroyDescriptorPool(d,pool,nullptr);
+        if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
+        if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
+        *this={};
+    }
+    bool prepare(const Device& device,const Image& target){
+        if(!descriptorLayout(device,1,0b1,28,1,descriptors,layout,pool)||!allocateSets(device,pool,descriptors,1,&set)||
+           !computePipeline(device,layout,colorShader,sizeof(colorShader),pipeline))return false;
+        writeSet(device,set,1,0b1,&target.view,nullptr);
+        return true;
+    }
+    // Leaves |target| readable by transfers.
+    void record(const Effect& e,VkCommandBuffer cmd,const Image& target,const Settings& options){
+        auto& a=e.device->api;
+        const float constants[7]={options.colorRed,options.colorGreen,options.colorBlue,options.colorSaturation,
+                                  float(e.extent.width),float(e.extent.height),swapsChannels(e.format)?1.f:0.f};
+        barrier(a,cmd,target.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
+        a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
+        a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&set,0,nullptr);
+        a.CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
+        a.CmdDispatch(cmd,(e.extent.width+7)/8,(e.extent.height+7)/8,1);
+        barrier(a,cmd,target.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
+        if(!announced){
+            announced=true;
+            __android_log_print(ANDROID_LOG_INFO,"VirtualRender","Vulkan color correction active %ux%u",e.extent.width,e.extent.height);
+        }
+    }
+};
+// Color correction of a swapchain without motion blur, which else includes it.
+struct ColorChain : Effect {
+    Image frame;
+    ColorUnit unit;
+    ~ColorChain(){release();}
+    void release(){if(device){detach();unit.release(*device);frame.release(*device);}}
+    bool prepare(){
+        return allocateWorkImage(*device,frame,extent,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)&&
+               unit.prepare(*device,frame);
+    }
+};
+VkResult colorFrame(VkQueue queue,const VkPresentInfoKHR& info,VkSemaphore& ready){
+    auto c=findEffect(queue,info.pSwapchains[0],&Swapchain::color);
+    if(!c)return VK_SUCCESS;
+    std::lock_guard<std::mutex> lock(c->mutex);
+    if(!prepareEffect(*c,"VirtualRender","color correction"))return VK_SUCCESS;
+    return submitEffect(*c,queue,info,ready,"VirtualRender",[&](VkCommandBuffer cmd,VkImage image){
+        if(!c->initialized)initializeLayouts(c->device->api,cmd,{c->frame.handle});
+        copyOut(*c,cmd,image,c->frame.handle);
+        c->unit.record(*c,cmd,c->frame,settings());
+        copyIn(*c,cmd,c->frame.handle,image);
+    });
+}
+// Motion blur of a swapchain, and color correction of what it makes.
+struct BlurChain : Effect {
+    // Those its images were made for (scale and memory), else the current ones.
+    Settings options;
+    VkExtent2D historyExtent{};
+    // The last two frames, at the history's scale; raw is the full-size frame when that is smaller.
+    Image frames[2],raw,flow,guide,output;
+    VkSampler sampler=VK_NULL_HANDLE;
+    VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;VkPipelineLayout layout=VK_NULL_HANDLE;
+    VkPipeline pipelines[3]{};VkDescriptorPool pool=VK_NULL_HANDLE;VkDescriptorSet sets[4]{};
+    ColorUnit color;
+    uint32_t write=0;unsigned generation=0;uint64_t last=0;
+    bool history=false,announced=false;
+    ~BlurChain(){release();}
+    void release(){if(device){detach();releaseResources();}}
+    void releaseResources(){
+        auto& a=device->api;auto d=device->handle;
+        color.release(*device);
+        for(auto& p:pipelines)if(p){a.DestroyPipeline(d,p,nullptr);p=VK_NULL_HANDLE;}
+        if(pool)a.DestroyDescriptorPool(d,pool,nullptr);
+        if(layout)a.DestroyPipelineLayout(d,layout,nullptr);
+        if(descriptors)a.DestroyDescriptorSetLayout(d,descriptors,nullptr);
+        if(sampler)a.DestroySampler(d,sampler,nullptr);
+        pool=VK_NULL_HANDLE;layout=VK_NULL_HANDLE;descriptors=VK_NULL_HANDLE;sampler=VK_NULL_HANDLE;
+        for(Image* i:{&frames[0],&frames[1],&raw,&flow,&guide,&output})i->release(*device);
+        prepared=initialized=history=false;
+    }
+    bool prepare(){
+        const uint32_t scale=uint32_t(options.scale);
+        uint64_t budget=uint64_t(options.memoryMb)*1024*1024;
+        historyExtent={(extent.width+scale-1)/scale,(extent.height+scale-1)/scale};
+        const auto copied=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        const auto computed=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT;
+        const auto make=[&](Image& image,VkExtent2D size,VkImageUsageFlags usage){return allocateWorkImage(*device,image,size,usage,VK_FORMAT_UNDEFINED,&budget);};
+        if(!make(frames[0],historyExtent,copied)||!make(frames[1],historyExtent,copied)||(scale>1&&!make(raw,extent,copied))||
+           !make(flow,{(historyExtent.width+15)/16,(historyExtent.height+15)/16},computed)||!make(guide,{1,1},computed)||
+           !make(output,extent,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT)||
+           !createSampler(*device,VK_FILTER_LINEAR,sampler)||
+           !descriptorLayout(*device,8,0b1010100,24,4,descriptors,layout,pool)||!allocateSets(*device,pool,descriptors,4,sets)||
+           !computePipeline(*device,layout,guideShader,sizeof(guideShader),pipelines[0])||
+           !computePipeline(*device,layout,motionShader,sizeof(motionShader),pipelines[1])||
+           !computePipeline(*device,layout,resolveShader,sizeof(resolveShader),pipelines[2])||!color.prepare(*device,output))return false;
+        VkSampler samplers[8];std::fill(samplers,samplers+8,sampler);
+        for(unsigned n=0;n<4;++n){
+            // Resolve (n>=2) uses full-detail raw input; estimation uses the smaller history.
+            const unsigned current=n%2;
+            const VkImageView views[8]={frames[1-current].view,n>=2&&raw.handle?raw.view:frames[current].view,flow.view,flow.view,
+                                        output.view,guide.view,guide.view,frames[current].view};
+            writeSet(*device,sets[n],8,0b1010100,views,samplers);
+        }
+        return true;
+    }
+};
+void recordBlur(BlurChain& s,VkCommandBuffer cmd,VkImage image,bool blurred,float strength,bool correct){
+    auto& a=s.device->api;
+    if(!s.initialized)initializeLayouts(a,cmd,{s.frames[0].handle,s.frames[1].handle,s.raw.handle,s.flow.handle,s.guide.handle,s.output.handle});
+    const VkImage current=s.frames[s.write].handle,full=s.raw.handle?s.raw.handle:current;
+    // Retain the raw image; a processed output never becomes the next history frame.
+    copyOut(s,cmd,image,full);
+    if(s.raw.handle){
+        VkImageBlit smaller{};smaller.srcSubresource=smaller.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+        smaller.srcOffsets[1]={int32_t(s.extent.width),int32_t(s.extent.height),1};
+        smaller.dstOffsets[1]={int32_t(s.historyExtent.width),int32_t(s.historyExtent.height),1};
+        barrier(a,cmd,current,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+        a.CmdBlitImage(cmd,s.raw.handle,VK_IMAGE_LAYOUT_GENERAL,current,VK_IMAGE_LAYOUT_GENERAL,1,&smaller,VK_FILTER_LINEAR);
+        barrier(a,cmd,current,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT);
+    }
+    if(!blurred&&!correct){keepImage(s,cmd,image);return;}
+    if(blurred)for(unsigned stage=0;stage<3u;++stage){
+        const float constants[]={float(stage==2?s.extent.width:s.historyExtent.width),float(stage==2?s.extent.height:s.historyExtent.height),
+            strength,s.options.debug?1.f:0.f,float(s.extent.width)/s.historyExtent.width,float(s.extent.height)/s.historyExtent.height};
+        a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.layout,0,1,&s.sets[s.write+(stage==2?2:0)],0,nullptr);
+        a.CmdPushConstants(cmd,s.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
+        const VkImage out=stage==0?s.guide.handle:stage==1?s.flow.handle:s.output.handle;
+        barrier(a,cmd,out,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_WRITE_BIT);
+        a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,s.pipelines[stage]);
+        const uint32_t w=stage==0?1:stage==1?(s.historyExtent.width+15)/16:s.extent.width;
+        const uint32_t h=stage==0?1:stage==1?(s.historyExtent.height+15)/16:s.extent.height;
+        a.CmdDispatch(cmd,(w+7)/8,(h+7)/8,1);
+        barrier(a,cmd,out,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,stage==2?VK_ACCESS_TRANSFER_READ_BIT:VK_ACCESS_SHADER_READ_BIT);
+    }else{
+        // No blur this frame: the color pass works on a full-size copy.
+        VkImageCopy whole{};whole.srcSubresource=whole.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};whole.extent={s.extent.width,s.extent.height,1};
+        barrier(a,cmd,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_WRITE_BIT);
+        a.CmdCopyImage(cmd,full,VK_IMAGE_LAYOUT_GENERAL,s.output.handle,VK_IMAGE_LAYOUT_GENERAL,1,&whole);
+    }
+    if(correct)s.color.record(s,cmd,s.output,s.options);
+    copyIn(s,cmd,s.output.handle,image);
+}
+// |correct|: the frame's colors are also corrected here, when |ready| is set.
+VkResult blurFrame(VkQueue queue,const VkPresentInfoKHR& info,bool correct,VkSemaphore& ready){
+    auto s=findEffect(queue,info.pSwapchains[0],&Swapchain::blur);
+    if(!s)return VK_SUCCESS;
+    std::lock_guard<std::mutex> lock(s->mutex);
+    const Settings options=settings();
+    if((s->prepared||s->failed)&&(s->options.scale!=options.scale||s->options.memoryMb!=options.memoryMb)){
+        if(!s->idle())return VK_SUCCESS;
+        s->releaseResources();s->failed=false;
+    }
+    s->options=options;
+    if(!prepareEffect(*s,"VirtualMotionBlur","motion blur"))return VK_SUCCESS;
+    const uint64_t now=nowNs(),delta=now-s->last;
+    const bool blurred=s->history&&s->generation==configGeneration()&&delta>0&&delta<=uint64_t(options.timeoutMs)*1000000;
+    const float strength=options.strength*std::clamp(options.exposureMs*1000000.f/float(delta?delta:16666667),0.1f,2.f);
+    const VkResult status=submitEffect(*s,queue,info,ready,"VirtualMotionBlur",
+        [&](VkCommandBuffer cmd,VkImage image){recordBlur(*s,cmd,image,blurred,strength,correct);});
+    s->history=ready!=VK_NULL_HANDLE;
+    if(!ready)return status;
+    s->last=now;s->generation=configGeneration();s->write=1-s->write;
+    if(blurred&&!s->announced&&options.log){
+        s->announced=true;
+        __android_log_print(ANDROID_LOG_INFO,"VirtualMotionBlur","Vulkan active %ux%u",s->extent.width,s->extent.height);
+    }
+    return status;
+}
+// Whether effects can run over the images of a swapchain like |info| on |d|.
+bool effectsSupported(const Device& d,const VkSwapchainCreateInfoKHR& info){
+    const Transfer kind=transferOf(info.imageFormat);
+    // The effects work on gamma-encoded values: no linear or HDR color spaces.
+    if(!d.ready||kind==Transfer::None||!surfaceCaps||!formatProperties||info.imageArrayLayers!=1||
+       (info.imageColorSpace!=VK_COLOR_SPACE_SRGB_NONLINEAR_KHR&&info.imageColorSpace!=VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT)||
+       (info.flags&VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR)||!info.imageExtent.width||!info.imageExtent.height||
+       uint64_t(info.imageExtent.width)*info.imageExtent.height>kMostPixels)return false;
+    // Shared presentable images are not in the present layout the passes expect.
+    if(info.presentMode==VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR||info.presentMode==VK_PRESENT_MODE_SHARED_CONTINUOUS_REFRESH_KHR)return false;
+    VkSurfaceCapabilitiesKHR caps{};VkFormatProperties source{},work{};
+    formatProperties(d.physical,info.imageFormat,&source);formatProperties(d.physical,VK_FORMAT_R8G8B8A8_UNORM,&work);
+    const auto transfers=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const auto blits=VK_FORMAT_FEATURE_BLIT_SRC_BIT|VK_FORMAT_FEATURE_BLIT_DST_BIT;
+    const auto features=blits|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    return surfaceCaps(d.physical,info.surface,&caps)==VK_SUCCESS&&(caps.supportedUsageFlags&transfers)==transfers&&
+        (kind==Transfer::Copy||(source.optimalTilingFeatures&blits)==blits)&&(work.optimalTilingFeatures&features)==features;
+}
+VkResult createEffectSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,PFN_vkCreateSwapchainKHR original){
+    const auto d=findDevice(device);
+    if(!d||!info||!out)return original(device,info,allocator,out);
+    VkSwapchainCreateInfoKHR copy=*info;
+    bool effects=effectsSupported(*d,*info);
+    // The switches are live, so transfer usage is fixed at creation.
+    if(effects)copy.imageUsage|=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VkResult result=original(device,&copy,allocator,out);
+    if(result!=VK_SUCCESS&&copy.imageUsage!=info->imageUsage){effects=false;result=original(device,info,allocator,out);}
+    if(result!=VK_SUCCESS)return result;
+    if(!effects)__android_log_print(ANDROID_LOG_WARN,"VirtualRender","Vulkan swapchain %ux%u format=%d color space=%d present mode=%d takes no effects",
+                                    info->imageExtent.width,info->imageExtent.height,int(info->imageFormat),int(info->imageColorSpace),int(info->presentMode));
+    Swapchain chain;chain.device=d;chain.extent=info->imageExtent;chain.format=info->imageFormat;chain.effects=effects;
+    if(info->imageSharingMode==VK_SHARING_MODE_CONCURRENT&&info->pQueueFamilyIndices)
+        chain.sharing.assign(info->pQueueFamilyIndices,info->pQueueFamilyIndices+info->queueFamilyIndexCount);
+    Swapchain stale;
+    {std::lock_guard<std::mutex> lock(registry);stale=std::exchange(swapchains[*out],std::move(chain));}
+    return result;
+}
+// A present that passes run before: each takes over the wait of the one before.
+struct PresentInfo {
+    VkPresentInfoKHR info;
+    VkSemaphore wait=VK_NULL_HANDLE;
+    // The struct of the app's chain that damage regions were taken out behind.
+    VkBaseOutStructure* before=nullptr;VkBaseOutStructure* regions=nullptr;
+    explicit PresentInfo(const VkPresentInfoKHR& app):info(app){}
+    PresentInfo(const PresentInfo&)=delete;
+    ~PresentInfo(){if(before)before->pNext=regions;}
+    void after(VkSemaphore ready){
+        wait=ready;
+        info.waitSemaphoreCount=1;info.pWaitSemaphores=&wait;
+        // The whole image changed: the app's damage regions no longer hold it.
+        auto node=static_cast<VkBaseOutStructure*>(const_cast<void*>(info.pNext));
+        if(node&&node->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)info.pNext=node->pNext;
+        else for(;node&&node->pNext;node=node->pNext)if(node->pNext->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR){
+            before=node;regions=node->pNext;node->pNext=regions->pNext;return;
+        }
+    }
+};
 template<class Function>void hook(void* lib,const char* name,void* callback,Function& original){
     void* target=lib?dlsym(lib,name):nullptr;
     const int result=target?rgt::engine::hookFunction(target,callback,reinterpret_cast<void**>(&original)):-1;
@@ -1179,219 +1085,74 @@ void* routeVulkan(const char* name,void* resolved){
 #undef ROUTE
     return resolved;
 }
-static VkResult createBlurSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,PFN_vkCreateSwapchainKHR original){
-    auto d=findDevice(device);bool eligible=d&&d->ready&&info&&out&&surfaceCaps&&formatProperties&&
-        info->imageArrayLayers==1&&info->imageColorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR&&!(info->flags&VK_SWAPCHAIN_CREATE_PROTECTED_BIT_KHR)&&
-        info->imageExtent.width&&info->imageExtent.height&&uint64_t(info->imageExtent.width)*info->imageExtent.height<=8388608&&
-        (info->imageFormat==VK_FORMAT_R8G8B8A8_UNORM||info->imageFormat==VK_FORMAT_R8G8B8A8_SRGB||info->imageFormat==VK_FORMAT_B8G8R8A8_UNORM||info->imageFormat==VK_FORMAT_B8G8R8A8_SRGB);
-    VkSwapchainCreateInfoKHR copy{};if(info)copy=*info;
-    if(eligible){
-        VkSurfaceCapabilitiesKHR caps{};VkFormatProperties source{},work{};
-        formatProperties(d->physical,info->imageFormat,&source);formatProperties(d->physical,VK_FORMAT_R8G8B8A8_UNORM,&work);
-        auto transfers=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        auto blits=VK_FORMAT_FEATURE_BLIT_SRC_BIT|VK_FORMAT_FEATURE_BLIT_DST_BIT;
-        auto features=blits|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-        eligible=surfaceCaps(d->physical,info->surface,&caps)==VK_SUCCESS&&(caps.supportedUsageFlags&transfers)==transfers&&
-            (source.optimalTilingFeatures&blits)==blits&&(work.optimalTilingFeatures&features)==features;
-        // The blur switch is live, so transfer usage is fixed at creation.
-        if(eligible)copy.imageUsage|=transfers;
-    }
-    VkResult result=original(device,eligible?&copy:info,allocator,out);
-    if(eligible&&result!=VK_SUCCESS&&copy.imageUsage!=info->imageUsage)return original(device,info,allocator,out);
-    if(result==VK_SUCCESS&&eligible){
-        std::lock_guard<std::mutex> lock(registry);
-        chains[*out]=std::make_shared<Chain>(d,*out,copy);
-    }
-    return result;
-}
-
-static VkResult presentBlur(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original){
-    // Motion blur and color correction (GTA's port and Starling render with
-    // Vulkan; color correction was GLES only) share this pass.
-    const bool blurOn=enabled(),correct=colorCorrectionEnabled();
-    if(!info||info->swapchainCount!=1||!info->pSwapchains||!info->pImageIndices||(!blurOn&&!correct))
-        return original(queue,info);
-    auto s=findChain(info->pSwapchains[0]);
-    if(!s)return original(queue,info);
-    std::lock_guard<std::mutex> lock(s->mutex);
-    if(s->failed){s->history=false;return original(queue,info);}
-    for(auto node=static_cast<const VkBaseInStructure*>(info->pNext);node;node=node->pNext){
-        // Incremental presents describe only damaged regions of the image.
-        if(node->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR){s->history=false;return original(queue,info);}
-    }
-    uint32_t family=UINT32_MAX;
-    {
-        std::lock_guard<std::mutex> registryLock(registry);
-        auto found=queues.find(queue);
-        if(found!=queues.end()&&found->second.device==s->device)family=found->second.family;
-    }
-    if(family==UINT32_MAX||(s->queue&&s->queue!=queue)){s->history=false;return original(queue,info);}
-    if(!s->prepared){
-        s->prepared=initialize(*s,family);
-        if(!s->prepared){
-            s->failed=true;
-            __android_log_print(ANDROID_LOG_WARN,"VirtualMotionBlur","Unsupported Vulkan queue or image resources: no motion blur or color correction");
-            return original(queue,info);
-        }
-        s->queue=queue;
-    }
-    const uint32_t real=info->pImageIndices[0];
-    if(real>=s->slots.size())return original(queue,info);
-    auto& api=s->device->api;
-    const VkDevice device=s->device->handle;
-    auto& slot=s->slots[real];
-    const VkResult fenceStatus=api.WaitForFences(device,1,&slot.fence,VK_TRUE,0);
-    if(fenceStatus!=VK_SUCCESS){
-        s->history=false;
-        if(fenceStatus==VK_ERROR_DEVICE_LOST){
-            if(info->pResults)info->pResults[0]=fenceStatus;
-            return fenceStatus;
-        }
-        return original(queue,info);
-    }
-    const uint64_t now=nowNs();
-    const uint64_t delta=now-s->last;
-    const bool recent=s->history&&delta>0&&delta<=500000000ULL;
-    const bool blurFrame=blurOn&&recent&&s->generation==configGeneration()&&delta<=uint64_t(s->options.timeoutMs)*1000000;
-    const float strength=s->options.strength*
-        std::clamp(s->options.exposureMs*1000000.f/float(delta?delta:16666667),0.1f,2.f);
-    if(!record(*s,slot,real,blurFrame,strength,settings(),correct)||api.ResetFences(device,1,&slot.fence)!=VK_SUCCESS){
-        s->failed=true;
-        return original(queue,info);
-    }
-    // The app's wait semaphores are consumed exactly once by this submission.
-    std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.waitSemaphoreCount=info->waitSemaphoreCount;
-    submit.pWaitSemaphores=info->pWaitSemaphores;
-    submit.pWaitDstStageMask=stages.data();
-    submit.commandBufferCount=1;
-    submit.pCommandBuffers=&slot.command;
-    submit.signalSemaphoreCount=1;
-    submit.pSignalSemaphores=&slot.ready;
-    const VkResult status=api.QueueSubmit(queue,1,&submit,slot.fence);
-    if(status!=VK_SUCCESS){
-        s->failed=true;
-        s->history=false;
-        if(info->pResults)info->pResults[0]=status;
-        return status;
-    }
-    s->initialized=true;
-    s->history=true;
-    s->last=now;
-    s->generation=configGeneration();
-    s->write=1-s->write;
-    VkPresentInfoKHR native=*info;
-    native.waitSemaphoreCount=1;
-    native.pWaitSemaphores=&slot.ready;
-    if(correct&&!s->colorAnnounced){
-        s->colorAnnounced=true;
-        __android_log_print(ANDROID_LOG_INFO,"VirtualRender","Vulkan color correction active %ux%u",s->extent.width,s->extent.height);
-    }
-    if(blurFrame&&!s->announced&&s->options.log){
-        s->announced=true;
-        __android_log_print(ANDROID_LOG_INFO,"VirtualMotionBlur","Vulkan active %ux%u",s->extent.width,s->extent.height);
-    }
-    return original(queue,&native);
-}
 VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,const VkAllocationCallbacks* allocator,VkSwapchainKHR* out,
                          PFN_vkCreateSwapchainKHR original,VkExtent2D upscaleTo,bool* upscaled){
     if(upscaled)*upscaled=false;
-    if(!upscaleTo.width||!upscaleTo.height||!info||!out)return createBlurSwapchain(device,info,allocator,out,original);
+    if(!upscaleTo.width||!upscaleTo.height||!info||!out)return createEffectSwapchain(device,info,allocator,out,original);
     auto d=findDevice(device);
     if(!upscaleSupported(d,*info,upscaleTo)){
         __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","Vulkan swapchain %ux%u format=%d cannot be upscaled; using system scaling",
                             info->imageExtent.width,info->imageExtent.height,int(info->imageFormat));
-        return createBlurSwapchain(device,info,allocator,out,original);
+        return createEffectSwapchain(device,info,allocator,out,original);
     }
     auto u=std::make_shared<UpscaleChain>();
-    u->device=d;u->input=info->imageExtent;u->output=upscaleTo;u->format=info->imageFormat;u->family=d->onlyFamily;
+    u->device=d;u->input=info->imageExtent;u->extent=upscaleTo;u->format=info->imageFormat;u->family=d->onlyFamily;
     if(!prepareUpscale(*u)){
         u->release();
         __android_log_print(ANDROID_LOG_WARN,"VirtualUpscale","Vulkan upscaler setup failed; using system scaling");
-        return createBlurSwapchain(device,info,allocator,out,original);
+        return createEffectSwapchain(device,info,allocator,out,original);
     }
     VkSwapchainCreateInfoKHR enlarged=*info;
     enlarged.imageExtent=upscaleTo;
     enlarged.imageUsage|=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    VkResult result=createBlurSwapchain(device,&enlarged,allocator,out,original);
+    VkResult result=createEffectSwapchain(device,&enlarged,allocator,out,original);
     if(result!=VK_SUCCESS){
         u->release();
         // oldSwapchain is retired even by a failed creation and cannot be
         // named again; the surface has no other swapchain to replace.
         VkSwapchainCreateInfoKHR retry=*info;
         retry.oldSwapchain=VK_NULL_HANDLE;
-        return createBlurSwapchain(device,&retry,allocator,out,original);
+        return createEffectSwapchain(device,&retry,allocator,out,original);
     }
     u->handle=*out;
     // The images already have the full size: without the pass the game's
     // corner would be shown as it is, so a failure here is reported loudly.
-    if(!attachUpscale(*u)){
+    if(!u->attach()){
         u->failed=true;
         __android_log_print(ANDROID_LOG_ERROR,"VirtualUpscale","Vulkan upscaler could not attach to swapchain %ux%u",upscaleTo.width,upscaleTo.height);
     }
-    {std::lock_guard<std::mutex> lock(registry);upscaleChains[*out]=u;}
+    {std::lock_guard<std::mutex> lock(registry);swapchains[*out].upscale=u;}
     if(upscaled)*upscaled=true;
     __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","Vulkan swapchain %ux%u rendered into %ux%u images",
                         info->imageExtent.width,info->imageExtent.height,upscaleTo.width,upscaleTo.height);
     return result;
 }
 VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original,int upscaleMode,bool outputEffects){
-    VkPresentInfoKHR upscaledInfo{},blendedInfo{};
-    if(info&&info->swapchainCount==1&&info->pSwapchains&&info->pImageIndices){
-        if(auto u=findUpscale(info->pSwapchains[0])){
-            VkSemaphore ready=VK_NULL_HANDLE;
-            const VkResult status=upscaleFrame(*u,queue,*info,upscaleMode,ready);
-            if(status!=VK_SUCCESS){
-                if(info->pResults)info->pResults[0]=status;
-                return status;
-            }
-            if(ready){
-                upscaledInfo=*info;
-                upscaledInfo.waitSemaphoreCount=1;
-                upscaledInfo.pWaitSemaphores=&ready;
-                // Damage regions are in the game's smaller extent, but the
-                // whole image changed. Drop them when they lead the chain.
-                auto head=static_cast<const VkBaseInStructure*>(upscaledInfo.pNext);
-                if(head&&head->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)upscaledInfo.pNext=head->pNext;
-                info=&upscaledInfo;
-            }
-        }else if(const int mode=antiAliasing();mode!=AntiAliasOff){
-            VkSemaphore ready=VK_NULL_HANDLE;
-            const VkResult status=antiAliasFrame(queue,*info,mode,ready);
-            if(status!=VK_SUCCESS){
-                if(info->pResults)info->pResults[0]=status;
-                return status;
-            }
-            if(ready){
-                upscaledInfo=*info;
-                upscaledInfo.waitSemaphoreCount=1;
-                upscaledInfo.pWaitSemaphores=&ready;
-                // Anti-aliasing reaches past the damaged regions: drop them when they lead the chain.
-                auto head=static_cast<const VkBaseInStructure*>(upscaledInfo.pNext);
-                if(head&&head->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)upscaledInfo.pNext=head->pNext;
-                info=&upscaledInfo;
-            }
-        }
-    }
-    if(!outputEffects)return original(queue,info);
-    if(info&&info->swapchainCount==1&&info->pSwapchains&&info->pImageIndices){
+    if(!info||info->swapchainCount!=1||!info->pSwapchains||!info->pImageIndices)return original(queue,info);
+    PresentInfo frame(*info);
+    VkResult status=VK_SUCCESS;
+    // Runs |pass|(present info, semaphore to set) unless one before it lost the
+    // frame. True when it was submitted: the present then waits for it.
+    const auto run=[&](auto pass){
         VkSemaphore ready=VK_NULL_HANDLE;
-        const VkResult status=blendFrame(queue,*info,ready);
-        if(status!=VK_SUCCESS){
-            if(info->pResults)info->pResults[0]=status;
-            return status;
-        }
-        if(ready){
-            blendedInfo=*info;
-            blendedInfo.waitSemaphoreCount=1;
-            blendedInfo.pWaitSemaphores=&ready;
-            // The blend replaces the whole image: drop leading damage regions.
-            auto head=static_cast<const VkBaseInStructure*>(blendedInfo.pNext);
-            if(head&&head->sType==VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR)blendedInfo.pNext=head->pNext;
-            info=&blendedInfo;
-        }
+        if(status==VK_SUCCESS)status=pass(frame.info,ready);
+        if(ready)frame.after(ready);
+        return ready!=VK_NULL_HANDLE;
+    };
+    if(auto u=findUpscale(info->pSwapchains[0]))
+        run([&](const VkPresentInfoKHR& present,VkSemaphore& ready){return upscaleFrame(*u,queue,present,upscaleMode,ready);});
+    else if(const int mode=antiAliasing();mode!=AntiAliasOff)
+        run([&](const VkPresentInfoKHR& present,VkSemaphore& ready){return antiAliasFrame(queue,present,mode,ready);});
+    if(outputEffects){
+        const bool correct=colorCorrectionEnabled();
+        run([&](const VkPresentInfoKHR& present,VkSemaphore& ready){return blendFrame(queue,present,ready);});
+        const bool blurred=enabled()&&run([&](const VkPresentInfoKHR& present,VkSemaphore& ready){return blurFrame(queue,present,correct,ready);});
+        if(correct&&!blurred)run([&](const VkPresentInfoKHR& present,VkSemaphore& ready){return colorFrame(queue,present,ready);});
     }
-    return presentBlur(queue,info,original);
+    if(status!=VK_SUCCESS){
+        if(info->pResults)info->pResults[0]=status;
+        return status;
+    }
+    return original(queue,&frame.info);
 }
 }

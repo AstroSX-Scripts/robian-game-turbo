@@ -32,9 +32,9 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -45,19 +45,32 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.nullgameturbo.R
+import com.yassernull.nullgameturbo.core.CpuTuning
+import com.yassernull.nullgameturbo.core.DeviceStats
+import com.yassernull.nullgameturbo.core.DeviceStatsReader
+import com.yassernull.nullgameturbo.core.OverlayItem
+import com.yassernull.nullgameturbo.core.OverlayItems
 import com.yassernull.nullgameturbo.core.VirtualMode
-import com.yassernull.nullgameturbo.ui.components.ColorCorrectionValues
-import com.yassernull.nullgameturbo.ui.components.FLOATING_PANEL_BLUR
-import com.yassernull.nullgameturbo.ui.components.FLOATING_PANEL_MAX_BLUR_DP
-import com.yassernull.nullgameturbo.ui.components.floatingFpsText
-import com.yassernull.nullgameturbo.ui.components.floatingPanel
-import com.yassernull.nullgameturbo.ui.components.gameColorCorrectionSettings
-import com.yassernull.nullgameturbo.ui.components.touchSensitivitySettings
+import com.yassernull.nullgameturbo.core.VirtualSessionLog
+import com.yassernull.nullgameturbo.core.readCpuInfo
+import com.yassernull.nullgameturbo.core.readGpuName
+import com.yassernull.nullgameturbo.core.writeCpuModelConfig
+import com.yassernull.nullgameturbo.ui.components.FrameStats
+import com.yassernull.nullgameturbo.ui.components.floatingCounterText
+import com.yassernull.nullgameturbo.ui.menu.CHART_SAMPLES
+import com.yassernull.nullgameturbo.ui.menu.GameMenuHost
+import com.yassernull.nullgameturbo.ui.menu.MENU_BLUR_DP
+import com.yassernull.nullgameturbo.ui.menu.MenuStyle
+import com.yassernull.nullgameturbo.ui.menu.gameMenu
 import com.yassernull.nullgameturbo.utils.LocaleHelper
 import java.io.File
 import java.util.Properties
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // Set by the home screen when it opened a game itself, outside the virtual space.
 private const val EXTRA_LAUNCHED_GAME = "ngt_launched_game"
@@ -76,8 +89,6 @@ internal fun showFloatingControlsFor(context: Context, game: String): Boolean {
 }
 
 class VirtualOverlayService : Service() {
-    private data class FpsMetrics(val native: Int, val generated: Int, val frameMs: Double?)
-
     private lateinit var window: WindowManager
     private var bubble: ImageView? = null
     private var bubbleAttached = false
@@ -91,8 +102,15 @@ class VirtualOverlayService : Service() {
     private lateinit var panelParams: WindowManager.LayoutParams
     private lateinit var fpsCounterParams: WindowManager.LayoutParams
     private val handler = Handler(Looper.getMainLooper())
-    private var pendingColorSettings: ColorCorrectionValues? = null
-    private val colorConfigWriter = Runnable { persistPendingColorSettings() }
+    private val pendingChanges = LinkedHashMap<String, String?>()
+    private val configWriter = Runnable { writePendingChanges() }
+
+    // Root commands and the ping wait, so they stay off the main thread.
+    private val background = Executors.newSingleThreadExecutor()
+    private val statsReader by lazy { DeviceStatsReader(applicationContext) }
+    private val statsReading = AtomicBoolean()
+    private var statsReadAt = 0L
+    private val menu by lazy { Menu() }
     private var serviceStartedAt = 0L
     private var overlayAllowed = true
 
@@ -108,9 +126,10 @@ class VirtualOverlayService : Service() {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
             if (hasVisibleGuestProcess()) {
+                if (lastGuestForegroundAt == null) tuneCpu()
                 lastGuestForegroundAt = now
                 showBubble()
-                syncFpsCounter()
+                syncCounters(now)
             } else {
                 val lastForeground = lastGuestForegroundAt
                 val shouldStop = if (lastForeground == null) {
@@ -294,17 +313,19 @@ class VirtualOverlayService : Service() {
             }
     }
 
-    private fun syncFpsCounter() {
-        val config = readConfig()
-        if (!config.getProperty("VIRTUAL_FPS_OVERLAY", "false").toBoolean()) {
+    private fun syncCounters(now: Long) {
+        val values = savedValues()
+        val frameGeneration = values["VIRTUAL_FRAMEGEN_X2"].toBoolean()
+        val items = OverlayItems.shown(values).filter { it != OverlayItem.GENERATED || frameGeneration }
+        val menuOpen = panel != null
+        if (menuOpen || items.any { !it.fromEngine }) readStats(now, withPing = menuOpen || OverlayItem.PING in items)
+        if (menuOpen || items.any { it.fromEngine }) menu.frames = readFpsMetrics()
+        if (items.isEmpty()) {
             hideFpsCounter()
             return
         }
         val view = fpsCounter ?: return
-        val metrics = readFpsMetrics()
-        val generated = if (config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean()) metrics.generated else null
-        val frameMs = if (config.getProperty("VIRTUAL_MS_COUNTER", "false").toBoolean()) metrics.frameMs else null
-        val text = floatingFpsText(this, metrics.native, generated, frameMs)
+        val text = floatingCounterText(this, items, menu.frames, menu.stats)
         if (view.text.toString() == text && fpsCounterAttached) return
         view.text = text
         view.measure(
@@ -325,8 +346,30 @@ class VirtualOverlayService : Service() {
         }
     }
 
-    private fun readFpsMetrics(): FpsMetrics {
-        val config = configFile() ?: return FpsMetrics(0, 0, null)
+    private fun readStats(now: Long, withPing: Boolean) {
+        if (now - statsReadAt < STATS_INTERVAL_MS || !statsReading.compareAndSet(false, true)) return
+        statsReadAt = now
+        inBackground {
+            val stats = runCatching { statsReader.read(withPing) }.getOrNull()
+            handler.post {
+                statsReading.set(false)
+                if (stats != null) menu.show(stats)
+            }
+        }
+    }
+
+    // The game's CPU settings, or the phone's own when it asks for none.
+    private fun tuneCpu() {
+        val values = savedValues()
+        inBackground { CpuTuning.apply(applicationContext, values) }
+    }
+
+    private fun inBackground(work: () -> Unit) {
+        runCatching { background.execute(work) }
+    }
+
+    private fun readFpsMetrics(): FrameStats {
+        val config = configFile() ?: return FrameStats()
         val now = System.currentTimeMillis()
         var native = 0
         var generated = 0
@@ -345,7 +388,7 @@ class VirtualOverlayService : Service() {
             frameSources++
         }
         val frameMs = if (frameSources > 0) frameTenths.toDouble() / frameSources / 10.0 else null
-        return FpsMetrics(native, generated, frameMs)
+        return FrameStats(native, generated, frameMs)
     }
 
     private fun hideFpsCounter() {
@@ -461,6 +504,7 @@ class VirtualOverlayService : Service() {
     private fun releasePanel(dialog: Dialog) {
         if (panel !== dialog) return
         panel = null
+        menu.save(mapOf(FPS_REPORT_KEY to null))
         dockBubble()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             panelBlurListener?.let { window.removeCrossWindowBlurEnabledListener(it) }
@@ -527,12 +571,11 @@ class VirtualOverlayService : Service() {
         }
     }
 
-    // Square: the same width and height, as large as fits the screen up to PANEL_SIZE_DP.
+    // As large as fits the screen, up to the menu's own size.
     private fun sizePanelParams() {
         val metrics = resources.displayMetrics
-        val side = minOf(dp(PANEL_SIZE_DP), metrics.widthPixels - dp(16), metrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
-        panelParams.width = side
-        panelParams.height = side
+        panelParams.width = minOf(dp(PANEL_WIDTH_DP), metrics.widthPixels - dp(16)).coerceAtLeast(dp(180))
+        panelParams.height = minOf(dp(PANEL_HEIGHT_DP), metrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
     }
 
     private fun positionPanelParams() {
@@ -559,7 +602,7 @@ class VirtualOverlayService : Service() {
         bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
         val lifecycleOwner = OverlayLifecycleOwner()
         val blurred = mutableStateOf(false)
-        val colorSettings = mutableStateOf(readGameColorSettings())
+        menu.open()
 
         @Suppress("DEPRECATION")
         val panelContext = runCatching {
@@ -583,63 +626,7 @@ class VirtualOverlayService : Service() {
         val compose = androidx.compose.ui.platform.ComposeView(LocaleHelper.wrap(panelContext)).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
-            setContent {
-                com.yassernull.nullgameturbo.ui.theme.nullGameTurboTheme {
-                    val config = readConfig()
-                    val settingValues = config.stringPropertyNames().associateWith { config.getProperty(it) }
-                    floatingPanel(blurred = blurred.value, onHide = ::dismissPanel) {
-                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.section_graphics), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                        com.yassernull.nullgameturbo.ui.components.gameFpsSlider(
-                            storedValue = settingValues["GAME_FPS"].orEmpty(),
-                            unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
-                            onUnlockValueChange = { updateConfig("VIRTUAL_UNLOCK_FPS", it) },
-                            onValueChange = { updateConfig("GAME_FPS", it) },
-                        )
-                        com.yassernull.nullgameturbo.ui.components.antiAliasingSettings(
-                            values = settingValues,
-                            onSettingChange = { key, value -> updateConfig(key, value) },
-                        )
-                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.section_screen), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                        com.yassernull.nullgameturbo.ui.components.screenFpsSlider(
-                            storedValue = settingValues["SCREEN_FPS"].orEmpty(),
-                            onValueChange = { updateConfig("SCREEN_FPS", it) },
-                        )
-                        com.yassernull.nullgameturbo.ui.components.frameBlendingSettings(
-                            values = settingValues,
-                            onSettingChange = { key, value -> updateConfig(key, value) },
-                        )
-                        com.yassernull.nullgameturbo.ui.components.fpsCounterSettings(
-                            storedValue = settingValues["VIRTUAL_FPS_OVERLAY"].orEmpty(),
-                            onValueChange = { updateConfig("VIRTUAL_FPS_OVERLAY", it) },
-                        )
-                        com.yassernull.nullgameturbo.ui.components.msCounterSettings(
-                            storedValue = settingValues["VIRTUAL_MS_COUNTER"].orEmpty(),
-                            enabled = settingValues["VIRTUAL_FPS_OVERLAY"] == "true",
-                            onValueChange = { updateConfig("VIRTUAL_MS_COUNTER", it) },
-                        )
-                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.section_touch), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                        touchSensitivitySettings(settingValues) { key, value -> updateConfig(key, value) }
-                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        com.yassernull.nullgameturbo.ui.components.frameGenerationSettings(
-                            values = settingValues,
-                            onSettingChange = { key, value -> updateConfig(key, value) },
-                        )
-                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        com.yassernull.nullgameturbo.ui.components.motionBlurSettings(
-                            values = settingValues,
-                            onSettingChange = { key, value -> updateConfig(key, value) },
-                        )
-                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        gameColorCorrectionSettings(colorSettings.value) { values ->
-                            colorSettings.value = values
-                            pendingColorSettings = values
-                            handler.removeCallbacks(colorConfigWriter)
-                            handler.postDelayed(colorConfigWriter, COLOR_CONFIG_DEBOUNCE_MS)
-                        }
-                    }
-                }
-            }
+            setContent { gameMenu(menu, menuStyle, blurred.value) }
         }
         sizePanelParams()
         positionPanelParams()
@@ -689,52 +676,126 @@ class VirtualOverlayService : Service() {
         val virtualMode = VirtualMode.isOn(this)
         return (if (virtualMode) virtual ?: selected else selected ?: virtual)?.let { File(File(filesDir, "config"), it) }
     }
-    private fun readGameColorSettings(): ColorCorrectionValues {
-        val config = readConfig()
-        return ColorCorrectionValues(
-            red = config.getProperty("VIRTUAL_COLOR_RED")?.toIntOrNull()?.coerceIn(0, 255) ?: 255,
-            green = config.getProperty("VIRTUAL_COLOR_GREEN")?.toIntOrNull()?.coerceIn(0, 255) ?: 255,
-            blue = config.getProperty("VIRTUAL_COLOR_BLUE")?.toIntOrNull()?.coerceIn(0, 255) ?: 255,
-            saturation = config.getProperty("VIRTUAL_COLOR_SATURATION")?.toIntOrNull()?.coerceIn(0, 200) ?: 100,
-        )
-    }
     private fun readConfig(): Properties = Properties().also { p ->
         runCatching { configFile()?.takeIf(File::isFile)?.inputStream()?.use(p::load) }
     }
-    private fun updateConfig(key: String, value: String) {
-        updateConfigValues(mapOf(key to value))
+    private fun savedValues(): Map<String, String> {
+        val config = readConfig()
+        return config.stringPropertyNames().associateWith { config.getProperty(it) } applying pendingChanges
     }
-    private fun updateConfigValues(values: Map<String, String>) {
+
+    private infix fun Map<String, String>.applying(changes: Map<String, String?>): Map<String, String> {
+        if (changes.isEmpty()) return this
+        val result = toMutableMap()
+        changes.forEach { (key, value) -> if (value == null) result.remove(key) else result[key] = value }
+        return result
+    }
+
+    private fun writePendingChanges() {
+        handler.removeCallbacks(configWriter)
+        if (pendingChanges.isEmpty()) return
+        val changes = LinkedHashMap(pendingChanges)
+        pendingChanges.clear()
         val file = configFile() ?: return
         file.parentFile?.mkdirs()
         val p = readConfig()
-        values.forEach { (key, value) -> p.setProperty(key, value) }
+        changes.forEach { (key, value) -> if (value == null) p.remove(key) else p.setProperty(key, value) }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.outputStream().use { p.store(it, null) }
         if (!tmp.renameTo(file)) {
             file.outputStream().use { p.store(it, null) }
             tmp.delete()
         }
+        if (changes.keys.any { it in CpuTuning.KEYS }) tuneCpu()
     }
-    private fun persistPendingColorSettings() {
-        val values = pendingColorSettings ?: return
-        pendingColorSettings = null
-        updateConfigValues(
-            mapOf(
-                "VIRTUAL_COLOR_RED" to values.red.toString(),
-                "VIRTUAL_COLOR_GREEN" to values.green.toString(),
-                "VIRTUAL_COLOR_BLUE" to values.blue.toString(),
-                "VIRTUAL_COLOR_SATURATION" to values.saturation.toString(),
-            ),
-        )
+
+    private val menuStyle by lazy { MenuStyle(applicationContext) }
+
+    /** What the menu shows and changes. */
+    private inner class Menu : GameMenuHost {
+        override var values by mutableStateOf(emptyMap<String, String>())
+            private set
+        override var frames by mutableStateOf(FrameStats())
+        override var stats by mutableStateOf(DeviceStats())
+            private set
+        override var frameTimes by mutableStateOf(emptyList<Float>())
+            private set
+        override var temperatures by mutableStateOf(emptyList<Float>())
+            private set
+        override val deviceName: String = Build.MODEL
+        override var gpuName by mutableStateOf("-")
+            private set
+        override var rooted by mutableStateOf(false)
+            private set
+        override val virtualMode: Boolean get() = gamePackage == null && VirtualMode.isOn(this@VirtualOverlayService)
+
+        fun open() {
+            values = savedValues()
+            frameTimes = emptyList()
+            temperatures = emptyList()
+            save(mapOf(FPS_REPORT_KEY to "true"))
+            inBackground {
+                val name = if (gpuName == "-") readGpuName() else null
+                val root = CpuTuning.hasRoot()
+                handler.post {
+                    if (name != null) gpuName = name
+                    rooted = root
+                }
+            }
+        }
+
+        fun show(stats: DeviceStats) {
+            this.stats = stats
+            if (panel == null) return
+            frames.frameMs?.let { frameTimes = (frameTimes + it.toFloat()).takeLast(CHART_SAMPLES) }
+            stats.cpuTemperature?.let { temperatures = (temperatures + it.toFloat()).takeLast(CHART_SAMPLES) }
+        }
+
+        // Written a moment later: a slider sends many values while it is dragged.
+        override fun save(changes: Map<String, String?>) {
+            pendingChanges.putAll(changes)
+            values = values applying changes
+            handler.removeCallbacks(configWriter)
+            handler.postDelayed(configWriter, CONFIG_DEBOUNCE_MS)
+        }
+
+        override fun saveCpuModel(socModel: String?, socManufacturer: String?, cpuInfo: String) {
+            writePendingChanges()
+            val game = configFile()?.name ?: return
+            writeCpuModelConfig(this@VirtualOverlayService, game, values["ENABLED"].toBoolean(), socModel, socManufacturer, cpuInfo)
+            values = savedValues()
+        }
+
+        override fun cpuInfo(): String = configFile()?.let { readCpuInfo(this@VirtualOverlayService, it.name) }.orEmpty()
+
+        override fun reset() {
+            saveCpuModel(null, null, "")
+            save(values.keys.filter { it != "ENABLED" && it != FPS_REPORT_KEY }.associateWith { null })
+        }
+
+        override suspend fun sessionLog(): String = withContext(Dispatchers.IO) { VirtualSessionLog.read(applicationContext) }
+
+        override fun setTyping(typing: Boolean) {
+            val panelWindow = panel?.window ?: return
+            if (typing) {
+                panelWindow.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            } else {
+                panelWindow.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            }
+        }
+
+        override fun close() = dismissPanel()
     }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-    private fun panelBlurRadius() = (dp(FLOATING_PANEL_MAX_BLUR_DP) * FLOATING_PANEL_BLUR).toInt().coerceAtLeast(1)
+    private fun panelBlurRadius() = dp(MENU_BLUR_DP)
     override fun onDestroy() {
         handler.removeCallbacks(guestVisibilityMonitor)
-        handler.removeCallbacks(colorConfigWriter)
-        persistPendingColorSettings()
         panel?.let { dismissPanel() }
+        writePendingChanges()
+        // Last in the queue, after any settings still being applied.
+        inBackground { CpuTuning.restore(applicationContext) }
+        background.shutdown()
         hideFpsCounter()
         bubbleAnimator?.cancel()
         if (bubbleAttached) bubble?.let { window.removeView(it) }
@@ -747,14 +808,19 @@ class VirtualOverlayService : Service() {
         const val HIDE_DELAY_MS = 1_250L
         const val STARTUP_TIMEOUT_MS = 20_000L
         const val METRICS_STALE_MS = 2_500L
-        const val PANEL_SIZE_DP = 360
+        const val PANEL_WIDTH_DP = 420
+        const val PANEL_HEIGHT_DP = 360
+        const val STATS_INTERVAL_MS = 1_000L
         const val BUBBLE_SIZE_DP = 48
         const val BUBBLE_SNAP_MS = 220L
         const val DOCKED_ALPHA = .8f
 
         // How much color a docked icon keeps: 0 is fully gray, 1 is full color.
         const val DOCKED_SATURATION = .5f
-        const val COLOR_CONFIG_DEBOUNCE_MS = 100L
+        const val CONFIG_DEBOUNCE_MS = 100L
+
+        // The engine publishes its figures while this is on, with or without a counter.
+        const val FPS_REPORT_KEY = "VIRTUAL_FPS_REPORT"
         const val VISIBILITY_STALE_MS = 3_500L
         const val EXTRA_GAME = "rgt_game"
         const val NOTIFICATION_CHANNEL = "floating_controls"

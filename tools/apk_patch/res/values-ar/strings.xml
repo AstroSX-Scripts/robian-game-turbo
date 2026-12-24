@@ -1,8 +1,7 @@
 <resources>
     <string name="embed_title">Null Game Turbo</string>
     <string name="embed_new">جديد</string>
-    <string name="embed_restart">يتطبق بعد ما تعيد تشغيل اللعبة.</string>
-    <string name="embed_hide">إخفاء لين تعيد تشغيل اللعبة</string>
+    <string name="embed_restart">أعد تشغيل اللعبة لتطبيق هذا الإعداد</string>
     <string name="embed_close">إغلاق</string>
-    <string name="embed_save_failed">ما قدر يحفظ الإعداد</string>
+    <string name="embed_save_failed">تعذّر حفظ الإعداد</string>
 </resources>

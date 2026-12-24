@@ -29,7 +29,7 @@
 
 namespace rtx {
 namespace {
-constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 16;
+constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 17;
 Settings current;
 std::string currentPackage;
 std::string currentProfile;
@@ -471,8 +471,7 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
         RTX_WARN("[SettingsIPC] connectCompanion failed package=%s errno=%d (%s)", currentPackage.c_str(), connectionError,
             connectionError ? std::strerror(connectionError) : "API returned no descriptor; inspect Zygisk companion startup logs");
     }
-    if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1 ||
-        reply.value.screen.modeCount > screen::maxModes)) {
+    if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1)) {
         RTX_WARN("[SettingsIPC] invalid reply configured=%u enabled=%u", reply.configured, reply.value.enabled);
         valid = false;
     }

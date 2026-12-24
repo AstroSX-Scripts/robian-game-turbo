@@ -1,25 +1,11 @@
 package com.yassernull.nullgameturbo.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,7 +24,7 @@ import com.yassernull.nullgameturbo.core.Fxaa
 import kotlin.math.roundToInt
 
 /**
- * Post-process anti-aliasing: a dropdown for Off, FXAA or SMAA, and the
+ * Post-process anti-aliasing: Off, FXAA or SMAA, and the
  * settings of the one chosen. Changes apply while the game runs.
  */
 @Composable
@@ -49,45 +35,18 @@ fun antiAliasingSettings(
 ) {
     val stored = AntiAliasing.mode(values)
     var mode by remember(stored) { mutableStateOf(stored) }
-    var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(enabled = enabled) { expanded = true }.padding(vertical = 4.dp)) {
-                Text(stringResource(R.string.anti_aliasing_title), style = MaterialTheme.typography.titleMedium)
-                Text(mode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            }
-            Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
-                IconButton(onClick = { expanded = true }, enabled = enabled) {
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.anti_aliasing_select))
-                }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    AntiAliasing.options.forEachIndexed { index, option ->
-                        val selected = option == mode
-                        DropdownMenuItem(
-                            modifier = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
-                            text = {
-                                Text(
-                                    option,
-                                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                                )
-                            },
-                            onClick = {
-                                expanded = false
-                                if (option != mode) {
-                                    mode = option
-                                    onSettingChange(AntiAliasing.KEY, option)
-                                }
-                            },
-                        )
-                        if (index == 0) HorizontalDivider()
-                    }
-                }
-            }
-        }
-        settingNote(
-            stringResource(AntiAliasing.descriptionRes(mode)) +
+    Column(Modifier.fillMaxWidth()) {
+        choiceRow(
+            title = stringResource(R.string.anti_aliasing_title),
+            options = AntiAliasing.options,
+            selected = mode,
+            enabled = enabled,
+            note = stringResource(AntiAliasing.descriptionRes(mode)) +
                 if (mode != AntiAliasing.OFF) stringResource(R.string.anti_aliasing_before_upscaler) else "",
-        )
+        ) {
+            mode = it
+            onSettingChange(AntiAliasing.KEY, it)
+        }
         AnimatedVisibility(visible = mode == AntiAliasing.FXAA) {
             Column(Modifier.fillMaxWidth()) {
                 percentSlider(
@@ -114,30 +73,15 @@ fun antiAliasingSettings(
 
 @Composable
 private fun smaaQualitySelector(storedValue: String?, enabled: Boolean, onValueChange: (String) -> Unit) {
-    val stored = AntiAliasing.smaaQuality(storedValue)
-    var quality by remember(stored) { mutableStateOf(stored) }
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Text(stringResource(R.string.anti_aliasing_quality), style = MaterialTheme.typography.bodyMedium)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            AntiAliasing.smaaQualities.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = option == quality,
-                    onClick = {
-                        if (option != quality) {
-                            quality = option
-                            onValueChange(option)
-                        }
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(index, AntiAliasing.smaaQualities.size),
-                    enabled = enabled,
-                    label = { Text(option, maxLines = 1) },
-                )
-            }
-        }
-        settingNote(
-            stringResource(AntiAliasing.smaaQualityDescriptionRes(quality)),
-        )
-    }
+    val quality = AntiAliasing.smaaQuality(storedValue)
+    choiceRow(
+        title = stringResource(R.string.anti_aliasing_quality),
+        options = AntiAliasing.smaaQualities,
+        selected = quality,
+        enabled = enabled,
+        note = stringResource(AntiAliasing.smaaQualityDescriptionRes(quality)),
+        onSelect = onValueChange,
+    )
 }
 
 @Composable

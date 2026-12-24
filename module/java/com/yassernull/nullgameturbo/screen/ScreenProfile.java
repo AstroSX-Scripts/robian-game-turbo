@@ -8,18 +8,15 @@ final class ScreenProfile {
     static final String TAG = "RTX_SPOOF_ZN";
     final int width, height, dpi;
     final float fps;
-    final int[] modeWidths, modeHeights;
-    final float[] modeRates;
     private static final ConcurrentHashMap<String, Field> fields = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> absent = new ConcurrentHashMap<>();
 
-    ScreenProfile(int width, int height, float fps, int dpi, int[] widths, int[] heights, float[] rates) {
+    ScreenProfile(int width, int height, float fps, int dpi) {
         this.width = width; this.height = height; this.fps = fps; this.dpi = dpi;
-        modeWidths = widths.clone(); modeHeights = heights.clone(); modeRates = rates.clone();
     }
 
     boolean resolution() { return width > 0 && height > 0; }
-    boolean modes() { return fps > 0 || modeRates.length > 0; }
+    boolean modes() { return fps > 0 || resolution(); }
 
     int[] size(boolean rotated) {
         return rotated ? new int[]{height, width} : new int[]{width, height};

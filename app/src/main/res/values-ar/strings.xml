@@ -96,9 +96,6 @@
     <string name="virtual_motion_blur">Motion Blur (ضبابية الحركة)</string>
     <string name="frame_generation_title">توليد الإطارات</string>
     <string name="fps_counter_title">عداد إطارات عائم</string>
-    <string name="fps_counter_note">يعرض عدد الإطارات التي ترسمها اللعبة كل ثانية؛ ومع توليد الإطارات يعرض المجموع وكم منها مولّد.</string>
-    <string name="ms_counter_title">عداد الاستجابة (Ms)</string>
-    <string name="ms_counter_note">يضيف تحت عداد الإطارات متوسط الوقت بين إطارات اللعبة بالمللي ثانية. يحتاج عداد الإطارات مفعّل.</string>
     <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d هرتز</string>
     <string name="screen_fps_default">افتراضي</string>
     <string name="screen_fps_max">الأقصى ∞</string>
@@ -116,17 +113,17 @@
     <string name="frame_generation_max_fps">أقصى فريمات مع المولّد</string>
     <string name="frame_generation_max_fps_default">افتراضي (120)</string>
     <string name="frame_generation_max_fps_unlimited">Max (بلا حد)</string>
-    <string name="frame_generation_max_fps_note">أقصى عدد فريمات في الثانية: فريمات اللعبة والمولّدة مع بعض. فريمات اللعبة نفسها ما تتحدد أبدًا، والمولّد يكمّل الباقي لين المستوى اللي فوق. لعبة على 60 فريم مع حد 120 تاخذ x2، وعلى 30 فريم x4. Max يشيل الحد. اللي فوق سرعة الشاشة ياخذ من الـ GPU، وما يبان إلا مع دمج الإطارات (Frame Blending).</string>
+    <string name="frame_generation_max_fps_note">أقصى عدد للإطارات في الثانية، ويشمل إطارات اللعبة والإطارات المولّدة معًا. لا يُحدَّد عدد إطارات اللعبة نفسها أبدًا، ويُكمل المولّد الباقي حتى المستوى المحدد أعلاه. اللعبة التي تعمل بـ60 إطارًا مع حد 120 تحصل على x2، والتي تعمل بـ30 إطارًا تحصل على x4. الخيار Max يزيل الحد. ما يتجاوز سرعة الشاشة يستهلك معالج الرسوميات ولا يظهر إلا مع دمج الإطارات.</string>
     <string name="frame_generation_resolution">دقة الفريم المولد</string>
-    <string name="frame_generation_resolution_note" formatted="false">القيمة الأقل تخفف رسم كل فريم مولد وتترك للعبة وقتًا أكبر على الـ GPU، لكن صورته أنعم. فريمات اللعبة الأصلية تبقى بدقتها الكاملة. يتغير واللعبة شغالة.</string>
+    <string name="frame_generation_resolution_note" formatted="false">القيمة الأقل تخفف رسم كل إطار مولّد وتترك للعبة وقتًا أكبر على معالج الرسوميات، لكن صورته تكون أنعم. تبقى إطارات اللعبة الأصلية بدقتها الكاملة. يُطبَّق التغيير أثناء تشغيل اللعبة.</string>
     <string name="frame_generation_mode">الوضع</string>
     <string name="frame_generation_mode_quality">الجودة</string>
     <string name="frame_generation_mode_game_first">اللعبة أولًا</string>
     <string name="frame_generation_hw_motion">بحث الحركة بالعتاد</string>
-    <string name="frame_generation_hw_motion_note">تجريبي، لمعالجات رسوميات Adreno 7xx بس. محرك الحركة اللي داخل الـ GPU يحسب كيف تحركت الصورة، فمولد الفريمات يصرف وقت GPU أقل على هالحساب. التغيير يتطبق واللعبة شغالة. على غيرها ما يسوي شي.</string>
+    <string name="frame_generation_hw_motion_note">تجريبي، لمعالجات رسوميات Adreno 7xx فقط. يحسب محرك الحركة داخل معالج الرسوميات كيف تحركت الصورة، فيستهلك مولّد الإطارات وقتًا أقل في هذا الحساب. يُطبَّق التغيير أثناء تشغيل اللعبة، ولا يفعل شيئًا على المعالجات الأخرى.</string>
     <string name="frame_generation_force">فرض التوليد</string>
-    <string name="frame_generation_force_note">كل فريم من اللعبة ياخذ مستوى التوليد كامل، لين حد أقصى fps المولّد، حتى لو التوليد تأخر أو بطّأ اللعبة. ويتجاوز وضع اللعبة أولًا بعد. التغيير يتطبق واللعبة شغالة. الشاشة ما تعرض فريمات بالثانية أكثر من معدل تحديثها.</string>
-    <string name="frame_generation_mode_note">التغيير يتطبق واللعبة شغالة. الفريمات المولّدة تبقى دايمًا بالدقة الكاملة. اللعبة أولًا يحافظ على فريمات اللعبة نفسها: يوقف التوليد نص ثانية كل شوي عشان يقيسها، ويولّد فريمات أقل (لين x2) إذا التوليد بطّأ اللعبة.</string>
+    <string name="frame_generation_force_note">يحصل كل إطار من اللعبة على مستوى التوليد كاملًا، حتى الحد الأقصى للإطارات المولّدة، وإن تأخر التوليد أو أبطأ اللعبة. ويتجاوز كذلك وضع «اللعبة أولًا». يُطبَّق التغيير أثناء تشغيل اللعبة. لا تعرض الشاشة إطارات في الثانية أكثر من معدل تحديثها.</string>
+    <string name="frame_generation_mode_note">يُطبَّق التغيير أثناء تشغيل اللعبة، وتبقى الإطارات المولّدة دائمًا بالدقة الكاملة. يحافظ وضع «اللعبة أولًا» على إطارات اللعبة نفسها: يوقف التوليد نصف ثانية من حين لآخر لقياسها، ويولّد إطارات أقل (حتى x2) إذا أبطأ التوليد اللعبة.</string>
     <string name="motion_blur_strength">قوة التأثير (0–8)</string>
     <string name="motion_blur_exposure">التعريض (1–50 مللي ثانية)</string>
     <string name="motion_blur_quality">مقياس صور الحركة</string>
@@ -151,10 +148,10 @@
     <string name="settings_diagnostics_title">التشخيص</string>
     <string name="settings_disable_hooks">تعطيل كل الحقن (Disable all hooks)</string>
     <string name="settings_disable_hooks_off">متوقف: تعمل الألعاب بكل الحقن وإعداداتها (الشاشة، توليد الإطارات، الرفع، الخامات، MSAA، ضبابية الحركة، انتحال GPU والجهاز، تحويل المسارات).</string>
-    <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الكراش من الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
+    <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الانهيار بسبب الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
     <string name="settings_logs">السجلات</string>
     <string name="settings_logs_on">مفعّل: يتم تسجيل سجل الجلسة وأحداث كل لعبة.</string>
-    <string name="settings_logs_off">متوقف: لا يتم تسجيل شيء. يطبَّق فورًا، والألعاب الشغالة تتوقف عن التسجيل.</string>
+    <string name="settings_logs_off">متوقف: لا يتم تسجيل شيء. يُطبَّق فورًا، وتتوقف الألعاب العاملة عن التسجيل.</string>
     <string name="settings_shizuku_not_running">شغّل شيزيكو أولًا. لن يتوفر الوصول إلى Android/data حتى تعمل الخدمة.</string>
     <string name="settings_shizuku_permission_granted">متصل ومصرح. يمكن للتطبيقات الافتراضية الوصول إلى مجلدات Android/data وAndroid/obb الحقيقية.</string>
     <string name="settings_shizuku_permission_missing">شيزيكو يعمل، لكن لم تُمنح الصلاحية بعد.</string>
@@ -199,6 +196,9 @@
     <string name="texture_lod_bias">انحياز مستوى تفاصيل الخامات (LOD)</string>
     <string name="texture_lod_bias_note">القيم الموجبة تستخدم خامات أصغر: أسرع وأقل وضوحاً. القيم السالبة أحد وأبطأ (ألعاب Vulkan فقط).</string>
     <string name="texture_filtering">جودة ترشيح الخامات</string>
+    <string name="texture_filtering_performance">الأداء</string>
+    <string name="texture_filtering_balanced">متوازن</string>
+    <string name="texture_filtering_quality">الجودة</string>
     <string name="texture_filtering_performance_note">ترشيح ثنائي الخطية، والترشيح المتباين الخواص متوقف</string>
     <string name="texture_filtering_balanced_note">ترشيح ثنائي الخطية بدل الثلاثي</string>
     <string name="texture_filtering_default_note">ترشيح اللعبة الأصلي</string>
@@ -245,18 +245,11 @@
     <string name="gpu_driver_name">اسم التعريف</string>
     <string name="gpu_driver_info">معلومات التعريف</string>
     <string name="screen_dpi">كثافة البكسل (DPI)</string>
-    <string name="screen_modes">أوضاع الشاشة</string>
-    <string name="screen_modes_edit">تعديل أوضاع الشاشة</string>
     <string name="custom_cpu_model">طراز معالج مخصص</string>
     <string name="custom_gpu_name">اسم معالج رسومي مخصص</string>
     <string name="custom_gpu_vendor">شركة معالج رسومي مخصصة</string>
     <string name="gpu_vendor_example">مثال: Qualcomm</string>
     <string name="custom_value">%1$s مخصص</string>
-    <string name="screen_height">الارتفاع</string>
-    <string name="screen_width">العرض</string>
-    <string name="screen_mode_delete">حذف وضع الشاشة</string>
-    <string name="screen_mode_delete_title">حذف وضع الشاشة؟</string>
-    <string name="screen_mode_delete_message">هل تريد حذف وضع الشاشة هذا؟</string>
     <string name="action_delete">حذف</string>
     <string name="set_props">ضبط الخصائص</string>
     <string name="prop_value">القيمة</string>
@@ -324,4 +317,26 @@
     <string name="frame_test_variant_default">الخيارات الافتراضية</string>
     <string name="frame_test_variant_on" formatted="false">%s: تشغيل</string>
     <string name="frame_test_variant_option_off" formatted="false">%s: إيقاف</string>
+    <string name="menu_overview">لمحة</string>
+    <string name="menu_frames">الإطارات</string>
+    <string name="menu_interface">الواجهة</string>
+    <string name="menu_more">المزيد</string>
+    <string name="menu_restart_needed">أعد تشغيل اللعبة لتطبيق هذا الإعداد</string>
+    <string name="menu_performance_mode">وضع الأداء</string>
+    <string name="menu_frame_time">زمن الإطار</string>
+    <string name="menu_counters">العدادات العائمة</string>
+    <string name="menu_theme_white">أبيض</string>
+    <string name="menu_primary_color">اللون الأساسي</string>
+    <string name="menu_move_up">نقل إلى الأعلى</string>
+    <string name="menu_move_down">نقل إلى الأسفل</string>
+    <string name="menu_reset_game">إعادة ضبط إعدادات هذه اللعبة</string>
+    <string name="menu_reset_game_message">ستعود جميع إعدادات هذه اللعبة إلى قيمها الافتراضية.</string>
+    <string name="overlay_fps">عدد الإطارات</string>
+    <string name="overlay_generated">الإطارات المولّدة</string>
+    <string name="overlay_ms">زمن الإطار (MS)</string>
+    <string name="overlay_cpu_temperature">حرارة المعالج</string>
+    <string name="overlay_device_temperature">حرارة الجهاز</string>
+    <string name="overlay_ram">الذاكرة (RAM)</string>
+    <string name="overlay_ping">زمن الاستجابة (Ping)</string>
+    <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>
 </resources>

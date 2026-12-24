@@ -69,6 +69,8 @@ dependencies {
     implementation(libs.libsu.nio)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    // Glass look of the in-game menu
+    implementation(libs.backdrop)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

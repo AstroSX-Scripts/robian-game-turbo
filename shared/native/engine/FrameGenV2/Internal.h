@@ -68,6 +68,7 @@ struct Pacing {
     bool force;          // setForceGeneration
     int scale = 100;     // setGeneratedScale
     float shutter = 0.f; // setFrameBlending
+    float color[4] = {1.f, 1.f, 1.f, 1.f};  // setColorCorrection
 };
 Pacing pacing();
 void notifyGenerated();
@@ -122,6 +123,8 @@ private:
     float weight_ = 1.f;
     // Binds the camera-model texture to unit 7 of |program| and its size uniform.
     void bindCamera(GLuint program);
+    // The color correction of |program|, which draws the window; none unless |correct|.
+    void setColor(GLuint program, bool correct = true);
 
     // Qualcomm's hardware frame extensions on this GPU, read once in init()
     // (GL_QCOM_motion_estimation, GL_QCOM_frame_extrapolation).

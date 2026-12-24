@@ -190,6 +190,8 @@ class ColorWheelView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // A list around the wheel must not scroll while a color is dragged.
+        if (event.action == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
         if (event.action != MotionEvent.ACTION_DOWN &&
             event.action != MotionEvent.ACTION_MOVE
         ) {

@@ -24,13 +24,11 @@ import java.util.regex.Pattern;
 /** Display information and resource overrides scoped to one guest process. */
 public final class VirtualScreen {
     private static final Pattern RESOLUTION = Pattern.compile("(\\d+)\\s*[xX]\\s*(\\d+)");
-    private static final Pattern MODE = Pattern.compile("(\\d+)\\s*[xX]\\s*(\\d+)\\s+([\\d.]+)\\s*(?:Hz)?", Pattern.CASE_INSENSITIVE);
     private static int width, height, density;
     // The real display, from the first DisplayInfo seen, before any override.
     private static int realWidth, realHeight;
     private static float refreshRate;
     private static int frameGenMultiplier = 1;
-    private static final List<Mode> configuredModes = new ArrayList<>();
     private static boolean loggedDisplay;
     private static boolean loggedQueries;
     private static final WeakHashMap<View, Boolean> rasterViews = new WeakHashMap<>();
@@ -41,18 +39,12 @@ public final class VirtualScreen {
     private static final String DIAG = "VirtualDiag";
 
     public static boolean isEnabled() {
-        return width > 0 || density > 0 || refreshRate > 0 || !configuredModes.isEmpty();
+        return width > 0 || density > 0 || refreshRate > 0;
     }
 
     public static void configureRenderer() {
         NativeCore.setVirtualScreen(width, height, refreshRate);
         if (realWidth > 0) NativeCore.setVirtualWindowSize(realWidth, realHeight);
-    }
-
-    private static class Mode {
-        final int width, height;
-        final float hz;
-        Mode(int width, int height, float hz) { this.width = width; this.height = height; this.hz = hz; }
     }
 
     private static int dimension(String value) {
@@ -69,12 +61,11 @@ public final class VirtualScreen {
         } catch (Exception ignored) { return 0; }
     }
 
-    public static void configure(String resolution, String fps, String dpi, String modes,
+    public static void configure(String resolution, String fps, String dpi,
                                  boolean frameGenEnabled, int frameGenLevel) {
         width = height = density = 0;
         refreshRate = rate(fps);
         frameGenMultiplier = frameGenEnabled && frameGenLevel >= 1 ? Math.min(frameGenLevel, 16) : 1;
-        configuredModes.clear();
         Matcher size = RESOLUTION.matcher(resolution.trim());
         if (size.matches()) {
             int w = dimension(size.group(1)), h = dimension(size.group(2));
@@ -82,14 +73,6 @@ public final class VirtualScreen {
         }
         int requestedDensity = dimension(dpi);
         if (requestedDensity >= 32 && requestedDensity <= 2000) density = requestedDensity;
-        for (String row : modes.split("[,\\n]")) {
-            Matcher match = MODE.matcher(row.trim());
-            if (!match.matches()) continue;
-            int w = dimension(match.group(1)), h = dimension(match.group(2));
-            float hz = rate(match.group(3));
-            if (w > 0 && h > 0 && hz > 0) configuredModes.add(new Mode(w, h, hz));
-        }
-        // Advertised modes must not silently become the active resolution or refresh rate.
         if (isEnabled()) {
             try {
                 Class<?> globalClass = Class.forName("android.hardware.display.DisplayManagerGlobal");
@@ -101,7 +84,7 @@ public final class VirtualScreen {
                 Log.d("VirtualScreen", "Display cache bypass unavailable: " + e.getMessage());
             }
         }
-        Log.d("VirtualScreen", "Configured resolution=" + width + "x" + height + " dpi=" + density + " fps=" + refreshRate + " modes=" + configuredModes.size());
+        Log.d("VirtualScreen", "Configured resolution=" + width + "x" + height + " dpi=" + density + " fps=" + refreshRate);
     }
 
     private static Object get(Object info, String name) throws Exception {
@@ -290,54 +273,27 @@ public final class VirtualScreen {
                 set(info, "largestNominalAppHeight", Math.max(size[0], size[1]));
             }
             if (density > 0) set(info, "logicalDensityDpi", density);
-            if (width > 0 || refreshRate > 0 || !configuredModes.isEmpty()) {
+            if (width > 0 || refreshRate > 0) {
                 int currentId = (int) get(info, "modeId");
                 Display.Mode[] realModes = (Display.Mode[]) get(info, "supportedModes");
                 if (realModes == null || realModes.length == 0) return info;
-                int count = configuredModes.isEmpty() ? realModes.length : configuredModes.size() + 1;
-                Object modes = Array.newInstance(Display.Mode.class, count);
-                Display.Mode activeMode = null;
-                for (Display.Mode mode : realModes) {
-                    if (mode.getModeId() == currentId) { activeMode = mode; break; }
-                }
-                if (activeMode == null) activeMode = realModes[0];
-                for (int i = 0; i < count; ++i) {
-                    int id, w, h; float hz;
-                    if (configuredModes.isEmpty()) {
-                        Display.Mode mode = realModes[i];
-                        id = mode.getModeId();
-                        w = reducesDisplay() ? width : mode.getPhysicalWidth();
-                        h = reducesDisplay() ? height : mode.getPhysicalHeight();
-                        hz = refreshRate > 0 ? refreshRate : mode.getRefreshRate();
-                    } else {
-                        if (i == 0) {
-                            id = currentId;
-                            w = reducesDisplay() ? width : activeMode.getPhysicalWidth();
-                            h = reducesDisplay() ? height : activeMode.getPhysicalHeight();
-                            hz = refreshRate > 0 ? refreshRate : activeMode.getRefreshRate();
-                        } else {
-                            Mode mode = configuredModes.get(i - 1);
-                            id = currentId + i;
-                            w = mode.width; h = mode.height; hz = mode.hz;
-                        }
-                    }
-                    Array.set(modes, i, createMode(id, w, h, hz));
-                }
+                Display.Mode activeMode = realModes[0];
+                for (Display.Mode mode : realModes) if (mode.getModeId() == currentId) activeMode = mode;
+                // The chosen resolution and refresh rate are the only mode the game sees.
+                Display.Mode chosen = (Display.Mode) createMode(currentId, reducesDisplay() ? width : activeMode.getPhysicalWidth(),
+                        reducesDisplay() ? height : activeMode.getPhysicalHeight(), refreshRate > 0 ? refreshRate : activeMode.getRefreshRate());
+                Object modes = Array.newInstance(Display.Mode.class, 1);
+                Array.set(modes, 0, chosen);
                 set(info, "supportedModes", modes);
                 set(info, "appsSupportedModes", modes);
-                java.util.LinkedHashSet<Float> rates = new java.util.LinkedHashSet<>();
-                for (int i = 0; i < count; ++i) rates.add(((Display.Mode) Array.get(modes, i)).getRefreshRate());
-                float[] rateArray = new float[rates.size()];
-                int rateIndex = 0;
-                for (float hz : rates) rateArray[rateIndex++] = hz;
-                set(info, "supportedRefreshRates", rateArray);
-                if (!configuredModes.isEmpty()) set(info, "defaultModeId", currentId);
+                set(info, "supportedRefreshRates", new float[]{chosen.getRefreshRate()});
+                set(info, "defaultModeId", currentId);
                 if (refreshRate > 0) {
                     set(info, "renderFrameRate", refreshRate);
                     set(info, "refreshRateOverride", refreshRate);
                 }
             }
-            if (!loggedDisplay) { Log.i("VirtualScreen", "Guest display active=" + size[0] + "x" + size[1] + " physical=" + oldWidth + "x" + oldHeight + " modes=" + configuredModes.size()); loggedDisplay = true; }
+            if (!loggedDisplay) { Log.i("VirtualScreen", "Guest display active=" + size[0] + "x" + size[1] + " physical=" + oldWidth + "x" + oldHeight); loggedDisplay = true; }
             return info;
         } catch (Exception e) {
             if (!loggedDisplay) { Log.w("VirtualScreen", "Cannot override display information", e); loggedDisplay = true; }

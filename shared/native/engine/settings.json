@@ -1,39 +1,28 @@
 {
   "groups": [
-    {"title": "@frame_generation_title", "settings": [
+    {"title": "@menu_frames", "icon": "frames", "settings": [
       {"key": "VIRTUAL_FRAMEGEN_X2", "type": "switch", "title": "@frame_generation_enable"},
       {"key": "VIRTUAL_FRAMEGEN_LEVEL", "type": "slider", "title": "@frame_generation_level", "min": 2, "max": 16, "default": 2, "prefix": "x", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_MAX_FPS", "type": "slider", "title": "@frame_generation_max_fps", "min": 30, "max": 240, "step": 10, "default": 120, "last": ["max", "@frame_generation_max_fps_unlimited"], "note": "@frame_generation_max_fps_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_FORCE", "type": "switch", "title": "@frame_generation_force", "note": "@frame_generation_force_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_MODE", "type": "choice", "title": "@frame_generation_mode", "default": "quality", "values": [["quality", "@frame_generation_mode_quality"], ["gamefirst", "@frame_generation_mode_game_first"]], "note": "@frame_generation_mode_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_SCALE", "type": "slider", "title": "@frame_generation_resolution", "min": 50, "max": 100, "step": 10, "default": 100, "suffix": "%", "note": "@frame_generation_resolution_note", "when": "VIRTUAL_FRAMEGEN_X2"},
-      {"key": "VIRTUAL_FRAMEGEN_HW_MOTION", "type": "switch", "title": "@frame_generation_hw_motion", "note": "@frame_generation_hw_motion_note", "when": "VIRTUAL_FRAMEGEN_X2"}
-    ]},
-    {"title": "@section_screen", "settings": [
-      {"key": "VIRTUAL_FPS_OVERLAY", "type": "switch", "title": "@fps_counter_title"},
-      {"key": "SCREEN_RESOLUTION", "type": "resolution", "title": "@resolution_title", "min": 25, "max": 100, "step": 5, "default": 100, "suffix": "%", "launch": true},
-      {"key": "VIRTUAL_UPSCALER", "type": "choice", "title": "@upscaler_title", "default": "Off", "values": [["Off", "Off"], ["SGSR", "SGSR"], ["SGSR Quality", "SGSR Quality"], ["Nearest", "Nearest"]]},
+      {"key": "VIRTUAL_FRAMEGEN_HW_MOTION", "type": "switch", "title": "@frame_generation_hw_motion", "note": "@frame_generation_hw_motion_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "GAME_FPS", "type": "slider", "title": "@game_fps_title", "min": 10, "max": 240, "step": 5, "default": 0, "first": ["Default", "@screen_fps_default"]},
-      {"key": "SCREEN_FPS", "type": "slider", "title": "@refresh_rate_title", "min": 30, "max": 240, "step": 10, "default": 0, "first": ["Default", "@screen_fps_default"], "last": ["Max", "@screen_fps_max"]},
-      {"key": "VIRTUAL_UNLOCK_FPS", "type": "switch", "title": "@screen_fps_unlock"}
-    ]},
-    {"title": "@section_graphics", "settings": [
+      {"key": "VIRTUAL_UNLOCK_FPS", "type": "switch", "title": "@screen_fps_unlock"},
       {"key": "VIRTUAL_FRAME_BLENDING", "type": "switch", "title": "@frame_blending_title"},
-      {"key": "VIRTUAL_FRAME_BLENDING_SHUTTER", "type": "slider", "title": "@frame_blending_shutter", "min": 10, "max": 100, "step": 5, "default": 100, "suffix": "%", "when": "VIRTUAL_FRAME_BLENDING"},
+      {"key": "VIRTUAL_FRAME_BLENDING_SHUTTER", "type": "slider", "title": "@frame_blending_shutter", "min": 10, "max": 100, "step": 5, "default": 100, "suffix": "%", "when": "VIRTUAL_FRAME_BLENDING"}
+    ]},
+    {"title": "@section_graphics", "icon": "graphics", "settings": [
+      {"key": "VIRTUAL_UPSCALER", "type": "choice", "title": "@upscaler_title", "default": "Off", "values": [["Off", "Off"], ["SGSR", "SGSR"], ["SGSR Quality", "SGSR HQ"], ["Nearest", "Nearest"]]},
       {"key": "VIRTUAL_ANTI_ALIASING", "type": "choice", "title": "@anti_aliasing_title", "default": "Off", "values": [["Off", "Off"], ["FXAA", "FXAA"], ["SMAA", "SMAA"]]},
       {"key": "VIRTUAL_FXAA_STRENGTH", "type": "slider", "title": "@anti_aliasing_strength", "min": 0, "max": 100, "step": 5, "default": 75, "suffix": "%", "when": "VIRTUAL_ANTI_ALIASING=FXAA"},
       {"key": "VIRTUAL_FXAA_PRECISION", "type": "slider", "title": "@anti_aliasing_precision", "min": 0, "max": 100, "step": 5, "default": 50, "suffix": "%", "when": "VIRTUAL_ANTI_ALIASING=FXAA"},
       {"key": "VIRTUAL_SMAA_QUALITY", "type": "choice", "title": "@anti_aliasing_quality", "default": "High", "values": [["Low", "Low"], ["Medium", "Medium"], ["High", "High"], ["Ultra", "Ultra"]], "when": "VIRTUAL_ANTI_ALIASING=SMAA"},
-      {"key": "VIRTUAL_MSAA", "type": "choice", "title": "MSAA", "default": "Default", "values": [["Default", "@screen_fps_default"], ["1x", "1x"], ["2x", "2x"], ["4x", "4x"]], "launch": true},
-      {"key": "VIRTUAL_TEXTURE_FILTERING", "type": "choice", "title": "@texture_filtering", "default": "Quality", "values": [["Quality", "Quality"], ["Balanced", "Balanced"], ["Performance", "Performance"]], "launch": true},
-      {"key": "VIRTUAL_ANISOTROPY", "type": "choice", "title": "@texture_anisotropy", "default": "Default", "values": [["Default", "@screen_fps_default"], ["1", "1"], ["2", "2"], ["4", "4"], ["8", "8"], ["16", "16"]], "launch": true},
-      {"key": "VIRTUAL_LOD_BIAS", "type": "choice", "title": "@texture_lod_bias", "default": "Default", "values": [["-4", "-4"], ["-2", "-2"], ["-1", "-1"], ["Default", "@screen_fps_default"], ["1", "1"], ["2", "2"], ["4", "4"]], "launch": true},
-      {"key": "VIRTUAL_COLOR_SATURATION", "type": "slider", "title": "@settings_color_saturation", "min": 0, "max": 200, "step": 5, "default": 100, "suffix": "%"},
-      {"key": "VIRTUAL_COLOR_RED", "type": "slider", "title": "@settings_color_red", "min": 0, "max": 255, "default": 255},
-      {"key": "VIRTUAL_COLOR_GREEN", "type": "slider", "title": "@settings_color_green", "min": 0, "max": 255, "default": 255},
-      {"key": "VIRTUAL_COLOR_BLUE", "type": "slider", "title": "@settings_color_blue", "min": 0, "max": 255, "default": 255}
-    ]},
-    {"title": "@virtual_motion_blur", "settings": [
+      {"key": "VIRTUAL_MSAA", "type": "slider", "title": "MSAA", "default": "Default", "values": [["Default", "@screen_fps_default"], ["1x", "1x"], ["2x", "2x"], ["4x", "4x"]], "launch": true},
+      {"key": "VIRTUAL_TEXTURE_FILTERING", "type": "choice", "title": "@texture_filtering", "default": "Quality", "values": [["Quality", "@texture_filtering_quality"], ["Balanced", "@texture_filtering_balanced"], ["Performance", "@texture_filtering_performance"]], "launch": true},
+      {"key": "VIRTUAL_ANISOTROPY", "type": "slider", "title": "@texture_anisotropy", "default": "Default", "values": [["Default", "@screen_fps_default"], ["1", "1"], ["2", "2"], ["4", "4"], ["8", "8"], ["16", "16"]], "launch": true},
+      {"key": "VIRTUAL_LOD_BIAS", "type": "slider", "title": "@texture_lod_bias", "default": "Default", "values": [["-4", "-4"], ["-2", "-2"], ["-1", "-1"], ["Default", "@screen_fps_default"], ["1", "1"], ["2", "2"], ["4", "4"]], "launch": true},
       {"key": "VIRTUAL_MOTION_BLUR", "type": "switch", "title": "@virtual_motion_blur"},
       {"key": "VIRTUAL_MOTION_BLUR_STRENGTH", "type": "slider", "title": "@motion_blur_strength", "min": 0, "max": 8, "default": 4, "when": "VIRTUAL_MOTION_BLUR"},
       {"key": "VIRTUAL_MOTION_BLUR_EXPOSURE_MS", "type": "slider", "title": "@motion_blur_exposure", "min": 1, "max": 50, "default": 17, "suffix": " ms", "when": "VIRTUAL_MOTION_BLUR"},
@@ -42,7 +31,20 @@
       {"key": "VIRTUAL_MOTION_BLUR_MEMORY_MB", "type": "slider", "title": "@motion_blur_memory", "min": 8, "max": 128, "default": 128, "suffix": " MB", "when": "VIRTUAL_MOTION_BLUR"},
       {"key": "VIRTUAL_MOTION_BLUR_DEBUG", "type": "switch", "title": "@motion_blur_debug", "when": "VIRTUAL_MOTION_BLUR"},
       {"key": "VIRTUAL_MOTION_BLUR_LOG", "type": "switch", "title": "@motion_blur_log", "when": "VIRTUAL_MOTION_BLUR"}
+    ]},
+    {"title": "@section_screen", "icon": "screen", "settings": [
+      {"key": "SCREEN_RESOLUTION", "type": "resolution", "title": "@resolution_title", "min": 25, "max": 100, "step": 5, "default": 100, "suffix": "%", "launch": true},
+      {"key": "SCREEN_FPS", "type": "slider", "title": "@refresh_rate_title", "min": 30, "max": 240, "step": 10, "default": 0, "first": ["Default", "@screen_fps_default"], "last": ["Max", "@screen_fps_max"]}
+    ]},
+    {"title": "@settings_section_colors", "icon": "colors", "settings": [
+      {"key": "VIRTUAL_COLOR_SATURATION", "type": "slider", "title": "@settings_color_saturation", "min": 0, "max": 200, "step": 5, "default": 100, "suffix": "%"},
+      {"key": "VIRTUAL_COLOR_RED", "type": "slider", "title": "@settings_color_red", "min": 0, "max": 255, "default": 255},
+      {"key": "VIRTUAL_COLOR_GREEN", "type": "slider", "title": "@settings_color_green", "min": 0, "max": 255, "default": 255},
+      {"key": "VIRTUAL_COLOR_BLUE", "type": "slider", "title": "@settings_color_blue", "min": 0, "max": 255, "default": 255}
+    ]},
+    {"title": "@menu_interface", "icon": "interface", "settings": [
+      {"key": "VIRTUAL_FPS_OVERLAY", "type": "switch", "title": "@fps_counter_title"}
     ]}
   ],
-  "hidden": ["VIRTUAL_FXAA"]
+  "hidden": ["VIRTUAL_FXAA", "VIRTUAL_FPS_REPORT"]
 }

@@ -169,6 +169,12 @@ These open-source frame generators were compared for use on Android:
    smear the images the motion is estimated from. Frame blending merges
    frames that come faster than the display into the one it shows; the
    presenter does that itself for frames it generates (9).
+11. **Color correction** (`setColorCorrection`) is part of the last draw of
+   each frame (`kShown`), so it costs no pass of its own and reads nothing
+   back from the window. The game's frames come in uncorrected, whatever API
+   it uses: a low gain or saturation would leave the motion search less to
+   match. The function is the one the direct paths use
+   (`../MotionBlur/ColorShaders.h`).
 
 ## Changes from the reference
 
