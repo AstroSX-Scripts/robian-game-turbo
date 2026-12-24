@@ -1,6 +1,7 @@
 VirtualScreen.cpp
 LaunchSettings.cpp
 VirtualGpu.cpp
+PrivateVulkan.cpp
 MotionBlur/Gles.cpp
 MotionBlur/Vulkan.cpp
 FrameGenV2/FrameGenV2.cpp

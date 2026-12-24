@@ -11,6 +11,7 @@
 // those games working.
 #include "VirtualMsaa.h"
 #include "VirtualScreen.h"
+#include "PrivateVulkan.h"
 #include "Hook.h"
 #include "Engine.h"
 #include "RenderTap/RenderTap.h"
@@ -473,7 +474,14 @@ void* routeVulkan(const char* name, void* resolved) {
     if (!active.load(std::memory_order_relaxed) || !name || !resolved || std::strncmp(name, "vk", 2) != 0) return nullptr;
 #define ROUTE(symbol, original, replacement) \
     if (std::strcmp(name, symbol) == 0) { \
-        if (!original) original = reinterpret_cast<decltype(original)>(rgt::scene_tap::route(name, rgt::render_tap::route(name, resolved))); \
+        /* Without an export to hook, the original is one driver's own function: */ \
+        /* another loader's handles must not reach it. */ \
+        static std::atomic<int> owner{-1}; \
+        if (!original) { \
+            original = reinterpret_cast<decltype(original)>(rgt::scene_tap::route(name, rgt::render_tap::route(name, resolved))); \
+            owner = routedVulkanLoader; \
+        } \
+        if (owner >= 0 && owner != routedVulkanLoader) return nullptr; \
         return reinterpret_cast<void*>(replacement); \
     }
     ROUTE("vkCreateImage", createImageVk, createdImage)

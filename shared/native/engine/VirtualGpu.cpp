@@ -13,6 +13,7 @@
 #include <cerrno>
 #include "Hook.h"
 #include "VirtualScreen.h"
+#include "PrivateVulkan.h"
 #include "Engine.h"
 
 namespace {
@@ -189,12 +190,6 @@ PFN_vkVoidFunction vkProc(VkInstance instance, const char* name) {
     if (!result || !name) return result;
     if (std::strcmp(name, "vkEnumerateInstanceVersion") == 0 && originalVkVersion)
         return reinterpret_cast<PFN_vkVoidFunction>(vkVersion);
-    if (std::strcmp(name, "vkGetPhysicalDeviceProperties") == 0 && originalVkProperties)
-        return reinterpret_cast<PFN_vkVoidFunction>(vkProperties);
-    if (std::strcmp(name, "vkGetPhysicalDeviceProperties2") == 0 && originalVkProperties2)
-        return reinterpret_cast<PFN_vkVoidFunction>(vkProperties2);
-    if (std::strcmp(name, "vkGetPhysicalDeviceProperties2KHR") == 0 && originalVkProperties2Khr)
-        return reinterpret_cast<PFN_vkVoidFunction>(vkProperties2Khr);
     // A game that loads its device functions through the instance (ash/wgpu:
     // Starling) took the driver's resolver, and with it a vkCreateSwapchainKHR
     // and vkQueuePresentKHR that bypass ours: its frames went uncounted, so
@@ -203,7 +198,7 @@ PFN_vkVoidFunction vkProc(VkInstance instance, const char* name) {
         if (!originalVkDeviceProc) originalVkDeviceProc = reinterpret_cast<PFN_vkGetDeviceProcAddr>(result);
         return reinterpret_cast<PFN_vkVoidFunction>(vkDeviceProc);
     }
-    return reinterpret_cast<PFN_vkVoidFunction>(virtualScreenProc(name, reinterpret_cast<void*>(result)));
+    return reinterpret_cast<PFN_vkVoidFunction>(virtualVulkanProc(name, reinterpret_cast<void*>(result)));
 }
 
 PFN_vkVoidFunction vkDeviceProc(VkDevice device, const char* name) {
@@ -222,6 +217,16 @@ bool hook(void* library, const char* symbol, void* replacement, Function* origin
 }
 }
 
+void* virtualVulkanProc(const char* name, void* resolved) {
+    if (std::strcmp(name, "vkGetPhysicalDeviceProperties") == 0 && originalVkProperties)
+        return reinterpret_cast<void*>(vkProperties);
+    if (std::strcmp(name, "vkGetPhysicalDeviceProperties2") == 0 && originalVkProperties2)
+        return reinterpret_cast<void*>(vkProperties2);
+    if (std::strcmp(name, "vkGetPhysicalDeviceProperties2KHR") == 0 && originalVkProperties2Khr)
+        return reinterpret_cast<void*>(vkProperties2Khr);
+    return virtualScreenProc(name, resolved);
+}
+
 void installVirtualGraphicsResolvers() {
     initializeVirtualShortHooks();
     static bool installed = false;
@@ -232,6 +237,7 @@ void installVirtualGraphicsResolvers() {
     void* vk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     hook(vk, "vkGetInstanceProcAddr", reinterpret_cast<void*>(vkProc), &originalVkProc);
     hook(vk, "vkGetDeviceProcAddr", reinterpret_cast<void*>(vkDeviceProc), &originalVkDeviceProc);
+    installPrivateVulkan();
 }
 
 namespace rgt::engine {
