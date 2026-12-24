@@ -112,22 +112,12 @@ bool setup(JNIEnv *env) {
         {const_cast<char *>("reportDisplay"), const_cast<char *>("(IIF)V"), reinterpret_cast<void *>(reportDisplay)}
     };
     if (!checked(env, env->RegisterNatives(helper, natives, 2) == JNI_OK && env->RegisterNatives(helper, display, 1) == JNI_OK, "screen native bridge")) return false;
-    jmethodID install = env->GetStaticMethodID(helper, "install", "(IIFI[I[I[FJ)I");
+    jmethodID install = env->GetStaticMethodID(helper, "install", "(IIFIJ)I");
     if (!checked(env, install, "screen installer")) return false;
     const auto &s = settings().screen;
-    unsigned count = (s.fields & Modes) ? s.modeCount : 0;
-    jintArray widths = env->NewIntArray(count), heights = env->NewIntArray(count);
-    jfloatArray rates = env->NewFloatArray(count);
-    if (!checked(env, widths && heights && rates, "screen mode arrays")) return false;
-    jint w[maxModes]{}, h[maxModes]{}; jfloat fps[maxModes]{};
-    for (unsigned i = 0; i < count; ++i) { w[i] = s.modes[i].width; h[i] = s.modes[i].height; fps[i] = s.modes[i].fps; }
-    env->SetIntArrayRegion(widths, 0, count, w);
-    env->SetIntArrayRegion(heights, 0, count, h);
-    env->SetFloatArrayRegion(rates, 0, count, fps);
-    if (!checked(env, true, "populate screen modes")) return false;
     jint active = env->CallStaticIntMethod(helper, install, (s.fields & Resolution) ? s.width : 0,
         (s.fields & Resolution) ? s.height : 0, (s.fields & Fps) ? s.fps : 0.0f,
-        (s.fields & Dpi) ? s.dpi : 0, widths, heights, rates, static_cast<jlong>(frameIntervalNs()));
+        (s.fields & Dpi) ? s.dpi : 0, static_cast<jlong>(frameIntervalNs()));
     return checked(env, active > 0 || overrideCount > 0, "screen Java hooks");
 }
 }

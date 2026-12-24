@@ -54,7 +54,6 @@ class NullGameTurboApplication : Application() {
                         config.getProperty("SCREEN_RESOLUTION", ""),
                         config.getProperty("SCREEN_FPS", ""),
                         config.getProperty("SCREEN_DPI", ""),
-                        config.getProperty("SCREEN_MODES", ""),
                         config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean(),
                         config.getProperty("VIRTUAL_FRAMEGEN_LEVEL", "2").toIntOrNull() ?: 2,
                     )

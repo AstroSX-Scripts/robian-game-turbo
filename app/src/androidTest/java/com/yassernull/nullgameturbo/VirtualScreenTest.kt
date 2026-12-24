@@ -31,7 +31,7 @@ class VirtualScreenTest {
                 val proxy = IDisplayManagerProxy()
                 proxy.injectHook()
                 assertFalse("display proxy installed", proxy.isBadEnv)
-                VirtualScreen.configure("720x1584", "30", "320", "1000x1000 30", false, 1)
+                VirtualScreen.configure("720x1584", "30", "320", false, 1)
                 val globalClass = Class.forName("android.hardware.display.DisplayManagerGlobal")
                 val global = globalClass.getMethod("getInstance").invoke(null)
                 val info = globalClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType).invoke(global, 0)
@@ -53,7 +53,7 @@ class VirtualScreenTest {
             } catch (error: Throwable) {
                 failure = error
             } finally {
-                VirtualScreen.configure("", "", "", "", false, 1)
+                VirtualScreen.configure("", "", "", false, 1)
                 resources.updateConfiguration(originalConfig, originalMetrics)
             }
         }

@@ -151,7 +151,7 @@
     <string name="settings_diagnostics_title">التشخيص</string>
     <string name="settings_disable_hooks">تعطيل كل الحقن (Disable all hooks)</string>
     <string name="settings_disable_hooks_off">متوقف: تعمل الألعاب بكل الحقن وإعداداتها (الشاشة، توليد الإطارات، الرفع، الخامات، MSAA، ضبابية الحركة، انتحال GPU والجهاز، تحويل المسارات).</string>
-    <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الكراش من الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
+    <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الانهيار بسبب الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
     <string name="settings_logs">السجلات</string>
     <string name="settings_logs_on">مفعّل: يتم تسجيل سجل الجلسة وأحداث كل لعبة.</string>
     <string name="settings_logs_off">متوقف: لا يتم تسجيل شيء. يُطبَّق فورًا، وتتوقف الألعاب العاملة عن التسجيل.</string>
@@ -245,18 +245,11 @@
     <string name="gpu_driver_name">اسم التعريف</string>
     <string name="gpu_driver_info">معلومات التعريف</string>
     <string name="screen_dpi">كثافة البكسل (DPI)</string>
-    <string name="screen_modes">أوضاع الشاشة</string>
-    <string name="screen_modes_edit">تعديل أوضاع الشاشة</string>
     <string name="custom_cpu_model">طراز معالج مخصص</string>
     <string name="custom_gpu_name">اسم معالج رسومي مخصص</string>
     <string name="custom_gpu_vendor">شركة معالج رسومي مخصصة</string>
     <string name="gpu_vendor_example">مثال: Qualcomm</string>
     <string name="custom_value">%1$s مخصص</string>
-    <string name="screen_height">الارتفاع</string>
-    <string name="screen_width">العرض</string>
-    <string name="screen_mode_delete">حذف وضع الشاشة</string>
-    <string name="screen_mode_delete_title">حذف وضع الشاشة؟</string>
-    <string name="screen_mode_delete_message">هل تريد حذف وضع الشاشة هذا؟</string>
     <string name="action_delete">حذف</string>
     <string name="set_props">ضبط الخصائص</string>
     <string name="prop_value">القيمة</string>

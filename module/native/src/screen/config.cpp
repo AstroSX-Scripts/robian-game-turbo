@@ -35,29 +35,10 @@ bool rate(const std::string &text, float &out) {
     if (!digits || !(stream >> value) || !std::isfinite(value) || value < 1 || value > 1000) return false;
     out = value; return true;
 }
-bool modes(const std::string &text, Config &out) {
-    std::istringstream stream(text);
-    std::string entry;
-    Config parsed;
-    while (std::getline(stream, entry, ',')) {
-        if (parsed.modeCount == maxModes) return false;
-        std::istringstream parts(entry);
-        std::string size, fps, extra;
-        auto &mode = parsed.modes[parsed.modeCount];
-        if (!(parts >> size >> fps) || (parts >> extra) || !dimensions(size, mode.width, mode.height) || !rate(fps, mode.fps)) return false;
-        for (unsigned i = 0; i < parsed.modeCount; ++i)
-            if (parsed.modes[i].width == mode.width && parsed.modes[i].height == mode.height && parsed.modes[i].fps == mode.fps) return false;
-        ++parsed.modeCount;
-    }
-    if (!parsed.modeCount || text.back() == ',') return false;
-    out.modeCount = parsed.modeCount;
-    std::copy(std::begin(parsed.modes), std::end(parsed.modes), std::begin(out.modes));
-    return true;
-}
 }
 bool parseProperty(const std::string &key, const std::string &value, Config &out) {
     uint32_t field = key == "SCREEN_RESOLUTION" ? Resolution : key == "SCREEN_FPS" ? Fps :
-        key == "SCREEN_DPI" ? Dpi : key == "SCREEN_MODES" ? Modes : 0u;
+        key == "SCREEN_DPI" ? Dpi : 0u;
     if (!field) return false;
     auto normalized = value;
     std::transform(normalized.begin(), normalized.end(), normalized.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -73,7 +54,7 @@ bool parseProperty(const std::string &key, const std::string &value, Config &out
     }
     Config parsed = out;
     bool valid = field == Resolution ? dimensions(value, parsed.width, parsed.height) : field == Fps ? rate(value, parsed.fps) :
-        field == Dpi ? number(value, 2000, parsed.dpi) : modes(value, parsed);
+        number(value, 2000, parsed.dpi);
     if (valid) { parsed.fields |= field; out = parsed; }
     else RTX_WARN("[ScreenConfig] invalid %s; keeping previous value or device default", key.c_str());
     return true;

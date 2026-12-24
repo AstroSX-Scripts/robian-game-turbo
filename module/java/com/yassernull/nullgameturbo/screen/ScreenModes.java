@@ -2,9 +2,7 @@ package com.yassernull.nullgameturbo.screen;
 
 import android.view.Display;
 import java.lang.reflect.Constructor;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashSet;
 
 final class ScreenModes {
     private final ScreenProfile profile;
@@ -35,29 +33,14 @@ final class ScreenModes {
         if (previous != null && previous.sourceHash == hash && previous.sourceId == activeId) return previous;
         Display.Mode nativeMode = real[0];
         for (Display.Mode mode : real) if (mode.getModeId() == activeId) nativeMode = mode;
-        ArrayList<Display.Mode> reported = new ArrayList<>();
-        int nextId = 1;
-        if (profile.modeRates.length > 0) {
-            for (int i = 0; i < profile.modeRates.length; ++i)
-                reported.add(constructor.newInstance(nextId++, profile.modeWidths[i], profile.modeHeights[i], profile.modeRates[i]));
-        } else {
-            reported.addAll(Arrays.asList(real));
-            for (Display.Mode mode : real) nextId = Math.max(nextId, mode.getModeId() + 1);
-        }
-        float requestedRate = profile.fps > 0 ? profile.fps : nativeMode.getRefreshRate();
-        Display.Mode active = reported.get(0);
-        double best = Double.MAX_VALUE;
-        for (Display.Mode mode : reported) {
-            double score = Math.abs(mode.getRefreshRate() - requestedRate) * 1000000.0 +
-                Math.abs(mode.getPhysicalWidth() - nativeMode.getPhysicalWidth()) +
-                Math.abs(mode.getPhysicalHeight() - nativeMode.getPhysicalHeight());
-            if (score < best) { best = score; active = mode; }
-        }
-        if (profile.fps > 0 && Math.abs(active.getRefreshRate() - profile.fps) > 0.001f) {
-            active = constructor.newInstance(nextId, active.getPhysicalWidth(), active.getPhysicalHeight(), profile.fps);
-            reported.add(active);
-        }
-        Snapshot value = new Snapshot(hash, activeId, reported.toArray(new Display.Mode[0]), active);
+        // The chosen resolution and refresh rate are the only mode the game sees.
+        boolean wide = nativeMode.getPhysicalWidth() >= nativeMode.getPhysicalHeight();
+        boolean same = wide == (profile.width >= profile.height);
+        Display.Mode active = constructor.newInstance(nativeMode.getModeId(),
+            !profile.resolution() ? nativeMode.getPhysicalWidth() : same ? profile.width : profile.height,
+            !profile.resolution() ? nativeMode.getPhysicalHeight() : same ? profile.height : profile.width,
+            profile.fps > 0 ? profile.fps : nativeMode.getRefreshRate());
+        Snapshot value = new Snapshot(hash, activeId, new Display.Mode[]{active}, active);
         cached = value;
         return value;
     }
@@ -72,10 +55,6 @@ final class ScreenModes {
         ScreenProfile.set(info, "userPreferredModeId", value.active.getModeId());
         ScreenProfile.set(info, "renderFrameRate", value.active.getRefreshRate());
         ScreenProfile.set(info, "refreshRateOverride", value.active.getRefreshRate());
-        LinkedHashSet<Float> rates = new LinkedHashSet<>();
-        for (Display.Mode mode : value.modes) rates.add(mode.getRefreshRate());
-        float[] array = new float[rates.size()]; int i = 0;
-        for (Float rate : rates) array[i++] = rate;
-        ScreenProfile.set(info, "supportedRefreshRates", array);
+        ScreenProfile.set(info, "supportedRefreshRates", new float[]{value.active.getRefreshRate()});
     }
 }

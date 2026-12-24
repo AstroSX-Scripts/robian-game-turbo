@@ -30,8 +30,8 @@ public final class ScreenHooks {
     private static native void reportDisplay(int width, int height, float maxRefreshRate);
     private static final AtomicBoolean displayReported = new AtomicBoolean();
 
-    public static int install(int width, int height, float fps, int dpi, int[] widths, int[] heights, float[] rates, long frameInterval) {
-        profile = new ScreenProfile(width, height, fps, dpi, widths, heights, rates);
+    public static int install(int width, int height, float fps, int dpi, long frameInterval) {
+        profile = new ScreenProfile(width, height, fps, dpi);
         metrics = new ScreenMetrics(profile);
         surface = new SurfaceResolution(profile);
         if (profile.modes()) {
@@ -76,9 +76,9 @@ public final class ScreenHooks {
             } catch (ClassNotFoundException ignored) {}
         }
         if (frameInterval > 0) installUiLimiter(frameInterval);
-        if (profile.resolution() || fps > 0 || dpi > 0 || rates.length > 0) deoptimizeDisplayCallers();
+        if (profile.resolution() || fps > 0 || dpi > 0) deoptimizeDisplayCallers();
         Log.i(ScreenProfile.TAG, "[Screen] Java hooks=" + callbacks.size() + " resolution=" + width + "x" + height +
-            " reportedHz=" + fps + " dpi=" + dpi + " configuredModes=" + rates.length + " cap=" + (frameInterval > 0 ? 1e9 / frameInterval : 0) +
+            " reportedHz=" + fps + " dpi=" + dpi + " cap=" + (frameInterval > 0 ? 1e9 / frameInterval : 0) +
             "; surface refresh requests depend on hardware and system policy");
         return callbacks.size();
     }

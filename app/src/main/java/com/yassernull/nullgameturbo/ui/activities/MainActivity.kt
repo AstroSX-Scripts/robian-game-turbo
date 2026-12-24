@@ -355,9 +355,6 @@ private fun mainScreen(
     val screenOptions = remember { loadScreenOptions(context) }
     var screenCustomField by remember { mutableStateOf<String?>(null) }
     var screenCustomDraft by remember { mutableStateOf("") }
-    var showScreenModesDialog by remember { mutableStateOf(false) }
-    var screenModesDraft by remember { mutableStateOf(emptyList<ScreenModeParts>()) }
-    var screenModeToDelete by remember { mutableStateOf<Int?>(null) }
 
     sessionLog?.let { log ->
         AlertDialog(
@@ -665,28 +662,6 @@ private fun mainScreen(
                         },
                         onSelect = { saveSetting("SCREEN_DPI", it) },
                     )
-                    val storedScreenModes = settingValues["SCREEN_MODES"].orEmpty()
-                    val availableScreenModes = (if (storedScreenModes.isBlank()) screenOptions.modes else storedScreenModes.split(',', '\n')).filter { it.isNotBlank() }
-                    val firstScreenMode = availableScreenModes.firstOrNull()?.let { parseScreenMode(it).toConfigString() }.orEmpty()
-                    val openScreenModes = {
-                        screenModesDraft = availableScreenModes.map(::parseScreenMode)
-                        showScreenModesDialog = true
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { openScreenModes() }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.screen_modes), style = MaterialTheme.typography.titleMedium)
-                            if (firstScreenMode.isNotBlank()) {
-                                Text(firstScreenMode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        IconButton(onClick = openScreenModes) {
-                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.screen_modes_edit))
-                        }
-                    }
-
                     Spacer(Modifier.size(20.dp))
                     Text(stringResource(R.string.section_touch), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
                     touchSensitivitySettings(
@@ -843,77 +818,6 @@ private fun mainScreen(
                 }) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = { TextButton(onClick = { screenCustomField = null }) { Text(stringResource(R.string.action_close)) } },
-        )
-    }
-
-    if (showScreenModesDialog) {
-        AlertDialog(
-            onDismissRequest = { showScreenModesDialog = false },
-            title = { Text(stringResource(R.string.screen_modes)) },
-            text = {
-                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    screenModesDraft.forEachIndexed { index, parts ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = parts.height,
-                                onValueChange = { updated -> screenModesDraft = screenModesDraft.toMutableList().also { it[index] = parts.copy(height = updated) } },
-                                label = { Text(stringResource(R.string.screen_height), style = MaterialTheme.typography.labelSmall) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.width(72.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            OutlinedTextField(
-                                value = parts.width,
-                                onValueChange = { updated -> screenModesDraft = screenModesDraft.toMutableList().also { it[index] = parts.copy(width = updated) } },
-                                label = { Text(stringResource(R.string.screen_width), style = MaterialTheme.typography.labelSmall) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.width(72.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            OutlinedTextField(
-                                value = parts.hz,
-                                onValueChange = { updated -> screenModesDraft = screenModesDraft.toMutableList().also { it[index] = parts.copy(hz = updated) } },
-                                label = { Text("Hz", style = MaterialTheme.typography.labelSmall) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.width(72.dp),
-                            )
-                            IconButton(onClick = { screenModeToDelete = index }) {
-                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.screen_mode_delete))
-                            }
-                        }
-                        Spacer(Modifier.size(8.dp))
-                    }
-                    TextButton(onClick = { screenModesDraft = screenModesDraft + ScreenModeParts("", "", "") }) { Text("+") }
-                }
-            },
-            confirmButton = {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { screenModesDraft = screenOptions.modes.map(::parseScreenMode) }) { Text(stringResource(R.string.action_reset)) }
-                    TextButton(onClick = { showScreenModesDialog = false }) { Text(stringResource(R.string.action_close)) }
-                    TextButton(onClick = {
-                        saveSetting("SCREEN_MODES", screenModesDraft.joinToString(",") { it.toConfigString() })
-                        showScreenModesDialog = false
-                    }) { Text(stringResource(R.string.action_save)) }
-                }
-            },
-        )
-    }
-
-    screenModeToDelete?.let { index ->
-        AlertDialog(
-            onDismissRequest = { screenModeToDelete = null },
-            title = { Text(stringResource(R.string.screen_mode_delete_title)) },
-            text = { Text(stringResource(R.string.screen_mode_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    screenModesDraft = screenModesDraft.filterIndexed { row, _ -> row != index }
-                    screenModeToDelete = null
-                }) { Text(stringResource(R.string.action_delete)) }
-            },
-            dismissButton = { TextButton(onClick = { screenModeToDelete = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 
@@ -1198,19 +1102,6 @@ private fun writeAppConfig(context: Context, packageName: String, enabled: Boole
     file.outputStream().use { properties.store(it, null) }
 }
 
-private data class ScreenModeParts(val height: String, val width: String, val hz: String)
-
-private fun parseScreenMode(value: String): ScreenModeParts {
-    val match = Regex("""\s*(\d+)\s*x\s*(\d+)\s+([\d.]+)\s*(?:Hz)?\s*""", RegexOption.IGNORE_CASE).matchEntire(value)
-    return if (match == null) {
-        ScreenModeParts("", "", "")
-    } else {
-        ScreenModeParts(match.groupValues[2], match.groupValues[1], match.groupValues[3])
-    }
-}
-
-private fun ScreenModeParts.toConfigString(): String = if (height.isBlank() && width.isBlank() && hz.isBlank()) "" else "${width}x$height $hz"
-
 private fun screenFieldLabel(key: String): Int = when (key) {
     "SCREEN_RESOLUTION" -> R.string.resolution_title
     "SCREEN_FPS" -> R.string.screen_fps_short
@@ -1242,7 +1133,6 @@ private fun formatCpuFrequency(kilohertz: Long): String {
 }
 
 private data class ScreenOptions(
-    val modes: List<String>,
     /** Largest display mode in the current orientation; 0 when unknown. */
     val nativeWidth: Int = 0,
     val nativeHeight: Int = 0,
@@ -1254,7 +1144,7 @@ private fun loadScreenOptions(context: Context): ScreenOptions = runCatching {
         context.display
     } else {
         (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
-    } ?: return@runCatching ScreenOptions(emptyList())
+    } ?: return@runCatching ScreenOptions()
     val realSize = Point()
     display.getRealSize(realSize)
     val portrait = realSize.y >= realSize.x
@@ -1263,15 +1153,11 @@ private fun loadScreenOptions(context: Context): ScreenOptions = runCatching {
         val longSide = maxOf(mode.physicalWidth, mode.physicalHeight)
         return if (portrait) shortSide to longSide else longSide to shortSide
     }
-    val modes = display.supportedModes.map { mode ->
-        val (width, height) = dimensions(mode)
-        "${width}x$height ${String.format(Locale.US, "%.1f", mode.refreshRate)}"
-    }.distinct()
     val largest = display.supportedModes.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
-        ?: return@runCatching ScreenOptions(modes)
+        ?: return@runCatching ScreenOptions()
     val (originalWidth, originalHeight) = dimensions(largest)
-    ScreenOptions(modes, originalWidth, originalHeight)
-}.getOrDefault(ScreenOptions(emptyList()))
+    ScreenOptions(originalWidth, originalHeight)
+}.getOrDefault(ScreenOptions())
 
 private data class GpuConfigOptions(
     val gpuNames: List<String> = emptyList(),
