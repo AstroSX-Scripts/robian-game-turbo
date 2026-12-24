@@ -12,7 +12,7 @@ binary (after `run.sh`, or on the binary directly):
 
 | Option | Default | |
 |---|---|---|
-| `--group=a,b` | all | `driver quality perf contention pacing stability thermal report` |
+| `--group=a,b` | all | `driver quality scene perf contention pacing stability thermal report` |
 | `--only=text` / `--skip=text` | | tests whose name contains the text |
 | `--size=WxH` | 1920x864 | size of the timing runs |
 | `--quality-size=WxH` | 960x544 | size of the picture tests (the documented scores are at 960x544) |
@@ -38,6 +38,10 @@ priority); all engine programs build, and how long that takes; a frame
 imported from an AHardwareBuffer comes out with the right colour; colour
 correction reaches real, in-between and cross-faded frames; the Vulkan
 loader lists the GPU.
+
+**scene**: the quality scenes and some with a HUD and layers, made with and
+without the game's depth and its picture without the HUD. Fails when a scene
+loses more than 0.3 dB by them.
 
 **quality**: one test per synthetic scene with a known true in-between
 frame (the scenes of `Bcore/src/test/cpp/framegen_v2_quality`: pans, objects

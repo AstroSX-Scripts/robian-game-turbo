@@ -77,6 +77,16 @@ OutputEffectRelease outputEffectRelease();
 void markPresenterThread();
 int64_t nowNs();
 
+// The game's depth and picture without the HUD, for the frame just taken in: a
+// shader storage buffer holding both without padding, top row first.
+struct SceneFrame {
+    GLuint buffer = 0;
+    int width = 0, height = 0;
+    int depthWord = 0, colorWord = 0;  // where each starts, in 32-bit words
+    int depth = 0, color = 0;          // formats, see kSceneBuffer
+    bool reversed = true;              // larger depth values are nearer
+};
+
 // All GPU work of the presenter. Requires the presenter's context current.
 class Gpu {
 public:
@@ -89,8 +99,12 @@ public:
 
     // Copies a frame into the ring. False when textures cannot be allocated.
     bool ingest(GLuint externalTexture, int width, int height);
+    // After ingest(). Pairs whose two frames both have a scene are made from it.
+    // The buffer is read by commands issued here, not later.
+    bool ingestScene(const SceneFrame& scene);
     // The frame taken in last, as the game showed it.
     GLuint currentColor() const { return current_ >= 0 ? frames_[current_].color : 0; }
+    GLuint previousColor() const { return previous_ >= 0 ? frames_[previous_].color : 0; }
     bool hasPair() const { return previous_ >= 0 && current_ >= 0 && interpolation_ && sizeInterpolates_; }
     // Estimates motion between the previous and current frame once.
     void analyze();
@@ -109,7 +123,22 @@ private:
         GLuint luma[kMaxLevels] = {};
         GLuint lumaFbo[kMaxLevels] = {};
         bool pyramid = false;
+        // From ingestScene().
+        GLuint sceneColor = 0, sceneDepth = 0, sceneCheck = 0;
+        bool scene = false;
     };
+    // Built at the first scene: most games have none.
+    struct ScenePrograms {
+        GLuint check = 0, color = 0, depth = 0, hud = 0;
+        GLuint luma = 0, decide = 0, pick = 0, compose = 0;  // the passes of the same name, with SCENE
+        bool tried = false, ok = false;
+    } scene_;
+    GLuint hud_ = 0;
+    void prepareScene();
+    void releaseScenePrograms();
+    bool scenePair() const { return hasPair() && frames_[previous_].scene && frames_[current_].scene; }
+    void findHud();
+    void bindDepth();
     bool allocate(int width, int height);
     bool allocateAnalysis();
     void freeAnalysis();
@@ -358,8 +387,14 @@ private:
     int64_t submitNs_ = 0;
     int64_t lastProcessStartNs_ = 0;
     // The scene SceneTap captured of the frames taken in.
-    void checkScene(int64_t stamp);
-    uint64_t scenesTaken_ = 0;
+    void takeScene(int64_t stamp);
+    void returnScenes(bool all);
+    uint64_t scenesTaken_ = 0, scenesUsed_ = 0;
+    struct HeldScene {
+        rgt::scene_tap::Frame scene;
+        EGLSyncKHR sync;
+    };
+    std::deque<HeldScene> scenesHeld_;  // the GPU may still read them
     int64_t sceneLookedAt_ = 0;
     rgt::scene_tap::GlReader sceneReader_;
     std::string sceneText_;

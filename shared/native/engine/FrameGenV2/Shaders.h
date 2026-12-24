@@ -47,15 +47,22 @@ void main() { gl_FragColor = vec4(texture2D(uSource, gl_FragCoord.xy * uInvSize)
 
 // Half-resolution luma: one bilinear tap at the shared corner of each 2x2
 // quad is the box average of the quad.
-inline constexpr const char* kLuma = R"(#version 300 es
+inline constexpr const char* kLuma = R"(
 precision mediump float;
 uniform sampler2D uSource;
 uniform highp vec2 uScale;
 uniform highp sampler2D uFade;  // kFade
 uniform int uFaded;             // 1: apply it (the previous frame of a pair)
+#ifdef SCENE
+uniform sampler2D uSceneColor;
+uniform highp sampler2D uScene;  // kSceneCheck
+#endif
 out vec4 oLuma;
 void main() {
     vec3 color = texture(uSource, gl_FragCoord.xy * uScale).rgb;
+#ifdef SCENE
+    if (texelFetch(uScene, ivec2(0), 0).y > 0.5) color = texture(uSceneColor, gl_FragCoord.xy * uScale).rgb;
+#endif
     highp float luma = dot(color, vec3(0.299, 0.587, 0.114));
     if (uFaded != 0) {
         highp vec2 fade = texelFetch(uFade, ivec2(0), 0).xy;
@@ -1291,6 +1298,29 @@ float passing(vec2 x, vec2 v) {
     return contrast < 0.02 || max(left, reached) > 0.5 * contrast ? 1.0 : error / contrast;
 }
 
+// With the depth known (haveDepth): a vector that connects two surfaces is no
+// motion, and of the motions that match, the nearest surface's is the one
+// seen. |near| is how near the best vector's surface is.
+bool haveDepth = false;
+float depthError(vec2 x, vec2 v, out float near) {
+    near = 0.0;
+#ifdef SCENE
+    if (haveDepth) {
+        vec2 ends = depthsOf(x, v, uT);
+        near = min(ends.x, ends.y);
+        return kDepthError * depthCost(ends);
+    }
+#endif
+    return 0.0;
+}
+bool beats(float e, float near, float bestError, float bestNear) {
+#ifdef SCENE
+    if (near > bestNear + kSameSurface) return e < bestError + kNearerWins;
+    if (bestNear > near + kSameSurface) return e < bestError - kNearerWins;
+#endif
+    return e < bestError;
+}
+
 ivec2 cellOf(vec2 position) {
     return clamp(ivec2(floor(position / uCell)), ivec2(0), uGrid - 1);
 }
@@ -1344,6 +1374,11 @@ void main() {
     vec2 best = vec2(0.0);
     float bestError = matchError(x, best) - 0.005;
     float zeroError = bestError;
+    float bestNear = 0.0, near = 0.0;
+#ifdef SCENE
+    haveDepth = haveScene();
+#endif
+    bestError += depthError(x, best, bestNear);
     float kind = 1.0;
     if (uCameraCandidate == 0) {
         if (cameraValid()) {
@@ -1367,8 +1402,9 @@ void main() {
         // keeps its own vector when that vector explains it in both frames.
         for (int i = 0; i < 6; ++i) {
             if (candidates[i].w < 0.5) continue;
-            float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i == 2 || i == 3 ? 0.01 : 0.0);
-            if (e < bestError) { bestError = e; best = candidates[i].xy; kind = 1.0; }
+            float e = matchError(x, candidates[i].xy) + 0.04 * (1.0 - candidates[i].z) + (i == 2 || i == 3 ? 0.01 : 0.0) +
+                      depthError(x, candidates[i].xy, near);
+            if (beats(e, near, bestError, bestNear)) { bestError = e; best = candidates[i].xy; kind = 1.0; bestNear = near; }
         }
         if (cameraValid()) {
             vec2 camera = cameraAt(x, uT);
@@ -1385,8 +1421,8 @@ void main() {
                 return;
             }
             // Elsewhere a tie goes to the camera model, as before.
-            float e = matchError(x, camera) + 0.04 * (1.0 - cameraTrust());
-            if (e <= bestError) { bestError = e; best = camera; kind = 2.0; }
+            float e = matchError(x, camera) + 0.04 * (1.0 - cameraTrust()) + depthError(x, camera, near);
+            if (e <= bestError || beats(e, near, bestError, bestNear)) { bestError = e; best = camera; kind = 2.0; bestNear = near; }
         }
     }
     // Nothing seems to move here, but something may pass between the two frames.
@@ -1414,8 +1450,21 @@ void main() {
             float dP = length(forward - v) / tolerance;
             float dC = length(backward - v) / tolerance;
             bool seenP = dP < 1.0, seenC = dC < 1.0;
-            if (seenP == seenC) continue;
-            float d = seenP ? dP : dC;
+            float d;
+#ifdef SCENE
+            if (haveDepth) {
+                // The depths tell which end is covered: by something nearer.
+                float seen = seenIn(depthsOf(x, v, uT));
+                if (seen < 0.5 || seenP == seenC) continue;
+                seenP = seen < 1.5;
+                d = seenP ? dP : dC;
+                if (d >= 1.0) continue;
+            } else
+#endif
+            {
+                if (seenP == seenC) continue;
+                d = seenP ? dP : dC;
+            }
             if (d < oneSided) {
                 oneSided = d;
                 best = v;
@@ -1585,6 +1634,18 @@ uniform ivec2 uPickGrid;
 uniform float uT;
 uniform float uCameraTrust;
 uniform int uOneSided;   // Switches::oneSided
+#ifdef SCENE
+uniform mediump sampler2D uPrevScene;
+uniform mediump sampler2D uCurScene;
+uniform mediump sampler2D uHud;  // kSceneHud
+uniform highp sampler2D uScene;  // kSceneCheck
+bool haveScene;
+mediump vec3 previousAt(vec2 uv) { return haveScene ? texture(uPrevScene, uv).rgb : texture(uPrev, uv).rgb; }
+mediump vec3 currentAt(vec2 uv) { return haveScene ? texture(uCurScene, uv).rgb : texture(uCur, uv).rgb; }
+#else
+mediump vec3 previousAt(vec2 uv) { return texture(uPrev, uv).rgb; }
+mediump vec3 currentAt(vec2 uv) { return texture(uCur, uv).rgb; }
+#endif
 flat in int vCamRot;
 flat in vec4 vStats;
 flat in mat3 vRotPrev;
@@ -1599,20 +1660,19 @@ mediump float largest(mediump vec3 c) { return max(c.r, max(c.g, c.b)); }
 mediump vec3 passes(vec2 x, vec2 v, mediump vec3 still) {
     if (dot(v, v) < 4.0) return still;
     vec2 p = (x - uT * v) * uInvSource, c = (x + (1.0 - uT) * v) * uInvSource;
-    mediump vec3 a = texture(uPrev, p).rgb, b = texture(uCur, c).rgb, moved = mix(a, b, uT);
+    mediump vec3 a = previousAt(p), b = currentAt(c), moved = mix(a, b, uT);
     mediump float contrast = largest(abs(moved - still)), apart = largest(abs(a - b));
     if (contrast < 4.0 / 255.0 || apart > 0.6 * contrast) return still;
-    if (max(largest(abs(texture(uCur, p).rgb - still)), largest(abs(texture(uPrev, c).rgb - still))) > 0.5 * contrast) return still;
+    if (max(largest(abs(currentAt(p) - still)), largest(abs(previousAt(c) - still))) > 0.5 * contrast) return still;
     return moved;
 }
 
+// The frame at |uv|, without the HUD when the game's scene is known.
 mediump vec3 between(vec2 uv) {
-    if (vStats.r > 0.5 && cameraTrust() < uCameraTrust)
-        return uT < 0.5 ? texture(uPrev, uv).rgb : texture(uCur, uv).rgb;
     vec2 x = uv * uSourceSize;
     vec4 pick = texelFetch(uPicks, min(ivec2(x * 0.5), uPickGrid - 1), 0);
-    mediump vec3 a = texture(uPrev, uv).rgb;
-    mediump vec3 b = texture(uCur, uv).rgb;
+    mediump vec3 a = previousAt(uv);
+    mediump vec3 b = currentAt(uv);
     int kind = int(pick.w + 0.5);
     if ((kind & 2) != 0 || all(lessThan(abs(b - a), vec3(1.5 / 255.0)))) {
         a = mix(a, b, uT);
@@ -1629,15 +1689,35 @@ mediump vec3 between(vec2 uv) {
         cameraRotationSide(p, c, side);
         if (uOneSided == 0) side = 0.0;
     }
-    if (side < 1.5) a = texture(uPrev, p * uInvSource).rgb;
-    if (side < 0.5 || side > 1.5) b = texture(uCur, c * uInvSource).rgb;
+    if (side < 1.5) a = previousAt(p * uInvSource);
+    if (side < 0.5 || side > 1.5) b = currentAt(c * uInvSource);
     return side > 1.5 ? b : side > 0.5 ? a : mix(a, b, uT);
 }
 
 void main() {
     vec2 uv = gl_FragCoord.xy * uInvOutput;
     uv.y = 1.0 - uv.y;
-    oColor = shown(between(uv));
+    mediump vec3 color;
+    if (vStats.r > 0.5 && cameraTrust() < uCameraTrust) {
+        oColor = shown(uT < 0.5 ? texture(uPrev, uv).rgb : texture(uCur, uv).rgb);
+        return;
+    }
+#ifdef SCENE
+    haveScene = texelFetch(uScene, ivec2(0), 0).y > 0.5;
+    color = between(uv);
+    if (haveScene) {
+        // The nearer real frame's HUD, over the moving scene where it shows through.
+        mediump vec2 through = texture(uHud, uv).xy;
+        mediump float w = uT < 0.5 ? through.x : through.y;
+        if (w < 0.999) {
+            mediump vec3 real = uT < 0.5 ? texture(uPrev, uv).rgb : texture(uCur, uv).rgb;
+            color = real + w * (color - (uT < 0.5 ? previousAt(uv) : currentAt(uv)));
+        }
+    }
+#else
+    color = between(uv);
+#endif
+    oColor = shown(color);
 }
 )";
 

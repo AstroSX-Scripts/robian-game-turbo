@@ -2,6 +2,7 @@
 // bidirectional block matching, per-phase motion field splatting and the
 // final occlusion-aware interpolation. Runs only on the presenter thread.
 #include "Internal.h"
+#include "SceneShaders.h"
 #include "Shaders.h"
 #include "Switches.h"
 #include "../MotionBlur/ColorShaders.h"
@@ -222,7 +223,7 @@ bool Gpu::init(bool compute) {
     samplers(mix_, {"uPrevious", "uCurrent"});
 
     if (compute) {
-        luma_ = graphics(shaders::kVertex, shaders::kLuma, "luma");
+        luma_ = graphics(shaders::kVertex, (std::string("#version 300 es\n") + shaders::kLuma).c_str(), "luma");
         downsample_ = graphics(shaders::kVertex, shaders::kDownsample, "downsample");
         // compose needs the camera snippet, which sets its precisions, in front of it.
         const std::string composeVertex =
@@ -319,6 +320,7 @@ void Gpu::release() {
                             &decide_, &pick_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
                             &resolve_, &camera_, &fade_, &flowHardware_})
         deleteProgram(*program);
+    releaseScenePrograms();
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
     vbo_ = vao_ = 0;
@@ -440,7 +442,10 @@ void Gpu::freeSized() {
     for (Frame& frame : frames_) {
         deleteFramebuffer(frame.colorFbo);
         deleteTexture(frame.color);
+        for (GLuint* texture : {&frame.sceneColor, &frame.sceneDepth, &frame.sceneCheck}) deleteTexture(*texture);
+        frame.scene = false;
     }
+    deleteTexture(hud_);
     previous_ = current_ = -1;
     width_ = height_ = 0;
 }
@@ -498,16 +503,118 @@ bool Gpu::ingest(GLuint externalTexture, int width, int height) {
     previous_ = current_;
     current_ = slot;
     frames_[slot].pyramid = false;
+    frames_[slot].scene = false;
     return true;
 }
 
+void Gpu::prepareScene() {
+    if (scene_.tried || !interpolation_) return;
+    scene_.tried = true;
+    const std::string buffer = shaders::kSceneBuffer;
+    const char* define = "#define SCENE 1\n";
+    const std::string motion = std::string(shaders::kCameraFunctions) + shaders::kSceneMotion;
+    scene_.check = computeProgram("", buffer.c_str(), shaders::kSceneCheck, "scene-check");
+    scene_.color = computeProgram("", buffer.c_str(), shaders::kSceneColor, "scene-color");
+    scene_.depth = computeProgram("", buffer.c_str(), shaders::kSceneDepth, "scene-depth");
+    scene_.hud = computeProgram("", "", shaders::kSceneHud, "scene-hud");
+    scene_.luma = graphics(shaders::kVertex, (std::string("#version 300 es\n") + define + shaders::kLuma).c_str(), "scene-luma");
+    scene_.decide = computeProgram(define, motion.c_str(), shaders::kDecide, "scene-decide");
+    scene_.pick = computeProgram((std::string(define) + shaders::kPickFlags).c_str(), motion.c_str(), shaders::kPick, "scene-pick");
+    const std::string vertex =
+        std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n") + shaders::kComposeVertex;
+    const std::string fragment =
+        windowFragment(std::string("#define CAMERA_VARYINGS 1\n") + define + shaders::kCameraFunctions + shaders::kCompose);
+    scene_.compose = graphics(vertex.c_str(), fragment.c_str(), "scene-compose");
+    scene_.ok = scene_.check && scene_.color && scene_.depth && scene_.hud && scene_.luma && scene_.decide && scene_.pick && scene_.compose;
+    if (!scene_.ok) {
+        releaseScenePrograms();
+        scene_.tried = true;
+        FGV2_LOG(ANDROID_LOG_WARN, "The game's scene cannot be used on this GPU");
+        return;
+    }
+    samplers(scene_.check, {"uShown", "uLast"});
+    samplers(scene_.hud, {"uPrev", "uCur", "uPrevScene", "uCurScene"});
+    samplers(scene_.luma, {"uSource", "uFade", "uSceneColor", "uScene"});
+    samplers(scene_.decide, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles", "uCamera", "uPrevDepth", "uCurDepth", "uScene"});
+    samplers(scene_.pick, {"uPrevLuma", "uCurLuma", "uTiles", "uBlocks", "", "", "", "uCamera", "uPrevDepth", "uCurDepth", "uScene"});
+    samplers(scene_.compose, {"uPrev", "uCur", "uPicks", "uStats", "uPrevScene", "uCurScene", "uHud", "uCamera", "uScene"});
+}
+
+void Gpu::releaseScenePrograms() {
+    for (GLuint* program : {&scene_.check, &scene_.color, &scene_.depth, &scene_.hud, &scene_.luma, &scene_.decide, &scene_.pick, &scene_.compose})
+        deleteProgram(*program);
+    scene_ = {};
+}
+
+bool Gpu::ingestScene(const SceneFrame& scene) {
+    prepareScene();
+    if (!scene_.ok || !sizeInterpolates_ || current_ < 0 || !scene.buffer || scene.width != width_ || scene.height != height_) return false;
+    Frame& frame = frames_[current_];
+    if (!frame.sceneColor) {
+        drainErrors();
+        frame.sceneColor = makeTexture(GL_RGBA8, width_, height_, GL_LINEAR);
+        frame.sceneDepth = makeTexture(GL_R32F, std::max(1, width_ / 2), std::max(1, height_ / 2), GL_NEAREST);
+        frame.sceneCheck = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
+        if (!hud_) hud_ = makeTexture(GL_RGBA8, width_, height_, GL_NEAREST);
+        if (glGetError() != GL_NO_ERROR) {
+            for (GLuint* texture : {&frame.sceneColor, &frame.sceneDepth, &frame.sceneCheck}) deleteTexture(*texture);
+            return false;
+        }
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, scene.buffer);
+    auto run = [&](GLuint program, GLuint target, GLenum format, int groupsX, int groupsY) {
+        glUseProgram(program);
+        glUniform2i(at(program, "uSize"), width_, height_);
+        glUniform1i(at(program, "uDepthWord"), scene.depthWord);
+        glUniform1i(at(program, "uColorWord"), scene.colorWord);
+        glUniform1i(at(program, "uDepth"), scene.depth);
+        glUniform1i(at(program, "uColor"), scene.color);
+        glUniform1i(at(program, "uReversed"), scene.reversed ? 1 : 0);
+        glBindImageTexture(0, target, 0, GL_FALSE, 0, GL_WRITE_ONLY, format);
+        glDispatchCompute(GLuint(groupsX), GLuint(groupsY), 1);
+    };
+    bindTexture(0, frame.color);
+    const bool before = previous_ >= 0 && frames_[previous_].scene;
+    bindTexture(1, before ? frames_[previous_].sceneCheck : 0);
+    run(scene_.check, frame.sceneCheck, GL_RGBA32F, 1, 1);
+    run(scene_.color, frame.sceneColor, GL_RGBA8, groups(width_, 8), groups(height_, 8));
+    run(scene_.depth, frame.sceneDepth, GL_R32F, groups(width_ / 2, 8), groups(height_ / 2, 8));
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
+    barrier();
+    frame.scene = true;
+    return true;
+}
+
+void Gpu::findHud() {
+    glUseProgram(scene_.hud);
+    bindTexture(0, frames_[previous_].color);
+    bindTexture(1, frames_[current_].color);
+    bindTexture(2, frames_[previous_].sceneColor);
+    bindTexture(3, frames_[current_].sceneColor);
+    glUniform2i(at(scene_.hud, "uSize"), width_, height_);
+    glBindImageTexture(0, hud_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+    glDispatchCompute(GLuint(groups(width_, 8)), GLuint(groups(height_, 8)), 1);
+    barrier();
+}
+
+void Gpu::bindDepth() {
+    bindTexture(8, frames_[previous_].sceneDepth);
+    bindTexture(9, frames_[current_].sceneDepth);
+    bindTexture(10, frames_[current_].sceneCheck);
+}
+
 void Gpu::buildPyramid(Frame& frame, bool faded) {
-    glUseProgram(luma_);
+    const GLuint luma = scenePair() ? scene_.luma : luma_;
+    glUseProgram(luma);
     bindTexture(0, frame.color);
     bindTexture(1, faded ? fadeTexture_ : 0);
-    glUniform1i(at(luma_, "uFaded"), faded ? 1 : 0);
+    if (scenePair()) {
+        bindTexture(2, frame.sceneColor);
+        bindTexture(3, frames_[current_].sceneCheck);
+    }
+    glUniform1i(at(luma, "uFaded"), faded ? 1 : 0);
     bindTarget(frame.lumaFbo[0], levelWidth_[0], levelHeight_[0]);
-    glUniform2f(at(luma_, "uScale"), 2.f / float(width_), 2.f / float(height_));
+    glUniform2f(at(luma, "uScale"), 2.f / float(width_), 2.f / float(height_));
     drawTriangle();
     glUseProgram(downsample_);
     for (int level = 1; level < levels_; ++level) {
@@ -518,7 +625,8 @@ void Gpu::buildPyramid(Frame& frame, bool faded) {
         drawTriangle();
     }
     // The next analysis of this frame starts from its own luma again.
-    frame.pyramid = !faded;
+    // The scene's picture serves only pairs whose other frame has one too.
+    frame.pyramid = !faded && !scenePair();
 }
 
 // During a fade the previous frame's luma gets the current frame's brightness,
@@ -658,6 +766,7 @@ void Gpu::analyze() {
     if (!frames_[previous_].pyramid) buildPyramid(frames_[previous_]);
     if (!frames_[current_].pyramid) buildPyramid(frames_[current_]);
     if (switches().fades != 0) matchFade();
+    if (scenePair()) findHud();
     if (!estimateHardware()) {
         for (int level = levels_ - 1; level >= 0; --level) {
             estimate(level, true);
@@ -787,37 +896,42 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     const Frame& previous = frames_[previous_];
     const Frame& current = frames_[current_];
     // The motion decision per 4x4-pixel block.
-    glUseProgram(decide_);
-    bindCamera(decide_);
+    const bool withScene = scenePair();
+    const GLuint decide = withScene ? scene_.decide : decide_, pick = withScene ? scene_.pick : pick_,
+                 compose = withScene ? scene_.compose : compose_;
+    glUseProgram(decide);
+    bindCamera(decide);
+    if (withScene) bindDepth();
     const GLuint decideUnits[] = {previous.luma[0], current.luma[0], fieldF_, fieldB_, flowF_[0], flowB_[0], tiles_};
     for (int unit = 0; unit < 7; ++unit) bindTexture(unit, decideUnits[unit]);
     glBindImageTexture(0, blocks_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
-    glUniform2f(at(decide_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
-    glUniform2i(at(decide_, "uGrid"), gridWidth_[0], gridHeight_[0]);
-    glUniform2i(at(decide_, "uBlockGrid"), blockWidth_, blockHeight_);
-    glUniform1f(at(decide_, "uCell"), kCell);
-    glUniform1f(at(decide_, "uBlock"), kBlock);
-    glUniform1f(at(decide_, "uT"), t);
-    glUniform1i(at(decide_, "uCameraCandidate"), switches().cameraCandidate);
-    glUniform1i(at(decide_, "uOneSided"), switches().oneSided);
+    glUniform2f(at(decide, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
+    glUniform2i(at(decide, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform2i(at(decide, "uBlockGrid"), blockWidth_, blockHeight_);
+    glUniform1f(at(decide, "uCell"), kCell);
+    glUniform1f(at(decide, "uBlock"), kBlock);
+    glUniform1f(at(decide, "uT"), t);
+    glUniform1i(at(decide, "uCameraCandidate"), switches().cameraCandidate);
+    glUniform1i(at(decide, "uOneSided"), switches().oneSided);
     glDispatchCompute(GLuint(groups(blockWidth_, 8)), GLuint(groups(blockHeight_, 8)), 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
     // The vector per 2x2 pixels.
     const int pickWidth = groups(width_, 2), pickHeight = groups(height_, 2);
-    glUseProgram(pick_);
-    bindCamera(pick_);
+    glUseProgram(pick);
+    bindCamera(pick);
+    if (withScene) bindDepth();
     const GLuint pickUnits[] = {previous.luma[0], current.luma[0], tiles_, blocks_};
     for (int unit = 0; unit < 4; ++unit) bindTexture(unit, pickUnits[unit]);
     glBindImageTexture(0, picks_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
-    glUniform2i(at(pick_, "uSize"), pickWidth, pickHeight);
-    glUniform2f(at(pick_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
-    glUniform2i(at(pick_, "uGrid"), gridWidth_[0], gridHeight_[0]);
-    glUniform2i(at(pick_, "uBlockGrid"), blockWidth_, blockHeight_);
-    glUniform1f(at(pick_, "uCell"), kCell);
-    glUniform1f(at(pick_, "uBlock"), kBlock);
-    glUniform1f(at(pick_, "uT"), t);
-    glUniform1i(at(pick_, "uOneSided"), switches().oneSided);
+    glUniform2i(at(pick, "uSize"), pickWidth, pickHeight);
+    glUniform2f(at(pick, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
+    glUniform2i(at(pick, "uGrid"), gridWidth_[0], gridHeight_[0]);
+    glUniform2i(at(pick, "uBlockGrid"), blockWidth_, blockHeight_);
+    glUniform1f(at(pick, "uCell"), kCell);
+    glUniform1f(at(pick, "uBlock"), kBlock);
+    glUniform1f(at(pick, "uT"), t);
+    glUniform1i(at(pick, "uOneSided"), switches().oneSided);
     glDispatchCompute(GLuint(groups(pickWidth, 8)), GLuint(groups(pickHeight, 8)), 1);
     glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
@@ -848,18 +962,24 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     }
     if (scaled) bindTarget(composeFbo_, composeWidth, composeHeight);
     else bindWindow(outputWidth, outputHeight);
-    glUseProgram(compose_);
-    bindCamera(compose_);
+    glUseProgram(compose);
+    bindCamera(compose);
+    if (withScene) {
+        bindTexture(4, previous.sceneColor);
+        bindTexture(5, current.sceneColor);
+        bindTexture(6, hud_);
+        bindTexture(8, current.sceneCheck);
+    }
     const GLuint units[] = {previous.color, current.color, picks_, statsTexture_};
     for (int unit = 0; unit < 4; ++unit) bindTexture(unit, units[unit]);
-    glUniform2f(at(compose_, "uSourceSize"), float(width_), float(height_));
-    glUniform2f(at(compose_, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
-    glUniform2f(at(compose_, "uInvOutput"), 1.f / float(composeWidth), 1.f / float(composeHeight));
-    glUniform2i(at(compose_, "uPickGrid"), pickWidth, pickHeight);
-    glUniform1f(at(compose_, "uT"), t);
-    glUniform1f(at(compose_, "uCameraTrust"), kCameraTrust);
-    glUniform1i(at(compose_, "uOneSided"), switches().oneSided);
-    setColor(compose_);
+    glUniform2f(at(compose, "uSourceSize"), float(width_), float(height_));
+    glUniform2f(at(compose, "uInvSource"), 1.f / float(width_), 1.f / float(height_));
+    glUniform2f(at(compose, "uInvOutput"), 1.f / float(composeWidth), 1.f / float(composeHeight));
+    glUniform2i(at(compose, "uPickGrid"), pickWidth, pickHeight);
+    glUniform1f(at(compose, "uT"), t);
+    glUniform1f(at(compose, "uCameraTrust"), kCameraTrust);
+    glUniform1i(at(compose, "uOneSided"), switches().oneSided);
+    setColor(compose);
     drawTriangle();
     if (!scaled) return;
     bindWindow(outputWidth, outputHeight);

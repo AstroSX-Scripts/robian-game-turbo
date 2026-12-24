@@ -340,6 +340,7 @@ void Session::teardownEgl() {
     if (context_ != EGL_NO_CONTEXT && eglGetCurrentContext() == context_) {
         if (auto release = outputEffectRelease()) release(display_, surface_, context_);
         timer_.release();
+        returnScenes(true);
         sceneReader_.release();
         gpu_.release();
         dropImports();
@@ -623,22 +624,57 @@ bool Session::waitUntil(int64_t untilNs) {
 }
 
 // The frame's fence has signaled, so its capture is whole too.
-void Session::checkScene(int64_t stamp) {
+// Hands the frame's depth and HUD-free picture to the generator. The capture's
+// buffer goes back to the game once the GPU has read it.
+void Session::takeScene(int64_t stamp) {
+    returnScenes(false);
     if (!rgt::scene_tap::enabled()) return;
     rgt::scene_tap::Frame scene;
     if (!rgt::scene_tap::acquire(stamp, scene)) return;
     ++scenesTaken_;
-    // Once per report: it waits for the GPU.
-    rgt::scene_tap::Probe probe;
-    if (sceneLookedAt_ != reportAt_ && scene.width == frameWidth_ && scene.height == frameHeight_ &&
-        sceneReader_.probe(scene, gpu_.currentColor(), probe)) {
+    const bool fits = scene.width == frameWidth_ && scene.height == frameHeight_;
+    if (fits && scene.farthest >= 0.f) {
+        SceneFrame frame;
+        frame.buffer = sceneReader_.buffer(scene);
+        frame.width = scene.width;
+        frame.height = scene.height;
+        frame.depthWord = int(scene.depthOffset / 4);
+        frame.colorWord = int(scene.colorOffset / 4);
+        frame.depth = int(scene.depth);
+        frame.color = int(scene.color);
+        frame.reversed = scene.farthest < 0.5f;
+        if (gpu_.ingestScene(frame)) ++scenesUsed_;
+    }
+    // Once per report: it waits for the GPU. A capture that belongs to the
+    // frame before looks more like that one.
+    rgt::scene_tap::Probe probe, before;
+    if (sceneLookedAt_ != reportAt_ && fits && gpu_.previousColor() && sceneReader_.probe(scene, gpu_.currentColor(), probe) &&
+        sceneReader_.probe(scene, gpu_.previousColor(), before)) {
         sceneLookedAt_ = reportAt_;
-        char text[160];
-        std::snprintf(text, sizeof(text), "%dx%d, %.0f%% of it as shown, depth %.5f to %.5f, sky or empty %.0f%%", scene.width, scene.height,
-                      100.f * probe.same, probe.lowest, probe.highest, 100.f * probe.cleared);
+        char text[200];
+        std::snprintf(text, sizeof(text), "%dx%d, %.0f%% of it as shown (%.0f%% as the frame before), depth %.5f to %.5f, cleared to %.0f, sky or empty %.0f%%",
+                      scene.width, scene.height, 100.f * probe.same, 100.f * before.same, probe.lowest, probe.highest, scene.farthest, 100.f * probe.cleared);
         sceneText_ = text;
     }
-    rgt::scene_tap::release(scene);
+    EGLSyncKHR sync = clientWaitSync_ && createSync_ && destroySync_ ? createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr) : EGL_NO_SYNC_KHR;
+    if (sync == EGL_NO_SYNC_KHR) {
+        glFinish();
+        rgt::scene_tap::release(scene);
+        return;
+    }
+    glFlush();
+    scenesHeld_.push_back({scene, sync});
+}
+
+void Session::returnScenes(bool all) {
+    if (all && !scenesHeld_.empty()) glFinish();
+    while (!scenesHeld_.empty()) {
+        const HeldScene& held = scenesHeld_.front();
+        if (!all && clientWaitSync_(display_, held.sync, 0, 0) == EGL_TIMEOUT_EXPIRED_KHR) return;
+        destroySync_(display_, held.sync);
+        rgt::scene_tap::release(held.scene);
+        scenesHeld_.pop_front();
+    }
 }
 
 void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
@@ -674,7 +710,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     submitNs_ += nowNs() - submitStart;
     timer_.end();
     releaseImage(image);
-    if (ingested) checkScene(stamp);
+    if (ingested) takeScene(stamp);
     if (!ingested || surfaceLost_) return;
     ++framesIn_;
 
@@ -993,10 +1029,10 @@ void Session::run() {
             }
             if (rgt::scene_tap::enabled()) {
                 const rgt::scene_tap::Stats scenes = rgt::scene_tap::takeStats();
-                FGV2_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, no buffer free %.1f/s, recorded apart %.1f/s; %s",
+                FGV2_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, used for %.1f, no buffer free %.1f/s, recorded apart %.1f/s; %s",
                          double(scenes.captured) / seconds, double(scenes.presented) / seconds, double(scenesTaken_) / seconds,
-                         framesIn_ / seconds, double(scenes.noSlot) / seconds, double(scenes.apart) / seconds, sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());
-                scenesTaken_ = 0;
+                         framesIn_ / seconds, double(scenesUsed_) / seconds, double(scenes.noSlot) / seconds, double(scenes.apart) / seconds, sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());
+                scenesTaken_ = scenesUsed_ = 0;
                 sceneText_.clear();
             }
             framesProbed_ = 0;

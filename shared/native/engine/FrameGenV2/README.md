@@ -417,11 +417,39 @@ Cost, on every real pair: the histograms read pyramid level 3 (1/16 of the half
 resolution), and the previous frame's pyramid is drawn a second time, fade or
 not. Not measured on a phone.
 
+## The game's scene
+
+When SceneTap (`../SceneTap/`, off by default) has a capture of both frames of
+a pair, the pair is made from the game's depth and its picture without the HUD:
+
+- The motion search and the in-between picture use the picture without the HUD,
+  and the HUD of the nearer real frame is put back over it. Where a see-through
+  HUD stays the same, the pair shows how much of the scene passes through it,
+  and the moving scene is drawn below it.
+- A vector that connects two surfaces costs more, of two that match about
+  equally the nearer surface's wins, and the depths tell which frame sees a
+  surface that something covers in the other.
+
+At least 40% of a grid of pixels must have the shown frame's colours in both
+captures. Otherwise (a fade, a loading screen, a wrong match, no capture) the
+pair is made as without SceneTap.
+
+Device test (`tests/device/run.sh --group=scene`, Adreno 750, mean PSNR of the
+phases 1/4, 1/2 and 3/4 at 960x544, without to with): see-through panels over a
+pan 26.63 to 36.01 dB and over a 6 degree turn 23.84 to 37.02, a turning map
+24.53 to 36.78, a still car on a moving road 25.74 to 38.53, layers that pass
+each other 33.70 to 35.29. Nearly all of it comes from the HUD; the depth adds
+up to 0.6 dB. No scene loses more than 0.03 dB. The scenes are synthetic and
+their captures exact; a game's are not measured.
+
+Cost: 0.8 ms of GPU time per real frame at 1320x600 and 2.1 to 2.3 at 2400x1080,
+besides SceneTap's own copy.
+
 ## Limits
 
 - Android 8.0+ (AImageReader with usage flags).
 - Interpolation needs GLES 3.1. On GLES 3.0 frames pass through unchanged.
 - Frame generation must be enabled before the game creates its surface. After
   that, the level and on/off apply live.
-- As with every interpolator that has no depth buffer, small halos can appear at
+- Without the game's depth (see above) small halos can appear at
   the edges of objects that cover each other.
