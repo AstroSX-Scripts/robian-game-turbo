@@ -333,6 +333,15 @@ So a lower multiplier gives such a game almost nothing back. Of the 3.6 ms of
 analysis the coarse search levels take 1.2, the finest 1.1, the camera model
 and the scene statistics 0.6 and the rest 0.7. Scene captures are not in it.
 
+A lower game resolution gives far more (`heavy_game_resolution`, the most it can
+give: all of that game's work is per pixel; the phone slowed by 8% meanwhile):
+
+| | Game alone | x2 | x6 |
+|---|---|---|---|
+| 1320x600 | 27.8 fps | 25.7 fps | 25.0 fps |
+| 1100x500 | 36.5 fps | 32.7 fps | 31.9 fps |
+| 880x400 | 53.1 fps | 46.7 fps | 45.2 fps |
+
 Earlier, a scene cut was checked to be held exactly.
 
 Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.

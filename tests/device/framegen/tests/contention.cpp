@@ -449,11 +449,22 @@ FG_TEST(contention, context_switch,
 
 // The engine alone beside the game: two frames of a scene drawn before, taken
 // in by turns, nothing timed or waited for inside a frame.
-FG_TEST(contention, heavy_game,
-        "a game that fills the GPU at about 29 fps and 1320x600: what each multiplier takes from its frame rate") {
+namespace {
+
+struct Heavy {
+    const char* key;
+    bool engine, analyze;
+    int generated;
+    bool crossFade;
+    std::vector<double> slower;  // ms a game frame, against the game alone in the same round
+    double ms = 0, perGame = 0, cost = 0;
+};
+
+constexpr double kHeavyMs = 34;
+
+// |steps|: of the game's shader; 0 looks for about kHeavyMs a frame and keeps it.
+void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& modes, int kRounds) {
     Env& env = ctx.gl();
-    constexpr int W = 1320, H = 600, kRounds = 6;
-    constexpr double kAloneMs = 34;
     Pipeline pipeline(env);
     std::string error;
     FG_REQUIRE(pipeline.init(W, H, ctx.options.source, error), "%s", error.c_str());
@@ -468,32 +479,22 @@ FG_TEST(contention, heavy_game,
     glFinish();
     Game game(env, W, H);
     FG_REQUIRE(game.start(error), "%s", error.c_str());
-    game.setSteps(512);
+    game.setSteps(steps > 0 ? steps : 512);
     game.setBands(30);
     // The GPU's clock follows the load for a second or two: a short look at it
     // would count the slow start.
-    for (int round = 0; round < 8; ++round) {
+    for (int round = 0; round < 8 && steps == 0; ++round) {
         std::this_thread::sleep_for(std::chrono::milliseconds(700));
         game.take();
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
         const double ms = meanOf(game.take());
         if (ms <= 0) continue;
-        if (std::abs(ms / kAloneMs - 1) < 0.03) break;
-        game.setSteps(std::clamp(int(double(game.steps()) * kAloneMs / ms + 0.5), 1, 200000));
+        if (std::abs(ms / kHeavyMs - 1) < 0.03) break;
+        game.setSteps(std::clamp(int(double(game.steps()) * kHeavyMs / ms + 0.5), 1, 200000));
     }
-    struct Heavy {
-        const char* key;
-        bool engine, analyze;
-        int generated;
-        bool crossFade;
-        std::vector<double> slower;  // ms a game frame, against the game alone in the same round
-        double ms = 0, perGame = 0;
-    };
-    std::vector<Heavy> modes{{"alone", false, false, 0, false}, {"real", true, false, 0, false},
-                             {"analysis", true, true, 0, false}, {"x2", true, true, 1, false},
-                             {"x3", true, true, 2, false}, {"x6", true, true, 5, false},
-                             {"x6_crossfade", true, false, 5, true}, {"analysis_hw", true, true, 0, false},
-                             {"x6_hw", true, true, 5, false}};
+    steps = game.steps();
+    // A new size starts at the clock the last one left.
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
     fgv2::Gpu& gpu = pipeline.gpu();
     int index = 0;
     for (int round = 0; round < kRounds; ++round) {
@@ -550,14 +551,43 @@ FG_TEST(contention, heavy_game,
     }
     gHardwareMotion = false;
     game.stop();
-    ctx.info("%dx%d, game shader %d steps, medians of %d rounds", W, H, game.steps(), kRounds);
-    const double alone = modes[0].ms;
+    ctx.info("%dx%d, game shader %d steps, medians of %d rounds", W, H, steps, kRounds);
     for (Heavy& mode : modes) {
         std::sort(mode.slower.begin(), mode.slower.end());
-        const double cost = (mode.slower[kRounds / 2 - 1] + mode.slower[kRounds / 2]) / 2;
+        mode.cost = (mode.slower[size_t(kRounds / 2 - 1)] + mode.slower[size_t(kRounds / 2)]) / 2;
         ctx.info("%-13s game %5.1f fps, %+5.1f ms a game frame (%.1f to %.1f), %.2f engine frames a game frame", mode.key,
-                 1000 / (alone + cost), cost, mode.slower.front(), mode.slower.back(), mode.perGame);
-        ctx.metric(std::string("heavy_") + mode.key + "_cost_ms", cost, "ms", true);
+                 1000 / (modes[0].ms + mode.cost), mode.cost, mode.slower.front(), mode.slower.back(), mode.perGame);
     }
-    FG_CHECK(alone > 0.8 * kAloneMs && alone < 1.3 * kAloneMs, "the game alone took %.1f ms, not about %.0f", alone, kAloneMs);
+}
+
+}  // namespace
+
+FG_TEST(contention, heavy_game,
+        "a game that fills the GPU at about 29 fps and 1320x600: what each multiplier takes from its frame rate") {
+    std::vector<Heavy> modes{{"alone", false, false, 0, false}, {"real", true, false, 0, false},
+                             {"analysis", true, true, 0, false}, {"x2", true, true, 1, false},
+                             {"x3", true, true, 2, false}, {"x6", true, true, 5, false},
+                             {"x6_crossfade", true, false, 5, true}, {"analysis_hw", true, true, 0, false},
+                             {"x6_hw", true, true, 5, false}};
+    int steps = 0;
+    measureHeavy(ctx, 1320, 600, steps, modes, 6);
+    for (const Heavy& mode : modes) ctx.metric(std::string("heavy_") + mode.key + "_cost_ms", mode.cost, "ms", true);
+    FG_CHECK(modes[0].ms > 0.8 * kHeavyMs && modes[0].ms < 1.3 * kHeavyMs, "the game alone took %.1f ms, not about %.0f",
+             modes[0].ms, kHeavyMs);
+}
+
+// The game's work is all per pixel here, so this is the most a lower
+// resolution can give. The first size comes again last, to show a drift.
+FG_TEST(contention, heavy_game_resolution, "the same heavy game and x2, x6 at lower resolutions") {
+    const int sizes[][2] = {{1320, 600}, {1100, 500}, {880, 400}, {1320, 600}};
+    int steps = 0;
+    double first = 0, last = 0;
+    for (const auto& size : sizes) {
+        std::vector<Heavy> modes{{"alone", false, false, 0, false}, {"x2", true, true, 1, false}, {"x6", true, true, 5, false}};
+        measureHeavy(ctx, size[0], size[1], steps, modes, 4);
+        if (modes[0].ms <= 0) return;
+        if (first == 0) first = modes[0].ms;
+        last = modes[0].ms;
+    }
+    FG_CHECK(std::abs(last / first - 1) < 0.1, "the GPU's speed changed meanwhile: %.1f and %.1f ms", first, last);
 }
