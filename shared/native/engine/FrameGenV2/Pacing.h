@@ -237,7 +237,9 @@ constexpr float kDefaultCapFps = 120.f;
 // fell behind it, and the picture stood still for 250 ms at a time. Where extra
 // frames are allowed it leaves out game frames from the start, up to
 // kForcedSpanNs a pair: the analysis of one pair costs as much as five frames,
-// so half the pairs make room for many more.
+// so half the pairs make room for many more. A multiplier the display's
+// refreshes can hold (x2 at 60 fps on 120 Hz) has no extra frames to draw: every
+// game frame is taken in then.
 // Extra frames also go when the game runs more than kSlowed slower than it did
 // without them: a game that waits for the GPU loses no frame, it draws fewer.
 // A drop within kFailedNs of a raise doubles the wait before the next one;
@@ -301,17 +303,23 @@ struct KeepUp {
         return {1, 1, 0, false};
     }
 
-    Plan plan(int phases, int highest, bool force) const { return planFor(level, phases, strideNs, highest, force); }
+    // |more|: the multiplier asks for more frames than the display has refreshes.
+    Plan plan(int phases, int highest, bool force, bool more = true) const {
+        return planFor(level, phases, strideNs, more ? highest : 0, force);
+    }
 
     // Once per game frame taken in. |lostFrames|: game frames since the last
     // one that were not left out on purpose; |phases|: frames per game frame
     // at level 0. True: a level down, start over with the newest real frame.
-    bool update(int lostFrames, int phases, double periodNs, int highest, bool force) {
+    bool update(int lostFrames, int phases, double periodNs, int highest, bool force, bool more = true) {
         if (highest != lastHighest || force != lastForce) {
             *this = KeepUp{};
             lastHighest = highest;
             lastForce = force;
         }
+        // Not a new cap: the levels and waits stay when the game's rate moves
+        // the multiplier past the display's.
+        if (!more) highest = 0;
         slowNs = slowNs > 0.0 ? slowNs + (periodNs - slowNs) / 16.0 : periodNs;
         if (std::fabs(slowNs - strideNs) > kChange * strideNs) strideNs = slowNs;
         const int least = lowest(phases, strideNs, highest, force);

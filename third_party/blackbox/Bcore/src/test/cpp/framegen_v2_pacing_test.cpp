@@ -125,6 +125,7 @@ struct Run {
     int seconds = 30, tail = 10;
     int forceAt = -1;     // second in which Force is switched on, -1 = as asked for
     double hitchMs = 0;   // a game frame this long every 20 s
+    int multiplier = 16;
 };
 
 // A game, Session's loop and the GPU they share, in steps of
@@ -137,7 +138,6 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     std::mt19937 random(7);
     std::uniform_real_distribution<double> uneven(-run.jitter / 2, run.jitter / 2);
     int64_t tick = kStart, hitch = kStart + 20000000000LL;
-    constexpr int kMultiplier = 16;
     struct Job { int64_t left; int id; };
     struct Game { int64_t stamp, done; };
     std::deque<Job> ours, theirs;
@@ -202,7 +202,9 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
     Playout playout;
     KeepUp keep;
     RealOnly realOnly;
-    const int displayed = std::max(1, int(std::lround(double(period) / double(R))));
+    const int refreshes = std::max(1, int(std::lround(double(period) / double(R))));  // of the display, a game frame
+    const int displayed = std::min(run.multiplier, refreshes);
+    const bool more = run.multiplier > refreshes;
     std::vector<std::pair<int, double>> pictures;  // present, game time it shows
     size_t seen = 0;
     double measured = 0;  // the game's frame period, as Session measures it
@@ -239,9 +241,9 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         }
         const int level = keep.level, highest = uncapped ? KeepUp::kMostExtra : 0;
         if (run.forceAt >= 0) force = now >= kStart + run.forceAt * 1000000000LL;
-        const bool startOver = control && keep.update(lost, displayed, measured, highest, force);
+        const bool startOver = control && keep.update(lost, displayed, measured, highest, force, more);
         if (keep.level != level && now > kStart + 60000000000LL) ++changes;
-        const KeepUp::Plan plan = control ? keep.plan(displayed, highest, force)
+        const KeepUp::Plan plan = control ? keep.plan(displayed, highest, force, more)
                                           : KeepUp::Plan{displayed, 1, highest, true};
         apart = plan.stride > 1 ? int64_t((plan.stride - 0.5) * measured) : 0;
         collect();
@@ -254,9 +256,9 @@ Kept keepUp(double fps, const Load& load, bool uncapped, bool control, bool forc
         }
         ours.push_back({int64_t(load.analysis * 1e6), -1});
         const Playout::Batch batch = playout.plan(before, frame.stamp, frame.done, now, R, R);
-        const bool every = plan.phases >= displayed;
+        const bool every = plan.phases >= refreshes;
         const int shown = every ? batch.refreshes : std::min(plan.phases, batch.refreshes);
-        const Extras extras = Extras::plan(every ? kMultiplier * plan.stride - shown : 0, shown, plan.extra);
+        const Extras extras = Extras::plan(every ? run.multiplier * plan.stride - shown : 0, shown, plan.extra);
         for (int n = 1; n <= shown; ++n) {
             const int64_t target = batch.realNs - (batch.refreshes - (n * batch.refreshes + shown / 2) / shown) * R;
             until(target - Playout::kAheadRefreshes * R);
@@ -679,6 +681,14 @@ int main() {
         // Only a drop soon after a raise makes the next one wait longer.
         assert(keep.raiseNs == KeepUp::kRaiseNs);
         while (keep.level < kExtra - 1) keep.update(0, 2, period, kExtra, false);
+        // A multiplier within the display's rate: no extra frames, the waits stay.
+        {
+            KeepUp within = keep;
+            within.raiseNs = 4 * KeepUp::kRaiseNs;
+            within.update(0, 2, period, kExtra, false, false);
+            assert(within.level == 0 && within.raiseNs == 4 * KeepUp::kRaiseNs);
+            assert(within.plan(2, kExtra, true, false).stride == 1 && within.plan(2, kExtra, true).stride == 2);
+        }
         assert(keep.update(6, 2, period, kExtra, false) && keep.raiseNs == 2 * KeepUp::kRaiseNs);
         for (int i = 0; i < 20; ++i) keep.update(6, 2, period, kExtra, false);
         assert(keep.level == -3 && !KeepUp::planFor(keep.level, 2, period, kExtra, false).generate);
@@ -738,6 +748,16 @@ int main() {
         const Kept kept = keepUp(29.4, {20.4, 5, 1.9, false, 35}, false, true, force, {0.9});
         std::printf("frames done late, Force %d: game %.1f, taken %.1f, apart %.0f ms, delay %.0f ms\n", force, kept.game, kept.taken, kept.spanMs, kept.delayMs);
         assert(kept.taken > 0.97 * kept.game && kept.delayMs < 130);
+    }
+    // x2 without a cap at half the display's rate has no extra frames to draw:
+    // it takes in every game frame, also with Force.
+    for (const double fps : {54.0, 60.0, 64.0}) {
+        const Kept kept = keepUp(fps, {6, 5, 1.9, false}, true, true, true, {0.3, 30, 10, -1, 0, 2});
+        std::printf("x2, no cap, %.0f fps: taken %.1f, apart %.0f ms, delay %.0f ms, generated %.0f\n", kept.game, kept.taken, kept.spanMs, kept.delayMs, kept.generated);
+        assert(kept.taken > 0.95 * kept.game);
+        // More work than the GPU has time for: about every second one again.
+        const Kept full = keepUp(fps, {8, 9.5, 1.9, false}, true, true, true, {0.3, 30, 10, -1, 0, 2});
+        assert(full.game > 0.95 * fps && full.taken > 0.38 * fps && full.taken < 0.75 * fps && full.delayMs < 80);
     }
     // Five minutes of an uneven game: the level settles.
     std::puts("five minutes, no cap: level changes a minute after the first one");

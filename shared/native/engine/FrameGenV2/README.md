@@ -370,8 +370,12 @@ fps instead of 1800). With a cap above the display's rate, or
 none, only every second frame of a 60 fps game is taken in (pairs up to 40 ms
 apart): the analysis saved goes to more frames. In the pacing test a 60 fps
 game that needs 3 ms a frame gets about 265 generated frames a second with
-Force and 70 without, at 1.8 ms a frame, for 16 to 45 ms more delay. The 5
-second log shows `forced` after the multiplier.
+Force and 70 without, at 1.8 ms a frame, for 16 to 45 ms more delay. That is
+only for a multiplier with more frames than the display has refreshes: x2 at 60
+fps on 120 Hz has none to add, so every game frame is taken in (60 a second
+instead of 30 in a simulated game of 8 ms a frame, 49 ms of delay instead of
+65), and every
+second one only when the GPU has no time for all. The 5 second log shows `forced` after the multiplier.
 
 ## Switches (complex motion, phase 1)
 
