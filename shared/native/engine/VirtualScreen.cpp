@@ -1417,7 +1417,8 @@ EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
     if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&!fgv2::onPresenterThread()){
         // Post-processed frames replace the whole buffer, so no earlier
         // contents may be reused. The upscaler also overwrites the render region.
-        if(virtual_blur::enabled()||virtual_blur::frameBlendEnabled())*value=0;
+        if(virtual_blur::enabled()||virtual_blur::frameBlendEnabled()||virtual_blur::colorCorrectionEnabled()||
+           virtual_blur::antiAliasing()!=virtual_blur::AntiAliasOff)*value=0;
         else if(requestedWidth.load()>0){
             auto window=findEgl(d,s);
             if(window&&window->upscale.load())*value=0;
@@ -1648,25 +1649,15 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     // The real-frame cap. Frame generation paces its own output.
     if (pacer) pacer->wait();
     applyEglSwapInterval(d, s);
-    if (antiAlias && context != EGL_NO_CONTEXT) {
-        internalRendering = true;
+    if (context != EGL_NO_CONTEXT) {
         // Without a known window, assume it may be stored rotated.
-        virtual_blur::drawAntiAliasGles(d, s, window ? rotatedWindow(window->native) : true);
-        internalRendering = false;
-    }
-    if (colorCorrection && context != EGL_NO_CONTEXT) {
+        const bool rotated = window ? rotatedWindow(window->native) : true;
         internalRendering = true;
-        virtual_blur::drawColorCorrectionGles(d, s);
-        internalRendering = false;
-    }
-    if (frameBlend && context != EGL_NO_CONTEXT) {
-        internalRendering = true;
-        virtual_blur::drawFrameBlendGles(d, s, window ? rotatedWindow(window->native) : true);
-        internalRendering = false;
-    }
-    if (blur && context != EGL_NO_CONTEXT) {
-        internalRendering = true;
-        virtual_blur::drawGles(d, s);
+        if (antiAlias) virtual_blur::drawAntiAliasGles(d, s, rotated);
+        if (frameBlend) virtual_blur::drawFrameBlendGles(d, s, rotated);
+        if (blur) virtual_blur::drawGles(d, s);
+        // Last, as the presenter and Vulkan have it: the effects before it see the game's own colors.
+        if (colorCorrection) virtual_blur::drawColorCorrectionGles(d, s, rotated);
         internalRendering = false;
     }
 
@@ -1676,7 +1667,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         disableEglDisplayMetric(window, d, s);
         const auto session = window->frameGen;
         const int64_t swapStart = nowNs();
-        result = call(scaledWindow);
+        result = call(sameReadAndDraw || scaledWindow);
         renderLock.unlock();
         if (result) {
             fgv2::sourceQueued(session);
@@ -1684,7 +1675,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         }
     } else {
         if (!enableEglDisplayMetric(window, d, s)) disableEglDisplayMetric(window, d, s);
-        result = swapWithDisplayMetric(window, d, s, [&] { return call(blur || frameBlend || scaledWindow); });
+        result = swapWithDisplayMetric(window, d, s, [&] { return call(sameReadAndDraw || scaledWindow); });
     }
     if (result) recordFps(false);
     // The upscaler switched on or off, or the render size changed, with this frame.
