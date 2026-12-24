@@ -1,5 +1,6 @@
 #include "VirtualScreen.h"
 #include "Engine.h"
+#include "LowLatency.h"
 #include "VirtualTexture.h"
 #include "VirtualMsaa.h"
 #include "SceneTap/SceneTap.h"
@@ -52,6 +53,7 @@ std::atomic<int> requestedWidth{0}, requestedHeight{0};
 // for the upscaler and for viewports in screen pixels, is the screen size.
 std::atomic<int> realDisplayWidth{0}, realDisplayHeight{0};
 std::atomic<int> upscalerMode{virtual_blur::UpscaleOff};
+std::atomic<bool> lowLatency{false};
 std::atomic<int64_t> interval{0};
 std::atomic<float> physicalMaxRefreshRate{0.f};
 std::atomic<float> configuredDisplayRate{0.f};
@@ -143,6 +145,7 @@ void applyConfig(std::istream& input) {
     int antiAliasing = -1; bool legacyFxaa = false; int smaaQuality = 2;
     float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
     bool frameBlend = false; float frameBlendShutter = 1.f;
+    bool holdGame = false;
     while (std::getline(input, line)) {
         auto split = line.find('='); if (split == std::string::npos) continue;
         auto key = line.substr(0, split), value = line.substr(split + 1);
@@ -179,6 +182,7 @@ void applyConfig(std::istream& input) {
         else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
         else if (key == "VIRTUAL_FPS_REPORT") reportFps = value == "true";
         else if (key == "VIRTUAL_UPSCALER") upscaler = parseUpscalerMode(value);
+        else if (key == "VIRTUAL_LOW_LATENCY") holdGame = value == "true";
         else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_DEBUG") options.debug = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_LOG") options.log = value == "true";
@@ -211,6 +215,7 @@ void applyConfig(std::istream& input) {
     options.frameBlend = frameBlend ? frameBlendShutter : 0.f;
     options.displayHz = displayCeilingHz();
     bypassVsync = maxFps || unlockFps;
+    lowLatency = holdGame;
     // Windows pick up a new upscaler mode at their next swap.
     upscalerMode = upscaler;
     // The app's menu sets the second one while it is open, to show the figures itself.
@@ -320,6 +325,35 @@ int64_t nowNs() {
 struct Pacer {
     std::mutex mutex;
     int64_t next = 0;
+    rgt::LowLatency latency;
+    std::unique_ptr<rgt::GlesMarks> marks;  // of a GLES window
+    int64_t loggedNs = 0;
+
+    // VIRTUAL_LOW_LATENCY: before the game's frame goes out, and after.
+    template <class Marks> void handing(Marks& marker, int64_t waitedNs) {
+        std::lock_guard<std::mutex> lock(mutex);
+        latency.handing(marker, nowNs(), waitedNs);
+    }
+    template <class Marks> void hold(Marks& marker) {
+        std::lock_guard<std::mutex> lock(mutex);
+        latency.frame(marker, nowNs);
+        const int64_t now = nowNs();
+        if (now - loggedNs < 5000000000LL) return;
+        if (loggedNs > 0 && latency.frames > 0)
+            __android_log_print(ANDROID_LOG_INFO, "VirtualLatency",
+                                "Low latency: held %.1f ms a frame, GPU %.1f ms, game %.1f ms, margin %.1f ms, late %d of %d%s",
+                                double(latency.heldNs) / 1e6 / latency.frames, double(latency.gpuNs) / 1e6,
+                                double(latency.cpuNs) / 1e6, double(latency.marginNs) / 1e6, latency.late, latency.frames,
+                                latency.paused ? ", paused" : "");
+        loggedNs = now;
+        latency.clear();
+    }
+    void release() {
+        std::lock_guard<std::mutex> lock(mutex);
+        latency = {};
+        marks.reset();
+        loggedNs = 0;
+    }
 
     void wait() {
         int64_t step = interval.load();
@@ -1667,6 +1701,11 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
 
     // The real-frame cap. Frame generation paces its own output.
     if (pacer) pacer->wait();
+    const bool holds = lowLatency.load() && window && window->gameWindow && eglGetCurrentContext() != EGL_NO_CONTEXT;
+    if (holds) {
+        if (!pacer->marks) pacer->marks = std::make_unique<rgt::GlesMarks>(d);
+        pacer->handing(*pacer->marks, 0);
+    }
     applyEglSwapInterval(d, s);
     if (context != EGL_NO_CONTEXT) {
         // Without a known window, assume it may be stored rotated.
@@ -1701,6 +1740,8 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (window && requestedWidth.load() > 0 && eglGetCurrentDisplay() == d && eglGetCurrentSurface(EGL_DRAW) == s &&
         eglGetCurrentContext() != EGL_NO_CONTEXT)
         syncRedirect(d, s, window);
+    if (holds && result) pacer->hold(*pacer->marks);
+    else if (pacer && pacer->marks) pacer->release();
     swapping = false;
     return result;
 }
@@ -1846,6 +1887,9 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     }
     if (overGame) return presentVk(queue, info);
     pacer->wait();
+    const bool holds = lowLatency.load() && !onHwuiRenderThread();
+    virtual_blur::VulkanMarks marks(queue);
+    if (holds) pacer->handing(marks, lastAcquireNs);
     if (info) rgt::scene_tap::presenting(*info, nowNs());
     rgt::scene_tap::Internal sceneInternal;
     // A swapchain created full size keeps its pass when the upscaler is turned
@@ -1903,6 +1947,8 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
         fgv2::sourceWaits(session, lastAcquireNs, presentNs);
     }
     lastAcquireNs = 0;
+    if (holds) pacer->hold(marks);
+    else pacer->release();
     return result;
 }
 template<class Function> void hook(void* lib, const char* name, void* replacement, Function& original) {

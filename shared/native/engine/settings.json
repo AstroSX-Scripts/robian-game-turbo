@@ -9,6 +9,7 @@
       {"key": "VIRTUAL_FRAMEGEN_SCALE", "type": "slider", "title": "@frame_generation_resolution", "min": 50, "max": 100, "step": 10, "default": 100, "suffix": "%", "note": "@frame_generation_resolution_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "VIRTUAL_FRAMEGEN_HW_MOTION", "type": "switch", "title": "@frame_generation_hw_motion", "note": "@frame_generation_hw_motion_note", "when": "VIRTUAL_FRAMEGEN_X2"},
       {"key": "GAME_FPS", "type": "slider", "title": "@game_fps_title", "min": 10, "max": 240, "step": 5, "default": 0, "first": ["Default", "@screen_fps_default"]},
+      {"key": "VIRTUAL_LOW_LATENCY", "type": "switch", "title": "@low_latency_title", "note": "@low_latency_note"},
       {"key": "VIRTUAL_UNLOCK_FPS", "type": "switch", "title": "@screen_fps_unlock"},
       {"key": "VIRTUAL_FRAME_BLENDING", "type": "switch", "title": "@frame_blending_title"},
       {"key": "VIRTUAL_FRAME_BLENDING_SHUTTER", "type": "slider", "title": "@frame_blending_shutter", "min": 10, "max": 100, "step": 5, "default": 100, "suffix": "%", "when": "VIRTUAL_FRAME_BLENDING"}

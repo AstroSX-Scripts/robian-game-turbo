@@ -7,6 +7,7 @@ FrameGenV2/FrameGenV2.cpp
 FrameGenV2/Presenter.cpp
 FrameGenV2/Interpolator.cpp
 GlRuntime.cpp
+LowLatency.cpp
 VirtualMsaa.cpp
 VirtualMsaaVulkan.cpp
 VirtualTexture.cpp

@@ -84,6 +84,16 @@ bool currentContextSupportsGles3(EGLDisplay display);
 void releaseSurface(EGLDisplay display, EGLSurface surface);
 void releaseContext(EGLContext context);
 void installVulkan();
+// Marks after the work given to |queue| so far, for rgt::LowLatency. Only
+// where the game owns the queue: inside its present call.
+class VulkanMarks {
+public:
+    explicit VulkanMarks(VkQueue queue) : queue_(queue) {}
+    bool mark();
+    int wait(int age, int64_t timeoutNs);
+private:
+    VkQueue queue_;
+};
 void* routeVulkan(const char* name, void* resolved);
 // With a non-zero upscaleTo the swapchain images get that size while the game
 // keeps rendering info->imageExtent into their top-left corner; present then

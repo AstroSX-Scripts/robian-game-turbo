@@ -32,13 +32,15 @@ add_executable(framegen_device_test
     tests/quality.cpp
     tests/scene.cpp
     tests/upscale.cpp
+    tests/latency.cpp
     tests/perf.cpp
     tests/contention.cpp
     tests/pacing.cpp
     tests/stability.cpp
     tests/thermal.cpp
     tests/report.cpp
-    "${ENGINE_DIR}/Interpolator.cpp")
+    "${ENGINE_DIR}/Interpolator.cpp"
+    "${ENGINE_DIR}/../LowLatency.cpp")
 # stub/common shadows <android/log.h> so the engine's log lines go to the
 # terminal; stub/host adds the Android headers a Linux host lacks.
 target_include_directories(framegen_device_test BEFORE PRIVATE stub/common)
@@ -63,10 +65,10 @@ set(DEVICE_TEST_TARGETS ${DEVICE_TEST_TARGETS} framegen_device_test framegen_pac
 
 # One ctest entry per group, so a failure points at the group.
 add_test(NAME framegen.pacing_unit COMMAND framegen_pacing_test)
-foreach(group driver quality scene upscale perf contention pacing stability thermal)
+foreach(group driver quality scene upscale perf contention latency pacing stability thermal)
     add_test(NAME framegen.${group} COMMAND framegen_device_test --group=${group})
 endforeach()
 set_tests_properties(framegen.pacing_unit PROPERTIES LABELS "device;framegen")
-foreach(group driver quality scene upscale perf contention pacing stability thermal)
+foreach(group driver quality scene upscale perf contention latency pacing stability thermal)
     set_tests_properties(framegen.${group} PROPERTIES LABELS "device;framegen" TIMEOUT 3600)
 endforeach()

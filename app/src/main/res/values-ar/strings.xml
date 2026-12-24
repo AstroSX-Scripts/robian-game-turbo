@@ -212,6 +212,8 @@
     <string name="msaa_4x_note">تعدد عينات 4x كحد أقصى</string>
     <string name="msaa_default_note">تنعيم الحواف الأصلي للعبة</string>
     <string name="refresh_rate_title">معدل التحديث</string>
+    <string name="low_latency_title">زمن استجابة منخفض</string>
+    <string name="low_latency_note">تقرأ اللعبة لمساتك في وقت متأخر، قبيل أن يصبح معالج الرسوميات جاهزًا لرسم الإطار، فتستجيب أسرع. يفيد الألعاب الثقيلة التي يبطئها معالج الرسوميات. قد يخفض معدل الإطارات قليلًا.</string>
     <string name="game_fps_title">إطارات اللعبة</string>
     <string name="game_fps_note">يحد إطارات اللعبة الأصلية. الإطارات المولدة يمكن أن تتجاوزه حتى معدل تحديث الشاشة.</string>
     <string name="game_fps_unlock">السماح بإطارات لعبة غير متزامنة</string>

@@ -36,6 +36,7 @@ import com.yassernull.nullgameturbo.ui.components.frameBlendingSettings
 import com.yassernull.nullgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.nullgameturbo.ui.components.gameColorCorrectionSettings
 import com.yassernull.nullgameturbo.ui.components.gameFpsSlider
+import com.yassernull.nullgameturbo.ui.components.lowLatencySwitch
 import com.yassernull.nullgameturbo.ui.components.motionBlurSettings
 import com.yassernull.nullgameturbo.ui.components.resolutionReduced
 import com.yassernull.nullgameturbo.ui.components.resolutionSlider
@@ -67,6 +68,7 @@ internal fun framesSection(menu: MenuActions) {
         unlockValue = values["VIRTUAL_UNLOCK_FPS"].orEmpty(),
         onUnlockValueChange = { menu.save("VIRTUAL_UNLOCK_FPS", it) },
     ) { menu.save("GAME_FPS", it) }
+    lowLatencySwitch(values, onSettingChange = menu::save)
     frameBlendingSettings(values = values, onSettingChange = menu::save)
 }
 

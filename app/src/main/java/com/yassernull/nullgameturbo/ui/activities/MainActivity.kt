@@ -121,6 +121,7 @@ import com.yassernull.nullgameturbo.ui.components.dpiSlider
 import com.yassernull.nullgameturbo.ui.components.frameBlendingSettings
 import com.yassernull.nullgameturbo.ui.components.frameGenerationSettings
 import com.yassernull.nullgameturbo.ui.components.gameFpsSlider
+import com.yassernull.nullgameturbo.ui.components.lowLatencySwitch
 import com.yassernull.nullgameturbo.ui.components.motionBlurSettings
 import com.yassernull.nullgameturbo.ui.components.overlayCounterSettings
 import com.yassernull.nullgameturbo.ui.components.resolutionReduced
@@ -617,6 +618,11 @@ private fun mainScreen(
                         unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
                         onUnlockValueChange = { saveSetting("VIRTUAL_UNLOCK_FPS", it) },
                     ) { saveSetting("GAME_FPS", it) }
+                    lowLatencySwitch(
+                        values = settingValues,
+                        enabled = activeApp != null,
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
                     textureQualitySettings(
                         values = settingValues,
                         enabled = activeApp != null,

@@ -113,7 +113,11 @@ struct Swapchain {
     std::shared_ptr<UpscaleChain> upscale;std::shared_ptr<AntiAliasChain> antiAlias;
     std::shared_ptr<BlendChain> blend;std::shared_ptr<BlurChain> blur;std::shared_ptr<ColorChain> color;
 };
-struct Queue {std::shared_ptr<Device> device;uint32_t family;};
+struct Queue {
+    std::shared_ptr<Device> device;uint32_t family;
+    // VulkanMarks: fences taking turns, |marked| of them so far.
+    VkFence marks[3]={};uint64_t marked=0;
+};
 std::mutex registry;
 std::map<VkDevice,std::shared_ptr<Device>> devices;
 std::map<VkQueue,Queue> queues;
@@ -139,11 +143,11 @@ VkResult createdDevice(VkPhysicalDevice physical,const VkDeviceCreateInfo* info,
 }
 void gotQueue(VkDevice device,uint32_t family,uint32_t index,VkQueue* queue){
     originalGetQueue(device,family,index,queue);auto d=findDevice(device);if(!d||!queue||!*queue)return;
-    std::lock_guard<std::mutex> lock(registry);queues[*queue]={d,family};
+    std::lock_guard<std::mutex> lock(registry);if(!queues.count(*queue))queues[*queue]={d,family};
 }
 void gotQueue2(VkDevice device,const VkDeviceQueueInfo2* info,VkQueue* queue){
     originalGetQueue2(device,info,queue);auto d=findDevice(device);if(!d||!queue||!*queue||!info||info->flags)return;
-    std::lock_guard<std::mutex> lock(registry);queues[*queue]={d,info->queueFamilyIndex};
+    std::lock_guard<std::mutex> lock(registry);if(!queues.count(*queue))queues[*queue]={d,info->queueFamilyIndex};
 }
 void destroyedChain(VkDevice device,VkSwapchainKHR handle,const VkAllocationCallbacks* allocator){
     Swapchain retired;
@@ -155,7 +159,9 @@ void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
     std::vector<Swapchain> retired;
     {std::lock_guard<std::mutex> lock(registry);
         for(auto i=swapchains.begin();i!=swapchains.end();)if(i->second.device->handle==device){retired.push_back(std::move(i->second));i=swapchains.erase(i);}else ++i;
-        for(auto i=queues.begin();i!=queues.end();)if(i->second.device->handle==device)i=queues.erase(i);else ++i;
+        for(auto i=queues.begin();i!=queues.end();)if(i->second.device->handle==device){
+            for(VkFence mark:i->second.marks)if(mark)i->second.device->api.DestroyFence(device,mark,nullptr);
+            i=queues.erase(i);}else ++i;
         devices.erase(device);}
     retired.clear();rgt::scene_tap::destroyDevice(device);virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
 }
@@ -1126,6 +1132,36 @@ VkResult createSwapchain(VkDevice device,const VkSwapchainCreateInfoKHR* info,co
     __android_log_print(ANDROID_LOG_INFO,"VirtualUpscale","Vulkan swapchain %ux%u rendered into %ux%u images",
                         info->imageExtent.width,info->imageExtent.height,upscaleTo.width,upscaleTo.height);
     return result;
+}
+bool VulkanMarks::mark(){
+    std::lock_guard<std::mutex> lock(registry);
+    auto found=queues.find(queue_);
+    if(found==queues.end()||!found->second.device->ready)return false;
+    Queue& q=found->second;auto& a=q.device->api;auto d=q.device->handle;
+    VkFence& fence=q.marks[q.marked%3];
+    if(!fence){
+        VkFenceCreateInfo info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if(a.CreateFence(d,&info,nullptr,&fence)!=VK_SUCCESS){fence=VK_NULL_HANDLE;return false;}
+    }else if(a.WaitForFences(d,1,&fence,VK_TRUE,0)!=VK_SUCCESS||a.ResetFences(d,1,&fence)!=VK_SUCCESS)return false;
+    if(a.QueueSubmit(queue_,0,nullptr,fence)!=VK_SUCCESS){
+        // Reset and never submitted: a wait for it would not end.
+        a.DestroyFence(d,fence,nullptr);fence=VK_NULL_HANDLE;
+        return false;
+    }
+    ++q.marked;
+    return true;
+}
+int VulkanMarks::wait(int age,int64_t timeoutNs){
+    std::shared_ptr<Device> device;VkFence fence=VK_NULL_HANDLE;
+    {
+        std::lock_guard<std::mutex> lock(registry);
+        auto found=queues.find(queue_);
+        if(found==queues.end()||found->second.marked<=uint64_t(age))return -1;
+        device=found->second.device;fence=found->second.marks[(found->second.marked-1-uint64_t(age))%3];
+    }
+    if(!fence)return -1;
+    const VkResult result=device->api.WaitForFences(device->handle,1,&fence,VK_TRUE,uint64_t(timeoutNs));
+    return result==VK_SUCCESS?1:result==VK_TIMEOUT?0:-1;
 }
 VkResult present(VkQueue queue,const VkPresentInfoKHR* info,PFN_vkQueuePresentKHR original,int upscaleMode,bool outputEffects){
     if(!info||info->swapchainCount!=1||!info->pSwapchains||!info->pImageIndices)return original(queue,info);

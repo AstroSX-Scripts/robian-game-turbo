@@ -12,7 +12,7 @@ binary (after `run.sh`, or on the binary directly):
 
 | Option | Default | |
 |---|---|---|
-| `--group=a,b` | all | `driver quality scene upscale perf contention pacing stability thermal report` |
+| `--group=a,b` | all | `driver quality scene upscale perf contention latency pacing stability thermal report` |
 | `--only=text` / `--skip=text` | | tests whose name contains the text |
 | `--size=WxH` | 1920x864 | size of the timing runs |
 | `--quality-size=WxH` | 960x544 | size of the picture tests (the documented scores are at 960x544) |
@@ -96,6 +96,12 @@ pbuffer, so eglSwapBuffers to a window is not in it.
 1320x600, the modes by turns for a second each, so a phone that warms up slows
 them alike. `heavy_game_resolution` repeats it at lower resolutions.
 `heavy_game_upscale` adds SGSR to the screen's size, before or after the engine.
+
+**latency**: `LowLatency.h` on a GPU-bound game with its own context: ms from
+the input it reads to its frame done on the GPU, and its fps, with and without
+the hold; alone, beside the generator, with a hand-over that waits for the GPU,
+with an uneven CPU part, and limited by its CPU (where it must not be held).
+The time from there to the screen is not in it.
 
 **pacing**: the engine's pacing code (`PhaseBudget`, `capPhases`,
 `planPhases`) fed with this phone's measured costs, for 60 fps x2 at 120 Hz,
