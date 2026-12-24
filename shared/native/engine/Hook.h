@@ -1,10 +1,15 @@
 #pragma once
 #include "../rgt_target.h"
+#include "ThumbHook.h"
 #include <android/log.h>
 #include <dobby.h>
 #include <cstring>
 #include <map>
 #include <mutex>
+
+#if RGT_HAS_HOOK_GATE
+bool virtualHooksDisabled();
+#endif
 
 namespace rgt::engine {
 // Every address hooked through hookFunction, with who hooked it. Dobby refuses
@@ -39,11 +44,22 @@ inline int hookFunction(void* target, void* replacement, void** original, const 
             return -1;
         }
     }
+    const auto dobby = [&] {
 #if RGT_DOBBY_TYPED_HOOK
-    const int result = DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(replacement),
-                                 reinterpret_cast<dobby_dummy_func_t*>(original));
+        return DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(replacement),
+                         reinterpret_cast<dobby_dummy_func_t*>(original));
 #else
-    const int result = DobbyHook(target, replacement, original);
+        return DobbyHook(target, replacement, original);
+#endif
+    };
+#if defined(__arm__)
+    bool tiny = thumbFunctionIsTiny(target);
+#if RGT_HAS_HOOK_GATE
+    tiny = tiny && !virtualHooksDisabled();  // the gate is in DobbyHook
+#endif
+    const int result = tiny ? hookTinyThumbFunction(target, replacement, original) : dobby();
+#else
+    const int result = dobby();
 #endif
     if (result == 0) {
         HookRegistry& registry = hookRegistry();

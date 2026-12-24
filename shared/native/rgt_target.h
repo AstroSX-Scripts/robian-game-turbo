@@ -18,6 +18,8 @@
 #define RGT_HAS_FPS_FILE 1
 // Bcore links a prebuilt Dobby whose DobbyHook takes plain void pointers.
 #define RGT_DOBBY_TYPED_HOOK 0
+// "Disable all hooks" is in its DobbyHook (Utils/HookGate.h).
+#define RGT_HAS_HOOK_GATE 1
 // EGL/GLES linked directly (the guest app process loads them anyway).
 #define RGT_RUNTIME_GL 0
 #endif
@@ -30,6 +32,7 @@
 #define RGT_HAS_FPS_FILE 0
 // The module builds Dobby from source; its DobbyHook takes dobby_dummy_func_t.
 #define RGT_DOBBY_TYPED_HOOK 1
+#define RGT_HAS_HOOK_GATE 0
 // EGL/GLES/libandroid resolved at engine start (GlRuntime.h): the Zygisk companion loads
 // this library too and must not need libEGL, libGLESv3 or libandroid.
 #define RGT_RUNTIME_GL 1
