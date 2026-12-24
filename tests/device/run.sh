@@ -8,6 +8,7 @@
 #   tests/device/run.sh --compare               # fail on numbers worse than the previous run
 #   tests/device/run.sh --list                  # list the tests
 #   tests/device/run.sh --suite=rendertap       # RenderTap on the black hole scene (branch depth)
+#   tests/device/run.sh --suite=scenetap        # depth and scene copied out of a Vulkan frame
 #   tests/device/run.sh --build-only | --clean
 #
 # Any other argument goes to the test binary (see --help there). Each run's
@@ -33,7 +34,7 @@ for arg in "$@"; do
         --compare) compare=1 ;;
         --suite=*) suite="${arg#--suite=}" ;;
         -h|--help)
-            sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
             echo
             pass+=("--help")
             ;;
@@ -61,7 +62,8 @@ cmake --build "$build" || die "build failed"
 case "$suite" in
     framegen) bin="$build/framegen/framegen_device_test" ;;
     rendertap) bin="$build/rendertap/rendertap_device_test" ;;
-    *) die "unknown suite $suite (framegen, rendertap)" ;;
+    scenetap) bin="$build/scenetap/scenetap_device_test" ;;
+    *) die "unknown suite $suite (framegen, rendertap, scenetap)" ;;
 esac
 pacing="$build/framegen/framegen_pacing_test"
 [ -x "$bin" ] || die "$bin was not built"
