@@ -21,6 +21,10 @@ void setDisplayMaxRefreshRate(float fps);
 void setScreen(int width, int height, float fps);
 // The real display size, so reduced windows can be shown at that size.
 void setWindowSize(int width, int height);
+// False for a host that does not scale Android's own drawing (WindowRaster):
+// its windows then keep their size, and only the game's are reduced. Call
+// before any window is made.
+void setAndroidUiReduced(bool reduced);
 long long presentedFrames();
 // {scaleX, scaleY} from window pixels into the game's drawing size.
 void touchScale(float out[2]);

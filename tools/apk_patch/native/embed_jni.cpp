@@ -29,6 +29,8 @@ Java_rgt_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint 
     engine::applyLaunchText(profile);
     engine::setDisplayMaxRefreshRate(refreshRate);
     engine::setWindowSize(width, height);
+    // A game's Java launcher was drawn at full size into the reduced buffer: one corner of it filled the screen.
+    engine::setAndroidUiReduced(false);
     engine::setScreen(gameWidth, gameHeight, 0.f);
     engine::applyConfigText(profile);
     engine::setLiveConfigPath(file);  // hooks, and follows the menu's changes

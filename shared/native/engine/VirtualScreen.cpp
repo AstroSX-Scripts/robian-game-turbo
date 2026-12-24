@@ -47,6 +47,7 @@
 
 namespace {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
+std::atomic<bool> androidUiReduced{true};
 // The real display size, 0 until known. A game surface whose own size is the
 // reduced one (a SurfaceView given that fixed size by Java VirtualScreen, or
 // by the game) is stretched over the screen by the compositor: its source,
@@ -735,6 +736,7 @@ struct Window {
         // A surface sized to the reduced resolution is shown at screen size.
         shownAtScreenSize(sourceWidth, sourceHeight);
         if (sourceWidth > 0 && sourceHeight > 0 && !coversScreen(sourceWidth, sourceHeight)) width = height = 0;
+        if (!gameWindow && !androidUiReduced.load()) width = height = 0;
         upscaleEligible = gameWindow &&
             width > 0 && height > 0 && sourceWidth > 0 && sourceHeight > 0 &&
             width <= sourceWidth && height <= sourceHeight && (width < sourceWidth || height < sourceHeight);
@@ -2048,6 +2050,8 @@ void setWindowSize(int width, int height) {
     realDisplayHeight = height;
     DIAG("Real display %dx%d; reduced windows are shown at this size", width, height);
 }
+
+void setAndroidUiReduced(bool reduced) { androidUiReduced = reduced; }
 
 long long presentedFrames() { return presentedFrameCount.load(std::memory_order_relaxed); }
 
