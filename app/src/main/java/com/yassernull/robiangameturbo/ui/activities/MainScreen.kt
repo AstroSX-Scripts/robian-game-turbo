@@ -247,7 +247,7 @@ internal fun mainScreen(
             confirmButton = {
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Virtual session log", log))
+                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.virtual_session_log), log))
                 }) { Text(stringResource(R.string.virtual_crash_copy)) }
             },
             dismissButton = {
@@ -763,7 +763,7 @@ private fun configTextRow(
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = { onValueChange(defaultValue) }) {
-            Icon(Icons.Default.Refresh, contentDescription = "Reset $label")
+            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.reset_value, label))
         }
     }
 }

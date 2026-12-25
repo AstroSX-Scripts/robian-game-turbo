@@ -337,4 +337,11 @@
     <string name="menu_look_material">Material</string>
     <string name="menu_look_blur">Blur</string>
     <string name="menu_look_glass">Glass</string>
+    <string name="select_value">Select %1$s</string>
+    <string name="edit_custom_value">Edit custom %1$s</string>
+    <string name="reset_value">Reset %1$s</string>
+    <string name="diagnostics_share_failed">Sharing failed</string>
+    <string name="diagnostics_export_failed">Export failed</string>
+    <string name="language_en" translatable="false">English</string>
+    <string name="language_ar" translatable="false">العربية</string>
 </resources>

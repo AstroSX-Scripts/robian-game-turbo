@@ -48,6 +48,7 @@ import com.yassernull.robiangameturbo.config.Preferences
 import com.yassernull.robiangameturbo.system.ShizukuFileProxy
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
+import com.yassernull.robiangameturbo.ui.dialogs.languageName
 import com.yassernull.robiangameturbo.ui.dialogs.languagePickerDialog
 import com.yassernull.robiangameturbo.ui.dialogs.themeLabel
 import com.yassernull.robiangameturbo.ui.dialogs.themePickerDialog
@@ -235,7 +236,7 @@ class SettingsActivity : ComponentActivity() {
                         )
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_language)) },
-                            supportingContent = { Text(com.yassernull.robiangameturbo.config.languageLabel(language)) },
+                            supportingContent = { Text(stringResource(languageName(language))) },
                             leadingContent = { Icon(Icons.Default.Language, null) },
                             modifier = Modifier.clickable { showLanguagePicker = true },
                         )

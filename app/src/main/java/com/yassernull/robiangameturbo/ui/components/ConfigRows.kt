@@ -54,7 +54,7 @@ internal fun configDropdownRow(
         }
         Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
             IconButton(onClick = { expanded = true }, enabled = enabled) {
-                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select $label")
+                Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.select_value, label))
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
@@ -66,7 +66,7 @@ internal fun configDropdownRow(
                             modifier = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
                             text = { Text(optionLabel(option), color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) },
                             trailingIcon = if (option == "Custom" && onCustomOptionClick != null) {
-                                { Icon(Icons.Default.Edit, contentDescription = "Edit custom $label") }
+                                { Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit_custom_value, label)) }
                             } else {
                                 null
                             },

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.yassernull.robiangameturbo.R
 
 fun shareVirtualDiagnostics(activity: Activity) {
     Thread {
@@ -21,11 +22,11 @@ fun shareVirtualDiagnostics(activity: Activity) {
                     activity.startActivity(Intent.createChooser(intent, null))
                 }.onFailure { error ->
                     Log.e("VirtualDiagnostics", "Could not share diagnostics", error)
-                    Toast.makeText(activity, error.message ?: "Share failed", Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, error.message ?: activity.getString(R.string.diagnostics_share_failed), Toast.LENGTH_LONG).show()
                 }
             }.onFailure { error ->
                 Log.e("VirtualDiagnostics", "Could not export diagnostics", error)
-                Toast.makeText(activity, error.message ?: "Export failed", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, error.message ?: activity.getString(R.string.diagnostics_export_failed), Toast.LENGTH_LONG).show()
             }
         }
     }.start()

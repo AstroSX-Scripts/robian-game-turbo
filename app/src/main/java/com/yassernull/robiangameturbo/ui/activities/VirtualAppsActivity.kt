@@ -67,7 +67,7 @@ class VirtualAppsActivity : ComponentActivity() {
                         report = report,
                         onCopy = {
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Virtual crash diagnostics", report))
+                            clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.virtual_crash_title), report))
                         },
                         onShare = { shareVirtualDiagnostics(this) },
                         onDismiss = {
@@ -95,11 +95,11 @@ class VirtualAppsActivity : ComponentActivity() {
                         AlertDialog(
                             onDismissRequest = { showLog = false },
                             title = { Text(stringResource(R.string.virtual_session_log_title)) },
-                            text = { DiagnosticText(sessionLog.ifBlank { "No session log yet." }) },
+                            text = { DiagnosticText(sessionLog.ifBlank { stringResource(R.string.session_log_empty) }) },
                             confirmButton = {
                                 Button(onClick = {
                                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Virtual session log", sessionLog))
+                                    clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.virtual_session_log), sessionLog))
                                 }) { Text(stringResource(R.string.action_copy)) }
                             },
                             dismissButton = {

@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.LocaleHelper
 import com.yassernull.robiangameturbo.config.Preferences
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
@@ -64,7 +65,7 @@ class MainActivity : ComponentActivity() {
                         report = report,
                         onCopy = {
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Virtual crash diagnostics", report))
+                            clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.virtual_crash_title), report))
                         },
                         onShare = { shareVirtualDiagnostics(this) },
                         onDismiss = {

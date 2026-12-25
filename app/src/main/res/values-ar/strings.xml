@@ -336,4 +336,9 @@
     <string name="menu_look_material">ماتيريال</string>
     <string name="menu_look_blur">ضبابي</string>
     <string name="menu_look_glass">زجاجي</string>
+    <string name="select_value">اختيار %1$s</string>
+    <string name="edit_custom_value">تعديل %1$s المخصص</string>
+    <string name="reset_value">إعادة ضبط %1$s</string>
+    <string name="diagnostics_share_failed">تعذّرت المشاركة</string>
+    <string name="diagnostics_export_failed">تعذّر التصدير</string>
 </resources>
