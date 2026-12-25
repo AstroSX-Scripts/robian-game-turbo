@@ -7,6 +7,7 @@ MotionBlur/Vulkan.cpp
 FrameGenV2/FrameGenV2.cpp
 FrameGenV2/Presenter.cpp
 FrameGenV2/Interpolator.cpp
+FrameGenV2/CpuMotion.cpp
 GlRuntime.cpp
 LowLatency.cpp
 ThumbHook.cpp

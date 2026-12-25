@@ -11,6 +11,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <string>
+#include <utility>
 
 namespace fgv2 {
 namespace {
@@ -248,6 +249,7 @@ bool Gpu::init(bool compute) {
         camera_ = computeProgram("", "", shaders::kCamera, "camera");
         fade_ = computeProgram("", "", shaders::kFade, "fade");
         clear_ = computeProgram("", "", shaders::kClear, "clear");
+        if (kCpuMotion) pack_ = computeProgram("", "", shaders::kPack, "pack");
         splat_ = computeProgram("", "", shaders::kSplat, "splat");
         resolve_ = computeProgram("", "", shaders::kResolve, "resolve");
         interpolation_ = luma_ && downsample_ && compose_ && staticTiles_ && classify_ && decide_ && pick_ &&
@@ -256,6 +258,7 @@ bool Gpu::init(bool compute) {
         if (interpolation_) {
             samplers(luma_, {"uSource", "uFade"});
             samplers(fade_, {"uPrevLuma", "uCurLuma"});
+            if (pack_) samplers(pack_, {"uSource"});
             samplers(downsample_, {"uSource"});
             samplers(compose_, {"uPrev", "uCur", "uPicks", "uStats"});
             samplers(pick_, {"uPrevLuma", "uCurLuma", "uTiles", "uBlocks"});
@@ -273,7 +276,7 @@ bool Gpu::init(bool compute) {
         } else {
             for (GLuint* program : {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_, &pick_,
                                     &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                                    &resolve_, &camera_, &fade_})
+                                    &resolve_, &camera_, &fade_, &pack_})
                 deleteProgram(*program);
         }
     }
@@ -319,8 +322,9 @@ void Gpu::release() {
     freeSized();
     for (GLuint* program : {&ingest_, &blit_, &mix_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
                             &decide_, &pick_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                            &resolve_, &camera_, &fade_, &flowHardware_})
+                            &resolve_, &camera_, &fade_, &flowHardware_, &pack_})
         deleteProgram(*program);
+    motion_.reset();
     releaseScenePrograms();
     freeUpscale();
     freeCounts();
@@ -371,8 +375,13 @@ bool Gpu::allocateAnalysis() {
             frame.lumaFbo[level] = makeFramebuffer(frame.luma[level]);
             if (!frame.lumaFbo[level]) return false;
         }
-        frame.pyramid = false;
+        frame.plain = frame.pyramid = frame.onCpu = false;
+        if (!pack_) continue;
+        glGenBuffers(1, &frame.bytes);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, frame.bytes);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, packedRow() * levelHeight_[0], nullptr, GL_DYNAMIC_READ);
     }
+    if (motion_) motion_->resize(width_, height_);
     for (int level = 0; level < levels_; ++level) {
         flowF_[level] = makeTexture(GL_RGBA16F, gridWidth_[level], gridHeight_[level], GL_NEAREST);
         flowB_[level] = makeTexture(GL_RGBA16F, gridWidth_[level], gridHeight_[level], GL_NEAREST);
@@ -408,12 +417,17 @@ bool Gpu::allocateAnalysis() {
 }
 
 void Gpu::freeAnalysis() {
+    if (motion_) motion_->wait();
+    unmap();
+    search_ = Search::None;
     for (Frame& frame : frames_) {
         for (int level = 0; level < kMaxLevels; ++level) {
             deleteFramebuffer(frame.lumaFbo[level]);
             deleteTexture(frame.luma[level]);
         }
-        frame.pyramid = false;
+        if (frame.bytes) glDeleteBuffers(1, &frame.bytes);
+        frame.bytes = 0;
+        frame.plain = frame.pyramid = frame.onCpu = false;
     }
     for (int level = 0; level < kMaxLevels; ++level) {
         deleteTexture(flowF_[level]);
@@ -452,7 +466,7 @@ void Gpu::freeSized() {
         frame.scene = false;
     }
     deleteTexture(hud_);
-    previous_ = current_ = -1;
+    previous_ = current_ = next_ = -1;
     width_ = height_ = 0;
 }
 
@@ -541,23 +555,37 @@ void Gpu::setColor(GLuint program, bool correct) {
     else glUniform4f(at(program, "uColor"), 1.f, 1.f, 1.f, 1.f);
 }
 
-bool Gpu::ingest(GLuint externalTexture, int width, int height) {
+bool Gpu::prepare(GLuint externalTexture, int width, int height) {
     if (width <= 0 || height <= 0) return false;
     if (width != width_ || height != height_ || !frames_[0].colorFbo) {
         if (!allocate(width, height)) return false;
     }
-    const int slot = current_ < 0 ? 0 : 1 - current_;
-    bindTarget(frames_[slot].colorFbo, width, height);
+    int slot = 0;
+    while (slot == previous_ || slot == current_) ++slot;
+    Frame& frame = frames_[slot];
+    bindTarget(frame.colorFbo, width, height);
     glUseProgram(ingest_);
     glUniform2f(at(ingest_, "uInvSize"), 1.f / float(width), 1.f / float(height));
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, externalTexture);
     drawTriangle();
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+    next_ = slot;
+    frame.plain = frame.pyramid = frame.onCpu = frame.scene = false;
+    frame.serial = ++serial_;
+    return true;
+}
+
+void Gpu::advance() {
+    if (next_ < 0) return;
     previous_ = current_;
-    current_ = slot;
-    frames_[slot].pyramid = false;
-    frames_[slot].scene = false;
+    current_ = next_;
+    next_ = -1;
+}
+
+bool Gpu::ingest(GLuint externalTexture, int width, int height) {
+    if (!prepare(externalTexture, width, height)) return false;
+    advance();
     return true;
 }
 
@@ -602,8 +630,8 @@ void Gpu::releaseScenePrograms() {
 
 bool Gpu::ingestScene(const SceneFrame& scene) {
     prepareScene();
-    if (!scene_.ok || !sizeInterpolates_ || current_ < 0 || !scene.buffer || scene.width != width_ || scene.height != height_) return false;
-    Frame& frame = frames_[current_];
+    if (!scene_.ok || !sizeInterpolates_ || newest() < 0 || !scene.buffer || scene.width != width_ || scene.height != height_) return false;
+    Frame& frame = frames_[newest()];
     if (!frame.sceneColor) {
         drainErrors();
         frame.sceneColor = makeTexture(GL_RGBA8, width_, height_, GL_LINEAR);
@@ -629,8 +657,8 @@ bool Gpu::ingestScene(const SceneFrame& scene) {
         glDispatchCompute(GLuint(groupsX), GLuint(groupsY), 1);
     };
     bindTexture(0, frame.color);
-    const bool before = previous_ >= 0 && frames_[previous_].scene;
-    bindTexture(1, before ? frames_[previous_].sceneCheck : 0);
+    const bool before = beforeNewest() >= 0 && frames_[beforeNewest()].scene;
+    bindTexture(1, before ? frames_[beforeNewest()].sceneCheck : 0);
     run(scene_.check, frame.sceneCheck, GL_RGBA32F, 1, 1);
     run(scene_.color, frame.sceneColor, GL_RGBA8, groups(width_, 8), groups(height_, 8));
     run(scene_.depth, frame.sceneDepth, GL_R32F, groups(width_ / 2, 8), groups(height_ / 2, 8));
@@ -658,19 +686,27 @@ void Gpu::bindDepth() {
     bindTexture(10, frames_[current_].sceneCheck);
 }
 
-void Gpu::buildPyramid(Frame& frame, bool faded) {
-    const GLuint luma = scenePair() ? scene_.luma : luma_;
+void Gpu::drawLuma(Frame& frame, const Frame* scene, bool faded) {
+    const GLuint luma = scene ? scene_.luma : luma_;
     glUseProgram(luma);
     bindTexture(0, frame.color);
     bindTexture(1, faded ? fadeTexture_ : 0);
-    if (scenePair()) {
+    if (scene) {
         bindTexture(2, frame.sceneColor);
-        bindTexture(3, frames_[current_].sceneCheck);
+        bindTexture(3, scene->sceneCheck);
     }
     glUniform1i(at(luma, "uFaded"), faded ? 1 : 0);
     bindTarget(frame.lumaFbo[0], levelWidth_[0], levelHeight_[0]);
     glUniform2f(at(luma, "uScale"), 2.f / float(width_), 2.f / float(height_));
     drawTriangle();
+    // Only its own luma serves the next pair again. The scene's picture serves
+    // only pairs whose other frame has one too.
+    frame.plain = !faded && !scene;
+    frame.pyramid = false;
+}
+
+void Gpu::buildPyramid(Frame& frame, bool faded) {
+    if (faded || scenePair() || !frame.plain) drawLuma(frame, scenePair() ? &frames_[current_] : nullptr, faded);
     glUseProgram(downsample_);
     for (int level = 1; level < levels_; ++level) {
         bindTexture(0, frame.luma[level - 1]);
@@ -679,9 +715,7 @@ void Gpu::buildPyramid(Frame& frame, bool faded) {
                     2.f / float(levelHeight_[level - 1]));
         drawTriangle();
     }
-    // The next analysis of this frame starts from its own luma again.
-    // The scene's picture serves only pairs whose other frame has one too.
-    frame.pyramid = !faded && !scenePair();
+    frame.pyramid = frame.plain;
 }
 
 // During a fade the previous frame's luma gets the current frame's brightness,
@@ -815,9 +849,128 @@ bool Gpu::estimateHardware() {
     return true;
 }
 
+// The passes the CPU stands in for follow the switches; it does not.
+bool Gpu::canSearch() const {
+    const Switches use = switches();
+    return cpuSearch_ && pack_ && interpolation_ && sizeInterpolates_ && use.cpuSearch != 0 && use.cameraModel != 0 && use.confidentMedian != 0 &&
+           use.fades != 0 && !(pacing().hardwareMotion && flowHardware_ && !hwFlowFailed_);
+}
+
+bool Gpu::canPack() const {
+    return search_ == Search::None && beforeNewest() >= 0 && canSearch() && !(motion_ && motion_->busy());
+}
+
+bool Gpu::wantsPack() const { return canPack() && searchAfter_ != frames_[newest()].serial; }
+
+bool Gpu::searched() const {
+    return search_ == Search::Started && hasPair() && searchAfter_ == frames_[current_].serial && !motion_->busy();
+}
+
+GLsizeiptr Gpu::packedRow() const { return GLsizeiptr(groups(levelWidth_[0], 4)) * 4; }
+
+void Gpu::unmap() {
+    for (Frame& frame : frames_) {
+        if (!frame.mapped) continue;
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, frame.bytes);
+        glUnmapBuffer(GL_SHADER_STORAGE_BUFFER);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+        frame.mapped = false;
+    }
+}
+
+void Gpu::pack() {
+    if (!canPack()) return;
+    unmap();
+    Frame &before = frames_[beforeNewest()], &after = frames_[newest()];
+    const bool scene = before.scene && after.scene;
+    if (scene) before.onCpu = after.onCpu = false;
+    for (Frame* frame : {&before, &after}) {
+        if (frame->onCpu) continue;
+        if (scene || !frame->plain) drawLuma(*frame, scene ? &after : nullptr, false);
+        glUseProgram(pack_);
+        bindTexture(0, frame->luma[0]);
+        glUniform2i(at(pack_, "uSize"), levelWidth_[0], levelHeight_[0]);
+        glUniform1i(at(pack_, "uRow"), int(packedRow() / 4));
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, frame->bytes);
+        glDispatchCompute(GLuint(groups(levelWidth_[0], 32)), GLuint(groups(levelHeight_[0], 16)), 1);
+    }
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
+    search_ = Search::Packed;
+    searchBefore_ = before.serial;
+    searchAfter_ = after.serial;
+}
+
+void Gpu::startSearch() {
+    if (search_ != Search::Packed) return;
+    MotionThread::Job job;
+    job.stride = int(packedRow());
+    bool ok = true;
+    for (int i = 0; i < CpuMotion::kFrames; ++i) {
+        Frame& frame = frames_[i];
+        const bool before = frame.serial == searchBefore_;
+        if (!before && frame.serial != searchAfter_) continue;
+        (before ? job.before : job.after) = i;
+        if (frame.onCpu) continue;
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, frame.bytes);
+        const void* data = glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, packedRow() * levelHeight_[0], GL_MAP_READ_BIT);
+        ok = ok && data;
+        frame.mapped = data != nullptr;
+        job.luma[before ? 0 : 1] = static_cast<const uint8_t*>(data);
+    }
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    if (!ok) {
+        FGV2_LOG(ANDROID_LOG_WARN, "The CPU cannot read the frames (0x%x); the GPU searches", glGetError());
+        unmap();
+        search_ = Search::None;
+        deleteProgram(pack_);
+        return;
+    }
+    if (!motion_) {
+        motion_ = std::make_unique<MotionThread>(onSearched_);
+        motion_->resize(width_, height_);
+    }
+    job.follows = motionEnd_ == searchBefore_;
+    motionEnd_ = searchAfter_;
+    for (int i : {job.before, job.after}) frames_[i].onCpu = frames_[i].plain;
+    search_ = Search::Started;
+    motion_->start(job);
+}
+
+// The CPU's result, put where the passes after the search read it.
+bool Gpu::takeSearch(bool count) {
+    if (search_ == Search::None ? next_ >= 0 : searchAfter_ != frames_[current_].serial) return false;
+    if (search_ == Search::None) pack();
+    startSearch();
+    if (search_ != Search::Started) return false;
+    motion_->wait();
+    unmap();
+    search_ = Search::None;
+    const CpuMotion::Result& found = motion_->result();
+    if (count) standing_ = found.standing;
+    const auto put = [&](GLuint texture, int width, int height, GLenum type, const void* texels) {
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, type, texels);
+    };
+    glActiveTexture(GL_TEXTURE0);
+    put(flowF_[0], gridWidth_[0], gridHeight_[0], GL_HALF_FLOAT, found.forward.data());
+    put(flowB_[0], gridWidth_[0], gridHeight_[0], GL_HALF_FLOAT, found.backward.data());
+    put(staticMask_, gridWidth_[0], gridHeight_[0], GL_HALF_FLOAT, found.still.data());
+    put(cameraTexture_, 7, 1, GL_FLOAT, found.camera);
+    put(statsTexture_, 1, 1, GL_FLOAT, found.stats);
+    if (found.faded) {
+        const float fade[4] = {found.gain, found.offset, 1.f, 0.f};
+        put(fadeTexture_, 1, 1, GL_FLOAT, fade);
+        drawLuma(frames_[previous_], scenePair() ? &frames_[current_] : nullptr, true);
+    }
+    if (scenePair()) findHud();
+    return true;
+}
+
 void Gpu::analyze(bool count) {
     if (!hasPair()) return;
     refreshSwitches();
+    if (takeSearch(count)) return;
     // A kept pyramid is of the shown frame, HUD and all.
     if (!frames_[previous_].pyramid || scenePair()) buildPyramid(frames_[previous_]);
     if (!frames_[current_].pyramid || scenePair()) buildPyramid(frames_[current_]);
@@ -921,6 +1074,7 @@ void Gpu::analyze(bool count) {
 }
 
 float Gpu::takeStill() {
+    if (standing_ >= 0.f) return std::exchange(standing_, -1.f);
     const int size = int(std::size(counts_));
     for (int i = 0; i < size; ++i) {
         DetailCount& counted = counts_[(nextCount_ + i) % size];  // the oldest first

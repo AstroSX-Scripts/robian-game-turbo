@@ -147,6 +147,28 @@ void main() {
 }
 )";
 
+// The half-resolution luma as bytes the CPU can read, rows from the top.
+inline constexpr const char* kPack = R"(
+precision highp float;
+precision highp int;
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+uniform highp sampler2D uSource;
+layout(std430, binding = 0) writeonly buffer Bytes { uint words[]; };
+uniform ivec2 uSize;
+uniform int uRow;  // words from one row to the next
+
+// Four lumas side by side on two rows each.
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy) * ivec2(4, 2);
+    if (p.x >= uSize.x || p.y >= uSize.y) return;
+    vec2 scale = 1.0 / vec2(uSize);
+    vec4 a = textureGather(uSource, (vec2(p) + 1.0) * scale), b = textureGather(uSource, (vec2(p) + vec2(3.0, 1.0)) * scale);
+    int i = p.y * uRow + p.x / 4;
+    words[i] = packUnorm4x8(vec4(a.wz, b.wz));
+    if (p.y + 1 < uSize.y) words[i + uRow] = packUnorm4x8(vec4(a.xy, b.xy));
+}
+)";
+
 inline constexpr const char* kDownsample = R"(#version 300 es
 precision mediump float;
 uniform sampler2D uSource;

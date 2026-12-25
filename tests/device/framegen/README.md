@@ -24,6 +24,7 @@ binary (after `run.sh`, or on the binary directly):
 | `--save=FILE` / `--baseline=FILE` | | numbers of this run / compare with a saved run |
 | `--tolerance=P` | 10 | % worse than the baseline that fails |
 | `--source=ahb\|gltex` | ahb | how frames reach the engine |
+| `--search=cpu\|gpu` | as in a game | who searches for motion (`CpuMotion.h`, on 64-bit ARM, or the GPU's passes) |
 
 `FGTEST_VERBOSE=1` shows the engine's own log lines. `FGTEST_CPU_TIMES=1`
 times stages on the CPU instead of with GPU timer queries.
@@ -60,7 +61,12 @@ against plain blending and the nearest real frame, and fails when:
 
 Also: every phase from 1/16 to 15/16, the same pair giving the same result
 twice, an AHardwareBuffer frame and a GL texture frame giving the same
-result, and four scenes with the GPU's hardware motion estimation.
+result, and four scenes with the GPU's hardware motion estimation. Of the
+CPU's search: the motion it finds in noise moved by a known distance, its
+in-between frames against those from the GPU's search, both in turn in one
+stream, and a pair searched while the one before it is shown, as the presenter
+does. Run the group once more with `--search=gpu` after a change to the passes
+that search.
 
 **perf**: GPU ms of each pass (ingest, analysis, in-between frames,
 present) per real frame at x2, x3 and x4: average, p50, p99, worst. A game at

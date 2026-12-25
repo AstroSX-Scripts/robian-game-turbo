@@ -2,6 +2,7 @@
 // frame is known: one test per scene of the host quality check, plus still
 // pictures, a scene cut, the HUD and the real frame, which must come out
 // exactly. Scores are PSNR in dB (higher is closer to the truth).
+#include "CpuMotion.h"
 #include "cpu_scenes.h"
 #include "engine_stubs.h"
 #include "env.h"
@@ -340,7 +341,7 @@ FG_TEST(quality, camera_stands, "the share of the picture that stands still tell
         int results = 0;
         for (float again; (again = engine.gpu.takeStill()) >= 0.f; ++results)
             FG_CHECK(std::fabs(again - still) < 0.01f, "%.2f, then %.2f for the same pair", still, again);
-        FG_CHECK(results >= 2 && results <= 12, "%d results kept", results);
+        FG_CHECK(results >= (engine.gpu.canSearch() ? 1 : 2) && results <= 12, "%d results kept", results);
         return still;
     };
     int moving = 0, standing = 0;
@@ -384,4 +385,186 @@ FG_TEST(quality, sources_agree, "an AHardwareBuffer frame and a GL texture frame
     const double q = psnr(results[0], results[1], W, H, false);
     ctx.info("gltex vs ahb: %.2f dB", q);
     FG_CHECK(q >= 40.0, "the frame source changes the result: %.2f dB apart", q);
+}
+
+// The search for motion on the CPU (CpuMotion.h).
+
+float fromHalf(uint16_t half) {
+    const int exponent = half >> 10 & 31, mantissa = half & 1023;
+    const float size = exponent == 0 ? std::ldexp(float(mantissa), -24) : std::ldexp(float(mantissa | 1024), exponent - 25);
+    return half & 0x8000 ? -size : size;
+}
+
+FG_TEST(quality, cpu_motion, "the CPU's search finds how far a picture has moved, at any size") {
+    if (!fgv2::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
+    // Smooth noise: detail at every place, none of it twice.
+    const auto noise = [](int x, int y) {
+        const auto corner = [](int cx, int cy) {
+            uint32_t v = uint32_t(cx) * 0x9e3779b1u ^ uint32_t(cy) * 0x85ebca77u;
+            v = (v ^ v >> 15) * 0x7feb352du;
+            return float((v ^ v >> 13) & 255);
+        };
+        const int cx = x >> 2, cy = y >> 2;
+        const float fx = float(x & 3) / 4.f, fy = float(y & 3) / 4.f;
+        return uint8_t((corner(cx, cy) * (1 - fx) + corner(cx + 1, cy) * fx) * (1 - fy) + (corner(cx, cy + 1) * (1 - fx) + corner(cx + 1, cy + 1) * fx) * fy);
+    };
+    fgv2::Crew crew(1);
+    for (const auto& size : {std::pair<int, int>{960, 544}, {1189, 541}, {270, 142}, {66, 90}}) {
+        const int W = size.first / 2, H = size.second / 2, stride = W + 13;
+        fgv2::CpuMotion motion;
+        motion.resize(size.first, size.second);
+        const auto take = [&](int index, int atX, int atY) {
+            std::vector<uint8_t> luma(size_t(stride * H));
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) luma[size_t(y * stride + x)] = noise(x - atX + 5000, y - atY + 5000);
+            motion.take(index, luma.data(), stride, crew);
+        };
+        for (const auto& shift : {std::pair<int, int>{0, 0}, {3, -2}, {-11, 6}, {40, 21}}) {
+            const int dx = shift.first, dy = shift.second;
+            if (std::abs(dx) * 4 > W || std::abs(dy) * 4 > H) continue;
+            take(0, 0, 0);
+            take(2, dx, dy);
+            const auto& found = motion.analyze(0, 2, false, crew);
+            const int across = (W + 7) / 8, down = (H + 7) / 8;
+            int right = 0, all = 0;
+            for (int by = 0; by < down; ++by) {
+                for (int bx = 0; bx < across; ++bx) {
+                    // Blocks that are whole in both pictures, whichever way.
+                    const int left = bx * 8 - std::abs(dx), top = by * 8 - std::abs(dy);
+                    if (left < 0 || top < 0 || bx * 8 + 8 + std::abs(dx) > W || by * 8 + 8 + std::abs(dy) > H) continue;
+                    const uint16_t *f = &found.forward[size_t(by * across + bx) * 4], *b = &found.backward[size_t(by * across + bx) * 4];
+                    right += std::fabs(fromHalf(f[0]) - float(dx)) <= 0.125f && std::fabs(fromHalf(f[1]) - float(dy)) <= 0.125f &&
+                             std::fabs(fromHalf(b[0]) + float(dx)) <= 0.125f && std::fabs(fromHalf(b[1]) + float(dy)) <= 0.125f;
+                    ++all;
+                }
+            }
+            FG_CHECK(all > 0 && right >= all * 97 / 100, "%dx%d moved by %d, %d: %d of %d blocks found it", W, H, dx, dy, right, all);
+            // What comes in at the edges of a tiny picture changes its brightness.
+            FG_CHECK(found.stats[0] == 0.f && (!found.faded || W < 64), "%dx%d moved by %d, %d: taken for a cut or a fade", W, H, dx, dy);
+            FG_CHECK((found.standing > 0.9f) == (dx == 0 && dy == 0), "%dx%d moved by %d, %d: %.2f of it stands still", W, H, dx, dy, found.standing);
+        }
+    }
+}
+
+FG_TEST(quality, cpu_search, "in-between frames from the CPU's search are as good as from the GPU's") {
+    if (!fgv2::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    searchOnCpu(true);
+    double sum[2] = {};
+    int count = 0;
+    for (const char* name : {"pan+object+HUD", "fast pan", "two objects crossing", "turn 6 deg/frame", "turn 15 + edge object", "random shapes 20", "zoom in", "still"}) {
+        Scene scene;
+        for (const Scene& s : qualityScenes(W, H))
+            if (s.name == name) scene = s;
+        Run run{W, H, render(scene, 0.f, W, H), render(scene, 1.f, W, H)};
+        const Image truth = render(scene, 0.5f, W, H);
+        double q[2];
+        for (const bool cpu : {false, true}) {
+            Engine engine(env);
+            startEngine(ctx, engine, W, H);
+            engine.gpu.setCpuSearch(cpu);
+            feed(ctx, engine, run);
+            FG_REQUIRE(engine.gpu.canSearch() == cpu, "the CPU cannot search here");
+            sum[cpu] += q[cpu] = psnr(truth, phase(engine, run, 0.5f), W, H, run.flip);
+        }
+        ctx.info("%-24s %6.2f dB, %6.2f from the GPU's", name, q[1], q[0]);
+        FG_CHECK(q[1] >= q[0] - 1.0, "\"%s\": %.2f dB, %.2f from the GPU's search", name, q[1], q[0]);
+        ++count;
+    }
+    FG_CHECK(sum[1] >= sum[0] - 0.2 * count, "%.2f dB on average, %.2f from the GPU's search", sum[1] / count, sum[0] / count);
+}
+
+FG_TEST(quality, search_changes, "pairs the CPU and the GPU search in turn come out as in a stream of one kind") {
+    if (!fgv2::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    searchOnCpu(true);
+    const std::string stream = "ccgcggcgcc";
+    for (const char* name : {"pan+object+HUD", "turn 6 deg/frame"}) {
+        Scene scene;
+        for (const Scene& s : qualityScenes(W, H))
+            if (s.name == name) scene = s;
+        Engine mixed(env), cpu(env), gpu(env);
+        for (Engine* engine : {&mixed, &cpu, &gpu}) startEngine(ctx, *engine, W, H);
+        gpu.gpu.setCpuSearch(false);
+        Run run{W, H, {}, {}};
+        for (size_t i = 0; i <= stream.size(); ++i) {
+            const Image frame = render(scene, float(i), W, H);
+            double q[3];
+            int k = 0;
+            for (Engine* engine : {&mixed, &cpu, &gpu}) {
+                engine->source->upload(frame);
+                FG_REQUIRE(engine->gpu.ingest(engine->source->external(), W, H), "ingest failed");
+                if (i == 0) continue;
+                if (engine == &mixed) mixed.gpu.setCpuSearch(stream[i - 1] == 'c');
+                engine->gpu.analyze();
+                const Image out = phase(*engine, run, 0.5f), truth = render(scene, float(i) - 0.5f, W, H);
+                q[k++] = std::max(psnr(truth, out, W, H, true), psnr(truth, out, W, H, false));
+            }
+            if (i == 0) continue;
+            FG_CHECK(q[0] >= std::min(q[1], q[2]) - 0.5, "\"%s\", pair %zu (%c): %.2f dB, %.2f all on the CPU, %.2f all on the GPU", name, i, stream[i - 1], q[0], q[1], q[2]);
+        }
+    }
+}
+
+// As the presenter does: the game's next frame is copied, and its motion
+// searched, while the pair before it is still on show.
+FG_TEST(quality, search_ahead, "a pair searched while the one before it is shown comes out the same") {
+    if (!fgv2::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    searchOnCpu(true);
+    constexpr int kFrames = 8, kDropped = 5;
+    for (const char* name : {"pan+object+HUD", "turn 6 deg/frame"}) {
+        Scene scene;
+        for (const Scene& s : qualityScenes(W, H))
+            if (s.name == name) scene = s;
+        Engine plain(env), ahead(env);
+        for (Engine* engine : {&plain, &ahead}) startEngine(ctx, *engine, W, H);
+        Image frames[kFrames];
+        for (int i = 0; i < kFrames; ++i) frames[i] = render(scene, float(i), W, H);
+        const auto copy = [&](Engine& engine, int i) {
+            engine.source->upload(frames[i]);
+            FG_REQUIRE(engine.gpu.prepare(engine.source->external(), W, H), "prepare failed");
+        };
+        copy(plain, 0);
+        plain.gpu.advance();
+        copy(ahead, 0);
+        ahead.gpu.advance();
+        copy(ahead, 1);
+        FG_CHECK(ahead.gpu.wantsPack(), "the first pair is not searched ahead");
+        ahead.gpu.pack();
+        Run run{W, H, {}, {}};
+        for (int i = 1; i < kFrames; ++i) {
+            copy(plain, i);
+            plain.gpu.advance();
+            plain.gpu.analyze();
+            const Image wanted = phase(plain, run, 0.5f);
+
+            if (i % 2) ahead.gpu.startSearch();
+            ahead.gpu.advance();
+            if (i + 1 < kFrames) copy(ahead, i + 1);
+            if (i == kDropped) ahead.gpu.dropSearch();
+            ahead.gpu.analyze();
+            if (i + 1 < kFrames) {
+                FG_CHECK(ahead.gpu.wantsPack(), "pair %d is not searched ahead", i + 1);
+                ahead.gpu.pack();
+                ahead.gpu.startSearch();
+            }
+            const Image out = phase(ahead, run, 0.5f);
+            const double q = psnr(wanted, out, W, H, false);
+            // The GPU stands in for a search that was dropped.
+            if (i == kDropped) {
+                const Image truth = render(scene, float(i) - 0.5f, W, H);
+                const auto score = [&](const Image& picture) { return std::max(psnr(truth, picture, W, H, true), psnr(truth, picture, W, H, false)); };
+                FG_CHECK(score(out) >= score(wanted) - 1.0, "\"%s\", dropped: %.2f dB, %.2f searched in turn", name, score(out), score(wanted));
+            } else {
+                FG_CHECK(q >= kExact, "\"%s\", pair %d: %.2f dB from the same pair searched in turn", name, i, q);
+            }
+            ahead.gpu.drawCurrent(W, H);
+            const Image real = env.read(W, H);
+            FG_CHECK(std::max(psnr(frames[i], real, W, H, true), psnr(frames[i], real, W, H, false)) >= kExact, "\"%s\", frame %d is not the one on show", name, i);
+        }
+    }
 }

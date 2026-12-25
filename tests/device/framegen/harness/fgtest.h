@@ -32,6 +32,7 @@ struct Options {
     std::string save, baseline;         // metric files
     double tolerance = 10.0;            // % slower than the baseline that fails
     std::string source;                 // "ahb" or "gltex" frame sources ("" = default)
+    std::string search;                 // who searches for motion, "cpu" or "gpu" ("" = as in a game)
 };
 
 struct Metric {

@@ -109,6 +109,9 @@ target_link_libraries(${MODULE_NAME}
 target_compile_options(${MODULE_NAME} PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RGT_SHARED}/engine/GlRuntime.h>")
 set_source_files_properties("${RGT_SHARED}/engine/GlRuntime.cpp" PROPERTIES COMPILE_DEFINITIONS RGT_GL_RUNTIME_IMPL=1)
+# It searches every pair of game frames: far too slow without optimization, as
+# in a debug build.
+set_source_files_properties("${RGT_SHARED}/engine/FrameGenV2/CpuMotion.cpp" PROPERTIES COMPILE_OPTIONS -O2)
 
 # REGISTER_ZYGISK_MODULE exports the ordinary Zygisk entry point.
 set_target_properties(${MODULE_NAME} PROPERTIES

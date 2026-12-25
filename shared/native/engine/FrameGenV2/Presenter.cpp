@@ -698,8 +698,8 @@ void Session::takeScene(int64_t stamp) {
     // Once per report: it waits for the GPU. A capture that belongs to the
     // frame before looks more like that one.
     rgt::scene_tap::Probe probe, before;
-    if (sceneLookedAt_ != reportAt_ && fits && gpu_.previousColor() && sceneReader_.probe(scene, gpu_.currentColor(), probe) &&
-        sceneReader_.probe(scene, gpu_.previousColor(), before)) {
+    if (sceneLookedAt_ != reportAt_ && fits && gpu_.beforeNewestColor() && sceneReader_.probe(scene, gpu_.newestColor(), probe) &&
+        sceneReader_.probe(scene, gpu_.beforeNewestColor(), before)) {
         sceneLookedAt_ = reportAt_;
         char text[200];
         std::snprintf(text, sizeof(text), "%dx%d, %.0f%% of it as shown (%.0f%% as the frame before), depth %.5f to %.5f, cleared to %.0f, sky or empty %.0f%%",

@@ -1,11 +1,17 @@
 // The presenter-side functions Interpolator.cpp calls, without a presenter.
 #include "Internal.h"
+#include "Switches.h"
 #include "engine_stubs.h"
 #include <chrono>
 
 namespace fgtest {
 bool gHardwareMotion = false;
 float gColor[4] = {1.f, 1.f, 1.f, 1.f};
+void searchOnCpu(bool on) {
+    fgv2::Switches switches = fgv2::switches();
+    switches.cpuSearch = on;
+    fgv2::setSwitches(switches);
+}
 }  // namespace fgtest
 
 namespace fgv2 {

@@ -40,6 +40,7 @@ add_executable(framegen_device_test
     tests/thermal.cpp
     tests/report.cpp
     "${ENGINE_DIR}/Interpolator.cpp"
+    "${ENGINE_DIR}/CpuMotion.cpp"
     "${ENGINE_DIR}/../LowLatency.cpp")
 # stub/common shadows <android/log.h> so the engine's log lines go to the
 # terminal; stub/host adds the Android headers a Linux host lacks.

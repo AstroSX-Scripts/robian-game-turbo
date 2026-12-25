@@ -1,4 +1,5 @@
 #pragma once
+#include "CpuMotion.h"
 #include "FrameGenV2.h"
 #include "Pacing.h"
 #include "../SceneTap/SceneTapGles.h"
@@ -11,6 +12,8 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -99,17 +102,39 @@ public:
     void release();
     bool interpolationAvailable() const { return interpolation_; }
 
-    // Copies a frame into the ring. False when textures cannot be allocated.
-    bool ingest(GLuint externalTexture, int width, int height);
-    // After ingest(). Pairs whose two frames both have a scene are made from it.
-    // The buffer is read by commands issued here, not later.
+    // Copies the frame after the current one. The current pair can still be
+    // drawn, unless the size is another one. False when textures cannot be
+    // allocated.
+    bool prepare(GLuint externalTexture, int width, int height);
+    // The frame prepared becomes the current one.
+    void advance();
+    bool ingest(GLuint externalTexture, int width, int height);  // both
+    // For the frame copied last. Pairs whose two frames both have a scene are
+    // made from it. The buffer is read by commands issued here, not later.
     bool ingestScene(const SceneFrame& scene);
-    // The frame taken in last, as the game showed it.
-    GLuint currentColor() const { return current_ >= 0 ? frames_[current_].color : 0; }
-    GLuint previousColor() const { return previous_ >= 0 ? frames_[previous_].color : 0; }
+    // The frame copied last and the one before it, as the game showed them.
+    GLuint newestColor() const { return newest() >= 0 ? frames_[newest()].color : 0; }
+    GLuint beforeNewestColor() const { return beforeNewest() >= 0 ? frames_[beforeNewest()].color : 0; }
     bool hasPair() const { return previous_ >= 0 && current_ >= 0 && interpolation_ && sizeInterpolates_; }
-    // Estimates motion between the previous and current frame once. |count|:
-    // for takeStill().
+
+    // The search for motion on the CPU (CpuMotion.h), for the pair the frame
+    // copied last ends, while an earlier one is drawn. pack() has the GPU write
+    // out what the search reads, startSearch() starts it once that is done (or
+    // waits for it), analyze() takes the result. One pair at a time.
+    void setCpuSearch(bool on) { cpuSearch_ = on; }
+    bool canSearch() const;
+    // Whether that pair is still to be packed and nothing is in the way.
+    bool wantsPack() const;
+    void pack();
+    void startSearch();
+    // Whether the current pair's motion is there.
+    bool searched() const;
+    void dropSearch() { search_ = Search::None; }  // not needed any more
+    double searchMs() const { return motion_ ? motion_->milliseconds() : 0.0; }
+    void onSearched(std::function<void()> call) { onSearched_ = std::move(call); }  // called on another thread
+
+    // The motion between the previous and current frame, once a pair: what the
+    // CPU found, or else the GPU's own search. |count|: for takeStill().
     void analyze(bool count = false);
     // Of the tiles with detail, the share that did not move in a pair analysed
     // with |count|: about 1 while the camera stands still, whatever else moves.
@@ -135,7 +160,12 @@ private:
         GLuint color = 0, colorFbo = 0;
         GLuint luma[kMaxLevels] = {};
         GLuint lumaFbo[kMaxLevels] = {};
-        bool pyramid = false;
+        // Its own luma, not the scene's or one matched to a fade, is there: on
+        // the finest level, on all of them, in motion_.
+        bool plain = false, pyramid = false, onCpu = false;
+        GLuint bytes = 0;  // kPack
+        bool mapped = false;
+        uint64_t serial = 0;
         // From ingestScene().
         GLuint sceneColor = 0, sceneDepth = 0, sceneCheck = 0;
         bool scene = false;
@@ -150,12 +180,16 @@ private:
     void prepareScene();
     void releaseScenePrograms();
     bool scenePair() const { return hasPair() && frames_[previous_].scene && frames_[current_].scene; }
+    int newest() const { return next_ >= 0 ? next_ : current_; }
+    int beforeNewest() const { return next_ >= 0 ? current_ : previous_; }
     void findHud();
     void bindDepth();
     bool allocate(int width, int height);
     bool allocateAnalysis();
     void freeAnalysis();
     void freeSized();
+    // |scene|: the later frame of a pair with scenes, whose luma |frame| gets.
+    void drawLuma(Frame& frame, const Frame* scene, bool faded);
     void buildPyramid(Frame& frame, bool faded = false);
     void matchFade();
     void estimate(int level, bool forward);
@@ -201,8 +235,9 @@ private:
     int width_ = 0, height_ = 0, levels_ = 0;
     int levelWidth_[kMaxLevels] = {}, levelHeight_[kMaxLevels] = {};
     int gridWidth_[kMaxLevels] = {}, gridHeight_[kMaxLevels] = {};
-    Frame frames_[2];
-    int previous_ = -1, current_ = -1;
+    Frame frames_[CpuMotion::kFrames];
+    int previous_ = -1, current_ = -1, next_ = -1;
+    uint64_t serial_ = 0;
     GLuint flowF_[kMaxLevels] = {}, flowB_[kMaxLevels] = {};
     // flowF_[0] / flowB_[0] end up holding the final L0 flow (median, then occlusion fix).
     GLuint smoothF_ = 0, smoothB_ = 0, fieldF_ = 0, fieldB_ = 0, statsTexture_ = 0, lastStats_ = 0;
@@ -220,7 +255,19 @@ private:
         GLsync done = nullptr;
     } counts_[4];
     int nextCount_ = 0;
+    float standing_ = -1.f;  // the same from the CPU's search
     void freeCounts();
+    enum class Search { None, Packed, Started } search_ = Search::None;
+    uint64_t searchBefore_ = 0, searchAfter_ = 0;  // the frames of the pair, by serial
+    bool cpuSearch_ = true;
+    GLuint pack_ = 0;
+    std::function<void()> onSearched_;
+    std::unique_ptr<MotionThread> motion_;
+    uint64_t motionEnd_ = 0;  // the last frame of the pair motion_ searched last
+    bool canPack() const;
+    bool takeSearch(bool count);
+    void unmap();
+    GLsizeiptr packedRow() const;
     int blockWidth_ = 0, blockHeight_ = 0;
     // In-between frames below full resolution are composed here, then scaled
     // to the window.
@@ -270,6 +317,7 @@ private:
     double sum_[kStages] = {};
     uint32_t count_[kStages] = {};
 };
+
 
 class Session {
 public:

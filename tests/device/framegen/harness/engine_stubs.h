@@ -6,4 +6,6 @@ namespace fgtest {
 extern bool gHardwareMotion;
 // Color correction (setColorCorrection): gains, saturation.
 extern float gColor[4];
+// Who searches for motion from here on (Switches::cpuSearch).
+void searchOnCpu(bool on);
 }  // namespace fgtest

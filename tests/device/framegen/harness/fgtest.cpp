@@ -1,4 +1,5 @@
 #include "fgtest.h"
+#include "engine_stubs.h"
 #include "env.h"
 #include <algorithm>
 #include <chrono>
@@ -69,6 +70,7 @@ void usage() {
         "  --baseline=FILE        fail when a number is worse than in FILE (saved earlier with --save)\n"
         "  --tolerance=P          %% slower than the baseline that fails (default 10)\n"
         "  --source=ahb|gltex     how test frames reach the engine (default ahb on the phone)\n"
+        "  --search=cpu|gpu       who searches for motion (default as in a game: the CPU where it can)\n"
         "Environment: FGTEST_VERBOSE=1 shows the engine's info log; FGTEST_EGL_LIB and\n"
         "FGTEST_GLES_LIB choose the driver files.\n");
 }
@@ -121,6 +123,9 @@ bool parse(int argc, char** argv, Options& options) {
         } else if (const char* v = value("--source")) {
             options.source = v;
             if (options.source != "ahb" && options.source != "gltex") return false;
+        } else if (const char* v = value("--search")) {
+            options.search = v;
+            if (options.search != "cpu" && options.search != "gpu") return false;
         } else {
             std::fprintf(stderr, "unknown option %s\n", arg.c_str());
             return false;
@@ -248,6 +253,7 @@ int run(int argc, char** argv) {
 #else
     std::printf("Frame generation device tests (host build: software GPU, timings are not phone timings)\n");
 #endif
+    if (!options.search.empty()) searchOnCpu(options.search == "cpu");
     Env env;
     Context ctx(options, env);
     int passed = 0, skipped = 0, total = 0;
