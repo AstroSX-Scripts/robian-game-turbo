@@ -17,9 +17,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.config.LocaleHelper
 import com.yassernull.robiangameturbo.core.VirtualMode
 import com.yassernull.robiangameturbo.core.VirtualSessionLog
-import com.yassernull.robiangameturbo.utils.LocaleHelper
 import java.io.File
 
 // Set by the home screen when it opened a game itself, outside the virtual space.

@@ -1,8 +1,7 @@
-package com.yassernull.robiangameturbo.utils
+package com.yassernull.robiangameturbo.config
 
 import android.content.Context
 import android.content.res.Configuration
-import com.yassernull.robiangameturbo.core.Preferences
 import java.util.Locale
 
 object LocaleHelper {

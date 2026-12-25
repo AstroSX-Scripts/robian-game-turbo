@@ -52,13 +52,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.config.LocaleHelper
 import com.yassernull.robiangameturbo.patch.GameInstaller
 import com.yassernull.robiangameturbo.patch.PatchJob
 import com.yassernull.robiangameturbo.patch.PatchState
 import com.yassernull.robiangameturbo.patch.PatchedGame
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
-import com.yassernull.robiangameturbo.utils.LocaleHelper
 import com.yassernull.robiangameturbo.utils.applyStatusBarColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

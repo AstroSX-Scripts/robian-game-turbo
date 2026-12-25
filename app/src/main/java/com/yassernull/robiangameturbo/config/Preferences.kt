@@ -1,7 +1,7 @@
 /*
 * App-wide settings kept in shared preferences: language and theme.
 */
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.config
 
 import android.content.Context
 import android.content.SharedPreferences

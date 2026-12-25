@@ -43,7 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.Preferences
+import com.yassernull.robiangameturbo.config.LocaleHelper
+import com.yassernull.robiangameturbo.config.Preferences
 import com.yassernull.robiangameturbo.core.ShizukuFileProxy
 import com.yassernull.robiangameturbo.core.VirtualMode
 import com.yassernull.robiangameturbo.core.VirtualSessionLog
@@ -54,7 +55,6 @@ import com.yassernull.robiangameturbo.ui.dialogs.themeLabel
 import com.yassernull.robiangameturbo.ui.dialogs.themePickerDialog
 import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
-import com.yassernull.robiangameturbo.utils.LocaleHelper
 import top.niunaijun.blackbox.core.HookSwitch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -235,7 +235,7 @@ class SettingsActivity : ComponentActivity() {
                         )
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_language)) },
-                            supportingContent = { Text(com.yassernull.robiangameturbo.utils.languageLabel(language)) },
+                            supportingContent = { Text(com.yassernull.robiangameturbo.config.languageLabel(language)) },
                             leadingContent = { Icon(Icons.Default.Language, null) },
                             modifier = Modifier.clickable { showLanguagePicker = true },
                         )

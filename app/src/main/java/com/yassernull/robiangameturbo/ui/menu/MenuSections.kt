@@ -19,12 +19,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.config.customDevicePropKeys
+import com.yassernull.robiangameturbo.config.loadCpuTuningOptions
+import com.yassernull.robiangameturbo.config.loadGpuConfigOptions
+import com.yassernull.robiangameturbo.config.loadScreenOptions
+import com.yassernull.robiangameturbo.config.selectedDeviceModule
 import com.yassernull.robiangameturbo.core.CpuTuning
-import com.yassernull.robiangameturbo.core.customDevicePropKeys
-import com.yassernull.robiangameturbo.core.loadCpuTuningOptions
-import com.yassernull.robiangameturbo.core.loadGpuConfigOptions
-import com.yassernull.robiangameturbo.core.loadScreenOptions
-import com.yassernull.robiangameturbo.core.selectedDeviceModule
 import com.yassernull.robiangameturbo.graphics.Msaa
 import com.yassernull.robiangameturbo.graphics.TextureQuality
 import com.yassernull.robiangameturbo.graphics.Upscaler

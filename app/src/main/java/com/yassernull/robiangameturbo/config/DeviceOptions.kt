@@ -1,5 +1,5 @@
 // What the device settings can be set to: bundled models and what this phone offers
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.config
 
 import android.content.Context
 import android.graphics.Point
