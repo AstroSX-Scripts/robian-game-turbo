@@ -1,5 +1,5 @@
 /*
-* Shows the color picker dialog and color wheel control.
+* Color wheel control: picks hue and saturation at a set brightness.
 */
 package com.yassernull.robiangameturbo.ui.dialogs
 
@@ -10,115 +10,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.view.MotionEvent
 import android.view.View
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import com.yassernull.robiangameturbo.R
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
-
-@Composable
-fun colorPickerDialog(
-    target: String,
-    targetColor: String,
-    draftHex: String,
-    brightness: Float,
-    onDismiss: () -> Unit,
-    onDraftHexChanged: (String) -> Unit,
-    onColorChanged: (String, Boolean) -> Unit,
-    onBrightnessChanged: (Float) -> Unit,
-    onReset: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                when (target) {
-                    "verbose" -> stringResource(R.string.settings_color_verbose)
-                    "debug" -> stringResource(R.string.settings_color_debug)
-                    "info" -> stringResource(R.string.settings_color_info)
-                    "warning" -> stringResource(R.string.settings_color_warning)
-                    "error" -> stringResource(R.string.settings_color_error)
-                    "fatal" -> stringResource(R.string.settings_color_fatal)
-                    "silent" -> stringResource(R.string.settings_color_silent)
-                    else -> stringResource(R.string.settings_pick_background_color)
-                },
-            )
-        },
-        text = {
-            Column {
-                AndroidView(
-                    factory = { ctx ->
-                        ColorWheelView(ctx, Color.parseColor(targetColor), brightness) { color ->
-                            onColorChanged("#%08X".format(color), true)
-                        }
-                    },
-                    update = { view ->
-                        view.setColor(Color.parseColor(targetColor))
-                        view.setBrightness(brightness)
-                    },
-                    modifier = Modifier.size(280.dp),
-                )
-                Spacer(Modifier.height(12.dp))
-                Surface(
-                    color =
-                    androidx.compose.ui.graphics
-                        .Color(Color.parseColor(targetColor)),
-                    shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth().height(18.dp),
-                ) {}
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = draftHex,
-                    onValueChange = onDraftHexChanged,
-                    label = { Text(stringResource(R.string.settings_color_hex)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.settings_color_brightness),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Slider(
-                    value = brightness,
-                    onValueChange = onBrightnessChanged,
-                    valueRange = 0f..1f,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_ok))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onReset) {
-                Text(stringResource(R.string.action_reset))
-            }
-        },
-    )
-}
 
 class ColorWheelView(
     context: Context,
