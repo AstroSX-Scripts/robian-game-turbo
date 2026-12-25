@@ -1,5 +1,5 @@
 // Settings of the frame generation test screen and the profile text they become
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.framegen
 
 import com.yassernull.robiangameturbo.graphics.FrameBlending
 import top.niunaijun.blackbox.core.NativeCore
