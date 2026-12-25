@@ -19,7 +19,12 @@ std::atomic<bool> gForce{false};
 std::atomic<bool> gAhead{false};
 std::atomic<int> gScale{100};
 std::atomic<float> gShutter{0.f};
-std::atomic<float> gColor[4] = {{1.f}, {1.f}, {1.f}, {1.f}};
+std::mutex gColorLock;
+virtual_blur::ColorFilter gColor;  // under gColorLock
+virtual_blur::ColorFilter colorFilter() {
+    std::lock_guard<std::mutex> lock(gColorLock);
+    return gColor;
+}
 std::atomic<void (*)()> gGenerated{nullptr};
 thread_local bool gPresenterThread = false;
 std::atomic<int> gLiveSessions{0};
@@ -66,8 +71,7 @@ Pacing pacing() {
             gMode.load(std::memory_order_relaxed), gHardwareMotion.load(std::memory_order_relaxed),
             gForce.load(std::memory_order_relaxed), gAhead.load(std::memory_order_relaxed),
             gScale.load(std::memory_order_relaxed), gShutter.load(std::memory_order_relaxed),
-            {gColor[0].load(std::memory_order_relaxed), gColor[1].load(std::memory_order_relaxed),
-             gColor[2].load(std::memory_order_relaxed), gColor[3].load(std::memory_order_relaxed)}};
+            colorFilter()};
 }
 
 void notifyGenerated() {
@@ -85,9 +89,9 @@ void setOutputEffects(OutputEffect draw, OutputEffectRelease release) {
 
 void setFrameBlending(float shutter) { gShutter.store(std::clamp(shutter, 0.f, 1.f), std::memory_order_relaxed); }
 
-void setColorCorrection(float red, float green, float blue, float saturation) {
-    const float color[4] = {red, green, blue, saturation};
-    for (int i = 0; i < 4; ++i) gColor[i].store(color[i], std::memory_order_relaxed);
+void setColorCorrection(const virtual_blur::ColorFilter& filter) {
+    std::lock_guard<std::mutex> lock(gColorLock);
+    gColor = filter;
 }
 
 void markPresenterThread() { gPresenterThread = true; }

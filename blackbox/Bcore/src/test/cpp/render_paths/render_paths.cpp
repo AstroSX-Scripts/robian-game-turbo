@@ -73,11 +73,52 @@ std::vector<unsigned char> picture(int shift = 0) {
     }
     return p;
 }
-// The reference: saturation around Rec. 709 luma, then a gain per channel, on the values the display gets.
+// The reference: colorCorrect() of effects/color_shaders.h, on the values the display gets.
+Rgb hsl(Rgb c) {
+    const float high = std::max({c.r, c.g, c.b}), low = std::min({c.r, c.g, c.b});
+    const float light = (high + low) * .5f, chroma = high - low;
+    if (chroma <= 0.f) return {0.f, 0.f, light};
+    float hue = high == c.r ? (c.g - c.b) / chroma : high == c.g ? (c.b - c.r) / chroma + 2.f : (c.r - c.g) / chroma + 4.f;
+    hue /= 6.f;
+    return {hue - std::floor(hue), chroma / std::max(1.f - std::fabs(2.f * light - 1.f), 1e-4f), light};
+}
+Rgb rgb(Rgb h) {
+    const auto one = [&](float n) {
+        const float k = std::clamp(std::fabs(std::fmod(h.r * 6.f + n, 6.f) - 3.f) - 1.f, 0.f, 1.f);
+        return h.b + h.g * (k - .5f) * (1.f - std::fabs(2.f * h.b - 1.f));
+    };
+    return {one(0.f), one(4.f), one(2.f)};
+}
 Rgb corrected(Rgb c, const virtual_blur::Settings& s) {
-    const float l = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
-    const auto one = [&](float v, float gain) { return std::clamp((l + (v - l) * s.colorSaturation) * gain, 0.f, 1.f); };
-    return {one(c.r, s.colorRed), one(c.g, s.colorGreen), one(c.b, s.colorBlue)};
+    const auto& f = s.color;
+    const float* k = f.correction;
+    const float* t = f.tone;
+    const auto luma = [](Rgb v) { return 0.2126f * v.r + 0.7152f * v.g + 0.0722f * v.b; };
+    const auto clamp01 = [](float v) { return std::clamp(v, 0.f, 1.f); };
+    if (t[0] != 0.f || t[1] != 0.f || t[2] != 0.f) {
+        c = {(c.r - .5f) * (1.f + t[0]) + .5f, (c.g - .5f) * (1.f + t[0]) + .5f, (c.b - .5f) * (1.f + t[0]) + .5f};
+        const float l = clamp01(luma(c));
+        const float lift = t[1] * .25f * (1.f - l) * (1.f - l) + t[2] * .25f * l * l;
+        c = {clamp01(c.r + lift), clamp01(c.g + lift), clamp01(c.b + lift)};
+    }
+    if (f.bands[19] > .5f) {
+        Rgb h = hsl(c);
+        float hue = f.bands[18] * .5f, saturation = 0.f, lightness = 0.f;
+        for (int i = 0; i < 6; ++i) {
+            float away = h.r - float(i) / 6.f + .5f;
+            away = std::fabs(away - std::floor(away) - .5f);
+            const float share = std::max(0.f, 1.f - away * 6.f) * h.g;
+            hue += share * f.bands[i] / 12.f;
+            saturation += share * f.bands[i + 6];
+            lightness += share * f.bands[i + 12];
+        }
+        hue += h.r;
+        c = rgb({hue - std::floor(hue), clamp01(h.g * (1.f + saturation)), clamp01(h.b + lightness * .25f)});
+    }
+    float amount = k[3];
+    if (t[3] != 0.f) amount *= 1.f + t[3] * (1.f - (std::max({c.r, c.g, c.b}) - std::min({c.r, c.g, c.b})));
+    const float l = luma(c);
+    return {clamp01((l + (c.r - l) * amount) * k[0]), clamp01((l + (c.g - l) * amount) * k[1]), clamp01((l + (c.b - l) * amount) * k[2])};
 }
 double compare(const std::vector<unsigned char>& got, const virtual_blur::Settings& s, bool bottomFirst, bool bgra, bool correct = true, int border = 0) {
     double worst = 0;
@@ -92,7 +133,21 @@ double compare(const std::vector<unsigned char>& got, const virtual_blur::Settin
 }
 virtual_blur::Settings color() {
     virtual_blur::Settings s;
-    s.colorRed = 0.5f; s.colorGreen = 0.9f; s.colorBlue = 1.f; s.colorSaturation = 0.4f;
+    virtual_blur::ColorFilterValues values;
+    values.red = 128; values.green = 230; values.saturation = 40;
+    s.color = virtual_blur::colorFilter(values);
+    return s;
+}
+// Every filter. Unlike color() it does not commute with blending, so it is
+// checked only where the correction is the last step.
+virtual_blur::Settings filters() {
+    virtual_blur::Settings s;
+    virtual_blur::ColorFilterValues values;
+    values.red = 128; values.green = 230; values.saturation = 70;
+    values.exposure = 10; values.contrast = 15; values.vibrance = 20; values.temperature = -15; values.tint = 10;
+    values.shadows = 20; values.highlights = -20; values.hue = 20;
+    values.bands[0] = 40; values.bands[8] = -30; values.bands[16] = 25;
+    s.color = virtual_blur::colorFilter(values);
     return s;
 }
 
@@ -184,11 +239,12 @@ struct Leftovers {
         return glIsEnabled(GL_SCISSOR_TEST) && glIsEnabled(GL_BLEND) && !mask[1] && unit == GL_TEXTURE3;
     }
 };
-void glesWindow(const char* name, int r, int g, int b, int a, int samples, bool srgb, int client, double limit, bool leftovers = false) {
+void glesWindow(const char* name, int r, int g, int b, int a, int samples, bool srgb, int client, double limit, bool leftovers = false,
+                const virtual_blur::Settings& settings = color()) {
     stubLog().clear();
     GlWindow window;
     if (!window.open(r, g, b, a, samples, srgb, client)) { printf("[skip] %s: no such config here\n", name); return; }
-    virtual_blur::configureSettings(color());
+    virtual_blur::configureSettings(settings);
     double worst = 0; bool kept = true;
     for (int frame = 0; frame < 3; ++frame) {
         glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glActiveTexture(GL_TEXTURE0);
@@ -197,7 +253,7 @@ void glesWindow(const char* name, int r, int g, int b, int a, int samples, bool 
         virtual_blur::drawColorCorrectionGles(display, window.surface, false);
         kept = kept && (!leftovers || state.kept());
         while (glGetError()) {}
-        worst = std::max(worst, compare(readWindow(r == 10, samples > 0), color(), true, false));
+        worst = std::max(worst, compare(readWindow(r == 10, samples > 0), settings, true, false));
     }
     if (!kept) { ++failures; printf("[FAIL] %s: the game's GL state was changed\n", name); }
     report(name, worst, limit);
@@ -284,13 +340,11 @@ void presenter() {
     gpu.ingest(external, W, H); gpu.ingest(external, W, H);
     gpu.analyze();
     // Each draw with the correction against the same draw without it, corrected here.
-    const auto show = [&](const char* name, const std::function<void()>& draw, double limit = 1.0) {
+    const auto show = [&](const char* name, const std::function<void()>& draw, double limit = 1.0, const virtual_blur::Settings& s = color()) {
         stubLog().clear();
-        const auto s = color();
-        const float off[4] = {1.f, 1.f, 1.f, 1.f}, on[4] = {s.colorRed, s.colorGreen, s.colorBlue, s.colorSaturation};
-        std::copy(off, off + 4, gPacing.color); draw(); const auto plain = readWindow(false, false);
-        std::copy(on, on + 4, gPacing.color); draw(); const auto got = readWindow(false, false);
-        std::copy(off, off + 4, gPacing.color);
+        gPacing.color = {}; draw(); const auto plain = readWindow(false, false);
+        gPacing.color = s.color; draw(); const auto got = readWindow(false, false);
+        gPacing.color = {};
         double worst = 0;
         for (int i = 0; i < W * H * 4; i += 4) {
             const Rgb want = corrected({plain[i] / 255.f, plain[i + 1] / 255.f, plain[i + 2] / 255.f}, s);
@@ -301,6 +355,7 @@ void presenter() {
     };
     const auto real = [&] { gpu.drawCurrent(W, H); };
     report("frame generation: real frame, no correction", compare(show("frame generation: real frame", real), {}, true, false), 0.51);
+    show("frame generation: real frame, every filter", real, 1.5, filters());  // half precision
     show("frame generation: in-between frame", [&] { gpu.drawPhase(0.5f, W, H); });
     show("frame generation: cross-fade", [&] { gpu.drawMix(0.5f, W, H); });
     gPacing.scale = 99;
@@ -487,6 +542,8 @@ void vulkan() {
         VulkanRun regions; regions.regions = true;
         VulkanRun behind; behind.behind = true;
         run("color", color(), false, 1.0);
+        // Contrast and exposure enlarge the rounding of a narrow channel.
+        run("every filter", filters(), false, 1.0 + f.limit * .5);
         run("color, damage regions", color(), false, 1.0, regions);
         run("color, damage regions behind another struct", color(), false, 1.0, behind);
         run("color with motion blur", color(), true, 1.5);
@@ -501,7 +558,7 @@ void vulkan() {
         VulkanRun live; live.frames = 24;
         live.before = [](int frame) {
             auto s = color(); s.scale = 1 + frame / 4 % 2; s.memoryMb = frame / 6 % 2 ? 64 : 128;
-            if (frame % 5 == 4) s.colorRed = 1.f - 0.02f * frame;
+            if (frame % 5 == 4) s.color.correction[0] = 1.f - 0.02f * frame;
             s.antiAliasing = frame < 20 ? frame / 3 % 3 : 0;
             if (frame > 8 && frame < 16) { s.frameBlend = 1.f; s.displayHz = 30.f; }
             if (frame >= 20) s = color();
@@ -550,6 +607,8 @@ void gles() {
     glesWindow("GLES sRGB", 8, 8, 8, 8, 0, true, 3, 1.5);
     glesWindow("GLES sRGB, no alpha", 8, 8, 8, 0, 0, true, 3, 1.5);
     glesWindow("GLES RGBA8, 4 samples", 8, 8, 8, 8, 4, false, 3, 1.0);
+    glesWindow("GLES RGBA8, every filter", 8, 8, 8, 8, 0, false, 3, 1.0, false, filters());
+    glesWindow("GLES sRGB, every filter", 8, 8, 8, 8, 0, true, 3, 1.5, false, filters());
     glesEffects("GLES RGBA8", 8, 8, 8, 8, 0, false);
     glesEffects("GLES RGBX8", 8, 8, 8, 0, 0, false);
     glesEffects("GLES RGB565", 5, 6, 5, 0, 0, false, 24.0);

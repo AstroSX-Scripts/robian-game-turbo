@@ -6,7 +6,7 @@
 
 namespace fgtest {
 bool gHardwareMotion = false;
-float gColor[4] = {1.f, 1.f, 1.f, 1.f};
+virtual_blur::ColorFilter gColor;
 void searchOnCpu(bool on) {
     framegen::Switches switches = framegen::switches();
     switches.cpuSearch = on;
@@ -17,7 +17,7 @@ void searchOnCpu(bool on) {
 namespace framegen {
 Pacing pacing() {
     Pacing settings{2, 120.f, 0, 120.f, kModeQuality, fgtest::gHardwareMotion, false, false};
-    for (int i = 0; i < 4; ++i) settings.color[i] = fgtest::gColor[i];
+    settings.color = fgtest::gColor;
     return settings;
 }
 void notifyGenerated() {}

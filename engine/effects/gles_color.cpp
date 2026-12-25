@@ -11,6 +11,8 @@ static bool initializeColorState(ColorState& s,int width,int height,bool rotated
     s.program=program(fragment.c_str());
     if(!s.program)return false;
     s.correction=glGetUniformLocation(s.program,"colorCorrection");
+    s.tone=glGetUniformLocation(s.program,"colorTone");
+    s.bands=glGetUniformLocation(s.program,"colorBands");
     s.encoded=glGetUniformLocation(s.program,"colorLinear");
     return glGetError()==GL_NO_ERROR;
 }
@@ -39,7 +41,9 @@ void drawColorCorrectionGles(EGLDisplay display,EGLSurface surface,bool rotated)
         glBindVertexArray(state.vao);
         glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,state.copy.texture);
         glUseProgram(state.program);
-        glUniform4f(state.correction,options.colorRed,options.colorGreen,options.colorBlue,options.colorSaturation);
+        glUniform4fv(state.correction,1,options.color.correction);
+        glUniform4fv(state.tone,1,options.color.tone);
+        glUniform4fv(state.bands,5,options.color.bands);
         glUniform1i(state.encoded,state.copy.color.srgb);
         glDrawArrays(GL_TRIANGLES,0,3);
     }

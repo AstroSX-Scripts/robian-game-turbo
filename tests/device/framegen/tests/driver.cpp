@@ -161,10 +161,10 @@ FG_TEST(driver, color_correction, "color correction reaches every kind of frame 
     FG_REQUIRE(gpu.ingest(source->external(), 256, 128) && gpu.ingest(source->external(), 256, 128), "ingest() failed");
     gpu.analyze();
     struct Reset {
-        ~Reset() { std::fill(gColor, gColor + 4, 1.f); }
+        ~Reset() { gColor = {}; }
     } reset;
     const float halfRedGray[4] = {0.5f, 1.f, 1.f, 0.f};
-    std::copy(halfRedGray, halfRedGray + 4, gColor);
+    std::copy(halfRedGray, halfRedGray + 4, gColor.correction);
     // Luma 0.2126 * 64 + 0.7152 * 128 + 0.0722 * 191 = 119, red at half of it.
     const auto check = [&](const char* frame) {
         const auto pixels = env.read(256, 128);

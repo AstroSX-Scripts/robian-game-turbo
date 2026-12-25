@@ -72,7 +72,7 @@ struct Pacing {
     bool ahead;          // setGuessAhead
     int scale = 100;     // setGeneratedScale
     float shutter = 0.f; // setFrameBlending
-    float color[4] = {1.f, 1.f, 1.f, 1.f};  // setColorCorrection
+    virtual_blur::ColorFilter color;  // setColorCorrection
 };
 Pacing pacing();
 void notifyGenerated();

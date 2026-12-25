@@ -87,8 +87,8 @@ const std::vector<Feature>& features() {
         add("motion-blur", "VIRTUAL_MOTION_BLUR=true,VIRTUAL_MOTION_BLUR_STRENGTH=8,VIRTUAL_MOTION_BLUR_EXPOSURE_MS=50").soft = true;
         add("fxaa", "VIRTUAL_ANTI_ALIASING=FXAA,VIRTUAL_FXAA_STRENGTH=100,VIRTUAL_FXAA_PRECISION=100").soft = true;
         add("smaa", "VIRTUAL_ANTI_ALIASING=SMAA,VIRTUAL_SMAA_QUALITY=Ultra").soft = true;
-        add("colors", "VIRTUAL_COLOR_RED=0").expected = noRed;
-        { Feature& c = add("generator-colors", x2 + "2,VIRTUAL_COLOR_RED=0"); c.generated = true; c.expected = noRed; }
+        add("colors", "FILTER_RED=0").expected = noRed;
+        { Feature& c = add("generator-colors", x2 + "2,FILTER_RED=0"); c.generated = true; c.expected = noRed; }
         { Feature& m = add("msaa-game", ""); m.samples = m.most = 4; }
         { Feature& m = add("msaa-off", "VIRTUAL_MSAA=1x"); m.samples = 4; m.most = 1; }
         add("texture-lod", "VIRTUAL_LOD_BIAS=4");
@@ -96,7 +96,7 @@ const std::vector<Feature>& features() {
         add("gpu-name", "GPU_NAME=Test GPU 900,GPU_VENDOR=Test Vendor");
         add("counter", "VIRTUAL_FPS_OVERLAY=true").counter = true;
         { Feature& e = small("everything", x2 + "2,VIRTUAL_UPSCALER=SGSR,VIRTUAL_ANTI_ALIASING=FXAA,VIRTUAL_FRAME_BLENDING=true,VIRTUAL_LOW_LATENCY=true,"
-                             "VIRTUAL_COLOR_RED=0,VIRTUAL_LOD_BIAS=4,GPU_NAME=Test GPU 900,VIRTUAL_FPS_OVERLAY=true");
+                             "FILTER_RED=0,VIRTUAL_LOD_BIAS=4,GPU_NAME=Test GPU 900,VIRTUAL_FPS_OVERLAY=true");
           e.generated = e.fullSize = e.counter = true; e.expected = noRed; }
         return f;
     }();

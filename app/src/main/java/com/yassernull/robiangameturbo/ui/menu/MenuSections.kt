@@ -138,17 +138,17 @@ internal fun colorsSection(menu: MenuActions) {
     val values = menu.host.values
     fun number(key: String, most: Int, default: Int) = values[key]?.toIntOrNull()?.coerceIn(0, most) ?: default
     val saved = ColorCorrectionValues(
-        red = number("VIRTUAL_COLOR_RED", 255, 255),
-        green = number("VIRTUAL_COLOR_GREEN", 255, 255),
-        blue = number("VIRTUAL_COLOR_BLUE", 255, 255),
-        saturation = number("VIRTUAL_COLOR_SATURATION", 200, 100),
+        red = number("FILTER_RED", 255, 255),
+        green = number("FILTER_GREEN", 255, 255),
+        blue = number("FILTER_BLUE", 255, 255),
+        saturation = number("FILTER_SATURATION", 200, 100),
     )
     fun save(colors: ColorCorrectionValues) = menu.save(
         mapOf(
-            "VIRTUAL_COLOR_RED" to colors.red.toString(),
-            "VIRTUAL_COLOR_GREEN" to colors.green.toString(),
-            "VIRTUAL_COLOR_BLUE" to colors.blue.toString(),
-            "VIRTUAL_COLOR_SATURATION" to colors.saturation.toString(),
+            "FILTER_RED" to colors.red.toString(),
+            "FILTER_GREEN" to colors.green.toString(),
+            "FILTER_BLUE" to colors.blue.toString(),
+            "FILTER_SATURATION" to colors.saturation.toString(),
         ),
     )
     gameColorCorrectionSettings(saved, ::save)

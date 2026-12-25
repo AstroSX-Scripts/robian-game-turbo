@@ -86,6 +86,22 @@ static int parseUpscalerMode(const std::string& value) {
     if (value == "Nearest") return virtual_blur::UpscaleNearest;
     return virtual_blur::UpscaleOff;
 }
+// The FILTER_* setting |key| names in |filters|, or null.
+static int* filterSetting(virtual_blur::ColorFilterValues& filters, const std::string& key) {
+    if (key == "FILTER_RED") return &filters.red;
+    if (key == "FILTER_GREEN") return &filters.green;
+    if (key == "FILTER_BLUE") return &filters.blue;
+    if (key == "FILTER_SATURATION") return &filters.saturation;
+    if (key == "FILTER_EXPOSURE") return &filters.exposure;
+    if (key == "FILTER_CONTRAST") return &filters.contrast;
+    if (key == "FILTER_VIBRANCE") return &filters.vibrance;
+    if (key == "FILTER_TEMPERATURE") return &filters.temperature;
+    if (key == "FILTER_TINT") return &filters.tint;
+    if (key == "FILTER_SHADOWS") return &filters.shadows;
+    if (key == "FILTER_HIGHLIGHTS") return &filters.highlights;
+    if (key == "FILTER_HUE") return &filters.hue;
+    return nullptr;
+}
 void applyConfig(std::istream& input) {
     std::string line; int upscaler = virtual_blur::UpscaleOff; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, reportFps = false, unlockFps = false; int frameGenLevel = 2;
     // Real + generated frames a second: 0 (or absent) = the default 120,
@@ -96,6 +112,7 @@ void applyConfig(std::istream& input) {
     bool hardwareMotion = false, forceGeneration = false, guessAhead = false;
     int frameGenScale = 100;
     auto options = virtual_blur::settings();
+    virtual_blur::ColorFilterValues filters;
     int antiAliasing = virtual_blur::AntiAliasOff; int smaaQuality = 2;
     float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
     bool frameBlend = false; float frameBlendShutter = 1.f;
@@ -146,10 +163,16 @@ void applyConfig(std::istream& input) {
         else if (key == "VIRTUAL_MOTION_BLUR_HISTORY_SCALE") options.scale = std::clamp(std::atoi(value.c_str()), 1, 4);
         else if (key == "VIRTUAL_MOTION_BLUR_TIMEOUT_MS") options.timeoutMs = std::clamp(std::atoi(value.c_str()), 16, 250);
         else if (key == "VIRTUAL_MOTION_BLUR_MEMORY_MB") options.memoryMb = std::clamp(std::atoi(value.c_str()), 8, 128);
-        else if (key == "VIRTUAL_COLOR_RED") options.colorRed = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
-        else if (key == "VIRTUAL_COLOR_GREEN") options.colorGreen = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
-        else if (key == "VIRTUAL_COLOR_BLUE") options.colorBlue = std::clamp(std::strtof(value.c_str(), nullptr) / 255.f, 0.f, 1.f);
-        else if (key == "VIRTUAL_COLOR_SATURATION") options.colorSaturation = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 2.f);
+        else if (int* filter = filterSetting(filters, key)) *filter = std::atoi(value.c_str());
+        else if (key == "FILTER_HSL") {
+            // The 18 bands, comma separated.
+            const char* at = value.c_str();
+            for (int i = 0; i < 18 && *at; ++i) {
+                char* end = nullptr;
+                filters.bands[i] = int(std::strtol(at, &end, 10));
+                at = *end == ',' ? end + 1 : end;
+            }
+        }
         else if (key == "VIRTUAL_ANTI_ALIASING")
             antiAliasing = value == "FXAA" ? virtual_blur::AntiAliasFxaa : value == "SMAA" ? virtual_blur::AntiAliasSmaa : virtual_blur::AntiAliasOff;
         else if (key == "VIRTUAL_SMAA_QUALITY")
@@ -161,6 +184,7 @@ void applyConfig(std::istream& input) {
             frameBlendShutter = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.1f, 1.f);
     }
     // Absent keys mean the defaults, not the last values seen.
+    options.color = virtual_blur::colorFilter(filters);
     options.antiAliasing = antiAliasing;
     options.fxaaStrength = fxaaStrength; options.fxaaPrecision = fxaaPrecision; options.smaaQuality = smaaQuality;
     interval = int64_t(virtual_blur::frameRatePeriod(fps));
@@ -191,14 +215,12 @@ void applyConfig(std::istream& input) {
     framegen::setGuessAhead(guessAhead);
     framegen::setGeneratedScale(frameGenScale);
     framegen::setFrameBlending(options.frameBlend);
-    framegen::setColorCorrection(options.colorRed, options.colorGreen, options.colorBlue, options.colorSaturation);
+    framegen::setColorCorrection(options.color);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
         previous.memoryMb != options.memoryMb || previous.debug != options.debug ||
-        previous.log != options.log || previous.colorRed != options.colorRed ||
-        previous.colorGreen != options.colorGreen || previous.colorBlue != options.colorBlue ||
-        previous.colorSaturation != options.colorSaturation || previous.antiAliasing != options.antiAliasing ||
+        previous.log != options.log || previous.color != options.color || previous.antiAliasing != options.antiAliasing ||
         previous.fxaaStrength != options.fxaaStrength || previous.fxaaPrecision != options.fxaaPrecision ||
         previous.smaaQuality != options.smaaQuality || previous.frameBlend != options.frameBlend ||
         previous.displayHz != options.displayHz)

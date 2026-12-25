@@ -90,7 +90,7 @@ struct WindowCopy : Image {
 struct ColorState {
     WindowCopy copy;
     GLuint vao=0,program=0;
-    GLint correction=-1,encoded=-1;
+    GLint correction=-1,tone=-1,bands=-1,encoded=-1;
     bool failed=false,announced=false;
     void release(){
         copy.release();

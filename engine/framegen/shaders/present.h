@@ -48,9 +48,10 @@ void main() { gl_FragColor = vec4(texture2D(uSource, gl_FragCoord.xy * uInvSize)
 // its own, needs nothing read back from the window, and the motion search has
 // already seen the game's own colors.
 inline constexpr const char* kShown = R"(
-uniform mediump vec4 uColor;  // setColorCorrection
+uniform mediump vec4 uColor, uColorTone, uColorBands[5];  // setColorCorrection
+uniform bool uColorOn;
 mediump vec4 shown(mediump vec3 color) {
-    return vec4(uColor == vec4(1.0) ? color : colorCorrect(color, uColor), 1.0);
+    return vec4(uColorOn ? colorCorrect(color, uColor, uColorTone, uColorBands) : color, 1.0);
 }
 )";
 

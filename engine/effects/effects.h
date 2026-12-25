@@ -2,13 +2,14 @@
 #include <EGL/egl.h>
 #include <vulkan/vulkan.h>
 #include <cstdint>
+#include "color_filter.h"
 
 // Motion blur and color correction for virtual guests. Frame generation lives
 // in ../FrameGen and shares nothing with this module.
 namespace virtual_blur {
 struct Settings {
     float strength=4.f,exposureMs=16.667f;
-    float colorRed=1.f,colorGreen=1.f,colorBlue=1.f,colorSaturation=1.f;
+    ColorFilter color;
     int scale=1,timeoutMs=150,memoryMb=128;
     bool debug=false,log=false;
     // Post-process anti-aliasing (VIRTUAL_ANTI_ALIASING): an AntiAliasing value.

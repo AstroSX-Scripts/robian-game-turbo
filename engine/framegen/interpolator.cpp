@@ -360,8 +360,12 @@ void Gpu::bindCamera(GLuint program) {
 
 void Gpu::setColor(GLuint program, bool correct) {
     const Pacing settings = pacing();
-    if (correct) glUniform4fv(at(program, "uColor"), 1, settings.color);
-    else glUniform4f(at(program, "uColor"), 1.f, 1.f, 1.f, 1.f);
+    const bool on = correct && !settings.color.identity();
+    glUniform1i(at(program, "uColorOn"), on);
+    if (!on) return;
+    glUniform4fv(at(program, "uColor"), 1, settings.color.correction);
+    glUniform4fv(at(program, "uColorTone"), 1, settings.color.tone);
+    glUniform4fv(at(program, "uColorBands"), 5, settings.color.bands);
 }
 
 }  // namespace framegen

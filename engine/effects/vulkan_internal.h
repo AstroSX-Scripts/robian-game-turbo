@@ -335,6 +335,9 @@ struct BlendChain : Effect {
 VkResult blendFrame(VkQueue queue,const VkPresentInfoKHR& info,VkSemaphore& ready);
 // Color correction in place, of an RGBA8 storage image the size of the effect.
 struct ColorUnit {
+    // The shader's push constants, laid out the same.
+    struct Constants{float correction[4],tone[4],bands[20],extent[2],swapped;};
+    static_assert(sizeof(Constants)==124,"color push constants");
     VkDescriptorSetLayout descriptors=VK_NULL_HANDLE;VkPipelineLayout layout=VK_NULL_HANDLE;
     VkDescriptorPool pool=VK_NULL_HANDLE;VkDescriptorSet set=VK_NULL_HANDLE;VkPipeline pipeline=VK_NULL_HANDLE;
     bool announced=false;
@@ -347,7 +350,7 @@ struct ColorUnit {
         *this={};
     }
     bool prepare(const Device& device,const Image& target){
-        if(!descriptorLayout(device,1,0b1,28,1,descriptors,layout,pool)||!allocateSets(device,pool,descriptors,1,&set)||
+        if(!descriptorLayout(device,1,0b1,sizeof(Constants),1,descriptors,layout,pool)||!allocateSets(device,pool,descriptors,1,&set)||
            !computePipeline(device,layout,colorShader,sizeof(colorShader),pipeline))return false;
         writeSet(device,set,1,0b1,&target.view,nullptr);
         return true;
@@ -355,12 +358,16 @@ struct ColorUnit {
     // Leaves |target| readable by transfers.
     void record(const Effect& e,VkCommandBuffer cmd,const Image& target,const Settings& options){
         auto& a=e.device->api;
-        const float constants[7]={options.colorRed,options.colorGreen,options.colorBlue,options.colorSaturation,
-                                  float(e.extent.width),float(e.extent.height),swapsChannels(e.format)?1.f:0.f};
+        Constants constants{};
+        std::copy(options.color.correction,options.color.correction+4,constants.correction);
+        std::copy(options.color.tone,options.color.tone+4,constants.tone);
+        std::copy(options.color.bands,options.color.bands+20,constants.bands);
+        constants.extent[0]=float(e.extent.width);constants.extent[1]=float(e.extent.height);
+        constants.swapped=swapsChannels(e.format)?1.f:0.f;
         barrier(a,cmd,target.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
         a.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
         a.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&set,0,nullptr);
-        a.CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),constants);
+        a.CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(constants),&constants);
         a.CmdDispatch(cmd,(e.extent.width+7)/8,(e.extent.height+7)/8,1);
         barrier(a,cmd,target.handle,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT);
         if(!announced){

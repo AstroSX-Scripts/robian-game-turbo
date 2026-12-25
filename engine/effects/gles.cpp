@@ -170,7 +170,7 @@ static void use(State& s,int stage,GLuint target,int w,int h,float strength) {
 }  // namespace gles_effects
 Settings settings(){std::lock_guard<std::mutex> lock(configMutex);return config;}
 bool enabled(){return active.load()&&settings().strength>0;}
-bool colorCorrectionEnabled(){const auto options=settings();return options.colorRed!=1.f||options.colorGreen!=1.f||options.colorBlue!=1.f||options.colorSaturation!=1.f;}
+bool colorCorrectionEnabled(){return !settings().color.identity();}
 int antiAliasing(){return settings().antiAliasing;}
 void smaaParameters(const Settings& options,float out[4]){
     // SMAA.hlsl's presets. Corner rounding 100 rounds nothing: corner
