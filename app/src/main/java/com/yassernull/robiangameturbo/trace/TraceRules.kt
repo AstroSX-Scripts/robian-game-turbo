@@ -1,5 +1,5 @@
 // Parses and validates RGT Tracer watch/break rules
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.trace
 
 object TraceRules {
     const val DEFAULT_COUNT = 100

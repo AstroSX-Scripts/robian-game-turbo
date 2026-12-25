@@ -34,8 +34,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.RgtTracer
-import com.yassernull.robiangameturbo.core.TraceRules
+import com.yassernull.robiangameturbo.trace.RgtTracer
+import com.yassernull.robiangameturbo.trace.TraceRules
 
 @Composable
 fun traceRulesSettings() {

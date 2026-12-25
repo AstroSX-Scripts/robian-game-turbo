@@ -1,5 +1,5 @@
 // Runs the root RGT Tracer against guest processes and collects rgt-breakpoints.txt
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.trace
 
 import android.content.Context
 import android.util.Log

@@ -1,11 +1,11 @@
 // Tests RGT Tracer rule parsing, validation and encoding
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.trace
 
-import com.yassernull.robiangameturbo.core.TraceRules.Access
-import com.yassernull.robiangameturbo.core.TraceRules.Action
-import com.yassernull.robiangameturbo.core.TraceRules.ErrorKind
-import com.yassernull.robiangameturbo.core.TraceRules.Kind
-import com.yassernull.robiangameturbo.core.TraceRules.Location
+import com.yassernull.robiangameturbo.trace.TraceRules.Access
+import com.yassernull.robiangameturbo.trace.TraceRules.Action
+import com.yassernull.robiangameturbo.trace.TraceRules.ErrorKind
+import com.yassernull.robiangameturbo.trace.TraceRules.Kind
+import com.yassernull.robiangameturbo.trace.TraceRules.Location
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
