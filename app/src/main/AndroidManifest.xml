@@ -171,7 +171,7 @@
             android:name=".ui.activities.PatchGameActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="false"
-            android:label="@string/patch_title"
+            android:label="@string/patch_game"
             android:theme="@style/Theme.RobianGameTurbo" />
         <activity
             android:name=".ui.activities.FrameGenTestActivity"
