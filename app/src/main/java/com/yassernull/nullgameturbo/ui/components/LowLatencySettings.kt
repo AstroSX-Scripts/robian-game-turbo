@@ -6,7 +6,10 @@ import com.yassernull.nullgameturbo.R
 
 private const val LOW_LATENCY_KEY = "VIRTUAL_LOW_LATENCY"
 
-/** Holds the game until the GPU is nearly free, so it reads its input later. Applies live. */
+/**
+ * Holds the game until the GPU is nearly free, so it reads its input later, and has touches passed on as they come.
+ * Applies live, except the latter in a game that reads an input queue: once its window gets the focus again.
+ */
 @Composable
 internal fun lowLatencySwitch(
     values: Map<String, String>,

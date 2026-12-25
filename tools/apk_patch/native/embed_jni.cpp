@@ -45,4 +45,9 @@ Java_rgt_embed_Engine_touchScale(JNIEnv* env, jclass, jfloatArray out) {
     engine::touchScale(scale);
     env->SetFloatArrayRegion(out, 0, 2, scale);
 }
+
+JNIEXPORT jboolean JNICALL
+Java_rgt_embed_Engine_lowLatency(JNIEnv*, jclass) {
+    return engine::lowLatencyWanted() ? JNI_TRUE : JNI_FALSE;
+}
 }

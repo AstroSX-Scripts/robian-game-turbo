@@ -5,6 +5,8 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.Window;
 
+import com.yassernull.nullgameturbo.screen.UnbufferedTouches;
+
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
 
@@ -18,10 +20,11 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 
-/** Applies the per-game swipe multiplier to touch events in virtual app windows. */
+/** Applies the per-game swipe multiplier and low latency to touch events in virtual app windows. */
 public final class TouchSensitivityController {
     private static final String TAG = "TouchSensitivity";
     private static final String SETTING_KEY = "VIRTUAL_TOUCH_SENSITIVITY";
+    private static final String LOW_LATENCY_KEY = "VIRTUAL_LOW_LATENCY";
 
     private TouchSensitivityController() {
     }
@@ -54,6 +57,7 @@ public final class TouchSensitivityController {
         private final Window.Callback callback;
         private final String packageName;
         private final Map<Integer, PointerState> pointers = new HashMap<>();
+        private final UnbufferedTouches unbuffered = new UnbufferedTouches();
         private int gestureAdjustment;
         private float gestureScale = 1f;
         private int lastLoggedAdjustment = Integer.MIN_VALUE;
@@ -68,6 +72,7 @@ public final class TouchSensitivityController {
 
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            if ("onWindowFocusChanged".equals(method.getName()) && Boolean.TRUE.equals(args[0])) applyLowLatency(readSettings(), null);
             if (!"dispatchTouchEvent".equals(method.getName()) || args == null || args.length != 1 ||
                     !(args[0] instanceof MotionEvent)) {
                 return invokeCallback(method, args);
@@ -75,7 +80,9 @@ public final class TouchSensitivityController {
 
             MotionEvent event = (MotionEvent) args[0];
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                gestureAdjustment = logAdjustment(parseAdjustment(readSettings().getProperty(SETTING_KEY)));
+                Properties settings = readSettings();
+                applyLowLatency(settings, event);
+                gestureAdjustment = logAdjustment(parseAdjustment(settings.getProperty(SETTING_KEY)));
                 logSpaces(event);
                 Window window = activity.getWindow();
                 gestureSpace = top.niunaijun.blackbox.core.VirtualScreen.javaTouchSpace(
@@ -99,6 +106,12 @@ public final class TouchSensitivityController {
             } finally {
                 scaled.recycle();
             }
+        }
+
+        private void applyLowLatency(Properties settings, MotionEvent first) {
+            boolean on = Boolean.parseBoolean(settings.getProperty(LOW_LATENCY_KEY));
+            if (unbuffered.apply(activity.getWindow(), first, on))
+                android.util.Log.i("VirtualDiag", "Touches reach the game " + (on ? "as they come" : "once for each display frame"));
         }
 
         private float[] gestureSpace;

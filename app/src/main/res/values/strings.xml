@@ -236,7 +236,7 @@
     <string name="msaa_default_note">The game\'s own anti-aliasing</string>
     <string name="refresh_rate_title">Refresh Rate</string>
     <string name="low_latency_title">Low latency</string>
-    <string name="low_latency_note">The game reads your touches later, just before the GPU can draw the frame, so it responds sooner. Helps heavy games that the GPU slows down. May cost a little frame rate.</string>
+    <string name="low_latency_note">The game reads your touches later, just before the GPU can draw the frame, so it responds sooner. Helps heavy games that the GPU slows down. May cost a little frame rate. In virtual mode and patched games, each touch also reaches the game at once instead of with the next screen refresh, so swipes may be less smooth.</string>
     <string name="game_fps_title">Game Fps</string>
     <string name="game_fps_note">Limits the game\'s original frames. Generated frames can go higher, up to the Screen refresh rate.</string>
     <string name="game_fps_unlock">Allow unsynchronized game frames</string>

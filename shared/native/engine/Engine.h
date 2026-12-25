@@ -28,6 +28,8 @@ void setAndroidUiReduced(bool reduced);
 long long presentedFrames();
 // {scaleX, scaleY} from window pixels into the game's drawing size.
 void touchScale(float out[2]);
+// VIRTUAL_LOW_LATENCY as it is now. A host that can then asks Android for each touch as it comes.
+bool lowLatencyWanted();
 void setUpscaler(int mode);
 
 // Profile text (key=value lines) as written by the app. The virtual target also

@@ -539,7 +539,7 @@ these scenes. Scores above 50 dB count as 50. Nothing here was tried in a game.
 | `Playout`: percentile 50 to 95, lead 1, two refreshes ahead, lower start | at most 3 ms less delay in the simulation, each for repeated or late pictures | no |
 | `APerformanceHint` session for a thread with 6 ms of work at 30 and 60 Hz | the work was not done sooner (6.6 to 7.5 ms, same or later) | no |
 | A frame counts as late only when its refresh has passed or no in-between frame fits (display at 60 Hz, 120 asked for, uneven game) | at 36 fps: 20.8 to 35.6 game frames a second used, 96 to 71 ms behind the game; at 45 fps: 23 to 43.6, 84 to 68 ms; a 30 fps game that fills the GPU, x4: 28 to 29.5, 109-126 to 106-109 ms (three runs each). At 120 Hz only simulated: nothing lost before or after with a light load, within 3 ms at x2 when the GPU is full | yes |
-| Touches without batching (`requestUnbufferedDispatch`), injected swipes in a test app | age of the newest touch on arrival 6.4 to 1.6 ms (median), 61 to 84 events a swipe; not finger to screen, and Android's smoothing of touches may be lost | open |
+| Touches without batching (`requestUnbufferedDispatch`), injected swipes in a test app | age of the newest touch on arrival 6.4 to 1.6 ms (median), 61 to 84 events a swipe; not finger to screen, and Android's smoothing of touches may be lost | yes, with Low latency; see below |
 | A patched game's window asks for the display's fastest mode as well | the system took the request and still ran 60 Hz in part of the runs. No run without the request to compare with, and a video played in a small window above | no, not shown to help |
 | `LowLatency` beside the generator at x5, a game that fills the GPU | input to finished frame 153 to 72 ms, frame rate +2%; -5% with uneven CPU times | already there |
 
@@ -557,7 +557,16 @@ What is wrong with it: a camera that stops is shown past its stop and snaps
 back, and an object over a still background is not moved ahead at all by the
 passes as they are.
 
+**Touches without batching.** The trial asked with each gesture's first touch,
+which a game that reads an input queue (NativeActivity) never passes on. The app
+therefore asks for the whole window (`requestUnbufferedDispatch(int)`, Android 11
+and later), which covers both. That was not measured: the framework code of the
+phone (Android 17) takes the same path for both. A request on the window's own
+view is dropped as soon as the focus moves inside it (checked on the phone), so
+its first view without children asks. The Magisk module does not do this yet.
+
 Sources: [Android frame pacing](https://developer.android.com/games/sdk/frame-pacing),
+[View.requestUnbufferedDispatch](https://developer.android.com/reference/android/view/View#requestUnbufferedDispatch(int)),
 [Performance Hint API](https://developer.android.com/games/optimize/adpf/performance-hint-api),
 [QCOM_frame_extrapolation](https://registry.khronos.org/OpenGL/extensions/QCOM/QCOM_frame_extrapolation.txt),
 [GFFE](https://arxiv.org/abs/2406.18551), [Mob-FGSR](https://mob-fgsr.github.io),

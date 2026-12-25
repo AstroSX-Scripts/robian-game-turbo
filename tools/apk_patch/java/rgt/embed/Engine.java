@@ -12,4 +12,7 @@ final class Engine {
 
     /** {x, y}: from window pixels to the size the game draws at. */
     static native void touchScale(float[] out);
+
+    /** The low latency setting as it is now. */
+    static native boolean lowLatency();
 }
