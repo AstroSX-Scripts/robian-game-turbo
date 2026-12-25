@@ -10,6 +10,11 @@ gpu.cpp
 private_vulkan.cpp
 effects/gles.cpp
 effects/vulkan.cpp
+effects/vulkan_pass.cpp
+effects/vulkan_upscale.cpp
+effects/vulkan_blend.cpp
+effects/vulkan_color.cpp
+effects/vulkan_blur.cpp
 framegen/framegen.cpp
 framegen/presenter.cpp
 framegen/presenter_util.cpp
