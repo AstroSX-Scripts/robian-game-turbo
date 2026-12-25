@@ -3,7 +3,7 @@ package com.yassernull.robiangameturbo.ui.components
 
 import android.content.Context
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.OverlayItem
+import com.yassernull.robiangameturbo.overlay.OverlayItem
 import com.yassernull.robiangameturbo.system.DeviceStats
 
 internal data class FrameStats(val native: Int = 0, val generated: Int = 0, val frameMs: Double? = null)

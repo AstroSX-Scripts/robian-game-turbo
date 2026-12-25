@@ -1,5 +1,5 @@
 // Which figures the floating counter shows, and in what order
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.overlay
 
 /**
  * The figures of the floating counter, saved in the game's profile.

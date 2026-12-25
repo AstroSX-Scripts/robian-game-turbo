@@ -17,8 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.OverlayItem
-import com.yassernull.robiangameturbo.core.OverlayItems
+import com.yassernull.robiangameturbo.overlay.OverlayItem
+import com.yassernull.robiangameturbo.overlay.OverlayItems
 
 internal val OverlayItem.title: Int
     get() = when (this) {

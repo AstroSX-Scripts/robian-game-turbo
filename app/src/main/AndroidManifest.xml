@@ -179,7 +179,7 @@
             android:exported="false"
             android:theme="@style/Theme.RobianGameTurbo" />
         <service
-            android:name=".service.VirtualOverlayService"
+            android:name=".overlay.VirtualOverlayService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property

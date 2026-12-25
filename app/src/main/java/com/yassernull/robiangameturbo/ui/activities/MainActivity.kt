@@ -103,7 +103,7 @@ import com.yassernull.robiangameturbo.config.selectedDeviceModule
 import com.yassernull.robiangameturbo.config.writeCpuModelConfig
 import com.yassernull.robiangameturbo.config.writeDeviceModuleConfig
 import com.yassernull.robiangameturbo.graphics.Upscaler
-import com.yassernull.robiangameturbo.service.showFloatingControlsFor
+import com.yassernull.robiangameturbo.overlay.showFloatingControlsFor
 import com.yassernull.robiangameturbo.system.CpuTuning
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
