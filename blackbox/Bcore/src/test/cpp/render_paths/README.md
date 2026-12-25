@@ -27,4 +27,4 @@ The engine sees a clock of the test's own, so a dump is the same on every run.
 To see what a change to the engine does to the picture, dump before and after
 and compare the files (256x128 RGBA8 images: the GLES effects, then every
 Vulkan format and effect, without and with color correction). `ENGINE=<dir>`
-runs the check over another copy of `shared/native/engine`.
+runs the check over another copy of `engine`.

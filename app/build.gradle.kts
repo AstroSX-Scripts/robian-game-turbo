@@ -121,7 +121,7 @@ val patchParts by tasks.registering(PatchParts::class) {
     val root = rootProject.layout.projectDirectory
     script = root.file("tools/apk_patch/build_parts.py")
     sources.from(root.dir("tools/apk_patch").asFileTree.matching { include("*.py", "java/**", "native/**") })
-    sources.from(root.dir("shared"))
+    sources.from(root.dir("engine"))
     sources.from(root.dir("blackbox/Bcore/src/main/cpp").asFileTree.matching { include("Utils/HookGate.*", "Dobby/**") })
 }
 androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(patchParts, PatchParts::output) }

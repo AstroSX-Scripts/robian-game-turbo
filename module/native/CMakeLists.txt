@@ -31,7 +31,7 @@ get_filename_component(SURFACE_SDK_ROOT "${ANDROID_NDK}/../.." ABSOLUTE)
 set(SCREEN_DEX_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/screen_hooks_dex.h")
 set(SCREEN_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/screen")
 set(SCREEN_JAVA
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/java/com/yassernull/robiangameturbo/screen/WindowRaster.java"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/screen/WindowRaster.java"
     "${SCREEN_JAVA_DIR}/ScreenHooks.java"
     "${SCREEN_JAVA_DIR}/ScreenProfile.java"
     "${SCREEN_JAVA_DIR}/ScreenMetrics.java"
@@ -53,13 +53,13 @@ add_custom_command(OUTPUT "${SCREEN_DEX_HEADER}"
 
 # The shared graphics engine: one source list for this module and for the
 # virtual environment (Bcore's Android.mk reads the same file).
-set(RGT_SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/native")
-file(STRINGS "${RGT_SHARED}/engine/SOURCES.txt" RGT_ENGINE_LIST)
+set(RGT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+file(STRINGS "${RGT_ROOT}/engine/SOURCES.txt" RGT_ENGINE_LIST)
 set(RGT_ENGINE_SOURCES "")
 foreach(source IN LISTS RGT_ENGINE_LIST)
-    list(APPEND RGT_ENGINE_SOURCES "${RGT_SHARED}/engine/${source}")
+    list(APPEND RGT_ENGINE_SOURCES "${RGT_ROOT}/engine/${source}")
 endforeach()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RGT_SHARED}/engine/SOURCES.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RGT_ROOT}/engine/SOURCES.txt")
 
 add_library(${MODULE_NAME} SHARED
     src/main.cpp
@@ -88,7 +88,7 @@ if(NOT RGT_TARGET STREQUAL "MAGISK")
 endif()
 target_compile_definitions(${MODULE_NAME} PRIVATE RGT_TARGET_${RGT_TARGET}=1)
 target_include_directories(${MODULE_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_include_directories(${MODULE_NAME} PRIVATE "${RGT_SHARED}")
+target_include_directories(${MODULE_NAME} PRIVATE "${RGT_ROOT}")
 target_link_libraries(${MODULE_NAME} lsplant_static)
 
 target_include_directories(${MODULE_NAME} PRIVATE
@@ -109,11 +109,11 @@ target_link_libraries(${MODULE_NAME}
 # GlRuntime.h sends the engine's EGL/GLES/libandroid calls through pointers resolved in
 # the game process (RGT_RUNTIME_GL in rgt_target.h).
 target_compile_options(${MODULE_NAME} PRIVATE
-    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RGT_SHARED}/engine/GlRuntime.h>")
-set_source_files_properties("${RGT_SHARED}/engine/GlRuntime.cpp" PROPERTIES COMPILE_DEFINITIONS RGT_GL_RUNTIME_IMPL=1)
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RGT_ROOT}/engine/GlRuntime.h>")
+set_source_files_properties("${RGT_ROOT}/engine/GlRuntime.cpp" PROPERTIES COMPILE_DEFINITIONS RGT_GL_RUNTIME_IMPL=1)
 # It searches every pair of game frames: far too slow without optimization, as
 # in a debug build.
-set_source_files_properties("${RGT_SHARED}/engine/FrameGenV2/CpuMotion.cpp" PROPERTIES COMPILE_OPTIONS -O2)
+set_source_files_properties("${RGT_ROOT}/engine/FrameGenV2/CpuMotion.cpp" PROPERTIES COMPILE_OPTIONS -O2)
 
 # REGISTER_ZYGISK_MODULE exports the ordinary Zygisk entry point.
 set_target_properties(${MODULE_NAME} PROPERTIES

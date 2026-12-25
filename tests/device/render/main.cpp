@@ -1,6 +1,6 @@
 // Runs every feature of the engine on every way a game can draw, one process each.
 #include "render.h"
-#include "../../../shared/native/engine/Engine.h"
+#include "../../../engine/Engine.h"
 #include <jni.h>
 #include <android/native_window_jni.h>
 #include <dirent.h>

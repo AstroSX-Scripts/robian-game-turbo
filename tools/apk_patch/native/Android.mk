@@ -2,7 +2,6 @@
 LOCAL_PATH := $(call my-dir)
 RGT_ROOT := $(LOCAL_PATH)/../../..
 RGT_HOST := $(RGT_ROOT)/blackbox/Bcore/src/main/cpp
-RGT_SHARED := $(RGT_ROOT)/shared/native
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := dobby
@@ -12,8 +11,8 @@ include $(PREBUILT_STATIC_LIBRARY)
 include $(CLEAR_VARS)
 LOCAL_MODULE := rgt_embed
 LOCAL_SRC_FILES := embed_jni.cpp $(RGT_HOST)/Utils/HookGate.cpp \
-    $(addprefix $(RGT_SHARED)/engine/,$(shell cat $(RGT_SHARED)/engine/SOURCES.txt))
-LOCAL_C_INCLUDES := $(RGT_SHARED) $(RGT_HOST) $(RGT_HOST)/Dobby
+    $(addprefix $(RGT_ROOT)/engine/,$(shell cat $(RGT_ROOT)/engine/SOURCES.txt))
+LOCAL_C_INCLUDES := $(RGT_ROOT) $(RGT_HOST) $(RGT_HOST)/Dobby
 LOCAL_CPPFLAGS := -std=c++17 -DRGT_TARGET_VIRTUAL=1 -fvisibility=hidden -ffunction-sections -fdata-sections -Wno-format-security
 LOCAL_ARM_MODE := arm
 LOCAL_STATIC_LIBRARIES := dobby

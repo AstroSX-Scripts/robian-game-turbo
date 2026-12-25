@@ -1,7 +1,7 @@
-# RenderTap (shared/native/engine/RenderTap) on the phone's GPU: the black
+# RenderTap (engine/RenderTap) on the phone's GPU: the black
 # hole test scene drawn through RenderTap's wrappers. Uses the frame
 # generation suite's driver loader (framegen_gl_loader).
-set(TAP_DIR "${REPO_ROOT}/shared/native/engine/RenderTap")
+set(TAP_DIR "${REPO_ROOT}/engine/RenderTap")
 
 set(TAP_SOURCES
     main.cpp
@@ -27,7 +27,7 @@ target_include_directories(rendertap_device_test BEFORE PRIVATE "${CMAKE_CURRENT
 if(NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
     target_include_directories(rendertap_device_test BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../framegen/stub/host")
 endif()
-target_include_directories(rendertap_device_test PRIVATE "${REPO_ROOT}/shared/native/engine")
+target_include_directories(rendertap_device_test PRIVATE "${REPO_ROOT}/engine")
 if(VULKAN_INCLUDE_DIR)
     target_include_directories(rendertap_device_test SYSTEM PRIVATE "${VULKAN_INCLUDE_DIR}")
 endif()

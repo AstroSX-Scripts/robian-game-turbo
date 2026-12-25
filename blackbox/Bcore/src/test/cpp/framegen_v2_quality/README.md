@@ -9,8 +9,8 @@ Needs `libegl-mesa0`, `libgles-dev` and `libegl-dev`:
 
 ```bash
 cd blackbox/Bcore/src/test/cpp/framegen_v2_quality
-g++ -std=c++17 -O2 -I../../../../../../shared/native/engine/FrameGenV2 -Istub framegen_v2_quality.cpp \
-    ../../../../../../shared/native/engine/FrameGenV2/{Interpolator,CpuMotion}.cpp -pthread -lEGL -lGLESv2 -o framegen_v2_quality
+g++ -std=c++17 -O2 -I../../../../../../engine/FrameGenV2 -Istub framegen_v2_quality.cpp \
+    ../../../../../../engine/FrameGenV2/{Interpolator,CpuMotion}.cpp -pthread -lEGL -lGLESv2 -o framegen_v2_quality
 LIBGL_ALWAYS_SOFTWARE=1 ./framegen_v2_quality            # 960x544
 HW=1282 HH=582 LIBGL_ALWAYS_SOFTWARE=1 ./framegen_v2_quality
 ONLY=turn LIBGL_ALWAYS_SOFTWARE=1 ./framegen_v2_quality # only scenes whose name contains "turn"
@@ -40,7 +40,7 @@ Current mean PSNR (x4, 960x544) for the turning scenes: 3 deg 37.73,
 6 deg 33.21, 10 deg 27.46, 15 deg 26.50, 20 deg 24.18, 30 deg 22.77,
 6 deg with grain 19.42. At 1282x582: 36.95, 33.71, 27.76, 26.12, 24.06,
 22.24, 20.11. The non-turn scenes are unchanged within 0.05 dB. See
-`shared/native/engine/FrameGenV2/RESEARCH-camera-turn.md` for the method and
+`engine/FrameGenV2/RESEARCH-camera-turn.md` for the method and
 the before/after tables.
 
 Repeated patterns (thin lines, a grid, an object over still lines) and

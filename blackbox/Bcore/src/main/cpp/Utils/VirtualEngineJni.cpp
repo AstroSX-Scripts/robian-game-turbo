@@ -1,5 +1,5 @@
 // JNI bridge from the virtual environment's NativeCore to the shared graphics
-// engine in shared/native/engine. The engine itself has no JNI.
+// engine in engine. The engine itself has no JNI.
 #include <jni.h>
 #include <string>
 #include <utility>

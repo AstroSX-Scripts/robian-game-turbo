@@ -62,10 +62,10 @@ Tests that must run on the phone itself live in `tests/device/` (CMake, label `d
   `dobby/`, `lsplant/`, each with its `UPSTREAM.md`.
 - **Virtual environment**: `blackbox/Bcore` (ndk-build, `Android.mk`), defines `RGT_TARGET_VIRTUAL=1`.
 - **Magisk module**: `module/` (CMake, Zygisk API v4), defines `RGT_TARGET_MAGISK=1` (`-DRGT_TARGET=MAGISK`).
-- **Shared graphics engine**: `shared/native/engine/` — ONE code base for both targets
+- **Shared graphics engine**: `engine/` — ONE code base for both targets
   (GPU identity, reduced resolution, FPS caps, upscaler, FPS counter, motion blur, frame generation).
-  - Never copy engine files per target. Both builds read the file list from `shared/native/engine/SOURCES.txt`.
-  - `shared/native/rgt_target.h` selects the target and exposes **capability macros**
+  - Never copy engine files per target. Both builds read the file list from `engine/SOURCES.txt`.
+  - `engine/rgt_target.h` selects the target and exposes **capability macros**
     (`RGT_HAS_LIVE_CONFIG_FILE`, `RGT_HAS_FPS_FILE`, `RGT_DOBBY_TYPED_HOOK`). Branch on capabilities, not on target names.
   - Control API is `rgt::engine` (`Engine.h`); hooks go through `Hook.h` (hides the two Dobby `DobbyHook` signatures).
   - No JNI in the engine. The JNI bridge lives in `Bcore/.../Utils/VirtualEngineJni.cpp`; the module host is

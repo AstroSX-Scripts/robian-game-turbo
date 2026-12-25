@@ -52,7 +52,7 @@ subprojects {
 }
 
 // Native build of the Magisk/Zygisk module. It compiles the same shared graphics
-// engine (shared/native/engine) as the virtual environment, with the build flag
+// engine (engine/) as the virtual environment, with the build flag
 // RGT_TARGET=MAGISK (the app's own build uses RGT_TARGET_VIRTUAL).
 //   ./gradlew buildModule                         release zip, arm64-v8a
 //   ./gradlew buildModule -PmoduleAbi=armeabi-v7a

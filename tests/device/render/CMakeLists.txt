@@ -6,7 +6,7 @@ if(NOT RENDER_HAVE_VULKAN OR NOT (ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Android
     return()
 endif()
 
-set(ENGINE_ROOT "${REPO_ROOT}/shared/native/engine")
+set(ENGINE_ROOT "${REPO_ROOT}/engine")
 set(HOST_ROOT "${REPO_ROOT}/blackbox/Bcore/src/main/cpp")
 file(STRINGS "${ENGINE_ROOT}/SOURCES.txt" ENGINE_FILES)
 list(TRANSFORM ENGINE_FILES PREPEND "${ENGINE_ROOT}/")
@@ -22,7 +22,7 @@ endif()
 
 # One library for both ways in: the test program, and Java for Android's own UI.
 add_library(render_engine SHARED main.cpp screen.cpp gles.cpp vulkan.cpp "${HOST_ROOT}/Utils/HookGate.cpp" ${ENGINE_FILES})
-target_include_directories(render_engine PRIVATE "${HOST_ROOT}/Dobby" "${HOST_ROOT}" "${REPO_ROOT}/shared/native" "${ENGINE_ROOT}" "${ENGINE_ROOT}/MotionBlur")
+target_include_directories(render_engine PRIVATE "${HOST_ROOT}/Dobby" "${HOST_ROOT}" "${REPO_ROOT}" "${ENGINE_ROOT}" "${ENGINE_ROOT}/MotionBlur")
 target_compile_definitions(render_engine PRIVATE RGT_TARGET_VIRTUAL=1)
 target_compile_options(render_engine PRIVATE --target=${RENDER_TARGET} -include "${CMAKE_CURRENT_SOURCE_DIR}/platform.h")
 target_link_options(render_engine PRIVATE --target=${RENDER_TARGET})

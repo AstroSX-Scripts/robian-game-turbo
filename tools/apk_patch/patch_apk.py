@@ -186,7 +186,7 @@ def built(factory: str, packed: bytes) -> bytes:
 
 def compile_java(tools: Tools, work: Path) -> bytes:
     """The classes every game gets."""
-    sources = [*sorted((HERE / "java").rglob("*.java")), ROOT / "shared/java/com/yassernull/robiangameturbo/screen/UnbufferedTouches.java"]
+    sources = [*sorted((HERE / "java").rglob("*.java")), ROOT / "engine/java/com/yassernull/robiangameturbo/screen/UnbufferedTouches.java"]
     stubs, classes, dex = tools.build_tools / "core-lambda-stubs.jar", work / "classes", work / "dex"
     classes.mkdir()
     dex.mkdir()

@@ -1,5 +1,5 @@
 #pragma once
-#include "../rgt_target.h"
+#include "rgt_target.h"
 #include <string>
 #include <utility>
 #include <vector>

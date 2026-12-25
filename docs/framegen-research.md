@@ -40,7 +40,7 @@
 | Unknown | needs a test |
 
 Nothing was built or run for this document. PSNR figures come from
-`shared/native/engine/FrameGenV2/README.md` (host, llvmpipe), not from a phone.
+`engine/FrameGenV2/README.md` (host, llvmpipe), not from a phone.
 
 This extends, and does not repeat, `docs/framegen-complex-motion-plan.md`
 (causes, phases, test plan) and `FrameGenV2/RESEARCH-camera-turn.md`. The other

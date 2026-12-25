@@ -1,5 +1,5 @@
-# Frame generation tests (shared/native/engine/FrameGenV2) on the phone's GPU.
-set(ENGINE_DIR "${REPO_ROOT}/shared/native/engine/FrameGenV2")
+# Frame generation tests (engine/FrameGenV2) on the phone's GPU.
+set(ENGINE_DIR "${REPO_ROOT}/engine/FrameGenV2")
 
 # Headers for builds without the system GLES headers (Termux has them through
 # the NDK sysroot; a Linux host may not): -DKHRONOS_INCLUDE_DIR=...

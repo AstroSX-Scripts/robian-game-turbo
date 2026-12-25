@@ -1,7 +1,7 @@
 # Frame generation: plan for distortion under complex motion
 
 Status: investigation and plan only. No engine code is changed by this document.
-Base: `dev` at 1cb78bb (9 December 2026), `shared/native/engine/FrameGenV2`.
+Base: `dev` at 1cb78bb (9 December 2026), `engine/FrameGenV2`.
 Line numbers refer to that commit.
 
 ## Problem
@@ -221,5 +221,5 @@ scenes above.
 
 - [QCOM_motion_estimation (Khronos specification)](https://skia.googlesource.com/external/github.com/KhronosGroup/OpenGL-Registry/+/d6b528643f82f668bea08b8a347e962ff6614fed/extensions/QCOM/QCOM_motion_estimation.txt)
 - [Qualcomm: High-order filtering and block matching in Vulkan](https://www.qualcomm.com/developer/blog/2024/02/high-order-filtering-and-block-matching-new-image-processing-extension-vulkan-optimizes)
-- `shared/native/engine/FrameGenV2/README.md` and `RESEARCH-camera-turn.md` on `dev`
-- Code: `shared/native/engine/FrameGenV2` at 1cb78bb
+- `engine/FrameGenV2/README.md` and `RESEARCH-camera-turn.md` on `dev`
+- Code: `engine/FrameGenV2` at 1cb78bb

@@ -1,4 +1,4 @@
-# SceneTap (shared/native/engine/SceneTap) on the phone's Vulkan driver.
+# SceneTap (engine/SceneTap) on the phone's Vulkan driver.
 # Needs Android's buffers and vulkan/vulkan.h (Termux: pkg install vulkan-headers).
 include(CheckIncludeFileCXX)
 set(CMAKE_REQUIRED_INCLUDES ${VULKAN_INCLUDE_DIR})
@@ -8,11 +8,11 @@ if(NOT SCENETAP_HAVE_VULKAN OR NOT (ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Andro
     return()
 endif()
 
-set(SCENE_DIR "${REPO_ROOT}/shared/native/engine/SceneTap")
+set(SCENE_DIR "${REPO_ROOT}/engine/SceneTap")
 add_executable(scenetap_device_test main.cpp game.cpp "${SCENE_DIR}/SceneTap.cpp" "${SCENE_DIR}/SceneTapVulkan.cpp"
     "${SCENE_DIR}/SceneTapGles.cpp")
 target_include_directories(scenetap_device_test BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../framegen/stub/common")
-target_include_directories(scenetap_device_test PRIVATE "${REPO_ROOT}/shared/native/engine")
+target_include_directories(scenetap_device_test PRIVATE "${REPO_ROOT}/engine")
 if(VULKAN_INCLUDE_DIR)
     target_include_directories(scenetap_device_test SYSTEM PRIVATE "${VULKAN_INCLUDE_DIR}")
 endif()

@@ -1,5 +1,5 @@
 #pragma once
-#include "../rgt_target.h"
+#include "rgt_target.h"
 #include "ThumbHook.h"
 #include <android/log.h>
 #include <dobby.h>

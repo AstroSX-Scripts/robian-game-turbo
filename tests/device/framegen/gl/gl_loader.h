@@ -5,7 +5,7 @@
 // (/system/lib64/libEGL.so, libGLESv3.so) so a libEGL from Termux (Mesa) can
 // never be picked up instead, whatever LD_LIBRARY_PATH says. Each name below
 // expands to `(*pointer)`, so calls and casts keep working unchanged, the way
-// shared/native/engine/GlRuntime.h does it for the Magisk build.
+// engine/GlRuntime.h does it for the Magisk build.
 #ifdef __cplusplus
 #include <EGL/egl.h>
 #include <EGL/eglext.h>

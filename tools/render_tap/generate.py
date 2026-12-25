@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates the RenderTap call wrappers from the Khronos headers.
 
-RenderTap (shared/native/engine/RenderTap) puts a wrapper in front of every
+RenderTap (engine/RenderTap) puts a wrapper in front of every
 EGL, GLES and Vulkan entry point it can find, counts the calls per frame and
 logs their arguments. Writing several hundred wrappers by hand would drift from
 the headers, so this script reads the prototypes and writes them:
@@ -272,7 +272,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--khronos", required=True, type=pathlib.Path)
     root = pathlib.Path(__file__).resolve().parents[2]
-    parser.add_argument("--out", type=pathlib.Path, default=root / "shared/native/engine/RenderTap/generated")
+    parser.add_argument("--out", type=pathlib.Path, default=root / "engine/RenderTap/generated")
     options = parser.parse_args()
     options.out.mkdir(parents=True, exist_ok=True)
     emit("gles", gles_protos(options.khronos), options.out / "gles_calls.inc")
