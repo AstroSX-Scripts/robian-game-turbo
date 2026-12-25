@@ -38,12 +38,6 @@
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="theme_black">أسود</string>
-    <string name="settings_section_colors">الألوان</string>
-    <string name="settings_color_red">أحمر</string>
-    <string name="settings_color_green">أخضر</string>
-    <string name="settings_color_blue">أزرق</string>
-    <string name="settings_color_saturation">التشبّع</string>
-    <string name="virtual_color_adjustment_summary" formatted="false">تعديل ألوان صورة اللعبة الحالية. القيم 255 للألوان و100٪ للتشبّع تحافظ على الألوان الأصلية.</string>
     <string name="settings_section_about">حول التطبيق</string>
     <string name="virtual_motion_blur">Motion Blur (ضبابية الحركة)</string>
     <string name="frame_generation_title">توليد الإطارات</string>
@@ -175,6 +169,24 @@
     <string name="filter_profile_new">بروفايل جديد</string>
     <string name="filter_profile_rename">تعديل اسم البروفايل</string>
     <string name="filter_profile_delete">حذف البروفايل</string>
+    <string name="filter_exposure">الإضاءة</string>
+    <string name="filter_contrast">التباين</string>
+    <string name="filter_saturation">التشبّع</string>
+    <string name="filter_vibrance">الحيوية</string>
+    <string name="filter_temperature">حرارة اللون</string>
+    <string name="filter_tint">الصبغة</string>
+    <string name="filter_shadows">الظلال</string>
+    <string name="filter_highlights">المناطق الساطعة</string>
+    <string name="filter_hue">درجة اللون</string>
+    <string name="filter_lightness">السطوع</string>
+    <string name="filter_color_balance">توازن الألوان</string>
+    <string name="filter_hsl">HSL</string>
+    <string name="filter_color_red">أحمر</string>
+    <string name="filter_color_yellow">أصفر</string>
+    <string name="filter_color_green">أخضر</string>
+    <string name="filter_color_cyan">سماوي</string>
+    <string name="filter_color_blue">أزرق</string>
+    <string name="filter_color_magenta">أرجواني</string>
     <string name="section_touch">اللمس</string>
     <string name="virtual_session_log_title">سجل جلسة التطبيق الافتراضي</string>
     <string name="action_copy">نسخ</string>
