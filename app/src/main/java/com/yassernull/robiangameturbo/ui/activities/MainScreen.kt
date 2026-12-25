@@ -289,7 +289,7 @@ internal fun mainScreen(
 
                     GameSettingsSection.FRAMES -> framesSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
-                    GameSettingsSection.GRAPHICS -> graphicsSettings(settingValues, screenOptions, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
+                    GameSettingsSection.GRAPHICS -> graphicsSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
                     GameSettingsSection.SCREEN -> screenSettings(
                         values = settingValues,

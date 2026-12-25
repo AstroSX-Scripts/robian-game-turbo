@@ -207,12 +207,7 @@ internal fun framesSettings(values: Map<String, String>, enabled: Boolean, onSet
 }
 
 @Composable
-internal fun graphicsSettings(values: Map<String, String>, screen: ScreenOptions, enabled: Boolean, onSettingChange: (String, String) -> Unit) {
-    upscalerSettings(
-        storedValue = values[Upscaler.KEY].orEmpty(),
-        resolutionReduced = resolutionReduced(values["SCREEN_RESOLUTION"].orEmpty(), screen.nativeWidth, screen.nativeHeight),
-        enabled = enabled,
-    ) { onSettingChange(Upscaler.KEY, it) }
+internal fun graphicsSettings(values: Map<String, String>, enabled: Boolean, onSettingChange: (String, String) -> Unit) {
     textureQualitySettings(
         values = values,
         enabled = enabled,
@@ -243,6 +238,11 @@ internal fun screenSettings(
             onCustomField("SCREEN_RESOLUTION", values["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" }.orEmpty())
         },
     ) { onSettingChange("SCREEN_RESOLUTION", it) }
+    upscalerSettings(
+        storedValue = values[Upscaler.KEY].orEmpty(),
+        resolutionReduced = resolutionReduced(values["SCREEN_RESOLUTION"].orEmpty(), screen.nativeWidth, screen.nativeHeight),
+        enabled = enabled,
+    ) { onSettingChange(Upscaler.KEY, it) }
     screenFpsSlider(
         storedValue = values["SCREEN_FPS"].orEmpty(),
     ) { onSettingChange("SCREEN_FPS", it) }

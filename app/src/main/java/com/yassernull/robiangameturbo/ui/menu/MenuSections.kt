@@ -96,12 +96,6 @@ internal fun framesSection(menu: MenuActions) {
 @Composable
 internal fun graphicsSection(menu: MenuActions) {
     val values = menu.host.values
-    val context = LocalContext.current
-    val screen = remember { loadScreenOptions(context) }
-    upscalerSettings(
-        storedValue = values[Upscaler.KEY].orEmpty(),
-        resolutionReduced = resolutionReduced(values["SCREEN_RESOLUTION"].orEmpty(), screen.nativeWidth, screen.nativeHeight),
-    ) { menu.save(Upscaler.KEY, it) }
     textureQualitySettings(values = values, onSettingChange = menu::save)
     motionBlurSettings(values = values, onSettingChange = menu::save)
 }
@@ -119,6 +113,10 @@ internal fun screenSection(menu: MenuActions) {
         nativeHeight = screen.nativeHeight,
         onCustomClick = { menu.askText(resolution, values["SCREEN_RESOLUTION"].custom()) { menu.save("SCREEN_RESOLUTION", it.ifBlank { "Default" }) } },
     ) { menu.save("SCREEN_RESOLUTION", it) }
+    upscalerSettings(
+        storedValue = values[Upscaler.KEY].orEmpty(),
+        resolutionReduced = resolutionReduced(values["SCREEN_RESOLUTION"].orEmpty(), screen.nativeWidth, screen.nativeHeight),
+    ) { menu.save(Upscaler.KEY, it) }
     screenFpsSlider(storedValue = values["SCREEN_FPS"].orEmpty()) { menu.save("SCREEN_FPS", it) }
     dpiSlider(
         storedValue = values["SCREEN_DPI"].orEmpty(),
