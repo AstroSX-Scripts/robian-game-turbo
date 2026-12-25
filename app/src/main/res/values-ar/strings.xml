@@ -341,4 +341,19 @@
     <string name="reset_value">إعادة ضبط %1$s</string>
     <string name="diagnostics_share_failed">تعذّرت المشاركة</string>
     <string name="diagnostics_export_failed">تعذّر التصدير</string>
+    <string name="patch_error_folder">تعذّر إنشاء مجلد العمل.</string>
+    <string name="patch_error_open">تعذّر فتح الملف.</string>
+    <string name="patch_error_write">تعذّرت كتابة الملف.</string>
+    <string name="patch_error_key">تعذّر حفظ مفتاح التوقيع.</string>
+    <string name="patch_error_check">في اللعبة المعدّلة ملفات غير متوقعة.</string>
+    <string name="virtual_error_android">الوضع الافتراضي يحتاج أندرويد 7 أو أحدث.</string>
+    <string name="virtual_error_service">خدمة الحزم الافتراضية غير متاحة.</string>
+    <string name="virtual_error_google_install">تعذّر تثبيت خدمة جوجل %1$s: %2$s</string>
+    <string name="virtual_error_google_missing">لم تُسجَّل خدمة جوجل %1$s.</string>
+    <string name="virtual_error_unknown">خطأ غير معروف</string>
+    <string name="virtual_error_install">لم ينجح التثبيت.</string>
+    <string name="virtual_error_not_installed">لم يكتمل التثبيت الافتراضي.</string>
+    <string name="virtual_error_no_launch">ليس للعبة شاشة بدء.</string>
+    <string name="virtual_error_launch_missing">شاشة البدء مفقودة من التثبيت الافتراضي.</string>
+    <string name="virtual_error_start">تعذّر بدء اللعبة (الرمز %1$d).</string>
 </resources>

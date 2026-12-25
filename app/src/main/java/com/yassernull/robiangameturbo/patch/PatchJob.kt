@@ -20,7 +20,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 
 private const val TAG = "PatchJob"
 private const val SPARE_BYTES = 128L shl 20
@@ -59,13 +58,13 @@ internal object PatchJob {
                     fun show(title: Int, progress: Float? = null) = post(own, PatchState.Working(name, title, progress))
                     val work = folder(app)
                     work.deleteRecursively()
-                    if (!work.mkdirs()) throw IOException("Cannot create $work")
+                    if (!work.mkdirs()) throw PatchException(R.string.patch_error_folder)
                     val (shown, size) = describe(app, source)
                     name = shown
                     checkSpace(work, size)
                     val copy = File(work, "game")
                     show(PatchStep.COPYING.title)
-                    val input = app.contentResolver.openInputStream(source) ?: throw IOException("Cannot open the file")
+                    val input = app.contentResolver.openInputStream(source) ?: throw PatchException(R.string.patch_error_open)
                     input.use { from ->
                         copy.outputStream().use { to ->
                             from.copyWhile(to, alive) { if (size > 0) show(PatchStep.COPYING.title, (it.toFloat() / size).coerceAtMost(1f)) }

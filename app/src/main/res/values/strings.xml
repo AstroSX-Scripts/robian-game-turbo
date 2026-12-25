@@ -344,4 +344,19 @@
     <string name="diagnostics_export_failed">Export failed</string>
     <string name="language_en" translatable="false">English</string>
     <string name="language_ar" translatable="false">العربية</string>
+    <string name="patch_error_folder">The work folder cannot be made.</string>
+    <string name="patch_error_open">The file cannot be opened.</string>
+    <string name="patch_error_write">The file cannot be written.</string>
+    <string name="patch_error_key">The signing key cannot be saved.</string>
+    <string name="patch_error_check">The patched game has other files than expected.</string>
+    <string name="virtual_error_android">Virtual mode needs Android 7 or newer.</string>
+    <string name="virtual_error_service">The virtual package service is not available.</string>
+    <string name="virtual_error_google_install">Google service %1$s could not be installed: %2$s</string>
+    <string name="virtual_error_google_missing">Google service %1$s was not registered.</string>
+    <string name="virtual_error_unknown">unknown error</string>
+    <string name="virtual_error_install">The install did not work.</string>
+    <string name="virtual_error_not_installed">The virtual install did not finish.</string>
+    <string name="virtual_error_no_launch">The game has no screen to start.</string>
+    <string name="virtual_error_launch_missing">The start screen is missing from the virtual install.</string>
+    <string name="virtual_error_start">The game could not start (code %1$d).</string>
 </resources>

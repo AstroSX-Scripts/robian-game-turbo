@@ -185,6 +185,6 @@ internal object ApkZip {
         val right = now.size == kept.size + files.size &&
             kept.indices.all { now[it].bytes.contentEquals(kept[it].bytes) } &&
             now.drop(kept.size).map { it.name } == files.keys.toList()
-        check(right) { "The patched APK lists other files than expected" }
+        if (!right) throw PatchException(R.string.patch_error_check)
     }
 }

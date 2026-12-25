@@ -54,6 +54,7 @@ import androidx.lifecycle.lifecycleScope
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.LocaleHelper
 import com.yassernull.robiangameturbo.patch.GameInstaller
+import com.yassernull.robiangameturbo.patch.PatchException
 import com.yassernull.robiangameturbo.patch.PatchJob
 import com.yassernull.robiangameturbo.patch.PatchState
 import com.yassernull.robiangameturbo.patch.PatchedGame
@@ -65,7 +66,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 class PatchGameActivity : ComponentActivity() {
     /** What became of the finished game: a text, and whether it is a failure. */
@@ -233,7 +233,7 @@ class PatchGameActivity : ComponentActivity() {
 
     private fun save(game: PatchedGame, file: Uri) = handOn(R.string.patch_saving) { alive ->
         // "wt": a file that is replaced may have been longer.
-        (contentResolver.openOutputStream(file, "wt") ?: throw IOException("Cannot write the file")).use { game.save(it, alive) }
+        (contentResolver.openOutputStream(file, "wt") ?: throw PatchException(R.string.patch_error_write)).use { game.save(it, alive) }
         getString(R.string.patch_saved)
     }
 

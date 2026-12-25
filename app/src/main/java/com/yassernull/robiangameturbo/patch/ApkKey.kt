@@ -3,6 +3,7 @@ package com.yassernull.robiangameturbo.patch
 
 import com.android.apksig.ApkSigner
 import com.android.apksig.ApkVerifier
+import com.yassernull.robiangameturbo.R
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -46,7 +47,7 @@ internal class ApkKey private constructor(private val key: PrivateKey, val certi
                         out.write(bytes)
                     }
                 }
-                check(part.renameTo(file)) { "The key cannot be saved" }
+                if (!part.renameTo(file)) throw PatchException(R.string.patch_error_key)
             }
             return DataInputStream(file.inputStream()).use { input ->
                 fun next() = ByteArray(input.readInt()).also(input::readFully)
