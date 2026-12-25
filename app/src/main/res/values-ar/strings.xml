@@ -169,6 +169,12 @@
     <string name="section_graphics">الرسوميات</string>
     <string name="section_screen">الشاشة</string>
     <string name="section_hud">HUD</string>
+    <string name="section_filters">الفلاتر</string>
+    <string name="filter_profile_default">افتراضي</string>
+    <string name="filter_profile_number">بروفايل %1$d</string>
+    <string name="filter_profile_new">بروفايل جديد</string>
+    <string name="filter_profile_rename">تعديل اسم البروفايل</string>
+    <string name="filter_profile_delete">حذف البروفايل</string>
     <string name="section_touch">اللمس</string>
     <string name="virtual_session_log_title">سجل جلسة التطبيق الافتراضي</string>
     <string name="action_copy">نسخ</string>

@@ -86,7 +86,7 @@ internal enum class MenuTab(val title: Int, val icon: ImageVector) {
     SCREEN(R.string.section_screen, Icons.Default.StayCurrentLandscape),
     HUD(R.string.section_hud, Icons.Default.Speed),
     TOUCH(R.string.section_touch, Icons.Default.TouchApp),
-    COLORS(R.string.settings_section_colors, Icons.Default.Palette),
+    FILTERS(R.string.section_filters, Icons.Default.Palette),
     DEVICE(R.string.section_device, Icons.Default.Smartphone),
     INTERFACE(R.string.menu_interface, Icons.Default.Dashboard),
     MORE(R.string.menu_more, Icons.Default.MoreHoriz),
@@ -309,7 +309,7 @@ private fun ColumnScope.menuSection(tab: MenuTab, menu: MenuActions) {
         MenuTab.SCREEN -> screenSection(menu)
         MenuTab.HUD -> hudSection(menu)
         MenuTab.TOUCH -> touchSection(menu)
-        MenuTab.COLORS -> colorsSection(menu)
+        MenuTab.FILTERS -> filtersSection(menu)
         MenuTab.DEVICE -> deviceSection(menu)
         MenuTab.INTERFACE -> interfaceSection(menu)
         MenuTab.MORE -> moreSection(menu)

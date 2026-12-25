@@ -2,9 +2,7 @@
 package com.yassernull.robiangameturbo.ui.menu
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -17,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.customDevicePropKeys
 import com.yassernull.robiangameturbo.config.loadCpuTuningOptions
@@ -28,13 +25,11 @@ import com.yassernull.robiangameturbo.graphics.Msaa
 import com.yassernull.robiangameturbo.graphics.TextureQuality
 import com.yassernull.robiangameturbo.graphics.Upscaler
 import com.yassernull.robiangameturbo.system.CpuTuning
-import com.yassernull.robiangameturbo.ui.components.ColorCorrectionValues
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
 import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
-import com.yassernull.robiangameturbo.ui.components.gameColorCorrectionSettings
 import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
 import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
 import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
@@ -132,29 +127,6 @@ internal fun hudSection(menu: MenuActions) = overlayCounterSettings(menu.host.va
 
 @Composable
 internal fun touchSection(menu: MenuActions) = touchSensitivitySettings(menu.host.values, enabled = !menu.host.patched, onSettingChange = menu::save)
-
-@Composable
-internal fun colorsSection(menu: MenuActions) {
-    val values = menu.host.values
-    fun number(key: String, most: Int, default: Int) = values[key]?.toIntOrNull()?.coerceIn(0, most) ?: default
-    val saved = ColorCorrectionValues(
-        red = number("FILTER_RED", 255, 255),
-        green = number("FILTER_GREEN", 255, 255),
-        blue = number("FILTER_BLUE", 255, 255),
-        saturation = number("FILTER_SATURATION", 200, 100),
-    )
-    fun save(colors: ColorCorrectionValues) = menu.save(
-        mapOf(
-            "FILTER_RED" to colors.red.toString(),
-            "FILTER_GREEN" to colors.green.toString(),
-            "FILTER_BLUE" to colors.blue.toString(),
-            "FILTER_SATURATION" to colors.saturation.toString(),
-        ),
-    )
-    gameColorCorrectionSettings(saved, ::save)
-    Spacer(Modifier.height(8.dp))
-    menuButton(stringResource(R.string.action_reset)) { save(ColorCorrectionValues()) }
-}
 
 @Composable
 internal fun deviceSection(menu: MenuActions) {
@@ -270,7 +242,7 @@ internal fun menuButton(label: String, onClick: () -> Unit) {
 
 private fun String?.custom(): String = this?.takeUnless { it == "Default" || it == "Custom" }.orEmpty()
 
-private fun MenuActions.askText(title: String, value: String, onDone: (String) -> Unit) = askTexts(title, listOf(null), listOf(value)) { onDone(it.first().trim()) }
+internal fun MenuActions.askText(title: String, value: String, onDone: (String) -> Unit) = askTexts(title, listOf(null), listOf(value)) { onDone(it.first().trim()) }
 
 /** One field for each of [labels]; a text of several lines keeps them. */
 private fun MenuActions.askTexts(title: String, labels: List<String?>, values: List<String>, onDone: (List<String>) -> Unit) {
