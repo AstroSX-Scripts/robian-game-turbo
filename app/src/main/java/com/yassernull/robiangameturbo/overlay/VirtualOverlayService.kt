@@ -23,7 +23,7 @@ import com.yassernull.robiangameturbo.virtual.VirtualSessionLog
 import java.io.File
 
 // Set by the home screen when it opened a game itself, outside the virtual space.
-private const val EXTRA_LAUNCHED_GAME = "ngt_launched_game"
+private const val EXTRA_LAUNCHED_GAME = "launched_game"
 
 /**
  * Shows the floating icon over [game], which the home screen just opened outside
@@ -186,7 +186,7 @@ class VirtualOverlayService : Service() {
             get() {
                 gamePackage?.let { return it }
                 val virtual = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null)
-                val selected = getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE).getString("active_package", null)
+                val selected = getSharedPreferences("app_prefs", Context.MODE_PRIVATE).getString("active_package", null)
                 return if (VirtualMode.isOn(this@VirtualOverlayService)) virtual ?: selected else selected ?: virtual
             }
         override val virtualMode: Boolean get() = gamePackage == null && VirtualMode.isOn(this@VirtualOverlayService)

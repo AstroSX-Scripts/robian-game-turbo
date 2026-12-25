@@ -9,7 +9,7 @@ import android.content.Context
  * from then on it is the user's choice.
  */
 object VirtualMode {
-    private const val PREFERENCES = "null_game_turbo"
+    private const val PREFERENCES = "app_prefs"
     private const val ENABLED_KEY = "virtual_mode_enabled"
     private const val MODULE_KEY = "root_module_present"
 

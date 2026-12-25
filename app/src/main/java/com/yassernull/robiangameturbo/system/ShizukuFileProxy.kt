@@ -24,7 +24,7 @@ internal object ShizukuFileProxy {
     private const val CONFIG_NAME = "external_data_proxy.conf"
     private const val TAG = "ShizukuFileProxy"
     private const val CONNECT_TIMEOUT_SECONDS = 5L
-    private const val PREFERENCES = "null_game_turbo"
+    private const val PREFERENCES = "app_prefs"
     private const val ENABLED_KEY = "shizuku_enabled"
     private const val REPATCH_KEY = "shizuku_repatch_enabled"
 

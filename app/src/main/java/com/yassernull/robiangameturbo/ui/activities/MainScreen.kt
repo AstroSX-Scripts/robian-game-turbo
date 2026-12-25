@@ -56,7 +56,7 @@ internal fun mainScreen(
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("null_game_turbo", Context.MODE_PRIVATE) }
+    val prefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
     var selected by remember { mutableStateOf(prefs.getStringSet("selected_apps", emptySet()).orEmpty().toSet()) }
     var activePackage by remember {
         val saved = prefs.getString("active_package", null)
