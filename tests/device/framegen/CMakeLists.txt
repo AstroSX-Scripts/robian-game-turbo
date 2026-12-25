@@ -40,6 +40,11 @@ add_executable(framegen_device_test
     tests/thermal.cpp
     tests/report.cpp
     "${ENGINE_DIR}/interpolator.cpp"
+    "${ENGINE_DIR}/gpu_util.cpp"
+    "${ENGINE_DIR}/ingest.cpp"
+    "${ENGINE_DIR}/search.cpp"
+    "${ENGINE_DIR}/analyze.cpp"
+    "${ENGINE_DIR}/draw.cpp"
     "${ENGINE_DIR}/cpu_motion.cpp"
     "${ENGINE_DIR}/../low_latency.cpp")
 # stub/common shadows <android/log.h> so the engine's log lines go to the
