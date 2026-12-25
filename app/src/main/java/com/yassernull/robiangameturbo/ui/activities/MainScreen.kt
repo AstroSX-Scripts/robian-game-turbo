@@ -236,16 +236,40 @@ internal fun mainScreen(
             }
             lockedSettings(locked = settingsLocked) {
                 when (settingsSection) {
-                    GameSettingsSection.DEVICE -> deviceSettings(
-                        values = settingValues,
-                        modules = gpuConfigOptions.deviceModules,
-                        onCustomClick = {
-                            val currentProps = activeApp?.let { readDeviceModuleProps(context, it.packageName) }.orEmpty()
-                            customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
-                            showCustomDeviceDialog = true
-                        },
-                        onModuleChange = { saveDeviceModule(it) },
-                    )
+                    GameSettingsSection.DEVICE -> {
+                        deviceSettings(
+                            values = settingValues,
+                            modules = gpuConfigOptions.deviceModules,
+                            onCustomClick = {
+                                val currentProps = activeApp?.let { readDeviceModuleProps(context, it.packageName) }.orEmpty()
+                                customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
+                                showCustomDeviceDialog = true
+                            },
+                            onModuleChange = { saveDeviceModule(it) },
+                        )
+                        gpuSettings(
+                            values = settingValues,
+                            options = gpuConfigOptions,
+                            gpuName = gpuName,
+                            advanced = advancedGpuSettings,
+                            onAdvancedChange = { advancedGpuSettings = it },
+                            onCustomNameClick = {
+                                previousGpuName = gpuName
+                                customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
+                                showCustomDialog = true
+                            },
+                            onNameChange = { selectedGpu ->
+                                gpuName = selectedGpu
+                                saveSetting("GPU_NAME", selectedGpu)
+                            },
+                            onCustomVendorClick = {
+                                val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
+                                customVendorDraft = currentVendor.takeUnless { it in gpuConfigOptions.gpuVendors }.orEmpty()
+                                showCustomVendorDialog = true
+                            },
+                            onSettingChange = { key, value -> saveSetting(key, value) },
+                        )
+                    }
 
                     GameSettingsSection.CPU -> cpuSettings(
                         values = settingValues,
@@ -260,29 +284,6 @@ internal fun mainScreen(
                         },
                         onModelChange = { model ->
                             if (model == null) saveCpuModel(null, null, "") else saveCpuModel(model.socModel, model.socManufacturer, model.cpuInfo)
-                        },
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-
-                    GameSettingsSection.GPU -> gpuSettings(
-                        values = settingValues,
-                        options = gpuConfigOptions,
-                        gpuName = gpuName,
-                        advanced = advancedGpuSettings,
-                        onAdvancedChange = { advancedGpuSettings = it },
-                        onCustomNameClick = {
-                            previousGpuName = gpuName
-                            customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
-                            showCustomDialog = true
-                        },
-                        onNameChange = { selectedGpu ->
-                            gpuName = selectedGpu
-                            saveSetting("GPU_NAME", selectedGpu)
-                        },
-                        onCustomVendorClick = {
-                            val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
-                            customVendorDraft = currentVendor.takeUnless { it in gpuConfigOptions.gpuVendors }.orEmpty()
-                            showCustomVendorDialog = true
                         },
                         onSettingChange = { key, value -> saveSetting(key, value) },
                     )

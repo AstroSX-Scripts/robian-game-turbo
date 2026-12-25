@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Animation
-import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Smartphone
@@ -54,7 +53,6 @@ import com.yassernull.robiangameturbo.R
 internal enum class GameSettingsSection(val title: Int, val icon: ImageVector) {
     DEVICE(R.string.section_device, Icons.Default.Smartphone),
     CPU(R.string.section_cpu, Icons.Default.Memory),
-    GPU(R.string.section_gpu, Icons.Default.DeveloperBoard),
     FRAMES(R.string.menu_frames, Icons.Default.Animation),
     GRAPHICS(R.string.section_graphics, Icons.Default.ViewInAr),
     SCREEN(R.string.section_screen, Icons.Default.StayCurrentLandscape),
