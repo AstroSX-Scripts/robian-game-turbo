@@ -1,0 +1,62 @@
+// A game's saved settings, shared by the app's settings screen and the in-game menu
+package com.yassernull.robiangameturbo.core
+
+import android.content.Context
+import java.io.File
+import java.util.Properties
+
+internal fun appConfigFile(context: Context, packageName: String): File = File(File(context.filesDir, "config"), packageName)
+
+internal fun readAppConfig(context: Context, packageName: String): Properties = Properties().apply {
+    appConfigFile(context, packageName).takeIf(File::exists)?.inputStream()?.use(::load)
+}
+
+internal fun readDeviceModuleProps(context: Context, packageName: String): Map<String, String> = readAppConfig(context, packageName).stringPropertyNames().asSequence()
+    .filter { it.startsWith("prop>") && it != "prop>ro.soc.model" && it != "prop>ro.soc.manufacturer" }
+    .associate { key -> key.removePrefix("prop>") to readAppConfig(context, packageName).getProperty(key) }
+
+internal fun writeDeviceModuleConfig(
+    context: Context,
+    packageName: String,
+    enabled: Boolean,
+    deviceProps: Map<String, String>,
+) {
+    val file = appConfigFile(context, packageName)
+    file.parentFile?.mkdirs()
+    val properties = readAppConfig(context, packageName)
+    properties.stringPropertyNames().filter { it.startsWith("prop>") && it != "prop>ro.soc.model" && it != "prop>ro.soc.manufacturer" }.forEach(properties::remove)
+    properties.remove("DEVICE_MODULE")
+    deviceProps.forEach { (key, value) -> properties.setProperty("prop>$key", value) }
+    properties.setProperty("ENABLED", enabled.toString())
+    file.outputStream().use { properties.store(it, null) }
+}
+
+internal fun writeCpuModelConfig(context: Context, packageName: String, enabled: Boolean, socModel: String?, socManufacturer: String?, cpuInfo: String) {
+    val file = appConfigFile(context, packageName)
+    file.parentFile?.mkdirs()
+    val properties = readAppConfig(context, packageName)
+    if (socModel.isNullOrBlank()) {
+        properties.remove("prop>ro.soc.model")
+        properties.remove("prop>ro.soc.manufacturer")
+    } else {
+        properties.setProperty("prop>ro.soc.model", socModel)
+        if (socManufacturer.isNullOrBlank()) properties.remove("prop>ro.soc.manufacturer") else properties.setProperty("prop>ro.soc.manufacturer", socManufacturer)
+    }
+    properties.setProperty("ENABLED", enabled.toString())
+    file.outputStream().use { properties.store(it, null) }
+
+    // Per package in both modes: the virtual environment and the Magisk module
+    // companion both read cpuinfo_<package> when the profile sets a SoC model.
+    val cpuInfoFile = File(File(context.filesDir, "config"), "cpuinfo_$packageName")
+    cpuInfoFile.parentFile?.mkdirs()
+    if (socModel.isNullOrBlank() || cpuInfo.isBlank()) cpuInfoFile.delete() else cpuInfoFile.writeText(normalizedCpuInfo(cpuInfo))
+}
+
+// The module serves this text as /proc/cpuinfo as is, so store the kernel layout
+// the virtual environment would produce; keep the text when it cannot be parsed.
+internal fun normalizedCpuInfo(text: String): String = runCatching { VirtualCpuInfo.normalize(text) }.getOrDefault(text)
+
+internal fun readCpuInfo(context: Context, packageName: String? = null): String = runCatching {
+    val config = File(context.filesDir, "config")
+    (packageName?.let { File(config, "cpuinfo_$it") }?.takeIf(File::isFile) ?: File(config, "cpuinfo").takeIf(File::isFile))?.readText().orEmpty()
+}.getOrDefault("")

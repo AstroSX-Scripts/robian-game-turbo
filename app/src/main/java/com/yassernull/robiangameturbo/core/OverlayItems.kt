@@ -1,0 +1,53 @@
+// Which figures the floating counter shows, and in what order
+package com.yassernull.robiangameturbo.core
+
+/**
+ * The figures of the floating counter, saved in the game's profile.
+ *
+ * - VIRTUAL_OVERLAY_ORDER: every item, in the order they are shown.
+ * - One key per item. FPS, generated frames and ms come from the engine, which
+ *   publishes them only while VIRTUAL_FPS_OVERLAY is on.
+ */
+enum class OverlayItem(val id: String, val key: String, val default: Boolean, val fromEngine: Boolean) {
+    FPS("fps", "VIRTUAL_OVERLAY_FPS", true, true),
+    GENERATED("generated", "VIRTUAL_OVERLAY_GENERATED", true, true),
+    MS("ms", "VIRTUAL_MS_COUNTER", false, true),
+    CPU_TEMPERATURE("cpu", "VIRTUAL_OVERLAY_CPU_TEMPERATURE", false, false),
+    DEVICE_TEMPERATURE("device", "VIRTUAL_OVERLAY_DEVICE_TEMPERATURE", false, false),
+    RAM("ram", "VIRTUAL_OVERLAY_RAM", false, false),
+    PING("ping", "VIRTUAL_OVERLAY_PING", false, false),
+}
+
+object OverlayItems {
+    const val ENGINE_KEY = "VIRTUAL_FPS_OVERLAY"
+    const val ORDER_KEY = "VIRTUAL_OVERLAY_ORDER"
+
+    /** Every item in the saved order; items the profile does not name follow in the usual one. */
+    fun order(values: Map<String, String>): List<OverlayItem> {
+        val saved = values[ORDER_KEY].orEmpty().split(',').mapNotNull { id -> OverlayItem.entries.firstOrNull { it.id == id.trim() } }
+        return (saved + OverlayItem.entries).distinct()
+    }
+
+    fun isOn(item: OverlayItem, values: Map<String, String>): Boolean {
+        if (item.fromEngine && !values[ENGINE_KEY].toBoolean()) return false
+        return values[item.key]?.toBoolean() ?: item.default
+    }
+
+    fun shown(values: Map<String, String>): List<OverlayItem> = order(values).filter { isOn(it, values) }
+
+    /** The keys to save so that [item] is on or off and every other item stays as it is. */
+    fun toggle(item: OverlayItem, on: Boolean, values: Map<String, String>): Map<String, String> {
+        if (!item.fromEngine) return mapOf(item.key to on.toString())
+        val engine = OverlayItem.entries.filter { it.fromEngine }
+        val states = engine.associateWith { if (it == item) on else isOn(it, values) }
+        return states.entries.associate { (each, state) -> each.key to state.toString() } + (ENGINE_KEY to states.values.any { it }.toString())
+    }
+
+    /** The order after [item] moves by [steps] places. */
+    fun move(item: OverlayItem, steps: Int, values: Map<String, String>): Map<String, String> {
+        val items = order(values).toMutableList()
+        val from = items.indexOf(item)
+        items.add((from + steps).coerceIn(0, items.lastIndex), items.removeAt(from))
+        return mapOf(ORDER_KEY to items.joinToString(",") { it.id })
+    }
+}

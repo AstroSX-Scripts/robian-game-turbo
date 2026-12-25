@@ -13,7 +13,7 @@ extern "C" {
 JNIEXPORT jboolean JNICALL
 Java_rgt_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint height, jfloat refreshRate) {
     if (!engine::loadGraphicsLibraries()) {
-        __android_log_print(ANDROID_LOG_ERROR, "NullGameTurbo", "EGL and GLES are not available; nothing is hooked");
+        __android_log_print(ANDROID_LOG_ERROR, "RobianGameTurbo", "EGL and GLES are not available; nothing is hooked");
         return JNI_FALSE;
     }
     const char* chars = env->GetStringUTFChars(path, nullptr);
@@ -34,7 +34,7 @@ Java_rgt_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint 
     engine::setScreen(gameWidth, gameHeight, 0.f);
     engine::applyConfigText(profile);
     engine::setLiveConfigPath(file);  // hooks, and follows the menu's changes
-    __android_log_print(ANDROID_LOG_INFO, "NullGameTurbo", "Engine started: display %dx%d %.0f Hz, game at %dx%d (0 = its own), profile %zu bytes",
+    __android_log_print(ANDROID_LOG_INFO, "RobianGameTurbo", "Engine started: display %dx%d %.0f Hz, game at %dx%d (0 = its own), profile %zu bytes",
                         width, height, refreshRate, gameWidth, gameHeight, profile.size());
     return JNI_TRUE;
 }

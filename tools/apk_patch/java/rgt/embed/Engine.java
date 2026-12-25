@@ -2,7 +2,7 @@ package rgt.embed;
 
 /** The native engine. {@link #started} is false when it could not be loaded; the game then runs without it. */
 final class Engine {
-    static final String TAG = "NullGameTurbo";
+    static final String TAG = "RobianGameTurbo";
     static boolean started;
 
     private Engine() {}

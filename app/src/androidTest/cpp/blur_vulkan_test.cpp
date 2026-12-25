@@ -89,10 +89,10 @@ struct Renderer {
 };
 void fail(JNIEnv* env,const std::exception& e){env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),e.what());}
 }
-extern "C" JNIEXPORT jlong JNICALL Java_com_yassernull_nullgameturbo_VirtualMotionBlurTest_createVulkan(JNIEnv* env,jobject,jobject surface){
+extern "C" JNIEXPORT jlong JNICALL Java_com_yassernull_robiangameturbo_VirtualMotionBlurTest_createVulkan(JNIEnv* env,jobject,jobject surface){
     auto renderer=new Renderer();try{renderer->initialize(env,surface);return reinterpret_cast<jlong>(renderer);}catch(const std::exception& e){delete renderer;fail(env,e);return 0;}
 }
-extern "C" JNIEXPORT void JNICALL Java_com_yassernull_nullgameturbo_VirtualMotionBlurTest_drawVulkan(JNIEnv* env,jobject,jlong handle,jint offset){
+extern "C" JNIEXPORT void JNICALL Java_com_yassernull_robiangameturbo_VirtualMotionBlurTest_drawVulkan(JNIEnv* env,jobject,jlong handle,jint offset){
     try{reinterpret_cast<Renderer*>(handle)->draw(offset);}catch(const std::exception& e){fail(env,e);}
 }
-extern "C" JNIEXPORT void JNICALL Java_com_yassernull_nullgameturbo_VirtualMotionBlurTest_destroyVulkan(JNIEnv*,jobject,jlong handle){delete reinterpret_cast<Renderer*>(handle);}
+extern "C" JNIEXPORT void JNICALL Java_com_yassernull_robiangameturbo_VirtualMotionBlurTest_destroyVulkan(JNIEnv*,jobject,jlong handle){delete reinterpret_cast<Renderer*>(handle);}

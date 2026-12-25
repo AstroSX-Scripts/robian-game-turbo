@@ -176,7 +176,7 @@ def patch_manifest(raw: bytes, splits: list[axml.Manifest] = ()) -> tuple[bytes,
 
 
 def compile_java(tools: Tools, work: Path, processes: int, min_sdk: int, factory: str, menu_version: str) -> bytes:
-    sources = [*sorted((HERE / "java").rglob("*.java")), ROOT / "shared/java/com/yassernull/nullgameturbo/screen/UnbufferedTouches.java"]
+    sources = [*sorted((HERE / "java").rglob("*.java")), ROOT / "shared/java/com/yassernull/robiangameturbo/screen/UnbufferedTouches.java"]
     built = work / "Built.java"
     built.write_text("package rgt.embed;\n\n/** What patch_apk.py found and packed. */\nfinal class Built {\n"
                      f"    static final String FACTORY = {json.dumps(factory)};\n    static final String MENU = {json.dumps(menu_version)};\n}}\n")

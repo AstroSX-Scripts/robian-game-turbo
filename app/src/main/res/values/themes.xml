@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.NullGameTurbo" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.RobianGameTurbo" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <!-- The main screen opens on black, where its splash screen plays. -->
-    <style name="Theme.NullGameTurbo.Launch">
+    <style name="Theme.RobianGameTurbo.Launch">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>

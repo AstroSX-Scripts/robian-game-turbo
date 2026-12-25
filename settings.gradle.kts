@@ -23,7 +23,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NullGameTurbo"
+rootProject.name = "RobianGameTurbo"
 include(":app")
 include(":Bcore", ":black-reflection", ":compiler")
 

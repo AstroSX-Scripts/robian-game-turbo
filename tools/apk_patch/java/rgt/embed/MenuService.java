@@ -30,7 +30,7 @@ import dalvik.system.DexClassLoader;
 public final class MenuService extends Service {
     static final String PROCESS = ":rgt_menu";
     static final int SHOW = IBinder.FIRST_CALL_TRANSACTION;
-    private static final String ENTRY = "com.yassernull.nullgameturbo.embed.EmbeddedMenu";
+    private static final String ENTRY = "com.yassernull.robiangameturbo.embed.EmbeddedMenu";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     // Kept while Android keeps the process: coming back to the game shows the menu at once.

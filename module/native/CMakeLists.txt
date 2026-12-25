@@ -27,9 +27,9 @@ add_subdirectory(third_party/lsplant/lsplant/src/main/jni EXCLUDE_FROM_ALL)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(SURFACE_SDK_ROOT "${ANDROID_NDK}/../.." ABSOLUTE)
 set(SCREEN_DEX_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/screen_hooks_dex.h")
-set(SCREEN_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/nullgameturbo/screen")
+set(SCREEN_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/screen")
 set(SCREEN_JAVA
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/java/com/yassernull/nullgameturbo/screen/WindowRaster.java"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/java/com/yassernull/robiangameturbo/screen/WindowRaster.java"
     "${SCREEN_JAVA_DIR}/ScreenHooks.java"
     "${SCREEN_JAVA_DIR}/ScreenProfile.java"
     "${SCREEN_JAVA_DIR}/ScreenMetrics.java"
@@ -38,9 +38,9 @@ set(SCREEN_JAVA
     "${SCREEN_JAVA_DIR}/SurfaceFrameRate.java"
     "${SCREEN_JAVA_DIR}/WindowFrameRate.java"
     "${SCREEN_JAVA_DIR}/UiFrameLimiter.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/nullgameturbo/overrides/OverrideHooks.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/nullgameturbo/overrides/PropertyOverrides.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/nullgameturbo/overrides/SettingsOverrides.java"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/overrides/OverrideHooks.java"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/overrides/PropertyOverrides.java"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/overrides/SettingsOverrides.java"
 )
 add_custom_command(OUTPUT "${SCREEN_DEX_HEADER}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build_surface_hook.py"

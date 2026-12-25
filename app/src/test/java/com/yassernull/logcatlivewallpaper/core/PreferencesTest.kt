@@ -1,4 +1,4 @@
-package com.yassernull.nullgameturbo.core
+package com.yassernull.robiangameturbo.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

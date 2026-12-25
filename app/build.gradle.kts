@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.yassernull.nullgameturbo"
+    namespace = "com.yassernull.robiangameturbo"
     ndkVersion = "29.0.14206865"
     compileSdk {
         version = release(36) {
@@ -13,6 +13,7 @@ android {
     }
 
     defaultConfig {
+        // Older than the code's package: a new id would install as another app, without the settings of this one.
         applicationId = "com.yassernull.nullgameturbo"
         minSdk = 23
         targetSdk = 36
