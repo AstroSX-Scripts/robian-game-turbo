@@ -38,7 +38,7 @@ class DiagnosticTextUiTest {
         compose.onNodeWithText("BEGIN-REPORT", substring = true).assertIsDisplayed()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(diagnosticChunks(report).lastIndex)
         compose.onNodeWithText("END-REPORT", substring = true).assertIsDisplayed()
-        val close = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.virtual_crash_close)
+        val close = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.action_close)
         compose.onNodeWithText(close).performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText(close).fetchSemanticsNodes().isEmpty() }
     }

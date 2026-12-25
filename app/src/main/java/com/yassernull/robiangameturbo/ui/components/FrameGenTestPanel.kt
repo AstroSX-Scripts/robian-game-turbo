@@ -81,7 +81,7 @@ fun frameGenTestPanel(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onClose) {
-                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.frame_test_close))
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                 }
             }
             sceneDropdown(settings.scene) { onChange(settings.copy(scene = it)) }

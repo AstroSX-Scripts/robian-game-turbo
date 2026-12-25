@@ -86,9 +86,8 @@
     <string name="motion_blur_log">سجلات التشخيص</string>
     <string name="motion_blur_restart_hint">اضغط ابدأ لتطبيق التغييرات. مسارات الرسم غير المدعومة تعرض الإطارات الأصلية.</string>
     <string name="virtual_crash_title">توقف التطبيق الافتراضي بشكل غير متوقع</string>
-    <string name="virtual_crash_copy">نسخ التشخيص</string>
-    <string name="virtual_crash_share">مشاركة الملفات</string>
-    <string name="virtual_crash_close">إغلاق</string>
+    <string name="copy_diagnostics">نسخ التشخيص</string>
+    <string name="share_files">مشاركة الملفات</string>
     <string name="virtual_session_log">سجل الجلسة</string>
     <string name="settings_shizuku_title">صلاحية شيزيكو</string>
     <string name="settings_shizuku_toggle">استخدام شيزيكو</string>
@@ -240,7 +239,6 @@
     <string name="overlay_permission_message">يرجى منح صلاحية العرض فوق التطبيقات الأخرى لكي تظهر قائمة الإعدادات العائمة داخل التطبيق المحدد</string>
     <string name="files_permission_title">صلاحية الملفات</string>
     <string name="files_permission_message">يحتاج التطبيق إلى صلاحية الملفات</string>
-    <string name="frame_test_back">رجوع</string>
     <string name="frame_test_settings">إعدادات الاختبار</string>
     <string name="frame_test_scene">المشهد</string>
     <string name="frame_test_scene_black_hole">الثقب الأسود</string>
@@ -250,10 +248,8 @@
     <string name="frame_test_fps_max">الأقصى</string>
     <string name="frame_test_cpu">ضغط المعالج</string>
     <string name="frame_test_cpu_value" formatted="false">%d%%</string>
-    <string name="frame_test_close">إغلاق</string>
     <string name="frame_test_benchmark">اختبار الأداء</string>
     <string name="frame_test_benchmark_running" formatted="false">اختبار الأداء %1$d / %2$d</string>
-    <string name="frame_test_benchmark_cancel">إلغاء</string>
     <string name="frame_test_benchmark_results">نتائج اختبار الأداء</string>
     <string name="frame_test_benchmark_best">الأفضل إجمالاً</string>
     <string name="frame_test_benchmark_apply">تطبيق الأفضل</string>
@@ -287,7 +283,7 @@
     <string name="overlay_ram">الذاكرة (RAM)</string>
     <string name="overlay_ping">زمن الاستجابة (Ping)</string>
     <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>
-    <string name="patch_title">باتش للعبة</string>
+    <string name="patch_game">باتش للعبة</string>
     <string name="patch_warning_title">الألعاب المناسبة لهذه الميزة</string>
     <string name="patch_warning">• ألعاب الأوفلاين\n• الألعاب التي بلا حماية توقيع\n• الألعاب مفتوحة المصدر\n• المشغلات\n\nلا تستخدمها على ألعاب الأونلاين: قد يُحظر حسابك. واللعبة التي تفحص توقيعها قد لا تعمل.</string>
     <string name="patch_about">تضيف محرك الرسوميات والقائمة العائمة إلى نسخة من اللعبة، فتعمل بدون هذا التطبيق وبدون روت. تدعم ملفات APK وAPKS وAPKM وXAPK.</string>

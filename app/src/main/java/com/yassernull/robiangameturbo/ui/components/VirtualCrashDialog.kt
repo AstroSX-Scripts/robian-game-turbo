@@ -17,12 +17,12 @@ fun virtualCrashDialog(report: String, onCopy: () -> Unit, onShare: () -> Unit, 
             DiagnosticText(report)
         },
         confirmButton = {
-            TextButton(onClick = onCopy) { Text(stringResource(R.string.virtual_crash_copy)) }
+            TextButton(onClick = onCopy) { Text(stringResource(R.string.copy_diagnostics)) }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onShare) { Text(stringResource(R.string.virtual_crash_share)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.virtual_crash_close)) }
+                TextButton(onClick = onShare) { Text(stringResource(R.string.share_files)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
             }
         },
     )

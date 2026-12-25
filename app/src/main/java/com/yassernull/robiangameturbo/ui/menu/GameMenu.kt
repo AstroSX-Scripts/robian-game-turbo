@@ -162,7 +162,7 @@ internal fun gameMenu(host: GameMenuHost, style: MenuStyle, blurred: Boolean) {
                                 ) {
                                     Text(stringResource(style.tab.title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                                     IconButton(onClick = host::close) {
-                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.floating_hide))
+                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.menu_close))
                                     }
                                 }
                                 AnimatedContent(style.tab, Modifier.weight(1f), { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "section") { tab ->

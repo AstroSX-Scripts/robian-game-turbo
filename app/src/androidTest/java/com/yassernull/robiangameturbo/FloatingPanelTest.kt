@@ -78,7 +78,7 @@ class FloatingPanelTest {
         val style = MenuStyle(context).apply { open(MenuTab.GRAPHICS) }
         compose.setContent { Box(Modifier.size(320.dp, 240.dp)) { gameMenu(host, style, blurred = true) } }
         compose.onNodeWithTag("floating_panel_settings").performTouchInput { swipeUp() }
-        compose.onNodeWithContentDescription(context.getString(R.string.floating_hide)).assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.menu_close)).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(host.closed) }
     }
 

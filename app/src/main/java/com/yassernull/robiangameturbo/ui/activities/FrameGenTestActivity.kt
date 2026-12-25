@@ -231,7 +231,7 @@ private fun frameGenTestScreen(onExit: () -> Unit) {
         )
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
             IconButton(onClick = onExit, modifier = Modifier.align(Alignment.TopStart)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.frame_test_back), tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
             }
             val gearTurn by animateFloatAsState(if (panelOpen) 90f else 0f, label = "gearTurn")
             IconButton(onClick = { panelOpen = !panelOpen }, modifier = Modifier.align(Alignment.TopEnd)) {
@@ -307,7 +307,7 @@ private fun frameGenTestScreen(onExit: () -> Unit) {
                         progress = { progress.first / FrameGenBenchmark.total.toFloat() },
                         modifier = Modifier.padding(vertical = 8.dp).width(240.dp),
                     )
-                    TextButton(onClick = { benchmarkJob?.cancel() }) { Text(stringResource(R.string.frame_test_benchmark_cancel)) }
+                    TextButton(onClick = { benchmarkJob?.cancel() }) { Text(stringResource(R.string.action_cancel)) }
                 }
             }
         }
@@ -335,7 +335,7 @@ private fun frameGenTestScreen(onExit: () -> Unit) {
                     }) { Text(stringResource(R.string.frame_test_benchmark_apply)) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { benchmarkResults = null }) { Text(stringResource(R.string.frame_test_close)) }
+                    TextButton(onClick = { benchmarkResults = null }) { Text(stringResource(R.string.action_close)) }
                 },
             )
         }

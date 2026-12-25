@@ -88,9 +88,8 @@
     <string name="motion_blur_log">Diagnostic logs</string>
     <string name="motion_blur_restart_hint">Press Start to apply changes. Unsupported rendering paths keep their original frames.</string>
     <string name="virtual_crash_title">Virtual app stopped unexpectedly</string>
-    <string name="virtual_crash_copy">Copy diagnostics</string>
-    <string name="virtual_crash_share">Share files</string>
-    <string name="virtual_crash_close">Close</string>
+    <string name="copy_diagnostics">Copy diagnostics</string>
+    <string name="share_files">Share files</string>
     <string name="virtual_session_log">Session log</string>
     <string name="settings_shizuku_title">Shizuku access</string>
     <string name="settings_shizuku_toggle">Use Shizuku</string>
@@ -240,7 +239,6 @@
     <string name="overlay_permission_message">Please allow display over other apps so the floating settings menu can appear inside the selected app.</string>
     <string name="files_permission_title">Files permission</string>
     <string name="files_permission_message">The app needs files permission.</string>
-    <string name="frame_test_back">Back</string>
     <string name="frame_test_settings">Test settings</string>
     <string name="frame_test_scene">Scene</string>
     <string name="frame_test_scene_black_hole">Black hole</string>
@@ -250,10 +248,8 @@
     <string name="frame_test_fps_max">Max</string>
     <string name="frame_test_cpu">CPU load</string>
     <string name="frame_test_cpu_value" formatted="false">%d%%</string>
-    <string name="frame_test_close">Close</string>
     <string name="frame_test_benchmark">Benchmark test</string>
     <string name="frame_test_benchmark_running" formatted="false">Benchmark %1$d / %2$d</string>
-    <string name="frame_test_benchmark_cancel">Cancel</string>
     <string name="frame_test_benchmark_results">Benchmark results</string>
     <string name="frame_test_benchmark_best">Best overall</string>
     <string name="frame_test_benchmark_apply">Apply best</string>
@@ -287,7 +283,7 @@
     <string name="overlay_ram">RAM</string>
     <string name="overlay_ping">Ping</string>
     <string name="menu_apply_settings">Apply this game\'s settings</string>
-    <string name="patch_title">Patch a game</string>
+    <string name="patch_game">Patch a game</string>
     <string name="patch_warning_title">Which games it is for</string>
     <string name="patch_warning">• Offline games\n• Games without signature protection\n• Open-source games\n• Launchers\n\nDo not use it on online games: your account can get banned. A game that checks its own signature may refuse to start.</string>
     <string name="patch_about">Puts the graphics engine and the floating menu into a copy of the game. It then runs without this app and without root. APK, APKS, APKM and XAPK files work.</string>

@@ -254,7 +254,7 @@ fun gameHome(
                         modifier = Modifier.padding(top = 4.dp).height(36.dp),
                     ) {
                         Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(16.dp))
-                        Text(stringResource(R.string.patch_title), maxLines = 1)
+                        Text(stringResource(R.string.patch_game), maxLines = 1)
                     }
                 }
             }

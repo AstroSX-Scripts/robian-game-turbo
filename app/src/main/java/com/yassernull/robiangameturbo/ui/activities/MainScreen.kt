@@ -248,12 +248,12 @@ internal fun mainScreen(
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.virtual_session_log), log))
-                }) { Text(stringResource(R.string.virtual_crash_copy)) }
+                }) { Text(stringResource(R.string.action_copy)) }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = onShareDiagnostics) { Text(stringResource(R.string.virtual_crash_share)) }
-                    TextButton(onClick = { sessionLog = null }) { Text(stringResource(R.string.virtual_crash_close)) }
+                    TextButton(onClick = onShareDiagnostics) { Text(stringResource(R.string.share_files)) }
+                    TextButton(onClick = { sessionLog = null }) { Text(stringResource(R.string.action_close)) }
                 }
             },
         )

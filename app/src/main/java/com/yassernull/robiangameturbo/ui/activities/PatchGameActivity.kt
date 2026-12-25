@@ -152,7 +152,7 @@ class PatchGameActivity : ComponentActivity() {
         Column(modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = ::finish) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back)) }
-                Text(stringResource(R.string.patch_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.patch_game), style = MaterialTheme.typography.titleLarge)
             }
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.patch_about), style = MaterialTheme.typography.bodyMedium)

@@ -267,7 +267,7 @@ class SettingsActivity : ComponentActivity() {
                         onDismissRequest = { showPathLog = false },
                         title = { Text(stringResource(R.string.settings_path_log_title)) },
                         text = { DiagnosticText(pathLog.ifBlank { stringResource(R.string.settings_path_log_empty) }) },
-                        confirmButton = { TextButton(onClick = { showPathLog = false }) { Text(stringResource(R.string.virtual_crash_close)) } },
+                        confirmButton = { TextButton(onClick = { showPathLog = false }) { Text(stringResource(R.string.action_close)) } },
                     )
                 }
             }

@@ -5,7 +5,7 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
     </style>
-    <string name="floating_hide">Hide floating window</string>
+    <string name="menu_close">Close menu</string>
     <string name="floating_fps">fps : %1$d</string>
     <string name="floating_generated">generated : %1$d</string>
     <string name="floating_ms">MS : %1$.1f</string>
