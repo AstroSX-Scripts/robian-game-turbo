@@ -17,12 +17,14 @@ set(NearBranch ON CACHE BOOL "" FORCE)
 set(DOBBY_GENERATE_SHARED OFF CACHE BOOL "" FORCE)
 set(BUILD_TEST OFF CACHE BOOL "" FORCE)
 set(BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
-add_subdirectory(third_party/dobby EXCLUDE_FROM_ALL)
+# Dobby and LSPlant are at the top of the tree, outside this source dir, so
+# each needs a binary dir of its own.
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../dobby" "${CMAKE_CURRENT_BINARY_DIR}/dobby" EXCLUDE_FROM_ALL)
 target_compile_definitions(dobby PRIVATE DOBBY_REQUIRE_SHORT_ARM64_PATCH=1)
 
 set(LSPLANT_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(LSPLANT_STANDALONE OFF CACHE BOOL "" FORCE)
-add_subdirectory(third_party/lsplant/lsplant/src/main/jni EXCLUDE_FROM_ALL)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lsplant/lsplant/src/main/jni" "${CMAKE_CURRENT_BINARY_DIR}/lsplant" EXCLUDE_FROM_ALL)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(SURFACE_SDK_ROOT "${ANDROID_NDK}/../.." ABSOLUTE)

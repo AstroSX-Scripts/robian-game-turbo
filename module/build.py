@@ -268,11 +268,11 @@ def build_zip(args):
     shutil.copy(ROOT_DIR / 'README.md', module_path / 'README.md')
     licenses_path = module_path / 'licenses'
     licenses_path.mkdir()
-    shutil.copy(ROOT_DIR / 'native/third_party/dobby/LICENSE',
+    shutil.copy(ROOT_DIR.parent / 'dobby/LICENSE',
                 licenses_path / 'Dobby-LICENSE')
-    shutil.copy(ROOT_DIR / 'native/third_party/zygisk-LICENSE',
+    shutil.copy(ROOT_DIR / 'native/zygisk-LICENSE',
                 licenses_path / 'Zygisk-LICENSE')
-    lsplant_path = ROOT_DIR / 'native/third_party/lsplant'
+    lsplant_path = ROOT_DIR.parent / 'lsplant'
     shutil.copy(lsplant_path / 'LICENSE', licenses_path / 'LSPlant-LICENSE')
     dex_path = lsplant_path / 'lsplant/src/main/jni/external/dex_builder'
     shutil.copy(dex_path / 'LICENSE', licenses_path / 'DexBuilder-LICENSE')
