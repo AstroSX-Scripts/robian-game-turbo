@@ -10,13 +10,10 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -24,18 +21,11 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
-import android.widget.TextView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.savedstate.SavedStateRegistry
-import androidx.savedstate.SavedStateRegistryController
-import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.readCpuInfo
@@ -51,34 +41,13 @@ import com.yassernull.robiangameturbo.ui.menu.GameMenuHost
 import com.yassernull.robiangameturbo.ui.menu.MENU_BLUR_DP
 import com.yassernull.robiangameturbo.ui.menu.MenuStyle
 import com.yassernull.robiangameturbo.ui.menu.gameMenu
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Properties
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import kotlin.math.abs
-
-/** Where the controls are shown, and for which game. */
-internal interface FloatingControlsOwner {
-    val windowType: Int
-
-    /** The window the controls belong to, null for windows over all apps. */
-    val windowToken: IBinder?
-
-    /** The game's package, which its settings are saved under. */
-    val game: String?
-    val virtualMode: Boolean
-
-    /** The engine is in the game's own APK. */
-    val patched: Boolean
-    fun translated(context: Context): Context
-    fun sessionLog(): String
-
-    /** The icon could not be shown. */
-    fun failed()
-}
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal class FloatingControls(context: Context, private val owner: FloatingControlsOwner) : ContextWrapper(context) {
     private val window: WindowManager
@@ -88,13 +57,11 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     private var panel: Dialog? = null
     private var panelLifecycleOwner: OverlayLifecycleOwner? = null
     private var panelBlurListener: Consumer<Boolean>? = null
-    private var fpsCounter: TextView? = null
-    private var fpsCounterAttached = false
     private val bubbleParams: WindowManager.LayoutParams
     private val panelParams: WindowManager.LayoutParams
-    private val fpsCounterParams: WindowManager.LayoutParams
+    private val counter: CounterWindow
     private val handler = Handler(Looper.getMainLooper())
-    private val pendingChanges = LinkedHashMap<String, String?>()
+    private val profile = PendingConfig { configFile() }
     private val configWriter = Runnable { writePendingChanges() }
 
     // Root commands and the ping wait, so they stay off the main thread.
@@ -138,24 +105,12 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             x = bubbleParams.x + dp(60)
             y = bubbleParams.y
         }
-        fpsCounterParams = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = getSharedPreferences("virtual_fps_overlay", 0).getInt("x", dp(12))
-            y = getSharedPreferences("virtual_fps_overlay", 0).getInt("y", dp(155))
-        }
-        for (params in listOf(bubbleParams, panelParams, fpsCounterParams)) {
+        for (params in listOf(bubbleParams, panelParams)) {
             params.token = owner.windowToken
             // A game may turn this off for its own windows; the menu cannot be drawn without it.
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         }
-        fpsCounter = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(Color.argb(156, 60, 60, 60))
-            setOnTouchListener(FpsDragListener())
-        }
+        counter = CounterWindow(this, window, type, owner.windowToken)
     }
 
     /** The game is still shown: its icon and its counters follow. */
@@ -195,31 +150,12 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         val items = OverlayItems.shown(values).filter { it != OverlayItem.GENERATED || frameGeneration }
         val menuOpen = panel != null
         if (menuOpen || items.any { !it.fromEngine }) readStats(now, withPing = menuOpen || OverlayItem.PING in items)
-        if (menuOpen || items.any { it.fromEngine }) menu.frames = readFpsMetrics()
+        if (menuOpen || items.any { it.fromEngine }) menu.frames = readFrameReports(configFile())
         if (items.isEmpty()) {
-            hideFpsCounter()
+            counter.hide()
             return
         }
-        val view = fpsCounter ?: return
-        val text = floatingCounterText(this, items, menu.frames, menu.stats)
-        if (view.text.toString() == text && fpsCounterAttached) return
-        view.text = text
-        view.measure(
-            View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.widthPixels, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST),
-        )
-        val x = fpsCounterParams.x.coerceIn(0, (resources.displayMetrics.widthPixels - view.measuredWidth).coerceAtLeast(0))
-        val y = fpsCounterParams.y.coerceIn(0, (resources.displayMetrics.heightPixels - view.measuredHeight).coerceAtLeast(0))
-        if (x != fpsCounterParams.x || y != fpsCounterParams.y) {
-            fpsCounterParams.x = x
-            fpsCounterParams.y = y
-            if (fpsCounterAttached) window.updateViewLayout(view, fpsCounterParams)
-        }
-        if (!fpsCounterAttached) {
-            runCatching { window.addView(view, fpsCounterParams) }
-                .onSuccess { fpsCounterAttached = true }
-                .onFailure { android.util.Log.e(TAG, "Could not show the FPS counter", it) }
-        }
+        counter.show(floatingCounterText(this, items, menu.frames, menu.stats))
     }
 
     private fun readStats(now: Long, withPing: Boolean) {
@@ -243,34 +179,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
     private fun inBackground(work: () -> Unit) {
         runCatching { background.execute(work) }
-    }
-
-    private fun readFpsMetrics(): FrameStats {
-        val config = configFile() ?: return FrameStats()
-        val now = System.currentTimeMillis()
-        var native = 0
-        var generated = 0
-        var frameTenths = 0
-        var frameSources = 0
-        config.parentFile?.listFiles { file ->
-            file.name.startsWith("${config.name}.fps.") && !file.name.endsWith(".tmp")
-        }?.forEach { file ->
-            if (now - file.lastModified() !in 0..METRICS_STALE_MS) return@forEach
-            val parts = runCatching { file.readText().trim().split(' ') }.getOrNull() ?: return@forEach
-            if (parts.size < 3) return@forEach
-            native += parts[0].toIntOrNull()?.coerceAtLeast(0) ?: 0
-            generated += parts[1].toIntOrNull()?.coerceAtLeast(0) ?: 0
-            val tenths = parts[2].toIntOrNull()?.takeIf { it > 0 } ?: return@forEach
-            frameTenths += tenths
-            frameSources++
-        }
-        val frameMs = if (frameSources > 0) frameTenths.toDouble() / frameSources / 10.0 else null
-        return FrameStats(native, generated, frameMs)
-    }
-
-    private fun hideFpsCounter() {
-        if (fpsCounterAttached) fpsCounter?.let { runCatching { window.removeView(it) } }
-        fpsCounterAttached = false
     }
 
     private inner class DragListener : View.OnTouchListener {
@@ -313,62 +221,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
                 }
             }
             return true
-        }
-    }
-
-    private inner class FpsDragListener : View.OnTouchListener {
-        private var downX = 0f
-        private var downY = 0f
-        private var startX = 0
-        private var startY = 0
-        override fun onTouch(view: View, event: MotionEvent): Boolean {
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX
-                    downY = event.rawY
-                    startX = fpsCounterParams.x
-                    startY = fpsCounterParams.y
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val width = view.width.takeIf { it > 0 } ?: dp(150)
-                    val height = view.height.takeIf { it > 0 } ?: dp(40)
-                    fpsCounterParams.x = (startX + (event.rawX - downX).toInt()).coerceIn(0, (resources.displayMetrics.widthPixels - width).coerceAtLeast(0))
-                    fpsCounterParams.y = (startY + (event.rawY - downY).toInt()).coerceIn(0, (resources.displayMetrics.heightPixels - height).coerceAtLeast(0))
-                    window.updateViewLayout(view, fpsCounterParams)
-                    return true
-                }
-                MotionEvent.ACTION_UP -> {
-                    getSharedPreferences("virtual_fps_overlay", 0).edit().putInt("x", fpsCounterParams.x).putInt("y", fpsCounterParams.y).apply()
-                    return true
-                }
-            }
-            return true
-        }
-    }
-
-    private class OverlayLifecycleOwner :
-        LifecycleOwner,
-        SavedStateRegistryOwner {
-        private val lifecycleRegistry = LifecycleRegistry(this)
-        private val savedStateController = SavedStateRegistryController.create(this)
-
-        init {
-            savedStateController.performAttach()
-            savedStateController.performRestore(null)
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        }
-
-        override val lifecycle: Lifecycle
-            get() = lifecycleRegistry
-
-        override val savedStateRegistry: SavedStateRegistry
-            get() = savedStateController.savedStateRegistry
-
-        fun destroy() {
-            lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         }
     }
 
@@ -546,37 +398,12 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
     private fun configFile(): File? = owner.game?.let { File(File(filesDir, "config"), it) }
 
-    private fun readConfig(): Properties = Properties().also { p ->
-        runCatching { configFile()?.takeIf(File::isFile)?.inputStream()?.use(p::load) }
-    }
-    private fun savedValues(): Map<String, String> {
-        val config = readConfig()
-        return config.stringPropertyNames().associateWith { config.getProperty(it) } applying pendingChanges
-    }
-
-    private infix fun Map<String, String>.applying(changes: Map<String, String?>): Map<String, String> {
-        if (changes.isEmpty()) return this
-        val result = toMutableMap()
-        changes.forEach { (key, value) -> if (value == null) result.remove(key) else result[key] = value }
-        return result
-    }
+    private fun savedValues(): Map<String, String> = profile.values()
 
     private fun writePendingChanges() {
         handler.removeCallbacks(configWriter)
-        if (pendingChanges.isEmpty()) return
-        val changes = LinkedHashMap(pendingChanges)
-        pendingChanges.clear()
-        val file = configFile() ?: return
-        file.parentFile?.mkdirs()
-        val p = readConfig()
-        changes.forEach { (key, value) -> if (value == null) p.remove(key) else p.setProperty(key, value) }
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.outputStream().use { p.store(it, null) }
-        if (!tmp.renameTo(file)) {
-            file.outputStream().use { p.store(it, null) }
-            tmp.delete()
-        }
-        if (changes.keys.any { it in CpuTuning.KEYS }) tuneCpu()
+        val written = profile.write()
+        if (written.any { it in CpuTuning.KEYS }) tuneCpu()
     }
 
     private val menuStyle by lazy { MenuStyle(applicationContext) }
@@ -624,7 +451,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
         // Written a moment later: a slider sends many values while it is dragged.
         override fun save(changes: Map<String, String?>) {
-            pendingChanges.putAll(changes)
+            profile.change(changes)
             values = values applying changes
             handler.removeCallbacks(configWriter)
             handler.postDelayed(configWriter, CONFIG_DEBOUNCE_MS)
@@ -667,7 +494,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         // Last in the queue, after any settings still being applied.
         if (!owner.patched) inBackground { CpuTuning.restore(applicationContext) }
         background.shutdown()
-        hideFpsCounter()
+        counter.hide()
         bubbleAnimator?.cancel()
         if (bubbleAttached) bubble?.let { runCatching { window.removeView(it) } }
         bubbleAttached = false
@@ -675,7 +502,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
     private companion object {
         const val TAG = "FloatingControls"
-        const val METRICS_STALE_MS = 2_500L
         const val PANEL_WIDTH_DP = 420
         const val PANEL_HEIGHT_DP = 360
         const val STATS_INTERVAL_MS = 1_000L
