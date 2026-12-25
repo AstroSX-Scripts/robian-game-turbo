@@ -371,10 +371,14 @@ finished image, and report more touch delay in some modes (Snippet).
 
 ### Open source
 
-- [ZeroFG](https://github.com/hy300leosquizz-ctrl/ZeroFG) (Page): closest to us.
-  Vulkan, phones, pyramid block search, camera search, HUD mask, no runtime
-  network. Author's figure: 2.02 ms per generated frame at 1280x720 on Adreno
-  840. Apache 2.0 or GPL 2+. Worth a side-by-side test.
+- [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG) 1.3 (its notes and
+  motion search read 2026-12-25): closest to us. Vulkan, phones, camera search, then a gradient search of 8x8
+  patches from coarse to fine at half resolution, HUD kept out of the search,
+  no runtime network. The author reports it ahead of LSFG 3.1 on 13 clips, by
+  0.1 to 1 dB. Apache 2.0 or GPL 2+. We already have the same ideas for the
+  camera, the HUD, blending by phase and scene cuts. Its new one, the
+  neighbours' motions as starts, is in the trials of 2026-12-24. Its engine was
+  not run here, so there is no side-by-side figure yet.
 - [MVTools](https://www.svp-team.com/wiki/Plugins:_MVTools2) and SVP (Snippet):
   mask bad areas by match cost and blend the source frames there.
 - [FFmpeg `minterpolate`](https://ayosec.github.io/ffmpeg-filters-docs/7.0/Filters/Video/minterpolate.html)
@@ -528,6 +532,7 @@ these scenes. Scores above 50 dB count as 50. Nothing here was tried in a game.
 | Search without the camera of the pair before | steady 30 degree turn at 1920x1088: 21.1 to 17.0 dB | no |
 | Motion of the pair before as one more start | +0.03 dB, objects +0.1; crossing objects +0.8 | no, too little |
 | The same with a radius of 5 on the refining levels | +0.09 dB, objects +0.55, fast pan -0.26, for 2.5 times the positions | no |
+| Six more neighbours of the coarser level as starts (from ZeroFG) | many fast shapes +0.1 to +0.6 dB at all six sizes tried; mean of all 24 scenes at 960x544 +0.05, objects +0.2; single scenes from -0.5 (object in a fast pan) to +2.5 dB (object at the edge in a turn), at 960x544 only; GPU time the same | open |
 | Changed pixels count 3 to 16 times in the match (5.4) | fast square on a line up to +1.8 dB, objects in a pan down to -7, under grain -13 | no |
 | Guessing ahead of the newest frame, by half a frame time | 27.5 dB against 33.7 in between and 21.2 for holding the frame; see below | open |
 | `glExtrapolateTex2DQCOM` | no error, but the output is black, untouched or wrong | no |
