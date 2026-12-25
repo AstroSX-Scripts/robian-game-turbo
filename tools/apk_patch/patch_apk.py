@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -33,6 +32,9 @@ ROOT = HERE.parents[1]
 BUILD = ROOT / "build/apk_patch"
 LIBRARY = "librgt_embed.so"
 PROVIDER = "rgt.embed.BootstrapProvider"
+OTHER_PROVIDERS = "rgt.embed.Processes$P"
+MOST_PROCESSES = 16  # the main one and the classes of Processes.java
+BUILT = "assets/rgt/built"
 MENU = "assets/rgt/menu.gz"
 MENU_SERVICE = "rgt.embed.MenuService"
 MENU_PROCESS = ":rgt_menu"
@@ -143,6 +145,8 @@ def game_processes(manifest: axml.Manifest, splits: list[axml.Manifest] = ()) ->
                 process = part.value(position, "process") or own
                 if process != own and process not in found:
                     found.append(process)
+    if len(found) > MOST_PROCESSES:
+        raise PatchError(f"The game has activities in {len(found)} processes; this tool can do {MOST_PROCESSES}")
     return found
 
 
@@ -162,7 +166,7 @@ def patch_manifest(raw: bytes, splits: list[axml.Manifest] = ()) -> tuple[bytes,
     application = manifest.first(APPLICATION)
     manifest.set_true(application, "hasCode")
     for number, process in enumerate(processes):
-        attributes = {"name": PROVIDER + (str(number) if number else ""), "exported": False,
+        attributes = {"name": f"{OTHER_PROVIDERS}{number}" if number else PROVIDER, "exported": False,
                       "authorities": f"{package}.rgt.embed{number or ''}", "initOrder": 1000}
         if process:
             attributes["process"] = process
@@ -175,22 +179,20 @@ def patch_manifest(raw: bytes, splits: list[axml.Manifest] = ()) -> tuple[bytes,
     return manifest.pack(), processes
 
 
-def compile_java(tools: Tools, work: Path, processes: int, min_sdk: int, factory: str, menu_version: str) -> bytes:
+def built(factory: str, packed: bytes) -> bytes:
+    """What Built.java reads in the game."""
+    return f"{factory}\n{hashlib.sha256(packed).hexdigest()[:16]}\n".encode()
+
+
+def compile_java(tools: Tools, work: Path) -> bytes:
+    """The classes every game gets."""
     sources = [*sorted((HERE / "java").rglob("*.java")), ROOT / "shared/java/com/yassernull/robiangameturbo/screen/UnbufferedTouches.java"]
-    built = work / "Built.java"
-    built.write_text("package rgt.embed;\n\n/** What patch_apk.py found and packed. */\nfinal class Built {\n"
-                     f"    static final String FACTORY = {json.dumps(factory)};\n    static final String MENU = {json.dumps(menu_version)};\n}}\n")
-    sources.append(built)
-    for number in range(1, processes):
-        source = work / f"BootstrapProvider{number}.java"
-        source.write_text(f"package rgt.embed;\n\npublic final class BootstrapProvider{number} extends BootstrapProvider {{}}\n")
-        sources.append(source)
     stubs, classes, dex = tools.build_tools / "core-lambda-stubs.jar", work / "classes", work / "dex"
     classes.mkdir()
     dex.mkdir()
     run([tools.javac, "-encoding", "UTF-8", "-Xlint:-options", "-source", "8", "-target", "8",
          "-bootclasspath", f"{tools.platform}{os.pathsep}{stubs}", "-d", classes, *sources])
-    run([tools.build_tools / "d8", "--release", "--min-api", max(min_sdk, MIN_SDK), "--lib", tools.platform, "--classpath", stubs,
+    run([tools.build_tools / "d8", "--release", "--min-api", MIN_SDK, "--lib", tools.platform, "--classpath", stubs,
          "--output", dex, *sorted(classes.rglob("*.class"))])
     return (dex / "classes.dex").read_bytes()
 
@@ -289,22 +291,17 @@ def add_engine(found: list[tuple[Part, list[Part]]], tools: Tools, work: Path, p
     for base, splits in found:
         inspect([name for part in (base, *splits) for name in part.names], base.manifest, bool(splits))
     places = [library_places(base, splits) for base, splits in found]
-    menu_version = hashlib.sha256(packed).hexdigest()[:16]
+    dex = compile_java(tools, work)
     for number, (base, splits) in enumerate(found):
         manifest = base.manifest
         patched, processes = patch_manifest(base.raw, [part.manifest for part in splits])
         print(f"Game: {manifest.value(manifest.first('manifest'), 'package')}, {', '.join(places[number])}, "
               f"processes: {', '.join(p or 'main' for p in processes)}" + (f", {len(splits)} splits" if splits else ""))
-        sdk = manifest.first("manifest/uses-sdk")
-        min_sdk = manifest.value(sdk, "minSdkVersion") if sdk is not None else None
-        folder = work / f"java{number}"
-        folder.mkdir()
-        dex = compile_java(tools, folder, len(processes), min_sdk if isinstance(min_sdk, int) else MIN_SDK,
-                           own_factory(manifest), menu_version)
         free = 1
         while f"classes{free if free > 1 else ''}.dex" in base.names:
             free += 1
-        base.files.update({"AndroidManifest.xml": patched, f"classes{free if free > 1 else ''}.dex": dex, MENU: packed})
+        base.files.update({"AndroidManifest.xml": patched, f"classes{free if free > 1 else ''}.dex": dex, MENU: packed,
+                           BUILT: built(own_factory(manifest), packed)})
     print("Building the engine (minutes the first time)")
     libraries = build_engine(tools, [abi for abi in ABIS if any(abi in place for place in places)])
     for place in places:

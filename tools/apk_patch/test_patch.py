@@ -66,7 +66,7 @@ class ManifestTest(unittest.TestCase):
             after = axml.Manifest(patched)
             providers = [p for p, path in after.elements() if path == "manifest/application/provider"]
             self.assertEqual([after.value(p, "process") for p in providers], [None, ":game", ":web"])
-            self.assertEqual([after.value(p, "name") for p in providers], [patch_apk.PROVIDER + n for n in ("", "1", "2")])
+            self.assertEqual([after.value(p, "name") for p in providers], [patch_apk.PROVIDER, patch_apk.OTHER_PROVIDERS + "1", patch_apk.OTHER_PROVIDERS + "2"])
             self.assertEqual(len({after.value(p, "authorities") for p in providers}), 3)
             self.assertEqual(after.value(after.first("manifest"), "package"), "com.example.\u0644\u0639\u0628\u0629")
             activities = [after.value(p, "name") for p, path in after.elements() if path.endswith("/activity")]
@@ -79,6 +79,15 @@ class ManifestTest(unittest.TestCase):
     def test_the_package_name_is_the_main_process(self):
         raw = manifest(True, ["", "com.example.\u0644\u0639\u0628\u0629", ":game"])
         self.assertEqual(patch_apk.game_processes(axml.Manifest(raw)), ["", ":game"])
+
+    def test_no_more_processes_than_there_are_providers(self):
+        source = (patch_apk.HERE / "java/rgt/embed/Processes.java").read_text()
+        most = patch_apk.MOST_PROCESSES
+        self.assertEqual(source.count("extends BootstrapProvider"), most - 1)
+        self.assertIn(f"class P{most - 1} ", source)
+        patch_apk.patch_manifest(manifest(True, [f":p{i}" for i in range(most - 1)]))
+        with self.assertRaisesRegex(patch_apk.PatchError, "processes"):
+            patch_apk.patch_manifest(manifest(True, [f":p{i}" for i in range(most)]))
 
     def test_native_games_get_code(self):
         after = axml.Manifest(patch_apk.patch_manifest(manifest(True, [""], has_code=False))[0])

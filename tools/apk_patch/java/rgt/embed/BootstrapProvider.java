@@ -15,8 +15,8 @@ import android.view.Display;
 
 /**
  * Android creates providers before the game's own code runs, so the engine is in place before the
- * first frame. A provider belongs to one process: patch_apk.py adds a subclass for each other
- * process the game has activities in.
+ * first frame. A provider belongs to one process: Processes has a subclass for each other process
+ * the game has activities in.
  */
 public class BootstrapProvider extends ContentProvider implements Application.ActivityLifecycleCallbacks {
     private MenuLink menu;

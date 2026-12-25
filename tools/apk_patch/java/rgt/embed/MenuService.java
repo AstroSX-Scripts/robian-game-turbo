@@ -108,7 +108,7 @@ public final class MenuService extends Service {
     /** The app's APK out of this one, once for each version of it. */
     static synchronized File unpack(Context context) throws IOException {
         File folder = new File(context.getCodeCacheDir(), "rgt_menu");
-        File archive = new File(folder, Built.MENU + ".apk");
+        File archive = new File(folder, Built.read(MenuService.class.getClassLoader()).menu + ".apk");
         if (archive.isFile()) return archive;
         folder.mkdirs();
         File[] old = folder.listFiles();

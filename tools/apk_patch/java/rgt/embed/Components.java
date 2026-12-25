@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.util.Log;
 
+import java.io.IOException;
+
 /**
  * Keeps the game's own Application out of the menu's process: games start their engine, services and
  * downloads there. Everywhere else the game's own factory, if it has one, does all the work.
@@ -24,12 +26,11 @@ public final class Components extends AppComponentFactory {
 
     // Some games name a factory they do not have. Android then uses its own, and so does this.
     private static AppComponentFactory own(ClassLoader loader) {
-        if (!Built.FACTORY.isEmpty()) {
-            try {
-                return (AppComponentFactory) loader.loadClass(Built.FACTORY).getDeclaredConstructor().newInstance();
-            } catch (ReflectiveOperationException | LinkageError | ClassCastException error) {
-                Log.w(Engine.TAG, "The game's component factory cannot be created; Android's own is used", error);
-            }
+        try {
+            String name = Built.read(loader).factory;
+            if (!name.isEmpty()) return (AppComponentFactory) loader.loadClass(name).getDeclaredConstructor().newInstance();
+        } catch (IOException | ReflectiveOperationException | LinkageError | ClassCastException error) {
+            Log.w(Engine.TAG, "The game's component factory cannot be created; Android's own is used", error);
         }
         return new AppComponentFactory();
     }
