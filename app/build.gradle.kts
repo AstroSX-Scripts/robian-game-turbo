@@ -72,6 +72,8 @@ dependencies {
     implementation(libs.shizuku.provider)
     // Glass look of the in-game menu
     implementation(libs.backdrop)
+    // Signs the games patched on the phone
+    implementation(libs.apksig)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -91,6 +93,38 @@ val rgtTracerExecutable by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("rgt-tracer-jni"))
     commandLine("python", file("src/main/cpp/tracer/build.py"), "--output", layout.buildDirectory.dir("rgt-tracer-jni").get().asFile)
 }
+
+// The engine and the classes that go into the games the app patches.
+abstract class PatchParts : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val script: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @get:Inject
+    abstract val process: ExecOperations
+
+    @TaskAction
+    fun build() {
+        process.exec {
+            environment("PATH", "${System.getProperty("java.home")}/bin${File.pathSeparator}${System.getenv("PATH")}")
+            commandLine("python", script.get().asFile, "--output", output.get().asFile)
+        }
+    }
+}
+val patchParts by tasks.registering(PatchParts::class) {
+    val root = rootProject.layout.projectDirectory
+    script = root.file("tools/apk_patch/build_parts.py")
+    sources.from(root.dir("tools/apk_patch").asFileTree.matching { include("*.py", "java/**", "native/**") })
+    sources.from(root.dir("shared"))
+    sources.from(root.dir("third_party/blackbox/Bcore/src/main/cpp").asFileTree.matching { include("Utils/HookGate.*", "Dobby/**") })
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(patchParts, PatchParts::output) }
 val rgtTracerNativeTest by tasks.registering(Exec::class) {
     inputs.dir("src/main/cpp/tracer")
     inputs.file("src/test/cpp/tracer_test.cpp")

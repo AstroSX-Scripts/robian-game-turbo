@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,10 +46,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -151,6 +154,8 @@ fun gameHome(
     onAddGames: () -> Unit,
     onExit: () -> Unit,
     onTestScreen: () -> Unit,
+    /** Null where this phone cannot patch games. */
+    onPatchGame: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     var scroll by remember { mutableFloatStateOf(0f) }
@@ -234,6 +239,18 @@ fun gameHome(
                     color = colors.onBackground,
                     maxLines = 1,
                 )
+                Spacer(Modifier.weight(1f))
+                if (onPatchGame != null) {
+                    FilledTonalButton(
+                        onClick = onPatchGame,
+                        enabled = launching == null,
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.padding(top = 4.dp).height(36.dp),
+                    ) {
+                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(16.dp))
+                        Text(stringResource(R.string.patch_title), maxLines = 1)
+                    }
+                }
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {

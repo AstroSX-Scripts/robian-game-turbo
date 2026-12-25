@@ -4,3 +4,6 @@
 -keep interface rikka.shizuku.** { *; }
 -keep class moe.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
+# Reads and writes certificates by reflection.
+-keep class com.android.apksig.** { *; }
+-dontwarn com.android.apksig.**

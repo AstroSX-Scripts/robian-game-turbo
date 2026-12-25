@@ -13,6 +13,7 @@ libsu = "6.0.0"
 shizuku = "13.1.5"
 spotless = "7.0.2"
 backdrop = "1.0.2"
+apksig = "9.2.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -37,6 +38,7 @@ libsu-service = { group = "com.github.topjohnwu.libsu", name = "service", versio
 libsu-nio = { group = "com.github.topjohnwu.libsu", name = "nio", version.ref = "libsu" }
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+apksig = { group = "com.android.tools.build", name = "apksig", version.ref = "apksig" }
 backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 
 [plugins]

@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installs games patched on the phone; Android asks the user each time -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="com.google.android.providers.gsf.permission.READ_GSERVICES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -163,6 +166,12 @@
             android:screenOrientation="sensorLandscape"
             android:exported="false"
             android:label="@string/virtual_apps_title"
+            android:theme="@style/Theme.RobianGameTurbo" />
+        <activity
+            android:name=".ui.activities.PatchGameActivity"
+            android:screenOrientation="sensorLandscape"
+            android:exported="false"
+            android:label="@string/patch_title"
             android:theme="@style/Theme.RobianGameTurbo" />
         <activity
             android:name=".ui.activities.FrameGenTestActivity"

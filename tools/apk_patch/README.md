@@ -15,6 +15,10 @@ tools/apk_patch/patch_apk.py game.apks              # writes game_turbo.apks bes
 python3 tools/apk_patch/test_patch.py               # tests, no Android tools needed
 ```
 
+The app does the same on the phone (Android 8 and later): "Patch a game" on its home screen. That is a second
+implementation, in Kotlin (`app/.../patch`); its unit tests compare what it writes with what this tool writes, so
+change both together. `build_parts.py` makes the engine and the classes the app carries for it, in the app's build.
+
 Needs Python 3.9, a JDK, and the Android SDK with build-tools, a platform and the
 NDK (`ANDROID_HOME`, or `sdk.dir` in `local.properties`). Signs with
 `~/.android/debug.keystore`; another key: `--keystore`, `--alias` and the

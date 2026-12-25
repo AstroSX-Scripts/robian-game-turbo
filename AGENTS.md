@@ -93,6 +93,8 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
   and other windows cannot open: use `MenuDialog`. A setting that needs a restart goes in `START_KEYS`.
 - `FloatingControls` serves two hosts: `VirtualOverlayService`, and `embed/EmbeddedMenu` in games patched by
   `tools/apk_patch`, which loads the app's APK. What a patched game cannot do is greyed out with `GameMenuHost.patched`.
+- `patch/` is the same tool in the app ("Patch a game" on the home screen). A change to what a patched game gets goes into
+  both it and `tools/apk_patch`; `GamePatcherTest` compares their output.
 - The floating counter and the menu read `files/config/<pkg>.fps.<pid>`, published only while `VIRTUAL_FPS_OVERLAY` or
   `VIRTUAL_FPS_REPORT` (set while the menu is open) is on.
 - `CpuTuning` changes the CPU with root while a game runs and puts the phone's own settings back after it.
