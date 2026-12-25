@@ -1,7 +1,7 @@
 // Touch coordinates scaled from the reduced window back to the screen.
 #include "internal.h"
 
-namespace rgt_screen {
+namespace robian::screen {
 // NativeActivity input: coordinates of the events the game takes from its
 // AInputQueue are scaled when read. Other events (AMotionEvent_fromJava of a
 // Java view's touch, already scaled at dispatch) are not.
@@ -60,4 +60,4 @@ int32_t gotInputEvent(AInputQueue* queue, AInputEvent** event) {
     }
     return result;
 }
-}  // namespace rgt_screen
+}  // namespace robian::screen

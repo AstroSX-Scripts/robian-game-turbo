@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace rgt {
+namespace robian {
 
 // A game whose GPU is its limit starts its next frame while the last ones
 // still wait for the GPU, with the input of that moment. Held here first, it
@@ -111,4 +111,4 @@ private:
     void* marks_[2] = {};  // EGLSyncKHR, newest first
 };
 
-}  // namespace rgt
+}  // namespace robian

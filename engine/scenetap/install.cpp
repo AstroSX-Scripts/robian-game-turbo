@@ -6,7 +6,7 @@
 #include <dlfcn.h>
 #include <mutex>
 
-namespace rgt::scene_tap {
+namespace robian::scene_tap {
 void installVulkan(void* (*chain)(const char* name, void* original)) {
     if (!enabled()) return;
     static std::once_flag once;
@@ -25,4 +25,4 @@ void installVulkan(void* (*chain)(const char* name, void* original)) {
         }
     });
 }
-}  // namespace rgt::scene_tap
+}  // namespace robian::scene_tap

@@ -156,7 +156,7 @@ struct Run {
         std::replace(profile.begin(), profile.end(), ',', '\n');
         profile += "\n";
         std::ofstream(profilePath) << profile;
-        namespace engine = rgt::engine;
+        namespace engine = robian::engine;
         if (std::getenv("RENDER_TEST_NO_ENGINE")) return;
         expect(engine::loadGraphicsLibraries(), "no graphics libraries");
         engine::applyLaunchText(profile);
@@ -422,7 +422,7 @@ JNIEXPORT jint JNICALL Java_RenderTest_finish(JNIEnv*, jclass, jint drawn, jdoub
     const Screen::Report shown = settled(*hwuiScreen);
     hwuiRun->check(shown, nullptr);
     float touch[2] = {};
-    rgt::engine::touchScale(touch);
+    robian::engine::touchScale(touch);
     if (!below) hwuiRun->expect(touch[0] == 1 && touch[1] == 1, "touches are scaled over Android's own UI");
     return hwuiRun->finish(shown, "");
 }

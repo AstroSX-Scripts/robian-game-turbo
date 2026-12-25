@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace rgt::render_tap {
+namespace robian::render_tap {
 namespace vulkan {
 namespace {
 constexpr Api kApi = Api::Vulkan;
@@ -234,4 +234,4 @@ void vulkanFrameEnd(bool report) {
 }
 void vulkanMapRequest() { frame_map::request(); }
 
-}  // namespace rgt::render_tap
+}  // namespace robian::render_tap

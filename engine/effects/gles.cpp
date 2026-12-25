@@ -283,7 +283,7 @@ void releaseContext(EGLContext context){
     antiAliasStates.releaseContext(context);blendStates.releaseContext(context);
 }
 }  // namespace virtual_blur
-namespace rgt::engine {
+namespace robian::engine {
 void setMotionBlur(bool value){
     virtual_blur::configure(value);
     if(value){installVirtualPresentationHooks();virtual_blur::installVulkan();}

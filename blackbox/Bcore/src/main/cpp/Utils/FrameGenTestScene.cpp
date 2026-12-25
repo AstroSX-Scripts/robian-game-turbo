@@ -469,7 +469,7 @@ private:
                     framegen::sourceQueued(session);
                     framegen::sourceWaits(session, 0, nowNs() - swapStart);
                 }
-                rgt::engine::recordNativeFrame();
+                robian::engine::recordNativeFrame();
             }
             const int cap = fpsCap.load();
             if (cap > 0) {
@@ -511,13 +511,13 @@ Java_top_niunaijun_blackbox_core_NativeCore_startVirtualTestScene(JNIEnv* env, j
         if (window) ANativeWindow_release(window);
         return JNI_FALSE;
     }
-    rgt::engine::setFpsPublisher(publish);
-    rgt::engine::startFrameGenerationOutput();
+    robian::engine::setFpsPublisher(publish);
+    robian::engine::startFrameGenerationOutput();
     // RenderTap on the black hole scene: `su -c setprop debug.rgt.render_tap 1`,
     // then open the test screen; the scene's calls go to logcat (tag RenderTap).
-    rgt::render_tap::configure(rgt::render_tap::optionsFromProfile(""));
-    rgt::render_tap::setMutePredicate(&framegen::onPresenterThread);
-    rgt::render_tap::install();
+    robian::render_tap::configure(robian::render_tap::optionsFromProfile(""));
+    robian::render_tap::setMutePredicate(&framegen::onPresenterThread);
+    robian::render_tap::install();
     scene = std::make_unique<Scene>(window, width, height);
     scene->yaw = cameraYaw.load();
     scene->pitch = cameraPitch.load();
@@ -573,7 +573,7 @@ Java_top_niunaijun_blackbox_core_NativeCore_applyVirtualConfig(JNIEnv* env, jcla
     if (!text) return;
     const char* chars = env->GetStringUTFChars(text, nullptr);
     if (!chars) return;
-    rgt::engine::applyConfigText(chars);
+    robian::engine::applyConfigText(chars);
     env->ReleaseStringUTFChars(text, chars);
 }
 }

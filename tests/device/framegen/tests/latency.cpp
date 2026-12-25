@@ -106,10 +106,10 @@ struct Player {
                 waiting.erase(waiting.begin());
             }
         };
-        rgt::GlesMarks gles(env.display);
+        robian::GlesMarks gles(env.display);
         // Notes a finished frame at once, not after the hold.
         struct {
-            rgt::GlesMarks& marks;
+            robian::GlesMarks& marks;
             decltype(finish)& note;
             bool mark() { return marks.mark(); }
             int wait(int age, int64_t ns) {
@@ -118,7 +118,7 @@ struct Player {
                 return result;
             }
         } marks{gles, finish};
-        rgt::LowLatency pacing;
+        robian::LowLatency pacing;
         unsigned seed = 1;
         while (!stopping) {
             const int64_t input = nowNs();

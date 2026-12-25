@@ -1,7 +1,7 @@
 // Settings read from the profile, the FPS counters and their publishing.
 #include "internal.h"
 
-namespace rgt_screen {
+namespace robian::screen {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
 std::atomic<bool> androidUiReduced{true};
 // The real display size, 0 until known. A game surface whose own size is the
@@ -26,7 +26,7 @@ std::mutex displayTimestampMutex;
 std::deque<int64_t> recentDisplayTimestamps;
 std::unordered_set<int64_t> recentDisplayTimestampSet;
 static std::atomic<int64_t> lastFpsPublishNs{0};
-rgt::engine::FpsPublisher fpsPublisher = nullptr;
+robian::engine::FpsPublisher fpsPublisher = nullptr;
 void publishFpsIfDue() {
     if (!fpsOverlayEnabled.load() || (liveConfigPath.empty() && !fpsPublisher)) return;
     int64_t now = nowNs(), last = lastFpsPublishNs.load();
@@ -209,7 +209,7 @@ void applyConfig(std::istream& input) {
 // Re-reads the profile file at most four times a second. Only the virtual
 // target has a readable file; the module applies text its companion sent.
 void refreshLiveConfig() {
-#if RGT_HAS_LIVE_CONFIG_FILE
+#if ENGINE_HAS_LIVE_CONFIG_FILE
     if (liveConfigPath.empty()) return;
     const int64_t now = nowNs();
     int64_t next = nextLiveConfigCheckNs.load();
@@ -219,4 +219,4 @@ void refreshLiveConfig() {
     applyConfig(input);
 #endif
 }
-}  // namespace rgt_screen
+}  // namespace robian::screen

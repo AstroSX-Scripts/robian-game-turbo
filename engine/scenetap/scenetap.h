@@ -7,7 +7,7 @@
 
 struct AHardwareBuffer;
 
-namespace rgt::scene_tap {
+namespace robian::scene_tap {
 
 // On when the profile has VIRTUAL_FRAMEGEN_SCENE=true or the system property
 // debug.rgt.scene_tap is 1. Read at launch: the hooks and the Vulkan device
@@ -56,4 +56,4 @@ public:
     Internal& operator=(const Internal&) = delete;
 };
 
-}  // namespace rgt::scene_tap
+}  // namespace robian::scene_tap

@@ -14,7 +14,7 @@ engine/                graphics engine (single source of truth)
   framegen/            frame generation
   rendertap/ scenetap/ render call wrappers and scene capture
   engine.h             the engine's control API (no JNI, no Zygisk)
-  rgt_target.h         RGT_TARGET_VIRTUAL / RGT_TARGET_MAGISK + capabilities
+  target.h         ENGINE_TARGET_VIRTUAL / ENGINE_TARGET_MAGISK + capabilities
   SOURCES.txt          the one list of engine sources both builds read
 ```
 
@@ -23,12 +23,12 @@ Each target only supplies a thin host that feeds the engine:
 | | virtual environment | Magisk module |
 |---|---|---|
 | host glue | `Bcore/.../Utils/VirtualEngineJni.cpp` (JNI) | `module/native/src/engine_host.cpp` |
-| build | ndk-build, `-DRGT_TARGET_VIRTUAL` | CMake, `-DRGT_TARGET_MAGISK` |
+| build | ndk-build, `-DENGINE_TARGET_VIRTUAL` | CMake, `-DENGINE_TARGET_MAGISK` |
 | profile | app file, re-read while the game runs | text sent by the root companion at start |
 | FPS counter | file beside the profile | companion writes it for the app |
 
 Shared code never tests the target names. It tests a capability from
-`rgt_target.h` (`RGT_HAS_LIVE_CONFIG_FILE`, `RGT_DOBBY_TYPED_HOOK`, ...), so each
+`target.h` (`ENGINE_HAS_LIVE_CONFIG_FILE`, `ENGINE_DOBBY_TYPED_HOOK`, ...), so each
 difference between the environments is named in one place.
 
 The module keeps the host services that only make sense per environment: system

@@ -413,7 +413,7 @@ template <typename Function>
 void hook(void* library, const char* name, void* replacement, Function& original) {
     void* target = library ? dlsym(library, name) : nullptr;
     if (!target) return;
-    int result = rgt::engine::hookFunction(target, replacement, reinterpret_cast<void**>(&original));
+    int result = robian::engine::hookFunction(target, replacement, reinterpret_cast<void**>(&original));
     if (result) original = nullptr;
     MSAA_VK_LOG(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "Hook %s target=%p result=%d", name, target, result);
 }
@@ -478,7 +478,7 @@ void* routeVulkan(const char* name, void* resolved) {
         /* another loader's handles must not reach it. */ \
         static std::atomic<int> owner{-1}; \
         if (!original) { \
-            original = reinterpret_cast<decltype(original)>(rgt::scene_tap::route(name, rgt::render_tap::route(name, resolved))); \
+            original = reinterpret_cast<decltype(original)>(robian::scene_tap::route(name, robian::render_tap::route(name, resolved))); \
             owner = routedVulkanLoader; \
         } \
         if (owner >= 0 && owner != routedVulkanLoader) return nullptr; \

@@ -1,5 +1,5 @@
 #pragma once
-#include "rgt_target.h"
+#include "target.h"
 #include "thumb_hook.h"
 #include <android/log.h>
 #include <dobby.h>
@@ -7,11 +7,11 @@
 #include <map>
 #include <mutex>
 
-#if RGT_HAS_HOOK_GATE
+#if ENGINE_HAS_HOOK_GATE
 bool virtualHooksDisabled();
 #endif
 
-namespace rgt::engine {
+namespace robian::engine {
 // Every address hooked through hookFunction, with who hooked it. Dobby refuses
 // a second hook on an address, so RenderTap (which wraps everything) skips the
 // engine's functions, and a late engine hook on a function RenderTap took says
@@ -45,7 +45,7 @@ inline int hookFunction(void* target, void* replacement, void** original, const 
         }
     }
     const auto dobby = [&] {
-#if RGT_DOBBY_TYPED_HOOK
+#if ENGINE_DOBBY_TYPED_HOOK
         return DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(replacement),
                          reinterpret_cast<dobby_dummy_func_t*>(original));
 #else
@@ -54,7 +54,7 @@ inline int hookFunction(void* target, void* replacement, void** original, const 
     };
 #if defined(__arm__)
     bool tiny = thumbFunctionIsTiny(target);
-#if RGT_HAS_HOOK_GATE
+#if ENGINE_HAS_HOOK_GATE
     tiny = tiny && !virtualHooksDisabled();  // the gate is in DobbyHook
 #endif
     const int result = tiny ? hookTinyThumbFunction(target, replacement, original) : dobby();
@@ -68,4 +68,4 @@ inline int hookFunction(void* target, void* replacement, void** original, const 
     }
     return result;
 }
-}  // namespace rgt::engine
+}  // namespace robian::engine

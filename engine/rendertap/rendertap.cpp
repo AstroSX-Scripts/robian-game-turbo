@@ -20,7 +20,7 @@
 #include <sys/system_properties.h>
 #endif
 
-namespace rgt::render_tap {
+namespace robian::render_tap {
 
 // Defined by the API sources; called at each frame end.
 void glesFrameEnd(bool report);
@@ -375,4 +375,4 @@ bool glIsDepthFormat(unsigned format) {
     }
 }
 
-}  // namespace rgt::render_tap
+}  // namespace robian::render_tap

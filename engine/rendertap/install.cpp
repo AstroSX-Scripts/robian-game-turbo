@@ -7,7 +7,7 @@
 #include <mutex>
 #include <string>
 
-namespace rgt::render_tap {
+namespace robian::render_tap {
 namespace {
 struct Result {
     int hooked = 0, engine = 0, missing = 0, failed = 0;
@@ -65,4 +65,4 @@ void install() {
     });
 }
 
-}  // namespace rgt::render_tap
+}  // namespace robian::render_tap

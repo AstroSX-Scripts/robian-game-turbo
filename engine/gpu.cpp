@@ -215,7 +215,7 @@ template <typename Function>
 bool hook(void* library, const char* symbol, void* replacement, Function* original) {
     void* target = library ? dlsym(library, symbol) : nullptr;
     if (!target) return false;
-    int result = rgt::engine::hookFunction(target, replacement, reinterpret_cast<void**>(original));
+    int result = robian::engine::hookFunction(target, replacement, reinterpret_cast<void**>(original));
     __android_log_print(result == 0 ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR,
                        "VirtualGpu", "Hook %s: %d", symbol, result);
     if (result != 0) *original = nullptr;
@@ -254,7 +254,7 @@ void installVirtualGraphicsResolvers() {
     installPrivateVulkan();
 }
 
-namespace rgt::engine {
+namespace robian::engine {
 void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& values) {
     if (configured) return;
     for (const auto& [key, value] : values) options[key] = value;
@@ -301,4 +301,4 @@ void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& values
     hook(vk, "vkEnumerateInstanceVersion", reinterpret_cast<void*>(vkVersion), &originalVkVersion);
     __android_log_print(ANDROID_LOG_INFO, "VirtualGpu", "Guest GPU name configured: %s", gpuName.c_str());
 }
-}  // namespace rgt::engine
+}  // namespace robian::engine

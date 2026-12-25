@@ -1,13 +1,13 @@
 // GLES calls that keep the game's coordinates in a reduced window.
 #include "internal.h"
 
-namespace rgt_screen {
+namespace robian::screen {
 std::shared_ptr<Window> findVk(VkSurfaceKHR surface) {
     std::lock_guard<std::mutex> lock(registry);
     auto found = vkWindows.find(surface);
     return found == vkWindows.end() ? nullptr : found->second;
 }
-bool rasterSize(rgt::RasterSize& size) {
+bool rasterSize(robian::RasterSize& size) {
     if (!currentDisplay || !currentSurface) return false;
     auto window = findEgl(currentDisplay(), currentSurface(EGL_DRAW));
     if (!window || window->width <= 0) return false;
@@ -47,7 +47,7 @@ void viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
     }
     GLint framebuffer = 0;
     if (raster.getInteger) raster.getInteger(GL_FRAMEBUFFER_BINDING, &framebuffer);
-    rgt::RasterSize size{};
+    robian::RasterSize size{};
     if (framebuffer != 0 || !rasterSize(size)) return;
     GLint applied[4] = {};
     if (raster.getInteger) raster.getInteger(GL_VIEWPORT, applied);
@@ -60,7 +60,7 @@ void viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
 void scissor(GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) { if(passThrough())scissorGl(x,y,w,h);else raster.scissor(x, y, w, h); } }
 void bindFramebuffer(GLenum target, GLuint name) {
     if (!bindGl) return;
-    rgt::render_tap::gles::notifyBindFramebuffer(target, name);
+    robian::render_tap::gles::notifyBindFramebuffer(target, name);
     if (passThrough()) { bindGl(target, name); return; }
     if (name == 0) name = redirectFramebuffer;
     raster.bind(target, name);
@@ -113,4 +113,4 @@ GLenum readColorFormat(GLint read) {
     glBindRenderbuffer(GL_RENDERBUFFER, GLuint(previous));
     return format ? GLenum(format) : GL_RGBA8;
 }
-}  // namespace rgt_screen
+}  // namespace robian::screen

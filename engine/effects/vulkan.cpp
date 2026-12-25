@@ -22,7 +22,7 @@ std::map<VkQueue,Queue> queues;
 std::map<VkSwapchainKHR,Swapchain> swapchains;
 static std::shared_ptr<Device> findDevice(VkDevice device){std::lock_guard<std::mutex> lock(registry);auto i=devices.find(device);return i==devices.end()?nullptr:i->second;}
 static VkResult createdDevice(VkPhysicalDevice physical,const VkDeviceCreateInfo* info,const VkAllocationCallbacks* allocator,VkDevice* out){
-    VkResult result=rgt::scene_tap::createDevice(&virtual_texture::createDevice,originalCreateDevice,physical,info,allocator,out);
+    VkResult result=robian::scene_tap::createDevice(&virtual_texture::createDevice,originalCreateDevice,physical,info,allocator,out);
     if(result!=VK_SUCCESS||!out)return result;
     virtual_msaa::deviceCreated(physical,*out);
     auto d=std::make_shared<Device>();d->handle=*out;d->physical=physical;
@@ -50,7 +50,7 @@ static void gotQueue2(VkDevice device,const VkDeviceQueueInfo2* info,VkQueue* qu
 static void destroyedChain(VkDevice device,VkSwapchainKHR handle,const VkAllocationCallbacks* allocator){
     Swapchain retired;
     {std::lock_guard<std::mutex> lock(registry);auto i=swapchains.find(handle);if(i!=swapchains.end()){retired=std::move(i->second);swapchains.erase(i);}}
-    rgt::scene_tap::destroySwapchain(handle);
+    robian::scene_tap::destroySwapchain(handle);
     retired={};originalDestroySwapchain(device,handle,allocator);
 }
 static void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocator){
@@ -61,7 +61,7 @@ static void destroyedDevice(VkDevice device,const VkAllocationCallbacks* allocat
             for(VkFence mark:i->second.marks)if(mark)i->second.device->api.DestroyFence(device,mark,nullptr);
             i=queues.erase(i);}else ++i;
         devices.erase(device);}
-    retired.clear();rgt::scene_tap::destroyDevice(device);virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
+    retired.clear();robian::scene_tap::destroyDevice(device);virtual_texture::deviceDestroyed(device);virtual_msaa::deviceDestroyed(device);originalDestroyDevice(device,allocator);
 }
 // Whether effects can run over the images of a swapchain like |info| on |d|.
 static bool effectsSupported(const Device& d,const VkSwapchainCreateInfoKHR& info){
@@ -122,7 +122,7 @@ struct PresentInfo {
 };
 template<class Function>void hook(void* lib,const char* name,void* callback,Function& original){
     void* target=lib?dlsym(lib,name):nullptr;
-    const int result=target?rgt::engine::hookFunction(target,callback,reinterpret_cast<void**>(&original)):-1;
+    const int result=target?robian::engine::hookFunction(target,callback,reinterpret_cast<void**>(&original)):-1;
     if(result)original=nullptr;
     __android_log_print(result?ANDROID_LOG_WARN:ANDROID_LOG_INFO,"VirtualMotionBlurHooks",
         "api=%s target=%p replacement=%p trampoline=%p result=%d",name,target,callback,

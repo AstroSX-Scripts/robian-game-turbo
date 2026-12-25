@@ -1,7 +1,7 @@
 // The originals of the hooked functions, the hook resolver and the engine control API.
 #include "internal.h"
 
-namespace rgt_screen {
+namespace robian::screen {
 static bool installed = false;
 thread_local bool internalRendering = false;
 Geometry geometry = nullptr;
@@ -32,7 +32,7 @@ static decltype(&glGetFramebufferAttachmentParameteriv) attachmentGl = nullptr, 
 // The upscale redirect standing in for framebuffer 0 (the window) of this
 // thread's current context; 0 when the window itself is framebuffer 0.
 thread_local GLuint redirectFramebuffer = 0;
-rgt::GlesRaster raster;
+robian::GlesRaster raster;
 decltype(&eglGetCurrentDisplay) currentDisplay = nullptr;
 decltype(&eglGetCurrentSurface) currentSurface = nullptr;
 decltype(&eglSwapBuffers) swapEgl = nullptr;
@@ -58,7 +58,7 @@ int64_t nowNs() {
     clock_gettime(CLOCK_MONOTONIC, &time);
     return int64_t(time.tv_sec) * 1000000000LL + time.tv_nsec;
 }
-}  // namespace rgt_screen
+}  // namespace robian::screen
 
 void* virtualScreenProc(const char* name, void* resolved) {
     if (!resolved || !name || !installed) return resolved;
@@ -104,12 +104,12 @@ void* virtualScreenProc(const char* name, void* resolved) {
     if (void* msaa = virtual_msaa::route(name, resolved)) return msaa;
     void* routed = virtual_blur::routeVulkan(name, resolved);
     // Functions no engine feature claims get RenderTap's wrapper (when it is on).
-    return routed == resolved ? rgt::scene_tap::route(name, rgt::render_tap::route(name, resolved)) : routed;
+    return routed == resolved ? robian::scene_tap::route(name, robian::render_tap::route(name, resolved)) : routed;
 }
 
 void installVirtualRasterHooks();
 
-namespace rgt::engine {
+namespace robian::engine {
 void setFpsPublisher(FpsPublisher publisher) { fpsPublisher = publisher; }
 
 void setDisplayMaxRefreshRate(float fps) {
@@ -157,7 +157,7 @@ void applyConfigText(const std::string& text) {
     applyConfig(input);
 }
 
-#if RGT_HAS_LIVE_CONFIG_FILE
+#if ENGINE_HAS_LIVE_CONFIG_FILE
 void setLiveConfigPath(const std::string& path) {
     liveConfigPath = path;
     {
@@ -166,8 +166,8 @@ void setLiveConfigPath(const std::string& path) {
         std::ifstream input(path);
         std::stringstream profile;
         profile << input.rdbuf();
-        rgt::render_tap::configure(rgt::render_tap::optionsFromProfile(profile.str()));
-        rgt::scene_tap::configure(rgt::scene_tap::wantedBy(profile.str()));
+        robian::render_tap::configure(robian::render_tap::optionsFromProfile(profile.str()));
+        robian::scene_tap::configure(robian::scene_tap::wantedBy(profile.str()));
     }
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
@@ -183,7 +183,7 @@ void startFrameGenerationOutput() {
 }
 
 void recordNativeFrame() { recordFps(false); }
-}  // namespace rgt::engine
+}  // namespace robian::engine
 
 void initializeVirtualShortHooks() {
 #if defined(__aarch64__)
@@ -267,11 +267,11 @@ void installVirtualPresentationHooks() {
     // One engine per process. A game that bundles its own copy of the engine
     // would hook the same functions twice and redirect every surface twice.
     // The marker is process-wide (shared by every copy of this code).
-    if (getenv("RGT_ENGINE_HOOKED")) {
+    if (getenv("ROBIAN_ENGINE_HOOKED")) {
         __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "Presentation hooks already installed by another engine copy; skipping");
         return;
     }
-    setenv("RGT_ENGINE_HOOKED", "1", 1);
+    setenv("ROBIAN_ENGINE_HOOKED", "1", 1);
     framegen::setGeneratedFrameCallback(recordGeneratedFrame);
     framegen::setOutputEffects(presenterEffects, presenterEffectsRelease);
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
@@ -329,15 +329,15 @@ void installVirtualPresentationHooks() {
     installVirtualGraphicsResolvers();
     // SceneTap comes after the engine's hooks and before RenderTap, which goes
     // behind both: a function has one hook and a chain of originals.
-    rgt::scene_tap::installVulkan(&rgt::render_tap::engineOriginal);
+    robian::scene_tap::installVulkan(&robian::render_tap::engineOriginal);
     // Last, so every engine hook is in place and RenderTap leaves those alone.
-    rgt::render_tap::setMutePredicate(&framegen::onPresenterThread);
-    rgt::render_tap::install();
+    robian::render_tap::setMutePredicate(&framegen::onPresenterThread);
+    robian::render_tap::install();
     virtual_msaa::chainVulkan([](const char* name, void* original) {
-        return rgt::scene_tap::behind(name, rgt::render_tap::engineOriginal(name, original));
+        return robian::scene_tap::behind(name, robian::render_tap::engineOriginal(name, original));
     });
     swapchainVk = reinterpret_cast<decltype(swapchainVk)>(
-        rgt::render_tap::engineOriginal("vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainVk)));
+        robian::render_tap::engineOriginal("vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainVk)));
     __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d", requestedWidth.load(), requestedHeight.load());
     DIAG("Hooks ready resolution=%dx%d engine so far=%s", requestedWidth.load(), requestedHeight.load(), engineName());
 }

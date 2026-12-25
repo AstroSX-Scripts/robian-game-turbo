@@ -14,7 +14,7 @@
 
 namespace {
 using namespace scenetap_test;
-namespace tap = rgt::scene_tap;
+namespace tap = robian::scene_tap;
 
 int64_t nowNs() {
     timespec t{};

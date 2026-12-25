@@ -15,7 +15,7 @@ int routeLoader() {
     int wrapped = 0;
     auto wrap = [&](const char* name, auto& pointer) {
         void* before = reinterpret_cast<void*>(pointer);
-        void* after = rgt::render_tap::route(name, before);
+        void* after = robian::render_tap::route(name, before);
         if (after == before) return;
         pointer = reinterpret_cast<std::remove_reference_t<decltype(pointer)>>(after);
         ++wrapped;

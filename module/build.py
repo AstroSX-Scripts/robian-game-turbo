@@ -116,7 +116,7 @@ def config(abi, plat, build_type):
             f'-DDEBUG_SYMBOLS_PATH={unstripped_output_dir}',
             f"-DCMAKE_BUILD_TYPE={bin_build_type}",
             f"-DMODULE_NAME={MODULE_ID}",
-            '-DRGT_TARGET=MAGISK',
+            '-DENGINE_TARGET=MAGISK',
             '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
             '-G', 'Ninja'
         ]

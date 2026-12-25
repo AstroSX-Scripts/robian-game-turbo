@@ -3,7 +3,7 @@
 #include <vulkan/vulkan.h>
 #include <cstdint>
 
-namespace rgt::scene_tap {
+namespace robian::scene_tap {
 
 // The wrapper for a function found by name, or |resolved| when SceneTap has
 // none or is off.
@@ -31,4 +31,4 @@ void* hookOriginal(int index);
 // Right before the game's present goes to the driver.
 void presenting(const VkPresentInfoKHR& info, int64_t nowNs);
 
-}  // namespace rgt::scene_tap
+}  // namespace robian::scene_tap

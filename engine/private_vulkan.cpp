@@ -105,7 +105,7 @@ void installPrivateVulkan() {
         return;
     }
     systemBase = static_cast<const char*>(info.dli_fbase);
-    const int result = rgt::engine::hookFunction(target, reinterpret_cast<void*>(hookedDlsym), reinterpret_cast<void**>(&originalDlsym));
+    const int result = robian::engine::hookFunction(target, reinterpret_cast<void*>(hookedDlsym), reinterpret_cast<void**>(&originalDlsym));
     __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualRender", "Hook dlsym target=%p result=%d", target, result);
 }
 #else

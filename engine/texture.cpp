@@ -235,7 +235,7 @@ template <typename Function>
 void hook(void* library, const char* name, void* replacement, Function& original, void* skipTarget = nullptr) {
     void* target = library ? dlsym(library, name) : nullptr;
     if (!target || target == skipTarget) return;
-    int result = rgt::engine::hookFunction(target, replacement, reinterpret_cast<void**>(&original));
+    int result = robian::engine::hookFunction(target, replacement, reinterpret_cast<void**>(&original));
     if (result) original = nullptr;
     TEXTURE_LOG(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "Hook %s target=%p result=%d", name, target, result);
 }
@@ -364,7 +364,7 @@ void* route(const char* name, void* resolved) {
 }
 }
 
-void rgt::engine::setTextureSettings(float bias, int filter, int maxAnisotropy) {
+void robian::engine::setTextureSettings(float bias, int filter, int maxAnisotropy) {
     using namespace virtual_texture;
     lodBias = std::isfinite(bias) && std::fabs(bias) <= 4.f ? bias : 0.f;
     filtering = filter >= Quality && filter <= Performance ? int(filter) : int(Quality);

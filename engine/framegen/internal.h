@@ -509,12 +509,12 @@ private:
     void returnScenes(bool all);
     uint64_t scenesTaken_ = 0, scenesUsed_ = 0;
     struct HeldScene {
-        rgt::scene_tap::Frame scene;
+        robian::scene_tap::Frame scene;
         EGLSyncKHR sync;
     };
     std::deque<HeldScene> scenesHeld_;  // the GPU may still read them
     int64_t sceneLookedAt_ = 0;
-    rgt::scene_tap::GlReader sceneReader_;
+    robian::scene_tap::GlReader sceneReader_;
     std::string sceneText_;
     uint64_t phaseHistogram_[17] = {};  // real frames by phases shown (index 16 = more)
     uint64_t framesBudgetCut_ = 0, framesGuardCut_ = 0;  // real frames with fewer phases than the cap allowed

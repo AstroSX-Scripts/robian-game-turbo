@@ -1,7 +1,7 @@
 // Game window sizes, reduced resolution arguments and the diagnostics around them.
 #include "internal.h"
 
-namespace rgt_screen {
+namespace robian::screen {
 std::map<ANativeWindow*, GameSize> gameSizes;
 // The last size a game set on any window. Java can hand the game a new
 // ANativeWindow for the same SurfaceView, so the window a size was set on
@@ -224,4 +224,4 @@ void observeGameSpace(int gameW, int gameH, int reducedW, int reducedH, int sour
         DIAG("Touch space: %s %dx%d in a %dx%d window (reduced %dx%d): touches scaled %.4f x %.4f",
              api, gameW, gameH, sourceW, sourceH, reducedW, reducedH, scaleX, scaleY);
 }
-}  // namespace rgt_screen
+}  // namespace robian::screen

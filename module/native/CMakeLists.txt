@@ -53,13 +53,13 @@ add_custom_command(OUTPUT "${SCREEN_DEX_HEADER}"
 
 # The shared graphics engine: one source list for this module and for the
 # virtual environment (Bcore's Android.mk reads the same file).
-set(RGT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-file(STRINGS "${RGT_ROOT}/engine/SOURCES.txt" RGT_ENGINE_LIST)
-set(RGT_ENGINE_SOURCES "")
-foreach(source IN LISTS RGT_ENGINE_LIST)
-    list(APPEND RGT_ENGINE_SOURCES "${RGT_ROOT}/engine/${source}")
+set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+file(STRINGS "${REPO_ROOT}/engine/SOURCES.txt" ENGINE_LIST)
+set(ENGINE_SOURCES "")
+foreach(source IN LISTS ENGINE_LIST)
+    list(APPEND ENGINE_SOURCES "${REPO_ROOT}/engine/${source}")
 endforeach()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RGT_ROOT}/engine/SOURCES.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPO_ROOT}/engine/SOURCES.txt")
 
 add_library(${MODULE_NAME} SHARED
     src/main.cpp
@@ -74,21 +74,21 @@ add_library(${MODULE_NAME} SHARED
     src/engine_host.cpp
     src/screen/config.cpp
     src/screen/java_hooks.cpp
-    ${RGT_ENGINE_SOURCES}
+    ${ENGINE_SOURCES}
     "${SCREEN_DEX_HEADER}"
 )
-# Build target flag, chosen by the build (build.py passes -DRGT_TARGET=MAGISK).
-# The virtual environment builds the same engine with RGT_TARGET_VIRTUAL through
+# Build target flag, chosen by the build (build.py passes -DENGINE_TARGET=MAGISK).
+# The virtual environment builds the same engine with ENGINE_TARGET_VIRTUAL through
 # Bcore's Android.mk; this CMake project only produces the Zygisk module.
-if(NOT RGT_TARGET)
-    set(RGT_TARGET MAGISK)
+if(NOT ENGINE_TARGET)
+    set(ENGINE_TARGET MAGISK)
 endif()
-if(NOT RGT_TARGET STREQUAL "MAGISK")
-    message(FATAL_ERROR "RGT_TARGET=${RGT_TARGET}: this project builds the Magisk module only")
+if(NOT ENGINE_TARGET STREQUAL "MAGISK")
+    message(FATAL_ERROR "ENGINE_TARGET=${ENGINE_TARGET}: this project builds the Magisk module only")
 endif()
-target_compile_definitions(${MODULE_NAME} PRIVATE RGT_TARGET_${RGT_TARGET}=1)
+target_compile_definitions(${MODULE_NAME} PRIVATE ENGINE_TARGET_${ENGINE_TARGET}=1)
 target_include_directories(${MODULE_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_include_directories(${MODULE_NAME} PRIVATE "${RGT_ROOT}")
+target_include_directories(${MODULE_NAME} PRIVATE "${REPO_ROOT}")
 target_link_libraries(${MODULE_NAME} lsplant_static)
 
 target_include_directories(${MODULE_NAME} PRIVATE
@@ -107,17 +107,17 @@ target_link_libraries(${MODULE_NAME}
 # No libEGL/libGLESv3/libandroid here: the Zygisk companion (a root process
 # outside any app) loads this library as well and cannot resolve them.
 # gl_runtime.h sends the engine's EGL/GLES/libandroid calls through pointers resolved in
-# the game process (RGT_RUNTIME_GL in rgt_target.h).
+# the game process (ENGINE_RUNTIME_GL in target.h).
 target_compile_options(${MODULE_NAME} PRIVATE
-    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RGT_ROOT}/engine/gl_runtime.h>")
-set_source_files_properties("${RGT_ROOT}/engine/gl_runtime.cpp" PROPERTIES COMPILE_DEFINITIONS RGT_GL_RUNTIME_IMPL=1)
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${REPO_ROOT}/engine/gl_runtime.h>")
+set_source_files_properties("${REPO_ROOT}/engine/gl_runtime.cpp" PROPERTIES COMPILE_DEFINITIONS ENGINE_GL_RUNTIME_IMPL=1)
 # It searches every pair of game frames: far too slow without optimization, as
 # in a debug build.
 set_source_files_properties(
-    "${RGT_ROOT}/engine/framegen/cpu_motion.cpp"
-    "${RGT_ROOT}/engine/framegen/cpu_camera.cpp"
-    "${RGT_ROOT}/engine/framegen/cpu_occlusion.cpp"
-    "${RGT_ROOT}/engine/framegen/crew.cpp"
+    "${REPO_ROOT}/engine/framegen/cpu_motion.cpp"
+    "${REPO_ROOT}/engine/framegen/cpu_camera.cpp"
+    "${REPO_ROOT}/engine/framegen/cpu_occlusion.cpp"
+    "${REPO_ROOT}/engine/framegen/crew.cpp"
     PROPERTIES COMPILE_OPTIONS -O2)
 
 # REGISTER_ZYGISK_MODULE exports the ordinary Zygisk entry point.

@@ -249,8 +249,8 @@ void Session::run() {
                          gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, level.phases,
                          gameFirst_.stepsDown, gameFirst_.stepsUp, framesProbed_ / seconds);
             }
-            if (rgt::scene_tap::enabled()) {
-                const rgt::scene_tap::Stats scenes = rgt::scene_tap::takeStats();
+            if (robian::scene_tap::enabled()) {
+                const robian::scene_tap::Stats scenes = robian::scene_tap::takeStats();
                 FRAMEGEN_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, used for %.1f, no buffer free %.1f/s, recorded apart %.1f/s; %s",
                          double(scenes.captured) / seconds, double(scenes.presented) / seconds, double(scenesTaken_) / seconds,
                          framesIn_ / seconds, double(scenesUsed_) / seconds, double(scenes.noSlot) / seconds, double(scenes.apart) / seconds, sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());

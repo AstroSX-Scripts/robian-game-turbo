@@ -60,14 +60,14 @@ Tests that must run on the phone itself live in `tests/device/` (CMake, label `d
   `system` (root, sysfs, Shizuku), `trace` (RGT Tracer), `overlay` (floating controls), `patch`, `embed`, `ipc`, `ui`.
 - **Vendored trees** sit at the top of the repo, next to `app/` (no `third_party/`): `blackbox/`, `arm32-runtime/`,
   `dobby/`, `lsplant/`, each with its `UPSTREAM.md`.
-- **Virtual environment**: `blackbox/Bcore` (ndk-build, `Android.mk`), defines `RGT_TARGET_VIRTUAL=1`.
-- **Magisk module**: `module/` (CMake, Zygisk API v4), defines `RGT_TARGET_MAGISK=1` (`-DRGT_TARGET=MAGISK`).
+- **Virtual environment**: `blackbox/Bcore` (ndk-build, `Android.mk`), defines `ENGINE_TARGET_VIRTUAL=1`.
+- **Magisk module**: `module/` (CMake, Zygisk API v4), defines `ENGINE_TARGET_MAGISK=1` (`-DENGINE_TARGET=MAGISK`).
 - **Shared graphics engine**: `engine/` — ONE code base for both targets
   (GPU identity, reduced resolution, FPS caps, upscaler, FPS counter, motion blur, frame generation).
   - Never copy engine files per target. Both builds read the file list from `engine/SOURCES.txt`.
-  - `engine/rgt_target.h` selects the target and exposes **capability macros**
-    (`RGT_HAS_LIVE_CONFIG_FILE`, `RGT_HAS_FPS_FILE`, `RGT_DOBBY_TYPED_HOOK`). Branch on capabilities, not on target names.
-  - Control API is `rgt::engine` (`engine.h`); hooks go through `hook.h` (hides the two Dobby `DobbyHook` signatures).
+  - `engine/target.h` selects the target and exposes **capability macros**
+    (`ENGINE_HAS_LIVE_CONFIG_FILE`, `ENGINE_HAS_FPS_FILE`, `ENGINE_DOBBY_TYPED_HOOK`). Branch on capabilities, not on target names.
+  - Control API is `robian::engine` (`engine.h`); hooks go through `hook.h` (hides the two Dobby `DobbyHook` signatures).
   - No JNI in the engine. The JNI bridge lives in `Bcore/.../Utils/VirtualEngineJni.cpp`; the module host is
     `module/native/src/engine_host.cpp` (companion process reads the profile and sends it to the app process).
 - Target-specific host services stay in their target (module: property/cpuinfo spoof, Java display hooks via lsplant;

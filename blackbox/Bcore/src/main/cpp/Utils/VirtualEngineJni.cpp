@@ -19,39 +19,39 @@ std::string text(JNIEnv* env, jstring value) {
 extern "C" {
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMsaa(JNIEnv*, jclass, jint samples) {
-    rgt::engine::setMsaa(samples);
+    robian::engine::setMsaa(samples);
 }
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualTextureSettings(JNIEnv*, jclass, jfloat bias, jint filter, jint maxAnisotropy) {
-    rgt::engine::setTextureSettings(bias, filter, maxAnisotropy);
+    robian::engine::setTextureSettings(bias, filter, maxAnisotropy);
 }
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualDisplayMaxRefreshRate(JNIEnv*, jclass, jfloat fps) {
-    rgt::engine::setDisplayMaxRefreshRate(fps);
+    robian::engine::setDisplayMaxRefreshRate(fps);
 }
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, jint width, jint height, jfloat fps) {
-    rgt::engine::setScreen(width, height, fps);
+    robian::engine::setScreen(width, height, fps);
 }
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass, jint width, jint height) {
-    rgt::engine::setWindowSize(width, height);
+    robian::engine::setWindowSize(width, height);
 }
 
 JNIEXPORT jlong JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_getVirtualPresentedFrames(JNIEnv*, jclass) {
-    return rgt::engine::presentedFrames();
+    return robian::engine::presentedFrames();
 }
 
 // {scaleX, scaleY} from window pixels into the game's drawing size, for Java touches.
 JNIEXPORT jfloatArray JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_getVirtualTouchScale(JNIEnv* env, jclass) {
     jfloat values[2];
-    rgt::engine::touchScale(values);
+    robian::engine::touchScale(values);
     jfloatArray result = env->NewFloatArray(2);
     if (result) env->SetFloatArrayRegion(result, 0, 2, values);
     return result;
@@ -59,22 +59,22 @@ Java_top_niunaijun_blackbox_core_NativeCore_getVirtualTouchScale(JNIEnv* env, jc
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualUpscaler(JNIEnv*, jclass, jint mode) {
-    rgt::engine::setUpscaler(mode);
+    robian::engine::setUpscaler(mode);
 }
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualLiveConfig(JNIEnv* env, jclass, jstring path) {
-    rgt::engine::setLiveConfigPath(text(env, path));
+    robian::engine::setLiveConfigPath(text(env, path));
 }
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMotionBlur(JNIEnv*, jclass, jboolean value) {
-    rgt::engine::setMotionBlur(value);
+    robian::engine::setMotionBlur(value);
 }
 
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMotionBlurSettings(JNIEnv*, jclass, jfloat strength, jfloat exposure, jint scale, jint timeout, jint memory, jboolean debug, jboolean log) {
-    rgt::engine::setMotionBlurSettings(strength, exposure, scale, timeout, memory, debug, log);
+    robian::engine::setMotionBlurSettings(strength, exposure, scale, timeout, memory, debug, log);
 }
 
 JNIEXPORT void JNICALL
@@ -91,6 +91,6 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualGpuConfig(JNIEnv* env, jcl
         if (value) env->DeleteLocalRef(value);
         if (env->ExceptionCheck()) return;
     }
-    rgt::engine::setGpuConfig(options);
+    robian::engine::setGpuConfig(options);
 }
 }  // extern "C"

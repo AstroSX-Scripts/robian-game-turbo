@@ -30,7 +30,7 @@ VkResult createDevice(PFN_vkCreateDevice o, VkPhysicalDevice p, const VkDeviceCr
 void deviceDestroyed(VkDevice) {}
 }
 namespace virtual_msaa { void deviceCreated(VkPhysicalDevice, VkDevice) {} void deviceDestroyed(VkDevice) {} }
-namespace rgt::scene_tap {
+namespace robian::scene_tap {
 VkResult createDevice(CreateDevice next, PFN_vkCreateDevice create, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
                       const VkAllocationCallbacks* allocator, VkDevice* out) { return next(create, physical, info, allocator, out); }
 void destroySwapchain(VkSwapchainKHR) {}

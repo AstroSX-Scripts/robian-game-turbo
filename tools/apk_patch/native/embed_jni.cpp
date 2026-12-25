@@ -7,7 +7,7 @@
 #include <string>
 #include "engine/engine.h"
 
-namespace engine = rgt::engine;
+namespace engine = robian::engine;
 
 extern "C" {
 JNIEXPORT jboolean JNICALL

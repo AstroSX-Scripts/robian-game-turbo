@@ -9,7 +9,7 @@
 #include <mutex>
 #include <vector>
 
-namespace rgt::engine {
+namespace robian::engine {
 namespace {
 
 constexpr uintptr_t kDobbyPatch = 10;
@@ -152,5 +152,5 @@ int hookTinyThumbFunction(void* target, void* replacement, void** original) {
     return 0;
 }
 
-}  // namespace rgt::engine
+}  // namespace robian::engine
 #endif

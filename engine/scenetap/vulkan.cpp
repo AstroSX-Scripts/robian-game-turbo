@@ -16,7 +16,7 @@
 
 #define SCENE_LOG(level, ...) __android_log_print(level, "SceneTap", __VA_ARGS__)
 
-namespace rgt::scene_tap {
+namespace robian::scene_tap {
 namespace {
 
 constexpr int kSlots = 6;
@@ -704,4 +704,4 @@ void setHook(int index, void* target, void* original) {
 }
 void* hookOriginal(int index) { return gOriginals[index][0]; }
 
-}  // namespace rgt::scene_tap
+}  // namespace robian::scene_tap

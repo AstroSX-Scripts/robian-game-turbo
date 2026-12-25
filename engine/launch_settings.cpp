@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace rgt::engine {
+namespace robian::engine {
 namespace {
 // Profiles are stored by java.util.Properties, which escapes ':' '=' '#' '!'
 // and backslashes. Undo it so the engine sees the values as they were set.
@@ -97,4 +97,4 @@ void applyLaunchText(const std::string& profile) {
     render_tap::configure(render_tap::optionsFromProfile(profile));
     scene_tap::configure(scene_tap::wantedBy(profile));
 }
-}  // namespace rgt::engine
+}  // namespace robian::engine

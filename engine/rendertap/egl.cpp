@@ -4,7 +4,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 
-namespace rgt::render_tap {
+namespace robian::render_tap {
 namespace egl {
 namespace {
 constexpr Api kApi = Api::Egl;
@@ -47,4 +47,4 @@ const Table& eglTable() {
     return table;
 }
 
-}  // namespace rgt::render_tap
+}  // namespace robian::render_tap

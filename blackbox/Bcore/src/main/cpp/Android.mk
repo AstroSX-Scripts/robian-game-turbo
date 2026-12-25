@@ -53,13 +53,13 @@ JniHook/JniHook.cpp
 
 # Shared graphics engine (also built into the Magisk module). One source list,
 # one engine; this build selects the virtual-environment target.
-RGT_ROOT := $(LOCAL_PATH)/../../../../..
-RGT_ENGINE_SOURCES := $(addprefix $(RGT_ROOT)/engine/,$(shell cat $(RGT_ROOT)/engine/SOURCES.txt))
-LOCAL_SRC_FILES += $(RGT_ENGINE_SOURCES)
-LOCAL_CFLAGS += -DRGT_TARGET_VIRTUAL=1
+REPO_ROOT := $(LOCAL_PATH)/../../../../..
+ENGINE_SOURCES := $(addprefix $(REPO_ROOT)/engine/,$(shell cat $(REPO_ROOT)/engine/SOURCES.txt))
+LOCAL_SRC_FILES += $(ENGINE_SOURCES)
+LOCAL_CFLAGS += -DENGINE_TARGET_VIRTUAL=1
 LOCAL_C_INCLUDES += $(LOCAL_PATH)
 LOCAL_C_INCLUDES += $(LOCAL_PATH)/Dobby
-LOCAL_C_INCLUDES += $(RGT_ROOT)
+LOCAL_C_INCLUDES += $(REPO_ROOT)
 LOCAL_CFLAGS += -Wno-error=format-security -fvisibility=hidden -ffunction-sections -fdata-sections -w -std=c++17
 LOCAL_CPPFLAGS += -Wno-error=format-security -fvisibility=hidden -ffunction-sections -fdata-sections -w -Werror -fms-extensions
 LOCAL_LDFLAGS += -Wl,--gc-sections,--strip-all,-z,max-page-size=16384

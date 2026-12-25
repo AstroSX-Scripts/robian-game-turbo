@@ -14,7 +14,7 @@
 // See rendertap/README.md for the keys and how to read the log.
 #include <string>
 
-namespace rgt::render_tap {
+namespace robian::render_tap {
 
 struct Options {
     bool enabled = false;
@@ -83,4 +83,4 @@ void requestCapture();
 // Tests: every emitted line also goes here.
 void setLineSink(void (*sink)(const char* line));
 
-}  // namespace rgt::render_tap
+}  // namespace robian::render_tap

@@ -1,5 +1,5 @@
 #pragma once
-#include "rgt_target.h"
+#include "target.h"
 #include <string>
 #include <utility>
 #include <vector>
@@ -7,7 +7,7 @@
 // Control surface of the shared graphics engine (resolution/FPS/upscaler hooks,
 // motion blur, frame generation, GPU identity). Each target calls this from
 // its own host glue: JNI in the virtual environment, Zygisk in the module.
-namespace rgt::engine {
+namespace robian::engine {
 
 // Receives native, generated and displayed frames per second once a second
 // (displayed is -1 when unknown). Without one the engine writes the counter
@@ -40,7 +40,7 @@ void applyConfigText(const std::string& text);
 void applyLaunchText(const std::string& text);
 // A key's value in such a text, or an empty string.
 std::string profileValue(const std::string& text, const std::string& key);
-#if RGT_HAS_LIVE_CONFIG_FILE
+#if ENGINE_HAS_LIVE_CONFIG_FILE
 void setLiveConfigPath(const std::string& path);
 #endif
 
@@ -70,4 +70,4 @@ void installHooks();
 void startFrameGenerationOutput();
 void recordNativeFrame();
 
-}  // namespace rgt::engine
+}  // namespace robian::engine

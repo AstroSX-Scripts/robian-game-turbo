@@ -48,7 +48,7 @@
 #include <cctype>
 #include <android/input.h>
 
-namespace rgt_screen {
+namespace robian::screen {
 extern std::atomic<int> requestedWidth, requestedHeight;
 extern std::atomic<bool> androidUiReduced;
 extern std::atomic<int> realDisplayWidth, realDisplayHeight;
@@ -66,7 +66,7 @@ extern std::atomic<uint64_t> displayedPresents;
 extern std::mutex displayTimestampMutex;
 extern std::deque<int64_t> recentDisplayTimestamps;
 extern std::unordered_set<int64_t> recentDisplayTimestampSet;
-extern rgt::engine::FpsPublisher fpsPublisher;
+extern robian::engine::FpsPublisher fpsPublisher;
 int64_t nowNs();
 void publishFpsIfDue();
 extern std::atomic<int64_t> presentedFrameCount;
@@ -100,7 +100,7 @@ extern decltype(&glGetIntegerv) getIntegerGl, getIntegerGl1, getIntegerGl3;
 // glInvalidateFramebuffer and glDiscardFramebufferEXT.
 using InvalidateFramebuffer = void (GL_APIENTRYP)(GLenum, GLsizei, const GLenum*);
 extern thread_local GLuint redirectFramebuffer;
-extern rgt::GlesRaster raster;
+extern robian::GlesRaster raster;
 extern decltype(&eglGetCurrentDisplay) currentDisplay;
 extern decltype(&eglGetCurrentSurface) currentSurface;
 extern decltype(&eglSwapBuffers) swapEgl;
@@ -121,8 +121,8 @@ int64_t nowNs();
 struct Pacer {
     std::mutex mutex;
     int64_t next = 0;
-    rgt::LowLatency latency;
-    std::unique_ptr<rgt::GlesMarks> marks;  // of a GLES window
+    robian::LowLatency latency;
+    std::unique_ptr<robian::GlesMarks> marks;  // of a GLES window
     int64_t loggedNs = 0;
 
     // VIRTUAL_LOW_LATENCY: before the game's frame goes out, and after.
@@ -477,7 +477,7 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested);
 void rawInteger(GLenum name, GLint* data);
 EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context);
 std::shared_ptr<Window> findVk(VkSurfaceKHR surface);
-bool rasterSize(rgt::RasterSize& size);
+bool rasterSize(robian::RasterSize& size);
 bool passThrough();
 void viewport(GLint x, GLint y, GLsizei w, GLsizei h);
 void scissor(GLint x, GLint y, GLsizei w, GLsizei h);
@@ -560,7 +560,7 @@ void blitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLin
                      GLbitfield mask, GLenum filter) {
     const auto original = *Original;
     if (!original) return;
-    rgt::RasterSize size{};
+    robian::RasterSize size{};
     if (passThrough() || !rasterSize(size) || size.width <= 0 || size.height <= 0 ||
         size.sourceWidth <= 0 || size.sourceHeight <= 0) {
         original(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
@@ -654,12 +654,12 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info);
 template<class Function> void hook(void* lib, const char* name, void* replacement, Function& original) {
     void* symbol = lib ? dlsym(lib, name) : nullptr;
     if (!symbol) return;
-    int result = rgt::engine::hookFunction(symbol, replacement, reinterpret_cast<void**>(&original));
+    int result = robian::engine::hookFunction(symbol, replacement, reinterpret_cast<void**>(&original));
     if (result) original = nullptr;
     __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualRender",
                         "Hook %s target=%p replacement=%p original=%p result=%d",
                         name, symbol, replacement, reinterpret_cast<void *>(original), result);
 }
-}  // namespace rgt_screen
+}  // namespace robian::screen
 
-using namespace rgt_screen;
+using namespace robian::screen;

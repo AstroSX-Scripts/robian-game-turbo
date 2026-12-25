@@ -87,9 +87,9 @@ void Session::packedBy(int fence) {
 // buffer goes back to the game once the GPU has read it.
 void Session::takeScene(int64_t stamp) {
     returnScenes(false);
-    if (!rgt::scene_tap::enabled()) return;
-    rgt::scene_tap::Frame scene;
-    if (!rgt::scene_tap::acquire(stamp, scene)) return;
+    if (!robian::scene_tap::enabled()) return;
+    robian::scene_tap::Frame scene;
+    if (!robian::scene_tap::acquire(stamp, scene)) return;
     ++scenesTaken_;
     const bool fits = scene.width == frameWidth_ && scene.height == frameHeight_;
     if (fits) {
@@ -107,7 +107,7 @@ void Session::takeScene(int64_t stamp) {
     }
     // Once per report: it waits for the GPU. A capture that belongs to the
     // frame before looks more like that one.
-    rgt::scene_tap::Probe probe, before;
+    robian::scene_tap::Probe probe, before;
     if (sceneLookedAt_ != reportAt_ && fits && gpu_.beforeNewestColor() && sceneReader_.probe(scene, gpu_.newestColor(), probe) &&
         sceneReader_.probe(scene, gpu_.beforeNewestColor(), before)) {
         sceneLookedAt_ = reportAt_;
@@ -119,7 +119,7 @@ void Session::takeScene(int64_t stamp) {
     EGLSyncKHR sync = clientWaitSync_ && createSync_ && destroySync_ ? createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr) : EGL_NO_SYNC_KHR;
     if (sync == EGL_NO_SYNC_KHR) {
         glFinish();
-        rgt::scene_tap::release(scene);
+        robian::scene_tap::release(scene);
         return;
     }
     glFlush();
@@ -132,7 +132,7 @@ void Session::returnScenes(bool all) {
         const HeldScene& held = scenesHeld_.front();
         if (!all && clientWaitSync_(display_, held.sync, 0, 0) == EGL_TIMEOUT_EXPIRED_KHR) return;
         destroySync_(display_, held.sync);
-        rgt::scene_tap::release(held.scene);
+        robian::scene_tap::release(held.scene);
         scenesHeld_.pop_front();
     }
 }

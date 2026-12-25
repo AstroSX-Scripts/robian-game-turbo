@@ -2,7 +2,7 @@
 #include "low_latency.h"
 #include <EGL/eglext.h>
 
-namespace rgt {
+namespace robian {
 namespace {
 
 struct Sync {
@@ -42,4 +42,4 @@ int GlesMarks::wait(int age, int64_t timeoutNs) {
     return result == EGL_CONDITION_SATISFIED_KHR ? 1 : result == EGL_TIMEOUT_EXPIRED_KHR ? 0 : -1;
 }
 
-}  // namespace rgt
+}  // namespace robian

@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace rgt::render_tap {
+namespace robian::render_tap {
 namespace gles {
 namespace {
 constexpr Api kApi = Api::Gles;
@@ -550,4 +550,4 @@ void glesFrameEnd(bool report) {
     }
 }
 
-}  // namespace rgt::render_tap
+}  // namespace robian::render_tap

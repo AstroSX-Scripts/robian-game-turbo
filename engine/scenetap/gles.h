@@ -8,7 +8,7 @@
 #include <GLES3/gl31.h>
 #include <vector>
 
-namespace rgt::scene_tap {
+namespace robian::scene_tap {
 
 // What a grid of a capture's pixels shows.
 struct Probe {
@@ -40,4 +40,4 @@ private:
     bool failed_ = false;
 };
 
-}  // namespace rgt::scene_tap
+}  // namespace robian::scene_tap

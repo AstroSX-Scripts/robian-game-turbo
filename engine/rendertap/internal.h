@@ -8,7 +8,7 @@
 #include <cstring>
 #include <type_traits>
 
-namespace rgt::render_tap {
+namespace robian::render_tap {
 
 enum class Api : int { Gles = 0, Egl = 1, Vulkan = 2 };
 constexpr int kApis = 3;
@@ -127,4 +127,4 @@ inline void* anyOriginal(const Table& table, int index) {
 const char* glFormatName(unsigned format, char* buffer, size_t size);
 bool glIsDepthFormat(unsigned format);
 
-}  // namespace rgt::render_tap
+}  // namespace robian::render_tap

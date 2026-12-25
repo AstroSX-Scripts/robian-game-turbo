@@ -81,17 +81,17 @@ int main(int argc, char** argv) {
     SceneResult scene;
     double directNs = 0, wrappedNs = 0;
     if (loaded && !list) {
-        rgt::render_tap::Options options;
+        robian::render_tap::Options options;
         options.enabled = true;
         options.firstCalls = 3;
         options.captureEverySeconds = 0;  // only the frame asked for below
         options.summarySeconds = 1;
-        rgt::render_tap::setLineSink(collect);
-        rgt::render_tap::configure(options);
+        robian::render_tap::setLineSink(collect);
+        robian::render_tap::configure(options);
         wrapped = routeLoader();
         SceneOptions sceneOptions;
         sceneOptions.beforeFrame = [](int frame) {
-            if (frame == kCaptured - 1) rgt::render_tap::requestCapture();
+            if (frame == kCaptured - 1) robian::render_tap::requestCapture();
         };
         runBlackHole(sceneOptions, scene);
 
@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
             if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
             if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
         }
-        rgt::render_tap::configure({});
+        robian::render_tap::configure({});
         std::ofstream out(logPath);
         for (const std::string& line : gLines) out << line << '\n';
     }

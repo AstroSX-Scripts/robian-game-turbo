@@ -55,7 +55,7 @@ VKAPI_ATTR void VKAPI_CALL barrier(VkCommandBuffer, VkPipelineStageFlags, VkPipe
 VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue, uint32_t, const VkSubmitInfo*, VkFence) { return VK_SUCCESS; }
 
 template <class F> F wrapped(const char* name, F function) {
-    return reinterpret_cast<F>(rgt::render_tap::route(name, reinterpret_cast<void*>(function)));
+    return reinterpret_cast<F>(robian::render_tap::route(name, reinterpret_cast<void*>(function)));
 }
 
 struct Result {
@@ -66,7 +66,7 @@ struct Result {
 };
 
 Result runFrames() {
-    using namespace rgt;
+    using namespace robian;
     render_tap::Options options;
     options.enabled = true;
     options.firstCalls = 0;

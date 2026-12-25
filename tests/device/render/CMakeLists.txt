@@ -23,7 +23,7 @@ endif()
 # One library for both ways in: the test program, and Java for Android's own UI.
 add_library(render_engine SHARED main.cpp screen.cpp gles.cpp vulkan.cpp "${HOST_ROOT}/Utils/HookGate.cpp" ${ENGINE_FILES})
 target_include_directories(render_engine PRIVATE "${HOST_ROOT}/Dobby" "${HOST_ROOT}" "${REPO_ROOT}" "${ENGINE_ROOT}" "${ENGINE_ROOT}/effects")
-target_compile_definitions(render_engine PRIVATE RGT_TARGET_VIRTUAL=1)
+target_compile_definitions(render_engine PRIVATE ENGINE_TARGET_VIRTUAL=1)
 target_compile_options(render_engine PRIVATE --target=${RENDER_TARGET} -include "${CMAKE_CURRENT_SOURCE_DIR}/platform.h")
 target_link_options(render_engine PRIVATE --target=${RENDER_TARGET})
 # The phone's own libraries by path: Termux has others (Mesa) under the same names.

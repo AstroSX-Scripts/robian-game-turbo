@@ -1,7 +1,7 @@
 // EGL windows: surfaces, swaps, swap intervals, display timestamps.
 #include "internal.h"
 
-namespace rgt_screen {
+namespace robian::screen {
 // Guards the window maps below and the measured sizes of their windows.
 std::mutex registry;
 static std::map<EglKey, std::shared_ptr<Window>> eglWindows;
@@ -500,8 +500,8 @@ static bool rotatedWindow(ANativeWindow* window) {
 template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (swapping || framegen::onPresenterThread()) return call(false);
     // The game's frame ends here; what the engine draws from here on is not the game's.
-    rgt::render_tap::frameEnd("egl");
-    rgt::render_tap::Mute tapMute;
+    robian::render_tap::frameEnd("egl");
+    robian::render_tap::Mute tapMute;
     refreshLiveConfig();
     auto window = findEgl(d, s);
     if (window && !window->gameWindow) {
@@ -560,7 +560,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (pacer) pacer->wait();
     const bool holds = lowLatency.load() && window && window->gameWindow && eglGetCurrentContext() != EGL_NO_CONTEXT;
     if (holds) {
-        if (!pacer->marks) pacer->marks = std::make_unique<rgt::GlesMarks>(d);
+        if (!pacer->marks) pacer->marks = std::make_unique<robian::GlesMarks>(d);
         pacer->handing(*pacer->marks, 0);
     }
     applyEglSwapInterval(d, s);
@@ -628,4 +628,4 @@ EGLBoolean damagedKhr(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint co
 EGLBoolean damagedExt(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint count) {
     return swappedWithDamage(d, s, rects, count, swapDamageExt);
 }
-}  // namespace rgt_screen
+}  // namespace robian::screen

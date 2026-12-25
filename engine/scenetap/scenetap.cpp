@@ -6,7 +6,7 @@
 #include <sys/system_properties.h>
 #endif
 
-namespace rgt::scene_tap {
+namespace robian::scene_tap {
 namespace {
 std::atomic<bool> gEnabled{false};
 }
@@ -28,4 +28,4 @@ bool wantedBy(const std::string& profile) {
 void configure(bool on) { gEnabled = on; }
 bool enabled() { return gEnabled.load(std::memory_order_relaxed); }
 
-}  // namespace rgt::scene_tap
+}  // namespace robian::scene_tap

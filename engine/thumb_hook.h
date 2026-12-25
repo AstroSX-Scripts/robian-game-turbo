@@ -1,7 +1,7 @@
 #pragma once
 // Hooks 32-bit functions too short for Dobby's patch
 
-namespace rgt::engine {
+namespace robian::engine {
 
 #if defined(__arm__)
 // Dobby writes 8 or 10 bytes. Android's 32-bit libraries have exported functions
@@ -15,4 +15,4 @@ bool thumbFunctionIsTiny(void* target);
 int hookTinyThumbFunction(void* target, void* replacement, void** original);
 #endif
 
-}  // namespace rgt::engine
+}  // namespace robian::engine

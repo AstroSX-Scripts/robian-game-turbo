@@ -84,7 +84,7 @@ bool currentContextSupportsGles3(EGLDisplay display);
 void releaseSurface(EGLDisplay display, EGLSurface surface);
 void releaseContext(EGLContext context);
 void installVulkan();
-// Marks after the work given to |queue| so far, for rgt::LowLatency. Only
+// Marks after the work given to |queue| so far, for robian::LowLatency. Only
 // where the game owns the queue: inside its present call.
 class VulkanMarks {
 public:

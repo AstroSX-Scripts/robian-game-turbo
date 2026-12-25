@@ -1,7 +1,7 @@
 // Vulkan surfaces, swapchains and presents.
 #include "internal.h"
 
-namespace rgt_screen {
+namespace robian::screen {
 VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSurfaceKHR* surface) {
     if (!info || !info->window || !surface) return createVk(instance, info, allocator, surface);
     nextLiveConfigCheckNs = 0;
@@ -101,8 +101,8 @@ VkResult acquiredVk(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout,
 }
 
 VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
-    rgt::render_tap::frameEnd("vulkan");
-    rgt::render_tap::Mute tapMute;
+    robian::render_tap::frameEnd("vulkan");
+    robian::render_tap::Mute tapMute;
     const int64_t presentStart = nowNs();
     refreshLiveConfig();
     std::shared_ptr<Pacer> pacer;
@@ -124,8 +124,8 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     const bool holds = lowLatency.load() && !onHwuiRenderThread();
     virtual_blur::VulkanMarks marks(queue);
     if (holds) pacer->handing(marks, lastAcquireNs);
-    if (info) rgt::scene_tap::presenting(*info, nowNs());
-    rgt::scene_tap::Internal sceneInternal;
+    if (info) robian::scene_tap::presenting(*info, nowNs());
+    robian::scene_tap::Internal sceneInternal;
     // A swapchain created full size keeps its pass when the upscaler is turned
     // off: Off then blits bilinearly, as the compositor would.
     // Frame generation shows these frames itself, with the output effects.
@@ -185,4 +185,4 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     else pacer->release();
     return result;
 }
-}  // namespace rgt_screen
+}  // namespace robian::screen

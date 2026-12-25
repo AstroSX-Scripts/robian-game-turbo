@@ -5,7 +5,7 @@
 #include <map>
 #include <mutex>
 
-namespace rgt {
+namespace robian {
 struct RasterSize { int sourceWidth, sourceHeight, width, height; };
 
 // Keep the application's coordinate system while rasterizing into a smaller window.

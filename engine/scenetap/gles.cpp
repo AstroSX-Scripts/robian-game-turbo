@@ -3,7 +3,7 @@
 #include <android/log.h>
 #include <cstring>
 
-namespace rgt::scene_tap {
+namespace robian::scene_tap {
 namespace {
 constexpr size_t kMaxImports = 8;
 constexpr GLbitfield kStorageFlags = 0;
@@ -145,4 +145,4 @@ void GlReader::release() {
     result_ = program_ = 0;
 }
 
-}  // namespace rgt::scene_tap
+}  // namespace robian::scene_tap

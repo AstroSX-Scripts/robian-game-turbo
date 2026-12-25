@@ -155,7 +155,7 @@ template <typename Function>
 void hook(void* library, const char* name, void* replacement, Function& original, void* skipTarget = nullptr) {
     void* target = library ? dlsym(library, name) : nullptr;
     if (!target || target == skipTarget) return;
-    int result = rgt::engine::hookFunction(target, replacement, reinterpret_cast<void**>(&original));
+    int result = robian::engine::hookFunction(target, replacement, reinterpret_cast<void**>(&original));
     if (result) original = nullptr;
     MSAA_LOG(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "Hook %s target=%p result=%d", name, target, result);
 }
@@ -234,7 +234,7 @@ void* route(const char* name, void* resolved) {
 }
 }
 
-void rgt::engine::setMsaa(int samples) {
+void robian::engine::setMsaa(int samples) {
     using namespace virtual_msaa;
     maxSamples = samples == 1 || samples == 2 || samples == 4 ? int(samples) : 0;
     if (maxSamples) install();
