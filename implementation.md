@@ -30,7 +30,7 @@ The notes below describe the earlier adaptive trial and its device benchmarks.
 - Generation and physical presentation are separate: the worker computes every configured phase; the presentation scheduler uses the display period, skips stale candidates, and keeps the output ring bounded. An unavailable output slot drops that candidate without disabling the worker.
 - Removed the repeated previous-endpoint submission that made x2 enqueue three output frames per source interval. The initial endpoint is sent once; each later interval queues its interpolation phases and new endpoint.
 - Corrected the `AHardwareBuffer_isSupported` check: the NDK returns 1 when the allocation is supported. The old condition incorrectly rejected supported output buffers.
-- Flipped the GLES blit only at the final AHardwareBuffer handoff. The in-game path and interpolation history stay in GLES coordinates. A screenshot from the current Direct GLES run is [rgt-direct-postfix.png](</data/data/com.termux/files/home/root-game-turbo/rgt-direct-postfix.png>); the game image is upright.
+- Flipped the GLES blit only at the final AHardwareBuffer handoff. The in-game path and interpolation history stay in GLES coordinates. The game image is upright.
 
 ### Targets and measurements
 
@@ -40,11 +40,11 @@ The notes below describe the earlier adaptive trial and its device benchmarks.
 
 ## Source references
 
-- [screen.cpp](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/Utils/VirtualScreen.cpp:141) — measuring/trial/active/direct selector; In-Game EGL timestamp setup, bounded timestamp polling, duplicate-event filtering, and Direct hook path.
-- [gles.cpp](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/effects/gles.cpp:241) — runtime-loaded public SurfaceControl/AHardwareBuffer API, shared EGL worker, source/output rings, GPU fences, interpolation phases, final vertical flip, and per-second metrics.
-- [VirtualOverlayService.kt](/data/data/com.termux/files/home/root-game-turbo/app/src/main/java/com/yassernull/rootgameturbo/service/VirtualOverlayService.kt:163) — reads per-process submitted/displayed metrics from Direct callbacks and In-Game GLES timestamps; shows unavailable when no valid presentation metric is active.
-- [FrameGenerationShaders.h](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/MotionBlur/FrameGenerationShaders.h:1) — shared GLES blending and motion interpolation shader code.
-- [effects.h](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/effects/effects.h:1) — native GLES/Direct pipeline interface.
+- [engine/screen/](engine/screen/) — measuring/trial/active/direct selector; In-Game EGL timestamp setup, bounded timestamp polling, duplicate-event filtering, and Direct hook path.
+- [engine/effects/gles.cpp](engine/effects/gles.cpp) — runtime-loaded public SurfaceControl/AHardwareBuffer API, shared EGL worker, source/output rings, GPU fences, interpolation phases, final vertical flip, and per-second metrics.
+- [VirtualOverlayService.kt](app/src/main/java/com/yassernull/robiangameturbo/overlay/VirtualOverlayService.kt) — reads per-process submitted/displayed metrics from Direct callbacks and In-Game GLES timestamps; shows unavailable when no valid presentation metric is active.
+- [engine/effects/shaders.h](engine/effects/shaders.h) — shared GLES blending and motion interpolation shader code.
+- [engine/effects/effects.h](engine/effects/effects.h) — native GLES/Direct pipeline interface.
 
 ## Limitations at the time of the GLES benchmark
 

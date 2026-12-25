@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(root_game_turbo LANGUAGES C CXX)
+project(robian_game_turbo LANGUAGES C CXX)
 
 # Keep the produced .so name aligned with build.py and the installer template.
 if(NOT MODULE_NAME)

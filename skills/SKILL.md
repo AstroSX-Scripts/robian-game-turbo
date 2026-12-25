@@ -1,5 +1,5 @@
 ---
-name: rgt-apk-engine-integration
+name: apk-engine-integration
 description: Explain or refresh Robian Game Turbo's shared native graphics engine inside a game's Android APK. Use for APK packaging, bootstrap DEX, the generated in-game menu, signing, and verification; not for Gradle app or Magisk module builds.
 ---
 
