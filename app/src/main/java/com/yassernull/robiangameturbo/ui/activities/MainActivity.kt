@@ -102,11 +102,6 @@ import com.yassernull.robiangameturbo.config.readDeviceModuleProps
 import com.yassernull.robiangameturbo.config.selectedDeviceModule
 import com.yassernull.robiangameturbo.config.writeCpuModelConfig
 import com.yassernull.robiangameturbo.config.writeDeviceModuleConfig
-import com.yassernull.robiangameturbo.core.VirtualAppLauncher
-import com.yassernull.robiangameturbo.core.VirtualMode
-import com.yassernull.robiangameturbo.core.VirtualPermissionGate
-import com.yassernull.robiangameturbo.core.VirtualSessionLog
-import com.yassernull.robiangameturbo.core.shareVirtualDiagnostics
 import com.yassernull.robiangameturbo.graphics.Upscaler
 import com.yassernull.robiangameturbo.service.showFloatingControlsFor
 import com.yassernull.robiangameturbo.system.CpuTuning
@@ -133,6 +128,11 @@ import com.yassernull.robiangameturbo.ui.home.appEntrance
 import com.yassernull.robiangameturbo.ui.home.gameHome
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
 import com.yassernull.robiangameturbo.utils.applyStatusBarColor
+import com.yassernull.robiangameturbo.virtual.VirtualAppLauncher
+import com.yassernull.robiangameturbo.virtual.VirtualMode
+import com.yassernull.robiangameturbo.virtual.VirtualPermissionGate
+import com.yassernull.robiangameturbo.virtual.VirtualSessionLog
+import com.yassernull.robiangameturbo.virtual.shareVirtualDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

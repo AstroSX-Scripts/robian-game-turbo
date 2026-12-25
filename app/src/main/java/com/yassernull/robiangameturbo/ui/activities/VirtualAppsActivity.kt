@@ -41,14 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.VirtualAppLauncher
-import com.yassernull.robiangameturbo.core.VirtualPermissionGate
-import com.yassernull.robiangameturbo.core.VirtualSessionLog
-import com.yassernull.robiangameturbo.core.shareVirtualDiagnostics
 import com.yassernull.robiangameturbo.service.VirtualOverlayService
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
+import com.yassernull.robiangameturbo.virtual.VirtualAppLauncher
+import com.yassernull.robiangameturbo.virtual.VirtualPermissionGate
+import com.yassernull.robiangameturbo.virtual.VirtualSessionLog
+import com.yassernull.robiangameturbo.virtual.shareVirtualDiagnostics
 
 private data class VirtualAppCandidate(val packageName: String, val label: String)
 

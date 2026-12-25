@@ -2,7 +2,7 @@
 package com.yassernull.robiangameturbo.config
 
 import android.content.Context
-import com.yassernull.robiangameturbo.core.VirtualCpuInfo
+import com.yassernull.robiangameturbo.virtual.VirtualCpuInfo
 import java.io.File
 import java.util.Properties
 
