@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -27,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.customDevicePropKeys
-import com.yassernull.robiangameturbo.config.ensureCpuInfoFile
 import com.yassernull.robiangameturbo.config.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.config.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.config.loadScreenOptions
@@ -76,11 +74,6 @@ internal fun mainScreen(
     var showSystemApps by remember { mutableStateOf(false) }
     val apps = remember { loadApps(context) }
     val gpuConfigOptions = remember { loadGpuConfigOptions(context) }
-    // Profiles saved by older versions have a CPU model but no cpuinfo_<package>.
-    LaunchedEffect(selected) {
-        val packages = selected.toList()
-        Thread { packages.forEach { ensureCpuInfoFile(context, it, gpuConfigOptions.cpuModels) } }.start()
-    }
     var gpuOptions by remember { mutableStateOf(emptyList<String>()) }
     val activeApp = apps.firstOrNull { it.packageName == activePackage && it.packageName in selected }
     var gpuMenuOpen by remember { mutableStateOf(false) }
