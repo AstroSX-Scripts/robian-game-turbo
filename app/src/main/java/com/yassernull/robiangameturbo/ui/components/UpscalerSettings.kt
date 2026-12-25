@@ -25,7 +25,6 @@ fun upscalerSettings(
         options = Upscaler.options,
         selected = selected,
         enabled = enabled,
-        labels = listOf("Off", "SGSR", "SGSR HQ", "Nearest"),
         note = stringResource(Upscaler.descriptionRes(selected)) + when {
             selected == Upscaler.OFF -> ""
             !resolutionReduced -> stringResource(R.string.upscaler_needs_lower_resolution)

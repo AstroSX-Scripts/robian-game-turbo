@@ -322,4 +322,18 @@
     <string name="patch_error_space">المساحة لا تكفي: المطلوب %1$d ميغابايت، والمتاح %2$d ميغابايت.</string>
     <string name="patch_error_other">لم تنجح العملية: %1$s</string>
     <string name="patch_error_install">لم يثبّت أندرويد اللعبة: %1$s</string>
+    <string name="option_default">افتراضي</string>
+    <string name="option_custom">مخصص</string>
+    <string name="option_custom_value">مخصص: %1$s</string>
+    <string name="option_on">تشغيل</string>
+    <string name="option_off">إيقاف</string>
+    <string name="option_max">الأقصى</string>
+    <string name="option_low">منخفض</string>
+    <string name="option_medium">متوسط</string>
+    <string name="option_high">عالٍ</string>
+    <string name="option_ultra">فائق</string>
+    <string name="option_nearest">أقرب بكسل</string>
+    <string name="menu_look_material">ماتيريال</string>
+    <string name="menu_look_blur">ضبابي</string>
+    <string name="menu_look_glass">زجاجي</string>
 </resources>

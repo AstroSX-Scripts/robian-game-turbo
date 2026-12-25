@@ -2,13 +2,15 @@
 package com.yassernull.robiangameturbo.ui.menu
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 
-internal enum class MenuLook(val label: String) { MATERIAL("Material"), BLUR("Blur"), GLASS("Glass") }
+internal enum class MenuLook(@param:StringRes val label: Int) { MATERIAL(R.string.menu_look_material), BLUR(R.string.menu_look_blur), GLASS(R.string.menu_look_glass) }
 
 /** Saved for all games. [mode] and [primary] are Material's own; the other looks follow the app's theme. */
 internal class MenuStyle(context: Context) {

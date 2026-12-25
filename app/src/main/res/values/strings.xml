@@ -322,4 +322,19 @@
     <string name="patch_error_space">Not enough space: %1$d MB needed, %2$d MB free.</string>
     <string name="patch_error_other">It did not work: %1$s</string>
     <string name="patch_error_install">Android did not install the game: %1$s</string>
+    <string name="option_default">Default</string>
+    <string name="option_custom">Custom</string>
+    <string name="option_custom_value">Custom: %1$s</string>
+    <string name="option_on">On</string>
+    <string name="option_off">Off</string>
+    <string name="option_max">Max</string>
+    <string name="option_low">Low</string>
+    <string name="option_medium">Medium</string>
+    <string name="option_high">High</string>
+    <string name="option_ultra">Ultra</string>
+    <string name="option_nearest">Nearest</string>
+    <string name="option_sgsr_quality" translatable="false">SGSR HQ</string>
+    <string name="menu_look_material">Material</string>
+    <string name="menu_look_blur">Blur</string>
+    <string name="menu_look_glass">Glass</string>
 </resources>

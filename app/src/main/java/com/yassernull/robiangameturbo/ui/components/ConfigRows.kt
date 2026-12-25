@@ -30,7 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.yassernull.robiangameturbo.R
 
 @Composable
 internal fun configDropdownRow(
@@ -47,7 +49,7 @@ internal fun configDropdownRow(
     Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else DISABLED_ALPHA), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable(enabled = enabled) { expanded = true }.padding(vertical = 8.dp)) {
             Text(label, style = MaterialTheme.typography.titleMedium)
-            val displayValue = if (value == "Custom" && selectedDisplay.isNotBlank()) "Custom: $selectedDisplay" else value.ifBlank { "Default" }
+            val displayValue = if (value == "Custom" && selectedDisplay.isNotBlank()) stringResource(R.string.option_custom_value, selectedDisplay) else optionLabel(value.ifBlank { "Default" })
             Text(displayValue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box(Modifier.wrapContentSize(Alignment.TopEnd)) {
@@ -62,7 +64,7 @@ internal fun configDropdownRow(
                             (option == "Custom" && value.isNotBlank() && value !in options)
                         DropdownMenuItem(
                             modifier = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier,
-                            text = { Text(option, color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) },
+                            text = { Text(optionLabel(option), color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface) },
                             trailingIcon = if (option == "Custom" && onCustomOptionClick != null) {
                                 { Icon(Icons.Default.Edit, contentDescription = "Edit custom $label") }
                             } else {

@@ -39,7 +39,7 @@ internal fun choiceRow(
     options: List<String>,
     selected: String,
     enabled: Boolean = true,
-    labels: List<String> = options,
+    labels: List<String> = options.map { optionLabel(it) },
     note: String = "",
     onSelect: (String) -> Unit,
 ) {
@@ -86,7 +86,7 @@ internal fun stepSlider(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
-                if (shown == "Default") stringResource(R.string.screen_fps_default) else shown,
+                optionLabel(shown),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
             )

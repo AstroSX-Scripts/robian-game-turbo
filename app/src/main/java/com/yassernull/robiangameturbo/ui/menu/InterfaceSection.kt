@@ -35,7 +35,7 @@ internal fun interfaceSection(menu: MenuActions) {
 
     val style = menu.style
     heading(R.string.settings_theme)
-    choiceRow(null, MenuLook.entries.map { it.name }, style.look.name, labels = MenuLook.entries.map { it.label }) { style.choose(MenuLook.valueOf(it)) }
+    choiceRow(null, MenuLook.entries.map { it.name }, style.look.name, labels = MenuLook.entries.map { stringResource(it.label) }) { style.choose(MenuLook.valueOf(it)) }
     if (style.look == MenuLook.MATERIAL) {
         choiceRow(
             title = null,
