@@ -15,7 +15,7 @@ parser.add_argument('--jobs', type=int, default=2)
 parser.add_argument('--build-dir', type=Path, help='CMake build directory (defaults to build/arm32-engine)')
 parser.add_argument('--stage', action='store_true', help='Replace bundled engine after validating the build')
 args = parser.parse_args()
-root = Path(__file__).resolve().parents[2]
+root = Path(__file__).resolve().parents[1]
 source = args.source.resolve()
 revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
 if revision != REVISION:
@@ -58,7 +58,7 @@ subprocess.run(['cmake', '--build', str(build), '--target', 'zbridge', 'host_loo
                 '-j', str(max(1, args.jobs))], check=True)
 engine = build / 'core/libzbridge.so'
 if args.stage:
-    destination = root / 'third_party/blackbox/Bcore/src/main/jniLibs/arm64-v8a/libzbridge.so'
+    destination = root / 'blackbox/Bcore/src/main/jniLibs/arm64-v8a/libzbridge.so'
     temporary = destination.with_suffix('.update')
     shutil.copyfile(engine, temporary)
     temporary.replace(destination)

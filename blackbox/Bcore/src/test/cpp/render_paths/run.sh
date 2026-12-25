@@ -5,7 +5,7 @@
 #   run.sh dump <file>      writes what each effect makes of a moving picture (see README.md)
 set -euo pipefail
 cd "$(dirname "$0")"
-engine=${ENGINE:-../../../../../../../shared/native/engine}
+engine=${ENGINE:-../../../../../../shared/native/engine}
 out=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$out"' EXIT
 g++ -std=c++17 -O1 -DRGT_TARGET_VIRTUAL=1 -Istub -I"$engine/MotionBlur/shaders" -I"$engine/MotionBlur" -I"$engine/FrameGenV2" -I"$engine/.." \

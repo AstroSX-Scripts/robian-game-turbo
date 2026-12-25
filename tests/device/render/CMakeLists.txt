@@ -7,7 +7,7 @@ if(NOT RENDER_HAVE_VULKAN OR NOT (ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Android
 endif()
 
 set(ENGINE_ROOT "${REPO_ROOT}/shared/native/engine")
-set(HOST_ROOT "${REPO_ROOT}/third_party/blackbox/Bcore/src/main/cpp")
+set(HOST_ROOT "${REPO_ROOT}/blackbox/Bcore/src/main/cpp")
 file(STRINGS "${ENGINE_ROOT}/SOURCES.txt" ENGINE_FILES)
 list(TRANSFORM ENGINE_FILES PREPEND "${ENGINE_ROOT}/")
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)

@@ -27,7 +27,7 @@ Two independent failures appear at large turns:
 
 ## 2. Harness and scenes
 
-`third_party/blackbox/Bcore/src/test/cpp/framegen_v2_quality/framegen_v2_quality.cpp` renders
+`blackbox/Bcore/src/test/cpp/framegen_v2_quality/framegen_v2_quality.cpp` renders
 synthetic frame pairs with known in-between frames and measures PSNR at t = 0.25, 0.5, 0.75 against
 the truth. Turning scenes are a textured sphere seen through a 90-degree horizontal-FOV pinhole
 camera with yaw/pitch; a static HUD (stripes) is drawn on top, like a game HUD. Two resolutions are

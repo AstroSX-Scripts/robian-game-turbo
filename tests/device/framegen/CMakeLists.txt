@@ -59,7 +59,7 @@ target_link_libraries(framegen_device_test PRIVATE framegen_gl_loader Threads::T
 # The pacing unit test of the engine, built for the phone too (pure C++).
 # It checks with assert(), so NDEBUG is taken off.
 add_executable(framegen_pacing_test
-    "${REPO_ROOT}/third_party/blackbox/Bcore/src/test/cpp/framegen_v2_pacing_test.cpp")
+    "${REPO_ROOT}/blackbox/Bcore/src/test/cpp/framegen_v2_pacing_test.cpp")
 target_compile_options(framegen_pacing_test PRIVATE -UNDEBUG)
 
 set(DEVICE_TEST_TARGETS ${DEVICE_TEST_TARGETS} framegen_device_test framegen_pacing_test CACHE INTERNAL "")

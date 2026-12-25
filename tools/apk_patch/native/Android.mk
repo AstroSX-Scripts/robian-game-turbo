@@ -1,7 +1,7 @@
 # The engine as one library for a patched APK; patch_apk.py runs this.
 LOCAL_PATH := $(call my-dir)
 RGT_ROOT := $(LOCAL_PATH)/../../..
-RGT_HOST := $(RGT_ROOT)/third_party/blackbox/Bcore/src/main/cpp
+RGT_HOST := $(RGT_ROOT)/blackbox/Bcore/src/main/cpp
 RGT_SHARED := $(RGT_ROOT)/shared/native
 
 include $(CLEAR_VARS)

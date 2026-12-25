@@ -21,7 +21,7 @@ SHA-256 `arm32-runtime.zip`: `e3a18ff113869c418764f64ca0148af1ba6d9dffd3599cec02
 Rebuild the native bridge with:
 
 ```sh
-python3 third_party/arm32-runtime/build_engine.py \
+python3 arm32-runtime/build_engine.py \
   --source <translator checkout> \
   --ndk <NDK path> \
   --boost-include <Boost-only include directory> \

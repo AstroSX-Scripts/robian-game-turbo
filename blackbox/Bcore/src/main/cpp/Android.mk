@@ -53,7 +53,7 @@ JniHook/JniHook.cpp
 
 # Shared graphics engine (also built into the Magisk module). One source list,
 # one engine; this build selects the virtual-environment target.
-RGT_SHARED := $(LOCAL_PATH)/../../../../../../shared/native
+RGT_SHARED := $(LOCAL_PATH)/../../../../../shared/native
 RGT_ENGINE_SOURCES := $(addprefix $(RGT_SHARED)/engine/,$(shell cat $(RGT_SHARED)/engine/SOURCES.txt))
 LOCAL_SRC_FILES += $(RGT_ENGINE_SOURCES)
 LOCAL_CFLAGS += -DRGT_TARGET_VIRTUAL=1

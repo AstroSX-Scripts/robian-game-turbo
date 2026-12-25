@@ -1,4 +1,4 @@
-// The black hole scene of the app's test screen (third_party/blackbox/Bcore/
+// The black hole scene of the app's test screen (blackbox/Bcore/
 // src/main/cpp/Utils/FrameGenTestScene.cpp), drawn here with the same shaders,
 // uniforms and draw calls, so RenderTap can be tried on it in Termux. Unlike
 // the app's scene it renders into a framebuffer with a depth buffer, then

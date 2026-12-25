@@ -55,7 +55,7 @@ Tests that must run on the phone itself live in `tests/device/` (CMake, label `d
 ## Architecture
 
 - **App**: module `:app` (Compose UI). Settings are written to `files/config/<package>` as Java `Properties`.
-- **Virtual environment**: `third_party/blackbox/Bcore` (ndk-build, `Android.mk`), defines `RGT_TARGET_VIRTUAL=1`.
+- **Virtual environment**: `blackbox/Bcore` (ndk-build, `Android.mk`), defines `RGT_TARGET_VIRTUAL=1`.
 - **Magisk module**: `module/` (CMake, Zygisk API v4), defines `RGT_TARGET_MAGISK=1` (`-DRGT_TARGET=MAGISK`).
 - **Shared graphics engine**: `shared/native/engine/` — ONE code base for both targets
   (GPU identity, reduced resolution, FPS caps, upscaler, FPS counter, motion blur, frame generation).

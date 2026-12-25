@@ -9,7 +9,7 @@ import zipfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--ndk', type=Path, required=True)
 args = parser.parse_args()
-root = Path(__file__).resolve().parents[2]
+root = Path(__file__).resolve().parents[1]
 compiler = args.ndk / 'toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang'
 output = root / 'build/libzbproxy.so'
 output.parent.mkdir(exist_ok=True)

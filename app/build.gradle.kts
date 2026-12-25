@@ -122,7 +122,7 @@ val patchParts by tasks.registering(PatchParts::class) {
     script = root.file("tools/apk_patch/build_parts.py")
     sources.from(root.dir("tools/apk_patch").asFileTree.matching { include("*.py", "java/**", "native/**") })
     sources.from(root.dir("shared"))
-    sources.from(root.dir("third_party/blackbox/Bcore/src/main/cpp").asFileTree.matching { include("Utils/HookGate.*", "Dobby/**") })
+    sources.from(root.dir("blackbox/Bcore/src/main/cpp").asFileTree.matching { include("Utils/HookGate.*", "Dobby/**") })
 }
 androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(patchParts, PatchParts::output) }
 val rgtTracerNativeTest by tasks.registering(Exec::class) {
