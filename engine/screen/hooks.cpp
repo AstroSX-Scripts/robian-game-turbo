@@ -178,8 +178,8 @@ void setLiveConfigPath(const std::string& path) {
 void installHooks() { installVirtualPresentationHooks(); }
 
 void startFrameGenerationOutput() {
-    fgv2::setGeneratedFrameCallback(recordGeneratedFrame);
-    fgv2::setOutputEffects(presenterEffects, presenterEffectsRelease);
+    framegen::setGeneratedFrameCallback(recordGeneratedFrame);
+    framegen::setOutputEffects(presenterEffects, presenterEffectsRelease);
 }
 
 void recordNativeFrame() { recordFps(false); }
@@ -272,8 +272,8 @@ void installVirtualPresentationHooks() {
         return;
     }
     setenv("RGT_ENGINE_HOOKED", "1", 1);
-    fgv2::setGeneratedFrameCallback(recordGeneratedFrame);
-    fgv2::setOutputEffects(presenterEffects, presenterEffectsRelease);
+    framegen::setGeneratedFrameCallback(recordGeneratedFrame);
+    framegen::setOutputEffects(presenterEffects, presenterEffectsRelease);
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
     hook(android, "AInputQueue_getEvent", reinterpret_cast<void*>(gotInputEvent), inputQueueGetEvent);
@@ -331,7 +331,7 @@ void installVirtualPresentationHooks() {
     // behind both: a function has one hook and a chain of originals.
     rgt::scene_tap::installVulkan(&rgt::render_tap::engineOriginal);
     // Last, so every engine hook is in place and RenderTap leaves those alone.
-    rgt::render_tap::setMutePredicate(&fgv2::onPresenterThread);
+    rgt::render_tap::setMutePredicate(&framegen::onPresenterThread);
     rgt::render_tap::install();
     virtual_msaa::chainVulkan([](const char* name, void* original) {
         return rgt::scene_tap::behind(name, rgt::render_tap::engineOriginal(name, original));

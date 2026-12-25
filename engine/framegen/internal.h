@@ -19,13 +19,13 @@
 #include <thread>
 #include <vector>
 
-#define FGV2_LOG(level, ...) __android_log_print(level, "FrameGenV2", __VA_ARGS__)
+#define FRAMEGEN_LOG(level, ...) __android_log_print(level, "FrameGen", __VA_ARGS__)
 
 struct AImageReader;
 struct AImage;
 struct AHardwareBuffer;
 
-namespace fgv2 {
+namespace framegen {
 
 // Same layout as AImageReader_ImageListener and AHardwareBuffer_Desc. The
 // API 26 entry points are resolved at run time because the module targets
@@ -523,4 +523,4 @@ private:
     std::atomic<int64_t> gameGapSumNs_{0}, gameGapMaxNs_{0}, gameGapCount_{0};
 };
 
-}  // namespace fgv2
+}  // namespace framegen

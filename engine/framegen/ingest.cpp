@@ -1,7 +1,7 @@
 // Frame generation on the GPU: taking in a game frame, the scene inputs and the luma pyramid.
 #include "gpu_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 bool Gpu::prepare(GLuint externalTexture, int width, int height) {
     if (width <= 0 || height <= 0) return false;
@@ -59,7 +59,7 @@ void Gpu::prepareScene() {
     if (!scene_.ok) {
         releaseScenePrograms();
         scene_.tried = true;
-        FGV2_LOG(ANDROID_LOG_WARN, "The game's scene cannot be used on this GPU");
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "The game's scene cannot be used on this GPU");
         return;
     }
     samplers(scene_.check, {"uShown", "uLast"});
@@ -182,4 +182,4 @@ void Gpu::matchFade() {
     buildPyramid(frames_[previous_], true);
 }
 
-}  // namespace fgv2
+}  // namespace framegen

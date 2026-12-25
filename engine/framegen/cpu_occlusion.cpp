@@ -7,7 +7,7 @@
 #include <pthread.h>
 #include <sys/resource.h>
 
-namespace fgv2 {
+namespace framegen {
 #if defined(__aarch64__)
 // kOcclusion, and the result as half floats.
 void CpuMotion::fillOccluded(bool forward, int fromRow, int toRow) {
@@ -150,4 +150,4 @@ void CpuMotion::standingTiles(int fromRow, int toRow, int& detailed, int& stood)
     }
 }
 #endif
-}  // namespace fgv2
+}  // namespace framegen

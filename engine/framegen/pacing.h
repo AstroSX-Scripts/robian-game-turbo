@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace fgv2 {
+namespace framegen {
 
 struct PhasePlan {
     int phases;      // frames shown per real frame, the real one included
@@ -773,4 +773,4 @@ inline double updatePeriod(double periodNs, int64_t previousNs, int64_t currentN
     return periodNs > 0.0 ? periodNs + 0.25 * (delta - periodNs) : delta;
 }
 
-}  // namespace fgv2
+}  // namespace framegen

@@ -115,7 +115,7 @@ FG_TEST(stability, size_changes, "the game's resolution changing back and forth:
                error.c_str());
     FG_REQUIRE(small.init(ctx.options.perfWidth / 2, ctx.options.perfHeight / 2, ctx.options.source, error), "%s",
                error.c_str());
-    fgv2::Gpu& gpu = big.gpu();
+    framegen::Gpu& gpu = big.gpu();
     for (int i = 0; i < 20; ++i) {
         Pipeline& from = i % 2 ? big : small;
         FG_REQUIRE(gpu.ingest(from.source().external(), from.width(), from.height()), "cycle %d: ingest failed", i);

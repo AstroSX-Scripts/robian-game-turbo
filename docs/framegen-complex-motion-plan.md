@@ -132,7 +132,7 @@ Notes on the hardware options:
 
 ## Phased plan
 
-One change per experiment, each behind a switch (for example a `debug.rgt.fgv2.*`
+One change per experiment, each behind a switch (for example a `debug.rgt.framegen.*`
 property) so it can be compared on the device without a rebuild. Record the evidence
 as before/after tables, like `research-camera-turn.md` does.
 
@@ -211,7 +211,7 @@ scenes above.
   weight of causes 3 and 4.
 - Does the distortion show with a still camera, during camera turns, or both? With the
   camera model, causes 6 and 7 behave differently in the two cases.
-- Do Vulkan games go through the same FrameGenV2 through AImageReader, as the README
+- Do Vulkan games go through the same FrameGen through AImageReader, as the README
   says? Older `docs/` files describe a separate Bcore path.
 - `answer.md` is not in the repository (only `answer_assets/`), so the other agent's
   evidence on the complex tests was not available for this plan.

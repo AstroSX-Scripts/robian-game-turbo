@@ -1,5 +1,5 @@
 #pragma once
-// One real frame through fgv2::Gpu the way the presenter runs it: the game's
+// One real frame through framegen::Gpu the way the presenter runs it: the game's
 // frame is imported, motion is estimated once, the in-between frames are
 // drawn, then the real frame is presented. Each stage is timed on the GPU.
 #include "internal.h"
@@ -38,7 +38,7 @@ public:
     // 250 fps. False: the GPU reported a disjoint period and the times are
     // not valid.
     bool frame(const GpuSceneParams& scene, int index, int multiplier, FrameTimes& times, bool crossFade = false);
-    fgv2::Gpu& gpu() { return gpu_; }
+    framegen::Gpu& gpu() { return gpu_; }
     FrameSource& source() { return *source_; }
     bool gpuTimes() const { return clock_.gpuTimes(); }
     int width() const { return width_; }
@@ -47,7 +47,7 @@ public:
 private:
     Env& env_;
     GpuClock clock_;
-    fgv2::Gpu gpu_;
+    framegen::Gpu gpu_;
     bool gpuReady_ = false;
     std::unique_ptr<FrameSource> source_;
     GpuScene scene_;

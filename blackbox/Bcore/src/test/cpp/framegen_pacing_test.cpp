@@ -7,7 +7,7 @@
 #include <random>
 #include <vector>
 
-using namespace fgv2;
+using namespace framegen;
 
 namespace {
 

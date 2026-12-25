@@ -1,13 +1,13 @@
 // The presenter's EGL context on the game's window: buffer imports, fences, presents and the display rate.
 #include "presenter_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 bool Session::setupEgl() {
     display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     // Never eglTerminate this display: the game shares it.
     if (display_ == EGL_NO_DISPLAY || eglInitialize(display_, nullptr, nullptr) != EGL_TRUE) {
-        FGV2_LOG(ANDROID_LOG_WARN, "EGL display unavailable");
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "EGL display unavailable");
         return false;
     }
     const char* extensions = eglQueryString(display_, EGL_EXTENSIONS);
@@ -18,7 +18,7 @@ bool Session::setupEgl() {
     if (!hasExtension(extensions, "EGL_ANDROID_get_native_client_buffer") ||
         !hasExtension(extensions, "EGL_ANDROID_image_native_buffer") ||
         !nativeClientBuffer_ || !createImage_ || !destroyImage_ || !imageTarget_) {
-        FGV2_LOG(ANDROID_LOG_WARN, "EGL cannot import hardware buffers");
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "EGL cannot import hardware buffers");
         return false;
     }
     createSync_ = proc<PFNEGLCREATESYNCKHRPROC>("eglCreateSyncKHR");
@@ -40,7 +40,7 @@ bool Session::setupEgl() {
     EGLConfig configs[64];
     EGLint count = 0;
     if (eglChooseConfig(display_, configAttributes, configs, 64, &count) != EGL_TRUE || count <= 0) {
-        FGV2_LOG(ANDROID_LOG_WARN, "No GLES 3 window config");
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "No GLES 3 window config");
         return false;
     }
     config_ = configs[0];
@@ -80,21 +80,21 @@ bool Session::setupEgl() {
     compute_ = context_ != EGL_NO_CONTEXT;
     if (!compute_) context_ = create(context30, 2);
     if (context_ == EGL_NO_CONTEXT) {
-        FGV2_LOG(ANDROID_LOG_WARN, "GLES 3 context unavailable (0x%x)", eglGetError());
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "GLES 3 context unavailable (0x%x)", eglGetError());
         return false;
     }
     EGLint granted = EGL_CONTEXT_PRIORITY_MEDIUM_IMG;
     if (priority) eglQueryContext(display_, context_, EGL_CONTEXT_PRIORITY_LEVEL_IMG, &granted);
-    FGV2_LOG(ANDROID_LOG_INFO, "GPU priority %s", granted == EGL_CONTEXT_PRIORITY_HIGH_IMG ? "high"
+    FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU priority %s", granted == EGL_CONTEXT_PRIORITY_HIGH_IMG ? "high"
                                                     : granted == EGL_CONTEXT_PRIORITY_LOW_IMG ? "low" : "medium");
     sizeWindow(width_, height_);
     surface_ = eglCreateWindowSurface(display_, config_, window_, nullptr);
     if (surface_ == EGL_NO_SURFACE) {
-        FGV2_LOG(ANDROID_LOG_WARN, "Cannot create the window surface (0x%x)", eglGetError());
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Cannot create the window surface (0x%x)", eglGetError());
         return false;
     }
     if (eglMakeCurrent(display_, surface_, surface_, context_) != EGL_TRUE) {
-        FGV2_LOG(ANDROID_LOG_WARN, "Cannot make the presenter context current (0x%x)", eglGetError());
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Cannot make the presenter context current (0x%x)", eglGetError());
         return false;
     }
     // Presents never wait for the display. Android then keeps one frame
@@ -147,7 +147,7 @@ GLuint Session::import(AHardwareBuffer* buffer) {
     const EGLint attributes[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
     EGLImageKHR image = createImage_(display_, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, client, attributes);
     if (image == EGL_NO_IMAGE_KHR) {
-        FGV2_LOG(ANDROID_LOG_WARN, "eglCreateImageKHR failed (0x%x)", eglGetError());
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "eglCreateImageKHR failed (0x%x)", eglGetError());
         return 0;
     }
     while (glGetError() != GL_NO_ERROR) {}
@@ -163,7 +163,7 @@ GLuint Session::import(AHardwareBuffer* buffer) {
     if (glGetError() != GL_NO_ERROR) {
         glDeleteTextures(1, &texture);
         destroyImage_(display_, image);
-        FGV2_LOG(ANDROID_LOG_WARN, "Cannot bind a game buffer to a texture");
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Cannot bind a game buffer to a texture");
         return 0;
     }
     if (imports_.size() >= kMaxImports) {
@@ -257,7 +257,7 @@ bool Session::present(int64_t when, int64_t refreshNs, bool first) {
     const EGLint error = eglGetError();
     if (error == EGL_BAD_SURFACE || error == EGL_BAD_NATIVE_WINDOW || error == EGL_CONTEXT_LOST) {
         surfaceLost_ = true;
-        FGV2_LOG(ANDROID_LOG_WARN, "Window lost (0x%x); frames are dropped until the game recreates it", error);
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Window lost (0x%x); frames are dropped until the game recreates it", error);
     }
     return false;
 }
@@ -272,7 +272,7 @@ float Session::displayHz(const Pacing& settings) {
         const float before = displayRate_.limit(asked);
         if (compositorTiming_(display_, surface_, 1, &name, &interval) == EGL_TRUE &&
             displayRate_.found(int64_t(interval)) && displayRate_.limit(asked) != before) {
-            FGV2_LOG(ANDROID_LOG_INFO, "The display runs at %.0f Hz, %.0f asked for", 1e9 / double(interval), asked);
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "The display runs at %.0f Hz, %.0f asked for", 1e9 / double(interval), asked);
             // Planned in refreshes of the old length.
             playout_ = Playout{};
             lead_ = Lead{};
@@ -320,7 +320,7 @@ void Session::sizeWindow(int width, int height) {
     upscaling_ = (sizedScale_ & 0xff) != 0 && !upscaleFailed_ && scaledWidth >= width && scaledHeight >= height &&
                  (scaledWidth > width || scaledHeight > height);
     if (upscaling_) {
-        FGV2_LOG(ANDROID_LOG_INFO, "Upscaling every shown frame, mode %d: %dx%d to %dx%d", int(sizedScale_ & 0xff),
+        FRAMEGEN_LOG(ANDROID_LOG_INFO, "Upscaling every shown frame, mode %d: %dx%d to %dx%d", int(sizedScale_ & 0xff),
                  width, height, scaledWidth, scaledHeight);
         width = scaledWidth;
         height = scaledHeight;
@@ -330,8 +330,8 @@ void Session::sizeWindow(int width, int height) {
     const int nativeHeight = ANativeWindow_getHeight(window_);
     const bool fixed = width != nativeWidth || height != nativeHeight;
     if (fixed) ANativeWindow_setBuffersGeometry(window_, width, height, 0);
-    FGV2_LOG(ANDROID_LOG_INFO, "Output %dx%d on a %dx%d window (%s buffers)", width, height, nativeWidth,
+    FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output %dx%d on a %dx%d window (%s buffers)", width, height, nativeWidth,
              nativeHeight, fixed ? "fixed-size" : "default");
 }
 
-}  // namespace fgv2
+}  // namespace framegen

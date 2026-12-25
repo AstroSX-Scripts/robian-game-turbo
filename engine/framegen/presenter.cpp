@@ -5,7 +5,7 @@
 // This file: starting and stopping the session, and its loop.
 #include "presenter_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 Session::Session(ANativeWindow* window, int width, int height)
     : window_(window), width_(width), height_(height) {
@@ -29,18 +29,18 @@ bool Session::start() {
     if (api.readerNew(width_, height_, kFormatPrivate, kUsageSampled | kUsageColorOutput,
                       kReaderImages, &reader_) != 0 || !reader_) {
         reader_ = nullptr;
-        FGV2_LOG(ANDROID_LOG_WARN, "AImageReader %dx%d unavailable", width_, height_);
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "AImageReader %dx%d unavailable", width_, height_);
         return false;
     }
     if (api.readerWindow(reader_, &readerWindow_) != 0 || !readerWindow_) {
-        FGV2_LOG(ANDROID_LOG_WARN, "AImageReader window unavailable");
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "AImageReader window unavailable");
         stop();
         return false;
     }
     listener_.context = this;
     listener_.onImageAvailable = &Session::onImage;
     if (api.readerListener(reader_, &listener_) != 0) {
-        FGV2_LOG(ANDROID_LOG_WARN, "AImageReader listener rejected");
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "AImageReader listener rejected");
         stop();
         return false;
     }
@@ -53,7 +53,7 @@ bool Session::start() {
         stop();
         return false;
     }
-    FGV2_LOG(ANDROID_LOG_INFO, "Session %dx%d started", width_, height_);
+    FRAMEGEN_LOG(ANDROID_LOG_INFO, "Session %dx%d started", width_, height_);
     return true;
 }
 
@@ -111,7 +111,7 @@ void Session::gameWaits(int64_t acquireNs, int64_t presentNs) {
 
 void Session::run() {
     markPresenterThread();
-    pthread_setname_np(pthread_self(), "FrameGenV2");
+    pthread_setname_np(pthread_self(), "FrameGen");
     setpriority(PRIO_PROCESS, 0, -4);
     gpu_.onSearched([this] { wake(); });
     const bool ready = setupEgl() && gpu_.init(compute_);
@@ -125,7 +125,7 @@ void Session::run() {
         teardownEgl();
         return;
     }
-    FGV2_LOG(ANDROID_LOG_INFO, "Presenter ready: GLES %s, interpolation %s, fences %s, timed present %s",
+    FRAMEGEN_LOG(ANDROID_LOG_INFO, "Presenter ready: GLES %s, interpolation %s, fences %s, timed present %s",
              compute_ ? "3.1" : "3.0", gpu_.interpolationAvailable() ? "on" : "off",
              nativeFence_ ? "native" : "cpu", presentationTime_ ? "on" : "off");
     reportAt_ = nowNs() + 5000000000LL;
@@ -156,7 +156,7 @@ void Session::run() {
         if (now >= reportAt_) {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
-            FGV2_LOG(ANDROID_LOG_INFO,
+            FRAMEGEN_LOG(ANDROID_LOG_INFO,
                      "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s%s (keep up level %d, cap %s, none under the cap %.1f fps), "
                      "display %.0f Hz",
                      framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
@@ -166,7 +166,7 @@ void Session::run() {
                      current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
                      framesCapped_ / seconds,
                      displayRate_.limit(current.displayHz > 0.f ? current.displayHz : 60.f));
-            FGV2_LOG(ANDROID_LOG_INFO,
+            FRAMEGEN_LOG(ANDROID_LOG_INFO,
                      "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s, left out to catch up %.1f/s; "
                      "%.1f ms behind the game, first frame %.1f ms after its pair, game frames drawn %.1f ms after their present",
                      framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds, framesCaughtUp_ / seconds,
@@ -177,7 +177,7 @@ void Session::run() {
             framesOnTime_ = framesLate_ = framesLost_ = framesCaughtUp_ = 0;
             const uint64_t queuedNow = queued_.load();
             const double presents = double(framesIn_ + framesGenerated_);
-            FGV2_LOG(ANDROID_LOG_INFO,
+            FRAMEGEN_LOG(ANDROID_LOG_INFO,
                      "rates: game queues %.1f fps, presenter takes %.1f fps, output %.1f fps, cross-fade %.0f%% of real frames, "
                      "swap %.2f ms per present, presenter busy %.0f%%",
                      double(queuedNow - lastQueued_) / seconds, framesIn_ / seconds, presents / seconds,
@@ -188,7 +188,7 @@ void Session::run() {
             const int64_t gapSum = gameGapSumNs_.exchange(0), gapMax = gameGapMaxNs_.exchange(0);
             const uint64_t queuedDelta = queuedNow - lastQueued_;
             const uint64_t unseen = queuedDelta > framesIn_ + framesSkipped_ ? queuedDelta - framesIn_ - framesSkipped_ : 0;
-            FGV2_LOG(ANDROID_LOG_INFO,
+            FRAMEGEN_LOG(ANDROID_LOG_INFO,
                      "deep: game gap mean %.2f max %.2f ms; frames replaced in the queue %.1f/s; presenter frame "
                      "mean %.2f max %.2f ms, gap between frames mean %.2f max %.2f ms; swap mean %.2f max %.2f ms; "
                      "phases cut by budget %.1f/s by Game first %.1f/s by cap %.1f/s",
@@ -204,14 +204,14 @@ void Session::run() {
                               framesIn_ > 0 ? 100.0 * double(phaseHistogram_[phases]) / double(framesIn_) : 0.0);
                 histogram += entry;
             }
-            FGV2_LOG(ANDROID_LOG_INFO, "deep: phases shown per real frame:%s", histogram.c_str());
-            FGV2_LOG(ANDROID_LOG_INFO,
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "deep: phases shown per real frame:%s", histogram.c_str());
+            FRAMEGEN_LOG(ANDROID_LOG_INFO,
                      "cpu ms mean/max: import %.3f/%.3f, pacing %.3f/%.3f, GL submit %.3f/%.3f per real frame, "
                      "output effect %.3f/%.3f per present",
                      importStat_.mean(), importStat_.max, planStat_.mean(), planStat_.max, submitStat_.mean(),
                      submitStat_.max, effectStat_.mean(), effectStat_.max);
             if (pairsSearched_ + pairsUnsearched_ > 0)
-                FGV2_LOG(ANDROID_LOG_INFO, "motion searched on the CPU: %.1f pairs/s, %.1f/s not in time, %.1f ms each, %.1f at most",
+                FRAMEGEN_LOG(ANDROID_LOG_INFO, "motion searched on the CPU: %.1f pairs/s, %.1f/s not in time, %.1f ms each, %.1f at most",
                          pairsSearched_ / seconds, pairsUnsearched_ / seconds, searchStat_.mean(), searchStat_.max);
             pairsSearched_ = pairsUnsearched_ = 0;
             searchStat_.clear();
@@ -231,7 +231,7 @@ void Session::run() {
             const int64_t gameFrames = gameFrames_.exchange(0);
             const double perGame = gameFrames > 0 ? 1e6 * double(gameFrames) : 0.0;
             const double perReal = framesIn_ > 0 ? 1e6 * double(framesIn_) : 0.0;
-            FGV2_LOG(ANDROID_LOG_INFO,
+            FRAMEGEN_LOG(ANDROID_LOG_INFO,
                      "timing ms: game frame %.1f, game waits acquire %.1f present %.1f; presenter busy %.1f "
                      "(swaps %.1f, game frame done %.1f) per real frame; GPU ingest %.2f analyze %.2f per generated %.2f "
                      "real blit %.2f",
@@ -243,7 +243,7 @@ void Session::run() {
                      gpu[GpuTimer::Ingest], gpu[GpuTimer::Analyze], gpu[GpuTimer::Phase], gpu[GpuTimer::Current]);
             if (current.mode == kModeGameFirst && !current.force) {
                 const GameFirst::Plan level = GameFirst::planFor(gameFirst_.step, current.multiplier);
-                FGV2_LOG(ANDROID_LOG_INFO,
+                FRAMEGEN_LOG(ANDROID_LOG_INFO,
                          "mode Game first: baseline %.1f fps, now up to x%d, steps down %d up %d, "
                          "real frames measuring %.1f/s",
                          gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, level.phases,
@@ -251,7 +251,7 @@ void Session::run() {
             }
             if (rgt::scene_tap::enabled()) {
                 const rgt::scene_tap::Stats scenes = rgt::scene_tap::takeStats();
-                FGV2_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, used for %.1f, no buffer free %.1f/s, recorded apart %.1f/s; %s",
+                FRAMEGEN_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, used for %.1f, no buffer free %.1f/s, recorded apart %.1f/s; %s",
                          double(scenes.captured) / seconds, double(scenes.presented) / seconds, double(scenesTaken_) / seconds,
                          framesIn_ / seconds, double(scenesUsed_) / seconds, double(scenes.noSlot) / seconds, double(scenes.apart) / seconds, sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());
                 scenesTaken_ = scenesUsed_ = 0;
@@ -270,4 +270,4 @@ void Session::run() {
     teardownEgl();
 }
 
-}  // namespace fgv2
+}  // namespace framegen

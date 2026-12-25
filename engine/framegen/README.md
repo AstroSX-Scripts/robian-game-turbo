@@ -255,7 +255,7 @@ the age is that of the picture on show, read back from it):
 
 ## Validation
 
-`src/test/cpp/framegen_v2_quality/` runs `interpolator.cpp` on the host
+`src/test/cpp/framegen_quality/` runs `interpolator.cpp` on the host
 with Mesa (surfaceless EGL, llvmpipe). It uses synthetic scenes with known
 in-between frames (`ONLY=<substring>` filters by name, `NOISE=<amp>` overrides
 the grain of the noisy scene):
@@ -418,7 +418,7 @@ picture and around moving objects):
 
 Earlier, a scene cut was checked to be held exactly.
 
-Pacing is covered by `src/test/cpp/framegen_v2_pacing_test.cpp`.
+Pacing is covered by `src/test/cpp/framegen_pacing_test.cpp`.
 
 `tests/device/framegen/` runs these scenes, GPU timings per pass, frame drops
 at 60/90/120 Hz, the pacing code against measured costs and long runs on the
@@ -545,8 +545,8 @@ Known limits:
 ## Switches (complex motion, phase 1)
 
 Four switches in `switches.h` turn individual changes on and off in the host
-quality test: the environment variables `FGV2_CAMMODEL`, `FGV2_CAMEDGE`,
-`FGV2_MEDIAN` and `FGV2_ONESIDE`. Games always run with everything on: buttons
+quality test: the environment variables `FRAMEGEN_CAMMODEL`, `FRAMEGEN_CAMEDGE`,
+`FRAMEGEN_MEDIAN` and `FRAMEGEN_ONESIDE`. Games always run with everything on: buttons
 for them were removed and values saved by those are ignored. Over 37 frame
 pairs from recorded games, on an Adreno 750, all on against all off was between
 -0.19 and +0.28 dB, +0.01 on average.
@@ -578,7 +578,7 @@ matches the code before them exactly.
 
 A change of brightness breaks block matching, so a fade used to jump from one
 real frame to the other. Switch **fades** (on by default,
-`FGV2_FADES`) does two things:
+`FRAMEGEN_FADES`) does two things:
 
 - the previous frame's luma gets the current frame's brightness (one gain and
   offset for the whole picture, from the two histograms) before the search;

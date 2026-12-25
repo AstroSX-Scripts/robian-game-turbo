@@ -1,4 +1,4 @@
-// Host quality and cost check of fgv2::Gpu (interpolator.cpp and the files next to it) on Mesa surfaceless EGL
+// Host quality and cost check of framegen::Gpu (interpolator.cpp and the files next to it) on Mesa surfaceless EGL
 // against synthetic scenes with known in-between frames.
 #include "internal.h"
 #include <EGL/egl.h>
@@ -12,7 +12,7 @@
 #include <cstring>
 #include <vector>
 
-namespace fgv2 { Pacing pacing() { return {2, 60.f, 0}; } void notifyGenerated() {} void markPresenterThread() {}
+namespace framegen { Pacing pacing() { return {2, 60.f, 0}; } void notifyGenerated() {} void markPresenterThread() {}
 int64_t nowNs() { return 0; } bool onPresenterThread() { return true; } }
 
 static int W = getenv("HW") ? atoi(getenv("HW")) : 960, H = getenv("HH") ? atoi(getenv("HH")) : 544;
@@ -317,7 +317,7 @@ int main() {
     const int phases = 4;  // x4: t = 0.25, 0.5, 0.75
     double totalPhaseMs = 0, totalAnalyzeMs = 0; int phaseCount = 0, analyzeCount = 0;
     for (const Scene& sc : scenes) {
-        fgv2::Gpu gpu;
+        framegen::Gpu gpu;
         if (!gpu.init(true) || !gpu.interpolationAvailable()) { printf("gpu init failed\n"); return 1; }
         const auto before = render(sc, -1.f), f0 = render(sc, 0.f), f1 = render(sc, 1.f);
         GLuint ext[3];

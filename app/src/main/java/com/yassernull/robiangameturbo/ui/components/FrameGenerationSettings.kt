@@ -30,22 +30,22 @@ private const val VIRTUAL_MAX_LEVEL = 16
 private const val CAP_KEY = "VIRTUAL_FRAMEGEN_MAX_FPS"
 internal const val CAP_MAX_POSITION = 23
 
-// Frame generation mode, applied live by the running game (FrameGenV2
+// Frame generation mode, applied live by the running game (FrameGen
 // setMode): saved as one of these values, absent = quality. Every mode keeps
 // the generated frames at full resolution; a value saved by an older build
 // (balanced, performance) runs as quality.
 private const val MODE_KEY = "VIRTUAL_FRAMEGEN_MODE"
 
-// Hardware motion search (FrameGenV2 setHardwareMotion): "true" or absent.
+// Hardware motion search (FrameGen setHardwareMotion): "true" or absent.
 private const val HW_MOTION_KEY = "VIRTUAL_FRAMEGEN_HW_MOTION"
 
-// Force generation (FrameGenV2 setForceGeneration): "true" or absent.
+// Force generation (FrameGen setForceGeneration): "true" or absent.
 private const val FORCE_KEY = "VIRTUAL_FRAMEGEN_FORCE"
 
-// Guessing the next frame (FrameGenV2 setGuessAhead): "true" or absent.
+// Guessing the next frame (FrameGen setGuessAhead): "true" or absent.
 private const val AHEAD_KEY = "VIRTUAL_FRAMEGEN_AHEAD"
 
-// Resolution of the generated frames (FrameGenV2 setGeneratedScale): percent
+// Resolution of the generated frames (FrameGen setGeneratedScale): percent
 // of the window, absent = 100.
 private const val SCALE_KEY = "VIRTUAL_FRAMEGEN_SCALE"
 private const val SCALE_MIN = 50

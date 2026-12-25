@@ -11,17 +11,17 @@ VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* inf
     DIAG("Render API: Vulkan surface owner=%s engine=%s window=%dx%d resolution=%dx%d",
          surfaceOwner(), engineName(), window->sourceWidth, window->sourceHeight, window->width, window->height);
     // Same rule as EGL: generation has to be on when the surface is created.
-    if (fgv2::multiplier() > 1) window->startFrameGen();
+    if (framegen::multiplier() > 1) window->startFrameGen();
     window->apply();
     VkResult result = VK_ERROR_INITIALIZATION_FAILED;
     if (window->frameGen) {
         VkAndroidSurfaceCreateInfoKHR redirected = *info;
-        redirected.window = fgv2::sessionWindow(window->frameGen);
+        redirected.window = framegen::sessionWindow(window->frameGen);
         result = createVk(instance, &redirected, allocator, surface);
         if (result != VK_SUCCESS) {
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
                 "Vulkan surface on the redirect failed (%d); presenting directly", result);
-            fgv2::destroySession(window->frameGen);
+            framegen::destroySession(window->frameGen);
             window->syncUpscale();
             window->apply();
         }
@@ -45,7 +45,7 @@ void destroyedVk(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCa
             vkWindows.erase(found);
         }
     }
-    if (window) fgv2::destroySession(window->frameGen);
+    if (window) framegen::destroySession(window->frameGen);
 }
 static std::atomic<int> loggedVkExtents{0};
 VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR* out) {
@@ -165,7 +165,7 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     }
     // Redirected swapchains present into the reader: wait for the presenter
     // to take the frame, as the display queue would.
-    std::vector<std::shared_ptr<fgv2::Session>> sessions;
+    std::vector<std::shared_ptr<framegen::Session>> sessions;
     {
         std::lock_guard<std::mutex> lock(registry);
         for (uint32_t i = 0; info && i < info->swapchainCount; ++i) {
@@ -177,8 +177,8 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     }
     const int64_t presentNs = nowNs() - presentStart;
     for (const auto& session : sessions) {
-        fgv2::sourceQueued(session);
-        fgv2::sourceWaits(session, lastAcquireNs, presentNs);
+        framegen::sourceQueued(session);
+        framegen::sourceWaits(session, lastAcquireNs, presentNs);
     }
     lastAcquireNs = 0;
     if (holds) pacer->hold(marks);

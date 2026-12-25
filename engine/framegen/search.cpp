@@ -1,7 +1,7 @@
 // Frame generation on the GPU: the motion search, on the GPU or handed to the CPU through a packed readback.
 #include "gpu_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 void Gpu::estimate(int level, bool forward) {
     const Frame& source = frames_[forward ? previous_ : current_];
@@ -58,7 +58,7 @@ bool Gpu::estimateHardware() {
     if (!pacing().hardwareMotion || !hwEstimate_ || !flowHardware_ || hwFlowFailed_) return false;
     if (hwMotionBlockX_ != 8 || hwMotionBlockY_ != 8 || !ensureHwFlowTargets()) {
         hwFlowFailed_ = true;
-        FGV2_LOG(ANDROID_LOG_WARN, "Hardware motion vectors unavailable (block %dx%d); using our own search",
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Hardware motion vectors unavailable (block %dx%d); using our own search",
                  hwMotionBlockX_, hwMotionBlockY_);
         return false;
     }
@@ -76,7 +76,7 @@ bool Gpu::estimateHardware() {
     const GLenum error = glGetError();
     if (error != GL_NO_ERROR) {
         hwFlowFailed_ = true;
-        FGV2_LOG(ANDROID_LOG_WARN, "GL_QCOM_motion_estimation failed (0x%x); using our own search", error);
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "GL_QCOM_motion_estimation failed (0x%x); using our own search", error);
         return false;
     }
     if (!hwFlowLogged_) {
@@ -90,7 +90,7 @@ bool Gpu::estimateHardware() {
         }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         const GLenum readError = glGetError();
-        FGV2_LOG(ANDROID_LOG_INFO,
+        FRAMEGEN_LOG(ANDROID_LOG_INFO,
                  "Motion search from GL_QCOM_motion_estimation: luma %dx%d padded %dx%d, centre vector forward "
                  "(%.2f, %.2f) backward (%.2f, %.2f)%s",
                  levelWidth_[0], levelHeight_[0], hwLumaWidth_, hwLumaHeight_, f[0], f[1], b[0], b[1],
@@ -197,7 +197,7 @@ void Gpu::startSearch() {
     }
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
     if (!ok) {
-        FGV2_LOG(ANDROID_LOG_WARN, "The CPU cannot read the frames (0x%x); the GPU searches", glGetError());
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "The CPU cannot read the frames (0x%x); the GPU searches", glGetError());
         unmap();
         search_ = Search::None;
         deleteProgram(pack_);
@@ -244,4 +244,4 @@ bool Gpu::takeSearch(bool count) {
     return true;
 }
 
-}  // namespace fgv2
+}  // namespace framegen

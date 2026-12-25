@@ -1,14 +1,14 @@
 #pragma once
 // Switches for frame generation experiments. Games run the defaults below. On
 // the host the quality test reads the switches from the environment variables
-// FGV2_<NAME> (FGV2_CAMEDGE=0).
+// FRAMEGEN_<NAME> (FRAMEGEN_CAMEDGE=0).
 #include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 
-namespace fgv2 {
+namespace framegen {
 
 struct Switches {
     // 1: the camera model (a homography fitted to the whole frame pair) steers
@@ -63,7 +63,7 @@ inline void setSwitches(const Switches& s) {
 #ifndef __ANDROID__
 namespace detail {
 inline int readSwitch(const char* name, int fallback) {
-    std::string key = std::string("FGV2_") + name;
+    std::string key = std::string("FRAMEGEN_") + name;
     for (char& c : key) c = char(std::toupper(static_cast<unsigned char>(c)));
     const char* text = std::getenv(key.c_str());
     if (!text || !*text) return fallback;
@@ -90,4 +90,4 @@ inline void refreshSwitches() {
 #endif
 }
 
-}  // namespace fgv2
+}  // namespace framegen

@@ -4,7 +4,7 @@
 #include <cstdint>
 
 // Motion blur and color correction for virtual guests. Frame generation lives
-// in ../FrameGenV2 and shares nothing with this module.
+// in ../FrameGen and shares nothing with this module.
 namespace virtual_blur {
 struct Settings {
     float strength=4.f,exposureMs=16.667f;

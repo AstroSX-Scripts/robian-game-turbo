@@ -13,7 +13,7 @@ Off by default. Frame generation must be on, and the game restarted:
 - `VIRTUAL_FRAMEGEN_SCENE=true` in the game's profile, or
 - `su -c setprop debug.rgt.scene_tap 1`
 
-`adb logcat -s SceneTap FrameGenV2` then shows, with the generator's report
+`adb logcat -s SceneTap FrameGen` then shows, with the generator's report
 (made-up numbers):
 
     scene: captured 40.0 of 40.0 presents/s, matched to 40.0 of 40.0 frames/s, used for 40.0, no buffer free 0.0/s, recorded apart 0.0/s; 1320x600, 93% of it as shown (31% as the frame before), depth 0.00012 to 0.41000, cleared to 0, sky or empty 21%

@@ -2,7 +2,7 @@
 // Half-resolution luma, fade correction, readback packing and the downsampled levels.
 // GLSL conventions: see framegen/shaders.h.
 
-namespace fgv2::shaders {
+namespace framegen::shaders {
 
 // Half-resolution luma: one bilinear tap at the shared corner of each 2x2
 // quad is the box average of the quad.
@@ -126,4 +126,4 @@ out vec4 oLuma;
 void main() { oLuma = vec4(texture(uSource, gl_FragCoord.xy * uScale).r); }
 )";
 
-}  // namespace fgv2::shaders
+}  // namespace framegen::shaders

@@ -1,12 +1,12 @@
 // GPU timing of the presenter stages, read back with timer queries.
 #include "presenter_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 void GpuTimer::init() {
     const char* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
     if (!extensions || !std::strstr(extensions, "GL_EXT_disjoint_timer_query")) {
-        FGV2_LOG(ANDROID_LOG_INFO, "GPU timing unavailable");
+        FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU timing unavailable");
         return;
     }
     result64_ = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
@@ -66,4 +66,4 @@ void GpuTimer::take(double out[kStages]) {
     }
 }
 
-}  // namespace fgv2
+}  // namespace framegen

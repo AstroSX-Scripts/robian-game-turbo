@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace fgv2 {
+namespace framegen {
 
 class Session;
 
@@ -115,4 +115,4 @@ void sourceWaits(const std::shared_ptr<Session>& session, int64_t acquireNs, int
 // surface or Vulkan surface on sessionWindow() was destroyed.
 void destroySession(std::shared_ptr<Session>& session);
 
-}  // namespace fgv2
+}  // namespace framegen

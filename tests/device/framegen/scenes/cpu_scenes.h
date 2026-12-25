@@ -1,6 +1,6 @@
 #pragma once
 // Synthetic scenes drawn on the CPU with a known truth at any phase: the
-// scenes of the host quality check (Bcore's framegen_v2_quality), the same
+// scenes of the host quality check (Bcore's framegen_quality), the same
 // pictures pixel for pixel, plus a still scene, a scene cut and a zoom.
 // Images are RGBA8, top row first.
 #include <string>

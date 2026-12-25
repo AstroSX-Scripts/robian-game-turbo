@@ -202,7 +202,7 @@ static void applyEglSwapInterval(EGLDisplay display, EGLSurface surface, bool fo
 }
 EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
     if (!swapIntervalEgl) return EGL_FALSE;
-    if (fgv2::onPresenterThread()) return swapIntervalEgl(display, requested);
+    if (framegen::onPresenterThread()) return swapIntervalEgl(display, requested);
     EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
     const auto window = surface != EGL_NO_SURFACE ? findEgl(display, surface) : nullptr;
     const bool tracked = window && window->gameWindow;
@@ -268,7 +268,7 @@ static void forgetDeletedRedirect() {
 }
 EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
     EGLBoolean result = makeCurrentEgl(display, draw, read, context);
-    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && !fgv2::onPresenterThread() && !internalRendering) {
+    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && !framegen::onPresenterThread() && !internalRendering) {
         bool first;
         { std::lock_guard<std::mutex> lock(diagMutex); first = diagContexts.insert(context).second; }
         if (first) {
@@ -287,24 +287,24 @@ EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, 
     }
     // Only windows with a reduced resolution can upscale.
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && draw != EGL_NO_SURFACE &&
-        requestedWidth.load() > 0 && !fgv2::onPresenterThread()) {
+        requestedWidth.load() > 0 && !framegen::onPresenterThread()) {
         auto window = findEgl(display, draw);
         if (window && !window->frameGen && window->upscaleEligible && !window->upscaleBlocked.load() &&
             !virtual_blur::currentContextSupportsGles3(display))
             window->stopUpscale("context is not GLES 3");
     }
-    if (result == EGL_TRUE && !fgv2::onPresenterThread() && !internalRendering) {
+    if (result == EGL_TRUE && !framegen::onPresenterThread() && !internalRendering) {
         if (context == EGL_NO_CONTEXT) redirectFramebuffer = 0;
         else if (requestedWidth.load() > 0)
             syncRedirect(display, draw, draw == EGL_NO_SURFACE ? nullptr : findEgl(display, draw));
     }
-    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && bypassVsync.load() && !fgv2::onPresenterThread()) {
+    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && bypassVsync.load() && !framegen::onPresenterThread()) {
         applyEglSwapInterval(display, draw, true);
     }
     return result;
 }
 EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
-    if (fgv2::onPresenterThread()) return destroyContext(display, context);
+    if (framegen::onPresenterThread()) return destroyContext(display, context);
     virtual_blur::releaseContext(context);
     {
         // Its GL objects go with the context.
@@ -318,7 +318,7 @@ EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
 }
 EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
     EGLBoolean result=queryEgl(d,s,attribute,value);
-    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&!fgv2::onPresenterThread()){
+    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&!framegen::onPresenterThread()){
         // Post-processed frames replace the whole buffer, so no earlier
         // contents may be reused. The upscaler also overwrites the render region.
         if(virtual_blur::enabled()||virtual_blur::frameBlendEnabled()||virtual_blur::colorCorrectionEnabled()||
@@ -350,7 +350,7 @@ EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
 }
 int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, int32_t format) {
     // The presenter sizes the real window itself.
-    if (fgv2::onPresenterThread()) return geometry(window, width, height, format);
+    if (framegen::onPresenterThread()) return geometry(window, width, height, format);
     std::lock_guard<std::mutex> lock(registry);
     auto resize = [&](const std::shared_ptr<Window>& tracked, int32_t& result) {
         if (tracked->native != window) return false;
@@ -380,7 +380,7 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
     }
     for (const auto& entry : vkWindows) if (resize(entry.second, result)) return result;
     result = geometry(window, width, height, format);
-    if (fgv2::multiplier() > 1) {
+    if (framegen::multiplier() > 1) {
         // Set between two redirected surfaces: the next redirect starts at it.
         if (result == 0) rememberGameSize(window, width, height);
         // Set through another handle of the window the game renders to: with
@@ -403,7 +403,7 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
     return result;
 }
 template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, ANativeWindow* window, Call call) {
-    if (!window || fgv2::onPresenterThread()) return call(window);
+    if (!window || framegen::onPresenterThread()) return call(window);
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
     auto tracked = std::make_shared<Window>(window, !onHwuiRenderThread());
@@ -414,15 +414,15 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
     tracked->redirectFormat = visual;
     // Frame generation must be on when the surface is created; the level
     // and on/off then apply live.
-    if (fgv2::multiplier() > 1) tracked->startFrameGen();
+    if (framegen::multiplier() > 1) tracked->startFrameGen();
     tracked->apply();
     EGLSurface surface = EGL_NO_SURFACE;
     if (tracked->frameGen) {
-        surface = call(fgv2::sessionWindow(tracked->frameGen));
+        surface = call(framegen::sessionWindow(tracked->frameGen));
         if (surface == EGL_NO_SURFACE) {
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
                 "EGL surface on the redirect failed (0x%x); presenting directly", eglGetError());
-            fgv2::destroySession(tracked->frameGen);
+            framegen::destroySession(tracked->frameGen);
             tracked->syncUpscale();
             tracked->apply();
         }
@@ -440,7 +440,7 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
                             tracked->frameGen ? tracked->outputScale().mode : tracked->upscale.load() ? upscalerMode.load() : 0, tracked->frameGen ? 1 : 0, window,
                             tracked->gameWidth.load(), tracked->gameHeight.load());
     } else {
-        fgv2::destroySession(tracked->frameGen);
+        framegen::destroySession(tracked->frameGen);
     }
     return surface;
 }
@@ -459,7 +459,7 @@ EGLSurface createdPlatformExt(EGLDisplay d, EGLConfig c, void* w, const EGLint* 
                    [&](ANativeWindow* target) { return createPlatformExt(d, c, target ? target : w, a); });
 }
 EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
-    if (fgv2::onPresenterThread()) return destroyEgl(d, s);
+    if (framegen::onPresenterThread()) return destroyEgl(d, s);
     auto window = findEgl(d, s);
     std::unique_lock<std::mutex> renderLock;
     if (window) renderLock = std::unique_lock<std::mutex>(window->renderMutex);
@@ -468,7 +468,7 @@ EGLBoolean destroyedEgl(EGLDisplay d, EGLSurface s) {
         window->displayTimestampsEnabled = false;
         disableEglDisplayMetric(window, d, s);
         // The game no longer renders into the redirect: stop presenting.
-        fgv2::destroySession(window->frameGen);
+        framegen::destroySession(window->frameGen);
     }
     virtual_blur::releaseSurface(d, s);
     forgetDeletedRedirect();
@@ -498,7 +498,7 @@ static bool rotatedWindow(ANativeWindow* window) {
 }
 
 template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
-    if (swapping || fgv2::onPresenterThread()) return call(false);
+    if (swapping || framegen::onPresenterThread()) return call(false);
     // The game's frame ends here; what the engine draws from here on is not the game's.
     rgt::render_tap::frameEnd("egl");
     rgt::render_tap::Mute tapMute;
@@ -545,7 +545,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     // With frame generation, motion blur and frame blending apply to what
     // the presenter shows (presenterEffects): on the game's frames they
     // would smear the images the motion is estimated from. Color correction
-    // is part of the presenter's own draws (fgv2::setColorCorrection).
+    // is part of the presenter's own draws (framegen::setColorCorrection).
     const bool outputEffects = !(window && window->frameGen);
     const bool blur = outputEffects && virtual_blur::enabled();
     const bool frameBlend = outputEffects && virtual_blur::frameBlendEnabled();
@@ -585,8 +585,8 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
         result = call(sameReadAndDraw || scaledWindow);
         renderLock.unlock();
         if (result) {
-            fgv2::sourceQueued(session);
-            fgv2::sourceWaits(session, 0, nowNs() - swapStart);
+            framegen::sourceQueued(session);
+            framegen::sourceWaits(session, 0, nowNs() - swapStart);
         }
     } else {
         if (!enableEglDisplayMetric(window, d, s)) disableEglDisplayMetric(window, d, s);

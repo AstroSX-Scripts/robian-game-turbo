@@ -6,7 +6,7 @@
 #include <sys/prctl.h>
 #include <time.h>
 
-namespace fgv2 {
+namespace framegen {
 namespace {
 
 std::atomic<int> gMultiplier{1};
@@ -49,7 +49,7 @@ Ndk load() {
     api.ok = api.readerNew && api.readerDelete && api.readerWindow && api.readerListener &&
              api.acquireNext && api.imageDelete && api.imageBuffer && api.imageTimestamp &&
              api.bufferDescribe && api.bufferAcquire && api.bufferRelease;
-    if (!api.ok) FGV2_LOG(ANDROID_LOG_WARN, "AImageReader/AHardwareBuffer APIs unavailable (Android 8.0+ required)");
+    if (!api.ok) FRAMEGEN_LOG(ANDROID_LOG_WARN, "AImageReader/AHardwareBuffer APIs unavailable (Android 8.0+ required)");
     return api;
 }
 
@@ -102,7 +102,7 @@ void configure(int multiplier) {
     // A saved level above the highest runs at the highest.
     const int value = multiplier >= 1 ? std::min(multiplier, kMaxMultiplier) : 1;
     if (gMultiplier.exchange(value) != value)
-        FGV2_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);
+        FRAMEGEN_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);
 }
 
 int multiplier() { return gMultiplier.load(std::memory_order_relaxed); }
@@ -115,32 +115,32 @@ void setPacing(float displayHz, int64_t sourceCapNs) {
 void setOutputCap(float fps) {
     const float value = fps > 0.f && fps <= 1000.f ? fps : 0.f;
     if (gOutputCapFps.exchange(value) != value) {
-        if (value > 0.f) FGV2_LOG(ANDROID_LOG_INFO, "Output cap %.0f fps (real + generated)", value);
-        else FGV2_LOG(ANDROID_LOG_INFO, "Output cap off");
+        if (value > 0.f) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output cap %.0f fps (real + generated)", value);
+        else FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output cap off");
     }
 }
 
 void setMode(int mode) {
     static const char* const kNames[] = {"Quality", "Game first"};
     const int value = mode >= 0 && mode < kModes ? mode : kModeQuality;
-    if (gMode.exchange(value) != value) FGV2_LOG(ANDROID_LOG_INFO, "Mode %s", kNames[value]);
+    if (gMode.exchange(value) != value) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Mode %s", kNames[value]);
 }
 
 void setHardwareMotion(bool on) {
-    if (gHardwareMotion.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Hardware motion search %s", on ? "on" : "off");
+    if (gHardwareMotion.exchange(on) != on) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Hardware motion search %s", on ? "on" : "off");
 }
 
 void setForceGeneration(bool on) {
-    if (gForce.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Force generation %s", on ? "on" : "off");
+    if (gForce.exchange(on) != on) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Force generation %s", on ? "on" : "off");
 }
 
 void setGuessAhead(bool on) {
-    if (gAhead.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Guessing ahead %s", on ? "on" : "off");
+    if (gAhead.exchange(on) != on) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Guessing ahead %s", on ? "on" : "off");
 }
 
 void setGeneratedScale(int percent) {
     const int value = std::clamp(percent, 50, 100);
-    if (gScale.exchange(value) != value) FGV2_LOG(ANDROID_LOG_INFO, "Generated frame resolution %d%%", value);
+    if (gScale.exchange(value) != value) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Generated frame resolution %d%%", value);
 }
 
 // A presenter thread is recognised by its flag and also by its name: a second
@@ -153,7 +153,7 @@ bool onPresenterThread() {
     if (named < 0) {
         char name[16] = {};
         prctl(PR_GET_NAME, name, 0, 0, 0);
-        named = std::strcmp(name, "FrameGenV2") == 0 ? 1 : 0;
+        named = std::strcmp(name, "FrameGen") == 0 ? 1 : 0;
     }
     return named == 1;
 }
@@ -172,7 +172,7 @@ std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int hei
     constexpr int kMaxLiveSessions = 6;
     if (gLiveSessions.fetch_add(1) >= kMaxLiveSessions) {
         gLiveSessions.fetch_sub(1);
-        FGV2_LOG(ANDROID_LOG_WARN, "Too many redirects (%d); the game presents directly", kMaxLiveSessions);
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Too many redirects (%d); the game presents directly", kMaxLiveSessions);
         return nullptr;
     }
     auto session = std::shared_ptr<Session>(new Session(window, width, height), [](Session* released) {
@@ -181,7 +181,7 @@ std::shared_ptr<Session> createSession(ANativeWindow* window, int width, int hei
     });
     session->setOutputScale(scale);
     if (!session->start()) {
-        FGV2_LOG(ANDROID_LOG_WARN, "Redirect unavailable for %dx%d; the game presents directly", width, height);
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Redirect unavailable for %dx%d; the game presents directly", width, height);
         return nullptr;
     }
     return session;
@@ -204,4 +204,4 @@ void destroySession(std::shared_ptr<Session>& session) {
     session.reset();
 }
 
-}  // namespace fgv2
+}  // namespace framegen

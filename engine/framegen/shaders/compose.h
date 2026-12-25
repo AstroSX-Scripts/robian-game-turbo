@@ -2,7 +2,7 @@
 // Tile classification, the per-block decision, the per-pixel pick and the final compose.
 // GLSL conventions: see framegen/shaders.h.
 
-namespace fgv2::shaders {
+namespace framegen::shaders {
 
 // Vertex shader for compose_: computes the 3D rotation matrices once per
 // triangle (3 vertices) instead of evaluating acos/sin/cos and fetching
@@ -713,4 +713,4 @@ void main() {
 }
 )";
 
-}  // namespace fgv2::shaders
+}  // namespace framegen::shaders

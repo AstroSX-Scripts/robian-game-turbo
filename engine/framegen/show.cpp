@@ -1,7 +1,7 @@
 // Showing a real frame and the in-between frames before it on the display timeline.
 #include "presenter_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 // The frame taken in and the in-between frames before it.
 void Session::showNext() {
@@ -62,18 +62,18 @@ void Session::showNext() {
         phases = firstPlan.phases;
         if (phases <= 1) ++framesProbed_;
         if (gameFirst_.probes != probes)
-            FGV2_LOG(ANDROID_LOG_INFO, "Game first: the game runs at %.1f fps without frame generation",
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Game first: the game runs at %.1f fps without frame generation",
                      gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0);
         if (gameFirst_.step != before) {
             const GameFirst::Plan now = GameFirst::planFor(gameFirst_.step, wanted);
-            FGV2_LOG(ANDROID_LOG_INFO, "Game first: game at %.1f fps (%.1f without generation), now x%d",
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Game first: game at %.1f fps (%.1f without generation), now x%d",
                      1e9 / period_, gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, now.phases);
         }
     } else if (phases > 1 && !force) {
         const int wanted = phases, trips = loadGuard_.trips;
         phases = loadGuard_.update(phases, period_);
         if (loadGuard_.trips != trips)
-            FGV2_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
                      phases, loadGuard_.held);
     }
     // Behind the game there are only pairs too far apart to interpolate, shown
@@ -91,7 +91,7 @@ void Session::showNext() {
         const bool startOver = prevStamp > 0 && keepUp_.update(lost, each, period_, highest, force, more);
         const KeepUp::Plan keep = keepUp_.plan(each, highest, force, more);
         if (keepUp_.level != level)
-            FGV2_LOG(ANDROID_LOG_INFO, "Keep up: level %d, %d frames per game frame, 1 of %d game frames, %d extra a refresh%s",
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Keep up: level %d, %d frames per game frame, 1 of %d game frames, %d extra a refresh%s",
                      keepUp_.level, keep.phases, keep.stride, keep.extra, keep.generate ? "" : ", real frames only");
         stride = keep.stride;
         extra = keep.extra;
@@ -109,7 +109,7 @@ void Session::showNext() {
     eglQuerySurface(display_, surface_, EGL_WIDTH, &outputWidth);
     eglQuerySurface(display_, surface_, EGL_HEIGHT, &outputHeight);
     if (!gpu_.setUpscale(upscaling_ ? int(sizedScale_ & 0xff) : 0, width, height)) {
-        FGV2_LOG(ANDROID_LOG_WARN, "Upscaling unavailable; using system scaling");
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Upscaling unavailable; using system scaling");
         upscaleFailed_ = true;
         sizeWindow(width, height);
     }
@@ -232,7 +232,7 @@ void Session::showNext() {
     const bool usedCpu = cpuSearch_.use();
     cpuSearch_.pair(onCpu, found);
     if (cpuSearch_.use() != usedCpu)
-        FGV2_LOG(ANDROID_LOG_INFO, usedCpu ? "Motion search: too slow on the CPU, on the GPU for %d pairs"
+        FRAMEGEN_LOG(ANDROID_LOG_INFO, usedCpu ? "Motion search: too slow on the CPU, on the GPU for %d pairs"
                                            : "Motion search: on the CPU again", cpuSearch_.resting);
     if (!onCpu) return;
     ++(found ? pairsSearched_ : pairsUnsearched_);
@@ -245,4 +245,4 @@ void Session::settle() {
     present(0);
 }
 
-}  // namespace fgv2
+}  // namespace framegen

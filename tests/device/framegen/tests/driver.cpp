@@ -101,9 +101,9 @@ FG_TEST(driver, extensions, "the EGL and GL extensions the presenter relies on")
     ctx.info("GPU stage times: %s", env.timerQueries ? "GPU timer queries" : "CPU around glFinish (less exact)");
 }
 
-FG_TEST(driver, shaders_build, "fgv2::Gpu builds all its programs, and how long the first build takes") {
+FG_TEST(driver, shaders_build, "framegen::Gpu builds all its programs, and how long the first build takes") {
     Env& env = ctx.gl();
-    fgv2::Gpu gpu;
+    framegen::Gpu gpu;
     const auto start = std::chrono::steady_clock::now();
     const bool ok = gpu.init(true);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -132,7 +132,7 @@ FG_TEST(driver, frame_import, "a game frame reaches the engine as an external te
         glClear(GL_COLOR_BUFFER_BIT);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         FG_REQUIRE(env.ensureSurface(256, 128), "no pbuffer");
-        fgv2::Gpu gpu;
+        framegen::Gpu gpu;
         FG_REQUIRE(gpu.init(true), "Gpu::init failed");
         FG_CHECK(gpu.ingest(source->external(), 256, 128), "ingest() failed for the %s source", kind.c_str());
         gpu.drawCurrent(256, 128);
@@ -156,7 +156,7 @@ FG_TEST(driver, color_correction, "color correction reaches every kind of frame 
     glClear(GL_COLOR_BUFFER_BIT);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     FG_REQUIRE(env.ensureSurface(256, 128), "no pbuffer");
-    fgv2::Gpu gpu;
+    framegen::Gpu gpu;
     FG_REQUIRE(gpu.init(true), "Gpu::init failed");
     FG_REQUIRE(gpu.ingest(source->external(), 256, 128) && gpu.ingest(source->external(), 256, 128), "ingest() failed");
     gpu.analyze();

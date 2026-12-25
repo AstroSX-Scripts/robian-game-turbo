@@ -12,7 +12,7 @@
 #include <string>
 #include <utility>
 
-namespace fgv2 {
+namespace framegen {
 namespace gpu_util {
 constexpr float kLambda = 4.f;            // SAD penalty per pixel of distance to the prediction
 constexpr float kCell = 16.f;             // L0 block (8 half-resolution pixels) in full-resolution pixels
@@ -77,4 +77,4 @@ void drainErrors();
 void bindTarget(GLuint framebuffer, int width, int height);
 }  // namespace gpu_util
 using namespace gpu_util;
-}  // namespace fgv2
+}  // namespace framegen

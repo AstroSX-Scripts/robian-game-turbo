@@ -20,12 +20,12 @@ bool Pipeline::init(int width, int height, const std::string& sourceKind, std::s
         return false;
     }
     if (!gpu_.init(true)) {
-        error = "fgv2::Gpu::init(true) failed (see the FrameGenV2 lines above)";
+        error = "framegen::Gpu::init(true) failed (see the FrameGen lines above)";
         return false;
     }
     gpuReady_ = true;
     if (!gpu_.interpolationAvailable()) {
-        error = "fgv2::Gpu built no interpolation programs (compute shaders failed to build)";
+        error = "framegen::Gpu built no interpolation programs (compute shaders failed to build)";
         return false;
     }
     source_ = FrameSource::create(env_, sourceKind, width, height, error);

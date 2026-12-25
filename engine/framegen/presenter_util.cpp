@@ -1,7 +1,7 @@
 // Constants and EGL helpers shared by the presenter thread of frame generation (Session, in presenter.cpp and the files next to it).
 #include "presenter_util.h"
 
-namespace fgv2::presenter_util {
+namespace framegen::presenter_util {
 bool hasExtension(const char* list, const char* name) {
     if (!list || !name) return false;
     const size_t length = std::strlen(name);
@@ -12,4 +12,4 @@ bool hasExtension(const char* list, const char* name) {
     }
     return false;
 }
-}  // namespace fgv2::presenter_util
+}  // namespace framegen::presenter_util

@@ -27,7 +27,7 @@ Two independent failures appear at large turns:
 
 ## 2. Harness and scenes
 
-`blackbox/Bcore/src/test/cpp/framegen_v2_quality/framegen_v2_quality.cpp` renders
+`blackbox/Bcore/src/test/cpp/framegen_quality/framegen_quality.cpp` renders
 synthetic frame pairs with known in-between frames and measures PSNR at t = 0.25, 0.5, 0.75 against
 the truth. Turning scenes are a textured sphere seen through a 90-degree horizontal-FOV pinhole
 camera with yaw/pitch; a static HUD (stripes) is drawn on top, like a game HUD. Two resolutions are
@@ -140,7 +140,7 @@ Two separate conclusions: (a) reach must be extended without adding a harmful ex
 
 2000 pairs, nominal 10 fps, interval jitter +/-30%, x12, constant-velocity content. A generated
 phase k/12 shows content at `prev + phase*realInterval`; with a smoothed period it is presented at
-`prev + phase*m*(period/m)`. Numbers from `framegen_v2_pacing_test.cpp`:
+`prev + phase*m*(period/m)`. Numbers from `framegen_pacing_test.cpp`:
 
 | pacing | RMS timing error | max error | apparent-speed sd |
 |---|---|---|---|

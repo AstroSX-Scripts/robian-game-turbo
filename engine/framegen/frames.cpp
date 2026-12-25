@@ -1,7 +1,7 @@
 // Taking frames in: from the AImageReader, the scene captures and the CPU motion search.
 #include "presenter_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 // Takes every queued frame in. A frame whose rendering has not finished
 // is kept until it has: a game frame finishes about 1.2 periods after its
@@ -203,4 +203,4 @@ bool Session::takeIn(const InFlight& frame, bool early) {
     return true;
 }
 
-}  // namespace fgv2
+}  // namespace framegen

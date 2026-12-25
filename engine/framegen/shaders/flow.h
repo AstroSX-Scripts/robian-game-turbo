@@ -2,7 +2,7 @@
 // Block motion search and the median filter over its vectors.
 // GLSL conventions: see framegen/shaders.h.
 
-namespace fgv2::shaders {
+namespace framegen::shaders {
 
 // Block matching for one pyramid level, one 8x8 work group per 8x8 block.
 // Without PREDICT (coarsest level) it scores zero and the camera model of
@@ -312,4 +312,4 @@ void main() {
 }
 )";
 
-}  // namespace fgv2::shaders
+}  // namespace framegen::shaders

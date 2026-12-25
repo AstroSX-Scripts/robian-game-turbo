@@ -8,13 +8,13 @@ namespace fgtest {
 bool gHardwareMotion = false;
 float gColor[4] = {1.f, 1.f, 1.f, 1.f};
 void searchOnCpu(bool on) {
-    fgv2::Switches switches = fgv2::switches();
+    framegen::Switches switches = framegen::switches();
     switches.cpuSearch = on;
-    fgv2::setSwitches(switches);
+    framegen::setSwitches(switches);
 }
 }  // namespace fgtest
 
-namespace fgv2 {
+namespace framegen {
 Pacing pacing() {
     Pacing settings{2, 120.f, 0, 120.f, kModeQuality, fgtest::gHardwareMotion, false, false};
     for (int i = 0; i < 4; ++i) settings.color[i] = fgtest::gColor[i];
@@ -27,4 +27,4 @@ int64_t nowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
-}  // namespace fgv2
+}  // namespace framegen

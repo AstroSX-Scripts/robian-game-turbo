@@ -131,7 +131,7 @@ struct Buffer {
     ~Buffer() {
         if (name) glDeleteBuffers(1, &name);
     }
-    fgv2::SceneFrame fill(const Image& picture, const std::vector<float>& depth, int W, int H) {
+    framegen::SceneFrame fill(const Image& picture, const std::vector<float>& depth, int W, int H) {
         const size_t pixels = size_t(W) * size_t(H);
         std::vector<unsigned char> data(pixels * 8);
         std::memcpy(data.data(), depth.data(), pixels * 4);
@@ -140,7 +140,7 @@ struct Buffer {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, name);
         glBufferData(GL_SHADER_STORAGE_BUFFER, GLsizeiptr(data.size()), data.data(), GL_DYNAMIC_DRAW);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
-        fgv2::SceneFrame scene;
+        framegen::SceneFrame scene;
         scene.buffer = name;
         scene.width = W;
         scene.height = H;
@@ -163,7 +163,7 @@ Pictures draw(const Case& c, float s, int W, int H) {
 // The in-between frames at 1/4, 1/2 and 3/4. |with|: which frames get a scene.
 std::vector<Image> generate(Context& ctx, const Case& c, const Pictures (&pair)[2], const bool (&with)[2], int W, int H, bool* flip) {
     Env& env = ctx.gl();
-    fgv2::Gpu gpu;
+    framegen::Gpu gpu;
     std::string error;
     FG_REQUIRE(env.ensureSurface(W, H) && gpu.init(true) && gpu.interpolationAvailable(), "Gpu::init(true) failed");
     auto source = FrameSource::create(env, ctx.options.source, W, H, error);
@@ -270,25 +270,25 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
     c.hud = glass;
     std::vector<Pictures> frames;
     for (size_t i = 0; i < stream.size(); ++i) frames.push_back(draw(c, float(i), W, H));
-    auto take = [&](fgv2::Gpu& gpu, size_t i, char kind) {
+    auto take = [&](framegen::Gpu& gpu, size_t i, char kind) {
         source->upload(frames[i].shown);
         FG_REQUIRE(gpu.prepare(source->external(), W, H), "prepare failed");
         if (kind == 'n') return;
         Image other;
         if (kind == 'x') other.assign(frames[i].scene.size(), 90);
         Buffer buffer;
-        fgv2::SceneFrame scene = buffer.fill(kind == 'x' ? other : frames[i].scene, depthOf(c.scene, float(i), W, H), W, H);
+        framegen::SceneFrame scene = buffer.fill(kind == 'x' ? other : frames[i].scene, depthOf(c.scene, float(i), W, H), W, H);
         scene.depthKnown = kind != 'd';
         FG_REQUIRE(gpu.ingestScene(scene), "ingestScene failed");
     };
-    const fgv2::Switches usual = fgv2::switches();
+    const framegen::Switches usual = framegen::switches();
     int ahead = 0;
     for (const int fades : {1, 0}) {
-        fgv2::Switches changed = usual;
+        framegen::Switches changed = usual;
         changed.fades = fades;
-        fgv2::setSwitches(changed);
-        fgv2::Gpu running, all, none;
-        for (fgv2::Gpu* gpu : {&running, &all, &none})
+        framegen::setSwitches(changed);
+        framegen::Gpu running, all, none;
+        for (framegen::Gpu* gpu : {&running, &all, &none})
             FG_REQUIRE(gpu->init(true) && gpu->interpolationAvailable(), "Gpu::init(true) failed");
         // As the presenter does: the next frame comes in, and the search for its
         // motion starts, before the pair on show is drawn.
@@ -315,7 +315,7 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
             const Image truth = draw(c, float(i) - 0.5f, W, H).shown;
             double q[2];
             int k = 0;
-            for (fgv2::Gpu* gpu : {&running, usable ? &all : &none}) {
+            for (framegen::Gpu* gpu : {&running, usable ? &all : &none}) {
                 gpu->analyze();
                 if (gpu == &running) takeNext(i + 1);
                 gpu->drawPhase(0.5f, W, H);
@@ -327,17 +327,17 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
             ctx.info("%c%c fades %d: %6.2f dB, %6.2f in the whole stream", stream[i - 1], stream[i], fades, q[0], q[1]);
             FG_CHECK(q[0] >= q[1] - 0.5, "pair %zu (%c%c), fades %d: %.2f dB, %.2f in the whole stream", i, stream[i - 1], stream[i], fades, q[0], q[1]);
         }
-        for (fgv2::Gpu* gpu : {&running, &all, &none}) gpu->release();
+        for (framegen::Gpu* gpu : {&running, &all, &none}) gpu->release();
     }
-    fgv2::setSwitches(usual);
+    framegen::setSwitches(usual);
     ctx.info("%d pairs searched ahead", ahead);
-    FG_CHECK(!fgv2::kCpuMotion || usual.cpuSearch == 0 || ahead >= 3, "%d pairs searched ahead", ahead);
+    FG_CHECK(!framegen::kCpuMotion || usual.cpuSearch == 0 || ahead >= 3, "%d pairs searched ahead", ahead);
 }
 
 FG_TEST(scene, formats, "every depth and picture format the capture may have reads the same") {
     const int W = 320, H = 180;
     Env& env = ctx.gl();
-    fgv2::Gpu gpu;
+    framegen::Gpu gpu;
     FG_REQUIRE(env.ensureSurface(W, H) && gpu.init(true) && gpu.interpolationAvailable(), "Gpu::init(true) failed");
     std::string error;
     auto source = FrameSource::create(env, ctx.options.source, W, H, error);
@@ -373,7 +373,7 @@ FG_TEST(scene, formats, "every depth and picture format the capture may have rea
                     glGenBuffers(1, &name);
                     glBindBuffer(GL_SHADER_STORAGE_BUFFER, name);
                     glBufferData(GL_SHADER_STORAGE_BUFFER, GLsizeiptr(words.size() * 4), words.data(), GL_DYNAMIC_DRAW);
-                    fgv2::SceneFrame scene;
+                    framegen::SceneFrame scene;
                     scene.buffer = name;
                     scene.width = W;
                     scene.height = H;
@@ -399,7 +399,7 @@ FG_TEST(scene, cost, "GPU time the scene adds to a real frame with one in-betwee
     for (const auto& size : {std::pair<int, int>{1320, 600}, {2400, 1080}}) {
         const int W = size.first, H = size.second;
         Env& env = ctx.gl();
-        fgv2::Gpu gpu;
+        framegen::Gpu gpu;
         std::string error;
         FG_REQUIRE(env.ensureSurface(W, H) && gpu.init(true) && gpu.interpolationAvailable(), "Gpu::init(true) failed");
         auto source = FrameSource::create(env, ctx.options.source, W, H, error);
@@ -409,7 +409,7 @@ FG_TEST(scene, cost, "GPU time the scene adds to a real frame with one in-betwee
         c.scene.objects = {{W * 0.3f, H * 0.4f, W * 0.2f, H * 0.25f, 30, -7, 11}};
         c.hud = glass;
         Buffer buffers[2];
-        fgv2::SceneFrame scenes[2];
+        framegen::SceneFrame scenes[2];
         const Pictures pair[2] = {draw(c, 0.f, W, H), draw(c, 1.f, W, H)};
         for (int i = 0; i < 2; ++i) scenes[i] = buffers[i].fill(pair[i].scene, depthOf(c.scene, float(i), W, H), W, H);
         double best[2] = {1e9, 1e9};
@@ -427,10 +427,10 @@ FG_TEST(scene, cost, "GPU time the scene adds to a real frame with one in-betwee
                 frame(0);
                 frame(1);
                 glFinish();
-                const int64_t start = fgv2::nowNs();
+                const int64_t start = framegen::nowNs();
                 for (int i = 0; i < kFrames; ++i) frame(i);
                 glFinish();
-                best[with] = std::min(best[with], double(fgv2::nowNs() - start) / 1e6 / kFrames);
+                best[with] = std::min(best[with], double(framegen::nowNs() - start) / 1e6 / kFrames);
             }
         gpu.release();
         ctx.info("%dx%d: %.2f ms with the scene, %.2f without", W, H, best[1], best[0]);

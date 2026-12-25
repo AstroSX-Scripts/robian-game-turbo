@@ -1,7 +1,7 @@
 // Frame generation on the GPU: motion statistics, the camera model and the still-picture check.
 #include "gpu_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 void Gpu::analyze(bool count) {
     if (!hasPair()) return;
@@ -141,4 +141,4 @@ void Gpu::freeCounts() {
     }
 }
 
-}  // namespace fgv2
+}  // namespace framegen

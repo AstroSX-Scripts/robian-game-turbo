@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-namespace fgv2 {
+namespace framegen {
 
 // Written for the vector units of 64-bit ARM; elsewhere the GPU searches.
 #if defined(__aarch64__)
@@ -165,4 +165,4 @@ private:
     std::thread thread_;
 };
 
-}  // namespace fgv2
+}  // namespace framegen

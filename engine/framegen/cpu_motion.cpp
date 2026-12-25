@@ -10,7 +10,7 @@
 #include <pthread.h>
 #include <sys/resource.h>
 
-namespace fgv2 {
+namespace framegen {
 #if defined(__aarch64__)
 namespace cpu_util {
 // The same for a place between pixels: |x|, |y| in steps of 1 / kSub.
@@ -568,4 +568,4 @@ void CpuMotion::resize(int, int) {}
 void CpuMotion::take(int, const uint8_t*, int, Crew&) {}
 const CpuMotion::Result& CpuMotion::analyze(int, int, bool, Crew&) { return result_; }
 #endif
-}  // namespace fgv2
+}  // namespace framegen

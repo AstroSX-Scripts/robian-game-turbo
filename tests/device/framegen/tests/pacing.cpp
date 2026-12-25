@@ -71,7 +71,7 @@ Result simulate(const Costs& costs, double gameFps, int multiplier, int hz, doub
     Result r;
     const double period = 1000.0 / gameFps;
     const int64_t periodNs = std::llround(1e9 / gameFps), refreshNs = std::llround(1e9 / hz);
-    fgv2::PhaseBudget budget;
+    framegen::PhaseBudget budget;
     int capped = 0, lastPhases = 0;
     int64_t busyUntil = 0, lastShown = -1, lastPresent = 0, lastTarget = 0;
     int pendingSkips = 0;
@@ -93,8 +93,8 @@ Result simulate(const Costs& costs, double gameFps, int multiplier, int hz, doub
             continue;
         }
         const int64_t start = std::max(arrive, busyUntil);
-        const fgv2::PhasePlan plan = fgv2::planPhases(multiplier, double(periodNs), 0, true);
-        capped = fgv2::capPhases(capped, float(hz), double(periodNs));
+        const framegen::PhasePlan plan = framegen::planPhases(multiplier, double(periodNs), 0, true);
+        capped = framegen::capPhases(capped, float(hz), double(periodNs));
         int phases = std::min(plan.phases, std::max(1, capped));
         phases = budget.update(phases, pendingSkips);
         pendingSkips = 0;
@@ -106,13 +106,13 @@ Result simulate(const Costs& costs, double gameFps, int multiplier, int hz, doub
         busyUntil = start + fixedNs + phaseNs * (phases - 1);
         ++r.processed;
         const int64_t step = phases > 1 ? plan.stepNs * plan.phases / phases : 0;
-        const int64_t base = fgv2::batchStart(lastPresent, step, start);
-        const bool aligned = double(phases) * 1e3 / period <= double(hz) * fgv2::kCapSlack;
+        const int64_t base = framegen::batchStart(lastPresent, step, start);
+        const bool aligned = double(phases) * 1e3 / period <= double(hz) * framegen::kCapSlack;
         for (int k = 1; k <= phases; ++k) {
             const int64_t desired = base + step * (k - 1);
             int64_t aim = desired;
             if (aligned) {
-                const int64_t target = fgv2::vsyncTarget(desired, 0, refreshNs, lastTarget);
+                const int64_t target = framegen::vsyncTarget(desired, 0, refreshNs, lastTarget);
                 if (target > 0) {
                     lastTarget = target;
                     aim = target - refreshNs / 2;
@@ -137,7 +137,7 @@ void scenario(Context& ctx, double gameFps, int multiplier, int hz, double jitte
     if (jitterMs > 0) ctx.info("real frames arrive up to %.1f ms early or late", jitterMs);
     const double fixed = Stats::of(c.fixed).mean, phase = Stats::of(c.phase).mean;
     const double work = fixed + phase * (multiplier - 1), period = 1000.0 / gameFps;
-    const int wanted = std::min(multiplier, std::max(1, int(std::floor(hz * period / 1000.0 * fgv2::kCapSlack + 1e-9))));
+    const int wanted = std::min(multiplier, std::max(1, int(std::floor(hz * period / 1000.0 * framegen::kCapSlack + 1e-9))));
     ctx.info("game %.0f fps, x%d at %d Hz: work %.2f ms per real frame of %.2f ms", gameFps, multiplier, hz, work,
              period);
     ctx.info("output %.1f fps, %d of %d real frames skipped (%.1f%%), %d gaps on screen, phases settle at x%d "
@@ -172,7 +172,7 @@ void scenario(Context& ctx, double gameFps, int multiplier, int hz, double jitte
 int playoutLosses(double gameFps, int hz, double jitterMs, int frames) {
     const int64_t period = std::llround(1e9 / gameFps), refresh = std::llround(1e9 / hz);
     const int64_t renderNs = 4000000, workNs = 2000000;
-    fgv2::Playout playout;
+    framegen::Playout playout;
     uint32_t seed = 7;
     std::vector<int64_t> stamps;
     for (int i = 0; i < frames; ++i) {
@@ -187,9 +187,9 @@ int playoutLosses(double gameFps, int hz, double jitterMs, int frames) {
             ++lost;
             continue;
         }
-        const fgv2::Playout::Batch batch = playout.plan(previous, stamps[i], stamps[i] + renderNs, now, refresh, refresh);
+        const framegen::Playout::Batch batch = playout.plan(previous, stamps[i], stamps[i] + renderNs, now, refresh, refresh);
         previous = stamps[i];
-        freeAt = std::max(now + workNs, batch.realNs - fgv2::Playout::aheadRefreshes(refresh) * refresh);
+        freeAt = std::max(now + workNs, batch.realNs - framegen::Playout::aheadRefreshes(refresh) * refresh);
     }
     return lost;
 }

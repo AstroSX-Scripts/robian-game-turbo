@@ -117,7 +117,7 @@ void applyConfig(std::istream& input) {
         else if (key == "VIRTUAL_FRAMEGEN_X2") frameGen = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_LEVEL") {
             int level = std::atoi(value.c_str());
-            frameGenLevel = level >= 1 ? std::min(level, fgv2::kMaxMultiplier) : 2;
+            frameGenLevel = level >= 1 ? std::min(level, framegen::kMaxMultiplier) : 2;
         }
         else if (key == "VIRTUAL_FRAMEGEN_MODE")
             frameGenMode = value == "gamefirst" ? 1 : 0;
@@ -184,16 +184,16 @@ void applyConfig(std::istream& input) {
         lastFpsPublishNs = 0;
     }
     if (virtual_blur::enabled() != blur) virtual_blur::configure(blur);
-    fgv2::configure(frameGen ? frameGenLevel : 1);
-    fgv2::setPacing(displayCeilingHz(), interval.load());
-    fgv2::setOutputCap(frameGenCap);
-    fgv2::setMode(frameGenMode);
-    fgv2::setHardwareMotion(hardwareMotion);
-    fgv2::setForceGeneration(forceGeneration);
-    fgv2::setGuessAhead(guessAhead);
-    fgv2::setGeneratedScale(frameGenScale);
-    fgv2::setFrameBlending(options.frameBlend);
-    fgv2::setColorCorrection(options.colorRed, options.colorGreen, options.colorBlue, options.colorSaturation);
+    framegen::configure(frameGen ? frameGenLevel : 1);
+    framegen::setPacing(displayCeilingHz(), interval.load());
+    framegen::setOutputCap(frameGenCap);
+    framegen::setMode(frameGenMode);
+    framegen::setHardwareMotion(hardwareMotion);
+    framegen::setForceGeneration(forceGeneration);
+    framegen::setGuessAhead(guessAhead);
+    framegen::setGeneratedScale(frameGenScale);
+    framegen::setFrameBlending(options.frameBlend);
+    framegen::setColorCorrection(options.colorRed, options.colorGreen, options.colorBlue, options.colorSaturation);
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||

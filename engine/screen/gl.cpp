@@ -14,7 +14,7 @@ bool rasterSize(rgt::RasterSize& size) {
     size = {window->sourceWidth, window->sourceHeight, window->width, window->height};
     return true;
 }
-bool passThrough() { return internalRendering || fgv2::onPresenterThread(); }
+bool passThrough() { return internalRendering || framegen::onPresenterThread(); }
 static std::map<EGLContext, int> observedViewports;
 // The first full-window viewports of each game context tell its touch space.
 static void observeViewport(GLint x, GLint y, GLsizei w, GLsizei h) {

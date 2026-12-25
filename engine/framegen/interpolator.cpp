@@ -1,7 +1,7 @@
 // GPU side of frame generation: setup, buffers, upscaling and the state every pass binds. Runs only on the presenter thread.
 #include "gpu_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 bool Gpu::init(bool compute) {
     drainErrors();
@@ -49,7 +49,7 @@ bool Gpu::init(bool compute) {
         flowTop_ = computeProgram("#define RADIUS 22\n", shaders::kCameraFunctions, shaders::kFlow, "flow-top");
         // The upscaled parent vector is within about one pixel at the finer
         // level, so +-3 is ample: 49 positions instead of 81, the same
-        // in-between quality on the host check (src/test/cpp/framegen_v2_quality).
+        // in-between quality on the host check (src/test/cpp/framegen_quality).
         flowRefine_ = computeProgram("#define RADIUS 3\n#define PREDICT 1\n", shaders::kCameraFunctions,
                                      shaders::kFlow, "flow-refine");
         median_ = computeProgram("", "", shaders::kMedian, "median");
@@ -91,7 +91,7 @@ bool Gpu::init(bool compute) {
     }
     glUseProgram(0);
     readHardware();
-    FGV2_LOG(ANDROID_LOG_INFO, "GPU ready: interpolation=%d ingest=%s", interpolation_ ? 1 : 0,
+    FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU ready: interpolation=%d ingest=%s", interpolation_ ? 1 : 0,
              legacyIngest_ ? "essl1" : "essl3");
     return true;
 }
@@ -123,7 +123,7 @@ void Gpu::readHardware() {
         if (flowHardware_) samplers(flowHardware_, {"uSource", "uTarget", "uCoarse"});
     }
     drainErrors();
-    FGV2_LOG(ANDROID_LOG_INFO, "GPU hardware: motion estimation=%d (block %dx%d) frame extrapolation=%d",
+    FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU hardware: motion estimation=%d (block %dx%d) frame extrapolation=%d",
              hwMotion_ ? 1 : 0, hwMotionBlockX_, hwMotionBlockY_, hwExtrapolate_ ? 1 : 0);
 }
 
@@ -152,7 +152,7 @@ bool Gpu::allocate(int width, int height) {
         frame.color = makeTexture(GL_RGBA8, width, height, GL_LINEAR);
         frame.colorFbo = makeFramebuffer(frame.color);
         if (!frame.colorFbo || glGetError() != GL_NO_ERROR) {
-            FGV2_LOG(ANDROID_LOG_ERROR, "Cannot allocate %dx%d frame textures", width, height);
+            FRAMEGEN_LOG(ANDROID_LOG_ERROR, "Cannot allocate %dx%d frame textures", width, height);
             freeSized();
             return false;
         }
@@ -160,7 +160,7 @@ bool Gpu::allocate(int width, int height) {
     sizeInterpolates_ = interpolation_ && allocateAnalysis();
     if (interpolation_ && !sizeInterpolates_) {
         freeAnalysis();
-        FGV2_LOG(ANDROID_LOG_WARN, "Interpolation unavailable at %dx%d; presenting real frames", width, height);
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Interpolation unavailable at %dx%d; presenting real frames", width, height);
     }
     return true;
 }
@@ -364,4 +364,4 @@ void Gpu::setColor(GLuint program, bool correct) {
     else glUniform4f(at(program, "uColor"), 1.f, 1.f, 1.f, 1.f);
 }
 
-}  // namespace fgv2
+}  // namespace framegen

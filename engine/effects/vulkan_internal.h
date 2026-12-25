@@ -2,8 +2,8 @@
 // Internal types, state and helpers of the Vulkan effects (effects/vulkan*.cpp). Not part of the effects API: effects.h is.
 // The Vulkan effects: upscaler, anti-aliasing, frame blending, motion blur and
 // color correction. Frame generation is not implemented here:
-// FrameGenV2 receives Vulkan frames through its own redirected window (see
-// FrameGenV2/).
+// FrameGen receives Vulkan frames through its own redirected window (see
+// FrameGen/).
 #include "effects.h"
 #include "shaders.h"
 #include "upscale_spirv.h"

@@ -2,7 +2,7 @@
 // The camera model: its shared GLSL functions, the motion statistics and the homography fit.
 // GLSL conventions: see framegen/shaders.h.
 
-namespace fgv2::shaders {
+namespace framegen::shaders {
 
 // Camera model of a frame pair (written by kCamera, read by the passes that
 // include this source): a homography in normalised coordinates (frame centre
@@ -396,4 +396,4 @@ void main() {
 }
 )";
 
-}  // namespace fgv2::shaders
+}  // namespace framegen::shaders

@@ -588,7 +588,7 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
         double alone = 0;
         for (Heavy& mode : modes) {
             const bool full = mode.upscale == Upscale::Before, each = mode.upscale == Upscale::After;
-            fgv2::Gpu& gpu = full ? large.gpu() : pipeline.gpu();
+            framegen::Gpu& gpu = full ? large.gpu() : pipeline.gpu();
             const int width = full ? kScreenW : W, height = full ? kScreenH : H;
             uint64_t seen = game.frames(), begin = 0;
             int done = 0;

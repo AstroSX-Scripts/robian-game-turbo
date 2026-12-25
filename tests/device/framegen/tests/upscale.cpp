@@ -70,7 +70,7 @@ std::vector<char> around(const Picture& with, const Picture& without) {
 
 struct Bench {
     Env& env;
-    fgv2::Gpu gpu;
+    framegen::Gpu gpu;
     GpuScene scene;
     std::unique_ptr<FrameSource> full;
     explicit Bench(Env& e) : env(e) {}
@@ -89,7 +89,7 @@ struct Bench {
     }
 };
 
-void ingest(fgv2::Gpu& gpu, FrameSource& source, const Picture& picture, int width, int height) {
+void ingest(framegen::Gpu& gpu, FrameSource& source, const Picture& picture, int width, int height) {
     source.upload(topFirst(picture, width, height));
     gpu.ingest(source.external(), width, height);
 }
@@ -146,7 +146,7 @@ FG_TEST(upscale, order, "generated frames upscaled after the engine against fram
     Bench bench(env);
     std::string error;
     FG_REQUIRE(bench.init(ctx.options, error), "%s", error.c_str());
-    fgv2::Gpu before, resize;
+    framegen::Gpu before, resize;
     FG_REQUIRE(before.init(true) && resize.init(true), "no engine");
     for (const char* name : {"pan", "turn", "busy"}) {
         GpuSceneParams params = gpuScene(name), bare = params;

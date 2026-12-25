@@ -3,7 +3,7 @@
 // picture without the HUD (SceneTap). The passes in shaders.h that use them
 // are compiled a second time with SCENE defined.
 
-namespace fgv2::shaders {
+namespace framegen::shaders {
 
 // A capture lies in a buffer, top row first. uDepth: 0 32-bit float, 1 24-bit
 // unorm, 2 16-bit unorm. uColor: 0 RGBA8, 1 BGRA8, 2 RGB10A2.
@@ -164,4 +164,4 @@ float depthCost(vec2 near) { return smoothstep(kSameSurface, 4.0 * kSameSurface,
 #endif
 )";
 
-}  // namespace fgv2::shaders
+}  // namespace framegen::shaders

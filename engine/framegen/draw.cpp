@@ -1,7 +1,7 @@
 // Frame generation on the GPU: drawing an in-between frame, a real frame or a cross-fade.
 #include "gpu_util.h"
 
-namespace fgv2 {
+namespace framegen {
 
 void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     if (!hasPair()) {
@@ -104,7 +104,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
         if (composeFbo_ && glGetError() == GL_NO_ERROR) {
             composeWidth_ = composeWidth;
             composeHeight_ = composeHeight;
-            FGV2_LOG(ANDROID_LOG_INFO, "In-between frames composed at %dx%d for a %dx%d window", composeWidth,
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "In-between frames composed at %dx%d for a %dx%d window", composeWidth,
                      composeHeight, outputWidth, outputHeight);
         } else {
             freeCompose();
@@ -180,4 +180,4 @@ void Gpu::drawMix(float t, int outputWidth, int outputHeight) {
     drawTriangle();
 }
 
-}  // namespace fgv2
+}  // namespace framegen

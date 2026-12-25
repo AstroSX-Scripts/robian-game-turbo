@@ -222,7 +222,7 @@ struct Window {
     std::mutex renderMutex;
     // Frame generation redirect: the game renders into the session's
     // window and the session presents to |native|.
-    std::shared_ptr<fgv2::Session> frameGen;
+    std::shared_ptr<framegen::Session> frameGen;
     // Buffer size the game renders at on a redirected window (0 = the
     // window's own): the redirect's buffers and its EGL surface have it.
     // ANativeWindow_getWidth/getHeight keep answering with the window's own
@@ -320,7 +320,7 @@ struct Window {
             // Unless the game chose a size itself: it sets the next one too.
             if (width > 0 && height > 0) targetGeometry(width, height, 0);
             else if (gameWidth.load() <= 0) targetGeometry(ownW, ownH, 0);
-            fgv2::setOutputScale(frameGen, outputScale());
+            framegen::setOutputScale(frameGen, outputScale());
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen", "Window %p resized %dx%d -> %dx%d, redirect render=%dx%d",
                                 native, oldWidth, oldHeight, sourceWidth, sourceHeight, width, height);
             return;
@@ -337,7 +337,7 @@ struct Window {
                             native, oldWidth, oldHeight, sourceWidth, sourceHeight, width, height, upscale.load() ? 1 : 0);
     }
     // What the frame generation presenter upscales the shown frames to.
-    fgv2::OutputScale outputScale() const {
+    framegen::OutputScale outputScale() const {
         const int mode = upscalerMode.load();
         if (!upscaleEligible || mode == virtual_blur::UpscaleOff) return {};
         return {mode, sourceWidth, sourceHeight};
@@ -356,7 +356,7 @@ struct Window {
     // next buffer the full size, switching off returns to the reduced one.
     void syncUpscale() {
         if (frameGen) {
-            fgv2::setOutputScale(frameGen, outputScale());
+            framegen::setOutputScale(frameGen, outputScale());
             return;
         }
         const int mode = upscalerMode.load();
@@ -377,7 +377,7 @@ struct Window {
     }
     ~Window() {
         if (displayMetricSourceActive) setDisplayedSourceActive(false);
-        fgv2::destroySession(frameGen);
+        framegen::destroySession(frameGen);
         gameWindows -= gameWindow;
         ANativeWindow_release(native);
     }
@@ -402,15 +402,15 @@ struct Window {
                 bufferHeight = ownHeight(native);
             }
         }
-        frameGen = fgv2::createSession(native, bufferWidth, bufferHeight, outputScale());
+        frameGen = framegen::createSession(native, bufferWidth, bufferHeight, outputScale());
         if (frameGen) {
             upscale = false;
             __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                "Frame generation redirect %dx%d x%d", bufferWidth, bufferHeight, fgv2::multiplier());
+                "Frame generation redirect %dx%d x%d", bufferWidth, bufferHeight, framegen::multiplier());
         }
     }
     ANativeWindow* target() const {
-        ANativeWindow* redirected = fgv2::sessionWindow(frameGen);
+        ANativeWindow* redirected = framegen::sessionWindow(frameGen);
         return redirected ? redirected : native;
     }
     // An upscaled GLES window on its own (not redirected): full-size buffers,

@@ -2,7 +2,7 @@
 // Vertex, ingest and present shaders: the passes that read the game's buffer and draw to the window.
 // GLSL conventions: see framegen/shaders.h.
 
-namespace fgv2::shaders {
+namespace framegen::shaders {
 
 inline constexpr const char* kVertex = R"(#version 300 es
 layout(location = 0) in vec2 aPosition;
@@ -81,4 +81,4 @@ void main() {
 }
 )";
 
-}  // namespace fgv2::shaders
+}  // namespace framegen::shaders

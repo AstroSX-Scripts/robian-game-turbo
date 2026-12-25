@@ -2,7 +2,7 @@
 // Occlusion, splatting of blocks to phase t and resolving their claims.
 // GLSL conventions: see framegen/shaders.h.
 
-namespace fgv2::shaders {
+namespace framegen::shaders {
 
 // Occluded blocks have no true match, so block matching returns an arbitrary
 // look-alike. A block whose vector the other direction does not confirm
@@ -180,4 +180,4 @@ void main() {
 }
 )";
 
-}  // namespace fgv2::shaders
+}  // namespace framegen::shaders

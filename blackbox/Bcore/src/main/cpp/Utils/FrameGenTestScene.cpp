@@ -298,11 +298,11 @@ public:
 
 private:
     void run() {
-        std::shared_ptr<fgv2::Session> session;
+        std::shared_ptr<framegen::Session> session;
         ANativeWindow* target = window_;
-        if (fgv2::multiplier() > 1) {
-            session = fgv2::createSession(window_, width_, height_);
-            if (session) target = fgv2::sessionWindow(session);
+        if (framegen::multiplier() > 1) {
+            session = framegen::createSession(window_, width_, height_);
+            if (session) target = framegen::sessionWindow(session);
         }
         EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         eglInitialize(display, nullptr, nullptr);
@@ -313,7 +313,7 @@ private:
         eglChooseConfig(display, configAttributes, &config, 1, &count);
         if (!config) {
             __android_log_print(ANDROID_LOG_ERROR, kTag, "Test scene: no EGL config");
-            fgv2::destroySession(session);
+            framegen::destroySession(session);
             return;
         }
         EGLint visual = 0;
@@ -327,7 +327,7 @@ private:
             __android_log_print(ANDROID_LOG_ERROR, kTag, "Test scene: EGL setup failed 0x%x", eglGetError());
             if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
             if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
-            fgv2::destroySession(session);
+            framegen::destroySession(session);
             return;
         }
         eglSwapInterval(display, 0);
@@ -466,8 +466,8 @@ private:
             const EGLBoolean swapped = eglSwapBuffers(display, surface);
             if (swapped) {
                 if (session) {
-                    fgv2::sourceQueued(session);
-                    fgv2::sourceWaits(session, 0, nowNs() - swapStart);
+                    framegen::sourceQueued(session);
+                    framegen::sourceWaits(session, 0, nowNs() - swapStart);
                 }
                 rgt::engine::recordNativeFrame();
             }
@@ -488,7 +488,7 @@ private:
         glFinish();
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         eglDestroySurface(display, surface);
-        fgv2::destroySession(session);
+        framegen::destroySession(session);
         eglDestroyContext(display, context);
     }
 
@@ -516,7 +516,7 @@ Java_top_niunaijun_blackbox_core_NativeCore_startVirtualTestScene(JNIEnv* env, j
     // RenderTap on the black hole scene: `su -c setprop debug.rgt.render_tap 1`,
     // then open the test screen; the scene's calls go to logcat (tag RenderTap).
     rgt::render_tap::configure(rgt::render_tap::optionsFromProfile(""));
-    rgt::render_tap::setMutePredicate(&fgv2::onPresenterThread);
+    rgt::render_tap::setMutePredicate(&framegen::onPresenterThread);
     rgt::render_tap::install();
     scene = std::make_unique<Scene>(window, width, height);
     scene->yaw = cameraYaw.load();

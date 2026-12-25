@@ -11,7 +11,7 @@
 #include <arm_neon.h>
 #endif
 
-namespace fgv2 {
+namespace framegen {
 
 Crew::Crew(int helpers) {
     for (int i = 0; i < helpers; ++i) threads_.emplace_back(&Crew::help, this);
@@ -134,4 +134,4 @@ void MotionThread::run() {
     }
 }
 
-}  // namespace fgv2
+}  // namespace framegen

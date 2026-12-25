@@ -7,7 +7,7 @@
 #include <pthread.h>
 #include <sys/resource.h>
 
-namespace fgv2 {
+namespace framegen {
 #if defined(__aarch64__)
 namespace {
 struct Map {
@@ -181,4 +181,4 @@ void CpuMotion::measure() {
     result_.stats[3] = motion;
 }
 #endif
-}  // namespace fgv2
+}  // namespace framegen

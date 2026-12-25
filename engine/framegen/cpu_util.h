@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace fgv2 {
+namespace framegen {
 namespace cpu_util {
 
 constexpr int kSub = 32;  // steps to a half-resolution pixel
@@ -56,5 +56,5 @@ inline uint32_t bitsOf(const void* vector) {
 
 }  // namespace cpu_util
 using namespace cpu_util;
-}  // namespace fgv2
+}  // namespace framegen
 #endif

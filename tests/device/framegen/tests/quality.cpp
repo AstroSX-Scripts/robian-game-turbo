@@ -36,7 +36,7 @@ struct Run {
 
 struct Engine {
     Env& env;
-    fgv2::Gpu gpu;
+    framegen::Gpu gpu;
     std::unique_ptr<FrameSource> source;
     bool ready = false;
     explicit Engine(Env& e) : env(e) {}
@@ -354,8 +354,8 @@ FG_TEST(quality, camera_stands, "the share of the picture that stands still tell
         if (scene.cut || scene.flatBackground || scene.name.rfind("random", 0) == 0) continue;
         const float still = share(render(scene, 0.f, W, H), render(scene, 1.f, W, H));
         ctx.info("%-26s %3.0f%% stands still", scene.name.c_str(), 100 * still);
-        if (moves) FG_CHECK(still < fgv2::CameraMotion::kMoves, "\"%s\" counts as a still camera: %.2f", scene.name.c_str(), still);
-        else FG_CHECK(still > fgv2::CameraMotion::kStands, "\"%s\" counts as a moving camera: %.2f", scene.name.c_str(), still);
+        if (moves) FG_CHECK(still < framegen::CameraMotion::kMoves, "\"%s\" counts as a still camera: %.2f", scene.name.c_str(), still);
+        else FG_CHECK(still > framegen::CameraMotion::kStands, "\"%s\" counts as a moving camera: %.2f", scene.name.c_str(), still);
         ++(moves ? moving : standing);
     }
     FG_CHECK(moving >= 10 && standing >= 3, "%d scenes with a moving camera and %d with a still one", moving, standing);
@@ -398,7 +398,7 @@ float fromHalf(uint16_t half) {
 }
 
 FG_TEST(quality, cpu_motion, "the CPU's search finds how far a picture has moved, at any size") {
-    if (!fgv2::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
+    if (!framegen::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
     // Smooth noise: detail at every place, none of it twice.
     const auto noise = [](int x, int y) {
         const auto corner = [](int cx, int cy) {
@@ -410,10 +410,10 @@ FG_TEST(quality, cpu_motion, "the CPU's search finds how far a picture has moved
         const float fx = float(x & 3) / 4.f, fy = float(y & 3) / 4.f;
         return uint8_t((corner(cx, cy) * (1 - fx) + corner(cx + 1, cy) * fx) * (1 - fy) + (corner(cx, cy + 1) * (1 - fx) + corner(cx + 1, cy + 1) * fx) * fy);
     };
-    fgv2::Crew crew(1);
+    framegen::Crew crew(1);
     for (const auto& size : {std::pair<int, int>{960, 544}, {1189, 541}, {270, 142}, {66, 90}}) {
         const int W = size.first / 2, H = size.second / 2, stride = W + 13;
-        fgv2::CpuMotion motion;
+        framegen::CpuMotion motion;
         motion.resize(size.first, size.second);
         const auto take = [&](int index, int atX, int atY) {
             std::vector<uint8_t> luma(size_t(stride * H));
@@ -449,7 +449,7 @@ FG_TEST(quality, cpu_motion, "the CPU's search finds how far a picture has moved
 }
 
 FG_TEST(quality, cpu_search, "in-between frames from the CPU's search are as good as from the GPU's") {
-    if (!fgv2::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
+    if (!framegen::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
     Env& env = ctx.gl();
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     searchOnCpu(true);
@@ -478,7 +478,7 @@ FG_TEST(quality, cpu_search, "in-between frames from the CPU's search are as goo
 }
 
 FG_TEST(quality, search_changes, "pairs the CPU and the GPU search in turn come out as in a stream of one kind") {
-    if (!fgv2::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
+    if (!framegen::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
     Env& env = ctx.gl();
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     searchOnCpu(true);
@@ -513,7 +513,7 @@ FG_TEST(quality, search_changes, "pairs the CPU and the GPU search in turn come 
 // As the presenter does: the game's next frame is copied, and its motion
 // searched, while the pair before it is still on show.
 FG_TEST(quality, search_ahead, "a pair searched while the one before it is shown comes out the same") {
-    if (!fgv2::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
+    if (!framegen::kCpuMotion) ctx.skip("the CPU searches on 64-bit ARM only");
     Env& env = ctx.gl();
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     searchOnCpu(true);

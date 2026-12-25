@@ -1,7 +1,7 @@
 // Tuning constants and GLES helpers shared by the GPU side of frame generation (Gpu, in interpolator.cpp and the files next to it).
 #include "gpu_util.h"
 
-namespace fgv2::gpu_util {
+namespace framegen::gpu_util {
 GLuint compileShader(GLenum type, const std::string& source, const char* name) {
     GLuint shader = glCreateShader(type);
     if (!shader) return 0;
@@ -13,7 +13,7 @@ GLuint compileShader(GLenum type, const std::string& source, const char* name) {
     if (ok != GL_TRUE) {
         char log[1024] = {};
         glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        FGV2_LOG(ANDROID_LOG_WARN, "Shader %s failed to compile: %s", name, log);
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Shader %s failed to compile: %s", name, log);
         glDeleteShader(shader);
         return 0;
     }
@@ -36,7 +36,7 @@ GLuint linkProgram(std::initializer_list<GLuint> shaders, const char* name, bool
     if (ok != GL_TRUE) {
         char log[1024] = {};
         glGetProgramInfoLog(program, sizeof(log), nullptr, log);
-        FGV2_LOG(ANDROID_LOG_WARN, "Program %s failed to link: %s", name, log);
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "Program %s failed to link: %s", name, log);
         glDeleteProgram(program);
         return 0;
     }
@@ -131,4 +131,4 @@ void bindTarget(GLuint framebuffer, int width, int height) {
     glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
     glViewport(0, 0, width, height);
 }
-}  // namespace fgv2::gpu_util
+}  // namespace framegen::gpu_util

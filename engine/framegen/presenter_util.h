@@ -17,7 +17,7 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
-namespace fgv2 {
+namespace framegen {
 namespace presenter_util {
 constexpr int32_t kFormatPrivate = 0x22;                        // AIMAGE_FORMAT_PRIVATE
 constexpr uint64_t kUsageSampled = 1ULL << 8;                   // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
@@ -40,4 +40,4 @@ bool hasExtension(const char* list, const char* name);
 template<class T> T proc(const char* name) { return reinterpret_cast<T>(eglGetProcAddress(name)); }
 }  // namespace presenter_util
 using namespace presenter_util;
-}  // namespace fgv2
+}  // namespace framegen

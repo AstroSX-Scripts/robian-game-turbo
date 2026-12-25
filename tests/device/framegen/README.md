@@ -45,7 +45,7 @@ without the game's depth and its picture without the HUD. Fails when a scene
 loses more than 0.3 dB by them.
 
 **quality**: one test per synthetic scene with a known true in-between
-frame (the scenes of `Bcore/src/test/cpp/framegen_v2_quality`: pans, objects
+frame (the scenes of `Bcore/src/test/cpp/framegen_quality`: pans, objects
 crossing, camera turns from 3 to 30 degrees a frame, grain, random shapes,
 objects at the edge during a turn; plus a slow pan, a vertical pan, a zoom, a
 still picture and a scene cut). Each prints the PSNR at t = 0.25, 0.5, 0.75

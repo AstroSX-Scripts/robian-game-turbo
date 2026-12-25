@@ -36,8 +36,8 @@ VkResult createDevice(CreateDevice next, PFN_vkCreateDevice create, VkPhysicalDe
 void destroySwapchain(VkSwapchainKHR) {}
 void destroyDevice(VkDevice) {}
 }
-fgv2::Pacing gPacing{2, 60.f, 0};
-namespace fgv2 { Pacing pacing() { return gPacing; } void notifyGenerated() {} void markPresenterThread() {}
+framegen::Pacing gPacing{2, 60.f, 0};
+namespace framegen { Pacing pacing() { return gPacing; } void notifyGenerated() {} void markPresenterThread() {}
 int64_t nowNs() { return 0; } bool onPresenterThread() { return true; } }
 
 constexpr int W = 256, H = 128;
@@ -279,7 +279,7 @@ void presenter() {
     EGLImageKHR image = createImage(display, window.context, EGL_GL_TEXTURE_2D_KHR, reinterpret_cast<EGLClientBuffer>(uintptr_t(source)), nullptr);
     glGenTextures(1, &external); glBindTexture(GL_TEXTURE_EXTERNAL_OES, external); imageTexture(GL_TEXTURE_EXTERNAL_OES, image);
     glFinish();
-    fgv2::Gpu gpu;
+    framegen::Gpu gpu;
     if (!gpu.init(true)) { ++failures; printf("[FAIL] presenter: init\n"); return; }
     gpu.ingest(external, W, H); gpu.ingest(external, W, H);
     gpu.analyze();
