@@ -7,6 +7,7 @@ package com.yassernull.robiangameturbo.overlay
  * - VIRTUAL_OVERLAY_ORDER: every item, in the order they are shown.
  * - One key per item. FPS, generated frames and ms come from the engine, which
  *   publishes them only while VIRTUAL_FPS_OVERLAY is on.
+ * - VIRTUAL_OVERLAY_CORNER: how round the counter's corners are, in dp.
  */
 enum class OverlayItem(val id: String, val key: String, val default: Boolean, val fromEngine: Boolean) {
     FPS("fps", "VIRTUAL_OVERLAY_FPS", true, true),
@@ -21,6 +22,11 @@ enum class OverlayItem(val id: String, val key: String, val default: Boolean, va
 object OverlayItems {
     const val ENGINE_KEY = "VIRTUAL_FPS_OVERLAY"
     const val ORDER_KEY = "VIRTUAL_OVERLAY_ORDER"
+    const val CORNER_KEY = "VIRTUAL_OVERLAY_CORNER"
+    const val DEFAULT_CORNER_DP = 8
+    const val MAX_CORNER_DP = 24
+
+    fun cornerDp(values: Map<String, String>): Int = values[CORNER_KEY]?.toIntOrNull()?.coerceIn(0, MAX_CORNER_DP) ?: DEFAULT_CORNER_DP
 
     /** Every item in the saved order; items the profile does not name follow in the usual one. */
     fun order(values: Map<String, String>): List<OverlayItem> {

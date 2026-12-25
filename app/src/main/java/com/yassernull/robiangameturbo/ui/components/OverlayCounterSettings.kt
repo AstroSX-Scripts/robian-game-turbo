@@ -1,6 +1,15 @@
 // Switches and order of the floating counter's figures
 package com.yassernull.robiangameturbo.ui.components
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -48,5 +57,28 @@ internal fun overlayCounterSettings(values: Map<String, String>, enabled: Boolea
                 Switch(checked = OverlayItems.isOn(item, values), enabled = enabled, onCheckedChange = { onChange(OverlayItems.toggle(item, it, values)) })
             }
         }
+    }
+    val cornerTitle = stringResource(R.string.overlay_corner)
+    counterSlider(cornerTitle, OverlayItems.cornerDp(values), 0..OverlayItems.MAX_CORNER_DP, { stringResource(R.string.unit_dp, it) }, enabled) {
+        onChange(mapOf(OverlayItems.CORNER_KEY to it.toString()))
+    }
+}
+
+/** A whole number from [range]; [onValueChange] gets it when the slider is let go. */
+@Composable
+private fun counterSlider(title: String, value: Int, range: IntRange, text: @Composable (Int) -> String, enabled: Boolean, onValueChange: (Int) -> Unit) {
+    var position by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(text(position.roundToInt()), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(
+            value = position,
+            onValueChange = { position = it },
+            onValueChangeFinished = { position.roundToInt().coerceIn(range).takeIf { it != value }?.let(onValueChange) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            enabled = enabled,
+        )
     }
 }

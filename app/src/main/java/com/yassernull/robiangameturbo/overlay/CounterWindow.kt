@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.os.IBinder
 import android.util.TypedValue
@@ -29,13 +30,14 @@ internal class CounterWindow(context: Context, private val window: WindowManager
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         setTextColor(Color.WHITE)
         setPadding(dp(12), dp(8), dp(12), dp(8))
-        setBackgroundColor(Color.argb(156, 60, 60, 60))
+        background = GradientDrawable().apply { setColor(Color.argb(156, 60, 60, 60)) }
         setOnTouchListener(DragListener())
     }
     private var attached = false
 
-    /** Shows [text], kept on screen. */
-    fun show(text: String) {
+    /** Shows [text], kept on screen, with corners [cornerDp] round. */
+    fun show(text: String, cornerDp: Int) {
+        (label.background as GradientDrawable).cornerRadius = dp(cornerDp).toFloat()
         if (label.text.toString() == text && attached) return
         label.text = text
         label.measure(

@@ -299,6 +299,7 @@
     <string name="overlay_device_temperature">Device temperature</string>
     <string name="overlay_ram">RAM</string>
     <string name="overlay_ping">Ping</string>
+    <string name="overlay_corner">Rounded corners</string>
     <string name="menu_apply_settings">Apply this game\'s settings</string>
     <string name="patch_game">Patch a game</string>
     <string name="patch_warning_title">Which games it is for</string>
@@ -371,6 +372,7 @@
     <string name="virtual_error_start">The game could not start (code %1$d).</string>
     <string name="unit_percent" translatable="false">%1$d%%</string>
     <string name="unit_degrees" translatable="false">%1$d°</string>
+    <string name="unit_dp" translatable="false">%1$d dp</string>
     <string name="unit_fps" translatable="false">%1$d FPS</string>
     <string name="unit_ms" translatable="false">%1$s ms</string>
     <string name="unit_mb" translatable="false">%1$d MB</string>
