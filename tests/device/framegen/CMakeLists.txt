@@ -1,5 +1,5 @@
-# Frame generation tests (engine/FrameGenV2) on the phone's GPU.
-set(ENGINE_DIR "${REPO_ROOT}/engine/FrameGenV2")
+# Frame generation tests (engine/framegen) on the phone's GPU.
+set(ENGINE_DIR "${REPO_ROOT}/engine/framegen")
 
 # Headers for builds without the system GLES headers (Termux has them through
 # the NDK sysroot; a Linux host may not): -DKHRONOS_INCLUDE_DIR=...
@@ -39,9 +39,9 @@ add_executable(framegen_device_test
     tests/stability.cpp
     tests/thermal.cpp
     tests/report.cpp
-    "${ENGINE_DIR}/Interpolator.cpp"
-    "${ENGINE_DIR}/CpuMotion.cpp"
-    "${ENGINE_DIR}/../LowLatency.cpp")
+    "${ENGINE_DIR}/interpolator.cpp"
+    "${ENGINE_DIR}/cpu_motion.cpp"
+    "${ENGINE_DIR}/../low_latency.cpp")
 # stub/common shadows <android/log.h> so the engine's log lines go to the
 # terminal; stub/host adds the Android headers a Linux host lacks.
 target_include_directories(framegen_device_test BEFORE PRIVATE stub/common)

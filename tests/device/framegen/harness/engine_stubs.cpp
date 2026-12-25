@@ -1,6 +1,6 @@
-// The presenter-side functions Interpolator.cpp calls, without a presenter.
-#include "Internal.h"
-#include "Switches.h"
+// The presenter-side functions interpolator.cpp calls, without a presenter.
+#include "internal.h"
+#include "switches.h"
 #include "engine_stubs.h"
 #include <chrono>
 

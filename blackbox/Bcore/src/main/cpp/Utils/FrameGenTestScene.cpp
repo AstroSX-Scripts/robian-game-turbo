@@ -13,9 +13,9 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include "engine/Engine.h"
-#include "engine/FrameGenV2/FrameGenV2.h"
-#include "engine/RenderTap/RenderTap.h"
+#include "engine/engine.h"
+#include "engine/framegen/framegen.h"
+#include "engine/rendertap/rendertap.h"
 
 namespace {
 constexpr const char* kTag = "VirtualFrameGen";

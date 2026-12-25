@@ -1,11 +1,11 @@
-// The engine's pacing logic (Pacing.h, the real code) run against this
+// The engine's pacing logic (pacing.h, the real code) run against this
 // phone's measured GPU costs: a game at a given frame rate feeds a presenter
 // that does the measured work for each real frame. Real frames that arrive
 // while the presenter is still busy are skipped, as on the phone; PhaseBudget
 // then lowers the in-between frames, and the output's frame rate, skipped
 // frames and gaps on screen come out of it. No display is needed: time is
 // simulated, only the costs are measured.
-#include "Pacing.h"
+#include "pacing.h"
 #include "fgtest.h"
 #include "pipeline.h"
 #include "stats.h"

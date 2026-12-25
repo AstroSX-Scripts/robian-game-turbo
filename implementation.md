@@ -40,11 +40,11 @@ The notes below describe the earlier adaptive trial and its device benchmarks.
 
 ## Source references
 
-- [VirtualScreen.cpp](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/Utils/VirtualScreen.cpp:141) — measuring/trial/active/direct selector; In-Game EGL timestamp setup, bounded timestamp polling, duplicate-event filtering, and Direct hook path.
-- [Gles.cpp](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/MotionBlur/Gles.cpp:241) — runtime-loaded public SurfaceControl/AHardwareBuffer API, shared EGL worker, source/output rings, GPU fences, interpolation phases, final vertical flip, and per-second metrics.
+- [screen.cpp](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/Utils/VirtualScreen.cpp:141) — measuring/trial/active/direct selector; In-Game EGL timestamp setup, bounded timestamp polling, duplicate-event filtering, and Direct hook path.
+- [gles.cpp](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/effects/gles.cpp:241) — runtime-loaded public SurfaceControl/AHardwareBuffer API, shared EGL worker, source/output rings, GPU fences, interpolation phases, final vertical flip, and per-second metrics.
 - [VirtualOverlayService.kt](/data/data/com.termux/files/home/root-game-turbo/app/src/main/java/com/yassernull/rootgameturbo/service/VirtualOverlayService.kt:163) — reads per-process submitted/displayed metrics from Direct callbacks and In-Game GLES timestamps; shows unavailable when no valid presentation metric is active.
 - [FrameGenerationShaders.h](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/MotionBlur/FrameGenerationShaders.h:1) — shared GLES blending and motion interpolation shader code.
-- [MotionBlur.h](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/MotionBlur/MotionBlur.h:1) — native GLES/Direct pipeline interface.
+- [effects.h](/data/data/com.termux/files/home/root-game-turbo/third_party/blackbox/Bcore/src/main/cpp/effects/effects.h:1) — native GLES/Direct pipeline interface.
 
 ## Limitations at the time of the GLES benchmark
 

@@ -1,6 +1,6 @@
-// Host quality and cost check of fgv2::Gpu (Interpolator.cpp) on Mesa surfaceless EGL
+// Host quality and cost check of fgv2::Gpu (interpolator.cpp) on Mesa surfaceless EGL
 // against synthetic scenes with known in-between frames.
-#include "Internal.h"
+#include "internal.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2ext.h>

@@ -121,10 +121,10 @@ if [ "$listing" = 0 ] && [ "$suite" = framegen ]; then
     # The engine's pacing unit test first: pure C++, no GPU.
     echo "== framegen_pacing_test"
     if run_tests "$pacing" >"$runs/$stamp.pacing.log" 2>&1; then
-        echo "[  OK  ] Pacing.h unit test"
+        echo "[  OK  ] pacing.h unit test"
     else
         cat "$runs/$stamp.pacing.log"
-        echo "[ FAIL ] Pacing.h unit test"
+        echo "[ FAIL ] pacing.h unit test"
         status=1
     fi
 fi

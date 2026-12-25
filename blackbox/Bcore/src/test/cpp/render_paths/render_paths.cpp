@@ -1,9 +1,9 @@
 // Host check of the engine's effects on every render path: the same picture goes
 // through GLES windows of each format, Vulkan swapchains of each format and the
 // frame generation presenter, and each result is compared with the reference.
-#include "MotionBlur.h"
-#include "../SceneTap/SceneTapVulkan.h"
-#include "Internal.h"
+#include "effects.h"
+#include "../scenetap/vulkan.h"
+#include "internal.h"
 #include <android/log.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>

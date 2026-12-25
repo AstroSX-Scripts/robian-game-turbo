@@ -2,7 +2,7 @@
 // One real frame through fgv2::Gpu the way the presenter runs it: the game's
 // frame is imported, motion is estimated once, the in-between frames are
 // drawn, then the real frame is presented. Each stage is timed on the GPU.
-#include "Internal.h"
+#include "internal.h"
 #include "clock.h"
 #include "gpu_scene.h"
 #include "source.h"

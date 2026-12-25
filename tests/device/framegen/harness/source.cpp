@@ -109,7 +109,7 @@ private:
 };
 
 #ifdef __ANDROID__
-// AHardwareBuffer_Desc, resolved at run time like the engine does (Internal.h).
+// AHardwareBuffer_Desc, resolved at run time like the engine does (internal.h).
 struct BufferDesc {
     uint32_t width, height, layers, format;
     uint64_t usage;

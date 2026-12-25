@@ -106,14 +106,14 @@ target_link_libraries(${MODULE_NAME}
 )
 # No libEGL/libGLESv3/libandroid here: the Zygisk companion (a root process
 # outside any app) loads this library as well and cannot resolve them.
-# GlRuntime.h sends the engine's EGL/GLES/libandroid calls through pointers resolved in
+# gl_runtime.h sends the engine's EGL/GLES/libandroid calls through pointers resolved in
 # the game process (RGT_RUNTIME_GL in rgt_target.h).
 target_compile_options(${MODULE_NAME} PRIVATE
-    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RGT_ROOT}/engine/GlRuntime.h>")
-set_source_files_properties("${RGT_ROOT}/engine/GlRuntime.cpp" PROPERTIES COMPILE_DEFINITIONS RGT_GL_RUNTIME_IMPL=1)
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RGT_ROOT}/engine/gl_runtime.h>")
+set_source_files_properties("${RGT_ROOT}/engine/gl_runtime.cpp" PROPERTIES COMPILE_DEFINITIONS RGT_GL_RUNTIME_IMPL=1)
 # It searches every pair of game frames: far too slow without optimization, as
 # in a debug build.
-set_source_files_properties("${RGT_ROOT}/engine/FrameGenV2/CpuMotion.cpp" PROPERTIES COMPILE_OPTIONS -O2)
+set_source_files_properties("${RGT_ROOT}/engine/framegen/cpu_motion.cpp" PROPERTIES COMPILE_OPTIONS -O2)
 
 # REGISTER_ZYGISK_MODULE exports the ordinary Zygisk entry point.
 set_target_properties(${MODULE_NAME} PROPERTIES

@@ -6,7 +6,7 @@
 #include "fgtest.h"
 #include "pipeline.h"
 #include "source.h"
-#include "../../../../engine/FrameGenV2/Switches.h"
+#include "../../../../engine/framegen/switches.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -1,4 +1,4 @@
-#include "engine/VirtualScreen.h"
+#include "engine/screen.h"
 #include "VirtualCrashCapture.h"
 #include "Dobby/dobby.h"
 

@@ -8,11 +8,11 @@ as the virtual environment**; there is no second copy of the Vulkan/GLES code.
 
 ```
 engine/        graphics engine (single source of truth)
-  VirtualScreen.cpp            EGL/Vulkan/window hooks, resolution, FPS cap, upscaler
-  VirtualGpu.cpp               GPU name / vendor / version identity
+  screen.cpp            EGL/Vulkan/window hooks, resolution, FPS cap, upscaler
+  gpu.cpp               GPU name / vendor / version identity
   MotionBlur/                  Motion blur, colour correction, SGSR upscaler
   FrameGenV2/                  Frame generation
-  Engine.h                     the engine's control API (no JNI, no Zygisk)
+  engine.h                     the engine's control API (no JNI, no Zygisk)
   SOURCES.txt                  the one list of engine sources both builds read
 engine/rgt_target.h   RGT_TARGET_VIRTUAL / RGT_TARGET_MAGISK + capabilities
 ```

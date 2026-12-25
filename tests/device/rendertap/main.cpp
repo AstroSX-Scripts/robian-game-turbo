@@ -6,7 +6,7 @@
 #include "gl_loader.h"
 #include "blackhole_scene.h"
 #include "vulkan_map_checks.h"
-#include "RenderTap/RenderTap.h"
+#include "rendertap/rendertap.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>

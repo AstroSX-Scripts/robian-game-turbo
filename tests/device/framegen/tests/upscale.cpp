@@ -1,5 +1,5 @@
 // Frames upscaled after the engine: the pass itself, and its pictures against upscaling before it
-#include "Internal.h"
+#include "internal.h"
 #include "engine_stubs.h"
 #include "fgtest.h"
 #include "gpu_scene.h"

@@ -1,7 +1,7 @@
 #include "engine_host.h"
 #include "settings.h"
 #include "log.h"
-#include "engine/Engine.h"
+#include "engine/engine.h"
 #include <string>
 
 namespace rtx::host {

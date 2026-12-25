@@ -1,6 +1,6 @@
-// Stands in for RenderTapVulkan.cpp when the Vulkan headers are missing
+// Stands in for vulkan.cpp when the Vulkan headers are missing
 // (Termux: pkg install vulkan-headers): no Vulkan entry points.
-#include "RenderTap/RenderTapInternal.h"
+#include "rendertap/internal.h"
 #include "vulkan_map_checks.h"
 
 namespace rgt::render_tap {

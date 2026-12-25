@@ -8,7 +8,7 @@
 #include "fgtest.h"
 #include "pipeline.h"
 #include "stats.h"
-#include "../../../../engine/MotionBlur/UpscaleShaders.h"
+#include "../../../../engine/effects/upscale_shaders.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>

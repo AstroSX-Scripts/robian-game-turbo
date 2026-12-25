@@ -4,7 +4,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "engine/Engine.h"
+#include "engine/engine.h"
 
 namespace {
 std::string text(JNIEnv* env, jstring value) {

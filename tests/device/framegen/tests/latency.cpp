@@ -1,5 +1,5 @@
 // Low latency: from the input a game reads to its frame done on the GPU
-#include "../../../../engine/LowLatency.h"
+#include "../../../../engine/low_latency.h"
 #include "engine_stubs.h"
 #include "fgtest.h"
 #include "gpu_scene.h"

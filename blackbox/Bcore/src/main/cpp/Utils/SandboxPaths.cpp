@@ -1,6 +1,6 @@
 #include "SandboxPaths.h"
 #include "Dobby/dobby.h"
-#include "engine/VirtualScreen.h"
+#include "engine/screen.h"
 
 #include <android/log.h>
 #include <atomic>

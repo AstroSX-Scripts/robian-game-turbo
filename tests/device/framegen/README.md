@@ -1,11 +1,11 @@
 # Frame generation tests on the phone
 
-`framegen_device_test` runs `Interpolator.cpp` (the engine's GPU work,
+`framegen_device_test` runs `interpolator.cpp` (the engine's GPU work,
 unchanged) on the phone's GPU through a headless EGL context, the way the
 presenter thread runs it, with no game, no app and no window. Game frames
 come from AHardwareBuffers imported with `EGL_ANDROID_get_native_client_buffer`,
 as the presenter imports the game's buffers. `framegen_pacing_test` is the
-engine's pacing unit test (`Pacing.h`), built for the phone too.
+engine's pacing unit test (`pacing.h`), built for the phone too.
 
 How to build and run: [`../README.md`](../README.md). Options of the test
 binary (after `run.sh`, or on the binary directly):
@@ -24,7 +24,7 @@ binary (after `run.sh`, or on the binary directly):
 | `--save=FILE` / `--baseline=FILE` | | numbers of this run / compare with a saved run |
 | `--tolerance=P` | 10 | % worse than the baseline that fails |
 | `--source=ahb\|gltex` | ahb | how frames reach the engine |
-| `--search=cpu\|gpu` | as in a game | who searches for motion (`CpuMotion.h`, on 64-bit ARM, or the GPU's passes) |
+| `--search=cpu\|gpu` | as in a game | who searches for motion (`cpu_motion.h`, on 64-bit ARM, or the GPU's passes) |
 
 `FGTEST_VERBOSE=1` shows the engine's own log lines. `FGTEST_CPU_TIMES=1`
 times stages on the CPU instead of with GPU timer queries.
@@ -53,7 +53,7 @@ against plain blending and the nearest real frame, and fails when:
 
 - the in-between frames score below repeating the nearest real frame by more
   than 1 dB;
-- a scene with a score in `FrameGenV2/README.md` scores more than 2 dB below
+- a scene with a score in `framegen/README.md` scores more than 2 dB below
   it (the documented scores come from llvmpipe at full precision; the phone's
   GPU may compute some passes at lower precision);
 - the static HUD or the real frame is not kept exactly, a still picture
@@ -103,7 +103,7 @@ pbuffer, so eglSwapBuffers to a window is not in it.
 them alike. `heavy_game_resolution` repeats it at lower resolutions.
 `heavy_game_upscale` adds SGSR to the screen's size, before or after the engine.
 
-**latency**: `LowLatency.h` on a GPU-bound game with its own context: ms from
+**latency**: `low_latency.h` on a GPU-bound game with its own context: ms from
 the input it reads to its frame done on the GPU, and its fps, with and without
 the hold; alone, beside the generator, with a hand-over that waits for the GPU,
 with an uneven CPU part, and limited by its CPU (where it must not be held).

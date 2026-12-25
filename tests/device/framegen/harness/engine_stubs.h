@@ -1,5 +1,5 @@
 #pragma once
-// What the tests control of the engine around Interpolator.cpp (the presenter
+// What the tests control of the engine around interpolator.cpp (the presenter
 // normally supplies these).
 namespace fgtest {
 // Hardware motion search (setHardwareMotion), read by Gpu::analyze().

@@ -1,4 +1,4 @@
-#include "../../../../../engine/MotionBlur/FrameRateLimits.h"
+#include "../../../../../engine/effects/frame_rate_limits.h"
 #include <cassert>
 #include <limits>
 using namespace virtual_blur;

@@ -1,4 +1,4 @@
-// EGL and GLES functions the frame generation tests and Interpolator.cpp call.
+// EGL and GLES functions the frame generation tests and interpolator.cpp call.
 // The tests link no graphics library: gl_loader.cpp opens the driver with
 // dlopen and fills a pointer per line here, and gl_loader.h routes every call
 // through it. A function missing here fails the link (no libEGL/libGLES is

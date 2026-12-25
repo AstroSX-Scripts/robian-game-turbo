@@ -4,7 +4,7 @@
 #define FGTEST_GL_LOADER_IMPL 1
 #include "gl_loader.h"
 #include "blackhole_scene.h"
-#include "RenderTap/RenderTap.h"
+#include "rendertap/rendertap.h"
 #include <type_traits>
 
 namespace rendertap_test {

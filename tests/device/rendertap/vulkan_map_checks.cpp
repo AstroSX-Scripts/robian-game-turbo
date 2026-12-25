@@ -3,7 +3,7 @@
 // threads, a depth copy, a HUD pass on the swapchain) goes through the
 // wrappers to functions that do nothing, recorded out of order on purpose.
 #include "vulkan_map_checks.h"
-#include "RenderTap/RenderTap.h"
+#include "rendertap/rendertap.h"
 #include <vulkan/vulkan.h>
 #include <cstring>
 #include <memory>

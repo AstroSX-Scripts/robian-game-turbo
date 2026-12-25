@@ -21,7 +21,7 @@ Core rule: **Verify before coding → Doubt & innovate before designing → Clas
 
 ### 3. Analysis, Architecture & Proof
 - **Normalize & Bound:** Identify edge cases early. Validate and normalize unexpected inputs/configs into predictable canonical forms.
-- **Solid Foundation:** Keep core logic decoupled from target hosts, honor explicit interfaces (`Engine.h`, `Hook.h`), and **fail loudly** on errors instead of swallowing them.
+- **Solid Foundation:** Keep core logic decoupled from target hosts, honor explicit interfaces (`engine.h`, `hook.h`), and **fail loudly** on errors instead of swallowing them.
 - **Scratchpad:** Before complex changes, outline in brief bullets: assumptions, numbered steps, and failure risks.
 - **Pre-Code Proof:** Verify mentally before editing: Does it cover both targets and all edge cases? Does it terminate? What is its runtime/memory impact?
 
@@ -67,7 +67,7 @@ Tests that must run on the phone itself live in `tests/device/` (CMake, label `d
   - Never copy engine files per target. Both builds read the file list from `engine/SOURCES.txt`.
   - `engine/rgt_target.h` selects the target and exposes **capability macros**
     (`RGT_HAS_LIVE_CONFIG_FILE`, `RGT_HAS_FPS_FILE`, `RGT_DOBBY_TYPED_HOOK`). Branch on capabilities, not on target names.
-  - Control API is `rgt::engine` (`Engine.h`); hooks go through `Hook.h` (hides the two Dobby `DobbyHook` signatures).
+  - Control API is `rgt::engine` (`engine.h`); hooks go through `hook.h` (hides the two Dobby `DobbyHook` signatures).
   - No JNI in the engine. The JNI bridge lives in `Bcore/.../Utils/VirtualEngineJni.cpp`; the module host is
     `module/native/src/engine_host.cpp` (companion process reads the profile and sends it to the app process).
 - Target-specific host services stay in their target (module: property/cpuinfo spoof, Java display hooks via lsplant;

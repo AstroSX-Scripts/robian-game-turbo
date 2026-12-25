@@ -1,11 +1,11 @@
 #pragma once
 // Force-included into every source of the frame generation device tests,
-// Interpolator.cpp included (-include gl_loader.h). The tests link no
+// interpolator.cpp included (-include gl_loader.h). The tests link no
 // graphics library: on the phone they open the system driver by its full path
 // (/system/lib64/libEGL.so, libGLESv3.so) so a libEGL from Termux (Mesa) can
 // never be picked up instead, whatever LD_LIBRARY_PATH says. Each name below
 // expands to `(*pointer)`, so calls and casts keep working unchanged, the way
-// engine/GlRuntime.h does it for the Magisk build.
+// engine/gl_runtime.h does it for the Magisk build.
 #ifdef __cplusplus
 #include <EGL/egl.h>
 #include <EGL/eglext.h>

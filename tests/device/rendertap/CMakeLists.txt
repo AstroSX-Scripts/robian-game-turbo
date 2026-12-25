@@ -1,15 +1,15 @@
-# RenderTap (engine/RenderTap) on the phone's GPU: the black
+# RenderTap (engine/rendertap) on the phone's GPU: the black
 # hole test scene drawn through RenderTap's wrappers. Uses the frame
 # generation suite's driver loader (framegen_gl_loader).
-set(TAP_DIR "${REPO_ROOT}/engine/RenderTap")
+set(TAP_DIR "${REPO_ROOT}/engine/rendertap")
 
 set(TAP_SOURCES
     main.cpp
     blackhole_scene.cpp
     wrap.cpp
-    "${TAP_DIR}/RenderTap.cpp"
-    "${TAP_DIR}/RenderTapGles.cpp"
-    "${TAP_DIR}/RenderTapEgl.cpp")
+    "${TAP_DIR}/rendertap.cpp"
+    "${TAP_DIR}/gles.cpp"
+    "${TAP_DIR}/egl.cpp")
 
 # The Vulkan part needs vulkan/vulkan.h (Termux: pkg install vulkan-headers).
 include(CheckIncludeFileCXX)
@@ -17,7 +17,7 @@ set(CMAKE_REQUIRED_INCLUDES ${VULKAN_INCLUDE_DIR} ${KHRONOS_INCLUDE_DIR})
 check_include_file_cxx("vulkan/vulkan.h" RENDERTAP_HAVE_VULKAN)
 unset(CMAKE_REQUIRED_INCLUDES)
 if(RENDERTAP_HAVE_VULKAN)
-    list(APPEND TAP_SOURCES "${TAP_DIR}/RenderTapVulkan.cpp" "${TAP_DIR}/RenderTapVulkanMap.cpp" vulkan_map_checks.cpp)
+    list(APPEND TAP_SOURCES "${TAP_DIR}/vulkan.cpp" "${TAP_DIR}/vulkan_map.cpp" vulkan_map_checks.cpp)
 else()
     list(APPEND TAP_SOURCES vulkan_stub.cpp)
 endif()

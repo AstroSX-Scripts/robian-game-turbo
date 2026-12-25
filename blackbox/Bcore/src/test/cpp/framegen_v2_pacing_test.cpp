@@ -1,4 +1,4 @@
-#include "../../../../../engine/FrameGenV2/Pacing.h"
+#include "../../../../../engine/framegen/pacing.h"
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -514,7 +514,7 @@ int main() {
     // that do not match the interval they interpolate. With x12 and +-30%
     // jitter the RMS timing error is several milliseconds; pacing from the
     // real pair interval is exact. These values are cited in
-    // FrameGenV2/RESEARCH-camera-turn.md.
+    // framegen/research-camera-turn.md.
     {
         std::mt19937 rng(1234);
         std::uniform_real_distribution<double> jitter(-0.30, 0.30);

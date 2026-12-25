@@ -40,10 +40,10 @@
 | Unknown | needs a test |
 
 Nothing was built or run for this document. PSNR figures come from
-`engine/FrameGenV2/README.md` (host, llvmpipe), not from a phone.
+`engine/framegen/README.md` (host, llvmpipe), not from a phone.
 
 This extends, and does not repeat, `docs/framegen-complex-motion-plan.md`
-(causes, phases, test plan) and `FrameGenV2/RESEARCH-camera-turn.md`. The other
+(causes, phases, test plan) and `framegen/research-camera-turn.md`. The other
 `docs/framegen-*.md` files describe the older engine; their timings do not apply.
 LSFG-based projects are not evaluated: `AGENTS.md` bans them.
 

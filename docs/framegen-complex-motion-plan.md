@@ -1,7 +1,7 @@
 # Frame generation: plan for distortion under complex motion
 
 Status: investigation and plan only. No engine code is changed by this document.
-Base: `dev` at 1cb78bb (9 December 2026), `engine/FrameGenV2`.
+Base: `dev` at 1cb78bb (9 December 2026), `engine/framegen`.
 Line numbers refer to that commit.
 
 ## Problem
@@ -16,8 +16,8 @@ must not make the straight-line case worse.
 The engine is built for one dominant motion (a moving or turning camera) over large
 textured areas. The recent camera-model work (camera homography, top search radius
 ±22, exact rotation arc, hold skip) solved that case well: camera turns gained up to
-8 to 10 dB and the non-turn scenes stayed within 0.05 dB (`RESEARCH-camera-turn.md`).
-It does not touch independent object motion, and `RESEARCH-camera-turn.md` §10 item 3
+8 to 10 dB and the non-turn scenes stayed within 0.05 dB (`research-camera-turn.md`).
+It does not touch independent object motion, and `research-camera-turn.md` §10 item 3
 already notes that moving objects still rely on the block flow.
 
 The strongest likely causes for the reported distortion:
@@ -59,38 +59,38 @@ so each cause is a hypothesis to confirm by measurement.
 
 | # | Cause | Where | How it shows | How to confirm |
 |---|---|---|---|---|
-| 1 | Hierarchical search loses small, fast objects | `kFlow` Shaders.h:225; top radius 22 at Interpolator.cpp:207; finer levels test parent, two parent neighbours, diagonal, zero and the camera model, then search ±3 | object lags, tears or moves with the background | read back L0 `flowF` for a 32 to 64 px object moving 40+ px per frame and compare with the truth |
-| 2 | 3x3 median erases minority vectors | `kMedian` Shaders.h:370, on 16 px cells | an object covering four of nine cells or fewer takes the background motion | compare vectors before and after the median for 16, 32 and 48 px objects |
-| 3 | λ=4 pulls vectors toward the prediction | `kLambda` Interpolator.cpp:13 | on flat surfaces the background or camera prediction wins | run λ = 0, 2 and 4 on the same scene and compare position error |
-| 4 | Matching on luma only | `kLuma` Shaders.h:57; all matching on R8 | shapes whose colours have equal luma are invisible to the estimator | same scene with equal-luma colours against different-luma colours |
-| 5 | Occlusion assumes one dominant background; splat priority follows match confidence, not depth | `kOcclusion` Shaders.h:644; `kSplat` Shaders.h:726 | two crossing objects swap which one is in front; halos; pieces of one shape dragged with another | crossing scene in both orders (A over B, then B over A) |
-| 6 | Limited decision resolution and candidate set; camera shortcut near edges | `kDecide` Shaders.h:901 (per 4x4, three luma samples); `kCompose` Shaders.h:1047 (one of four neighbours, no diagonal) | stair steps on edges, curved shapes break, flicker between phases; objects near the screen edge during a turn take the camera motion | render the decision map (z and side) per phase as an image |
-| 7 | Global hold and timing | hold at Shaders.h:1094 (`kHoldFraction` 0.3, skipped when `kCameraTrust` ≥ 0.35, Interpolator.cpp:24 and :38); `kUnexplained` Shaders.h:1073; `t = phase/phases` at Presenter.cpp:658 | high FPS but content repeats or jumps; during turns, wrong objects drawn instead of held | log `stats.a`, camera trust, the share of one-sided pixels per pair, and real-frame timestamp gaps |
+| 1 | Hierarchical search loses small, fast objects | `kFlow` shaders.h:225; top radius 22 at interpolator.cpp:207; finer levels test parent, two parent neighbours, diagonal, zero and the camera model, then search ±3 | object lags, tears or moves with the background | read back L0 `flowF` for a 32 to 64 px object moving 40+ px per frame and compare with the truth |
+| 2 | 3x3 median erases minority vectors | `kMedian` shaders.h:370, on 16 px cells | an object covering four of nine cells or fewer takes the background motion | compare vectors before and after the median for 16, 32 and 48 px objects |
+| 3 | λ=4 pulls vectors toward the prediction | `kLambda` interpolator.cpp:13 | on flat surfaces the background or camera prediction wins | run λ = 0, 2 and 4 on the same scene and compare position error |
+| 4 | Matching on luma only | `kLuma` shaders.h:57; all matching on R8 | shapes whose colours have equal luma are invisible to the estimator | same scene with equal-luma colours against different-luma colours |
+| 5 | Occlusion assumes one dominant background; splat priority follows match confidence, not depth | `kOcclusion` shaders.h:644; `kSplat` shaders.h:726 | two crossing objects swap which one is in front; halos; pieces of one shape dragged with another | crossing scene in both orders (A over B, then B over A) |
+| 6 | Limited decision resolution and candidate set; camera shortcut near edges | `kDecide` shaders.h:901 (per 4x4, three luma samples); `kCompose` shaders.h:1047 (one of four neighbours, no diagonal) | stair steps on edges, curved shapes break, flicker between phases; objects near the screen edge during a turn take the camera motion | render the decision map (z and side) per phase as an image |
+| 7 | Global hold and timing | hold at shaders.h:1094 (`kHoldFraction` 0.3, skipped when `kCameraTrust` ≥ 0.35, interpolator.cpp:24 and :38); `kUnexplained` shaders.h:1073; `t = phase/phases` at presenter.cpp:658 | high FPS but content repeats or jumps; during turns, wrong objects drawn instead of held | log `stats.a`, camera trust, the share of one-sided pixels per pair, and real-frame timestamp gaps |
 
 Details worth attention:
 
 - **Bias toward zero.** In `kDecide` the best error starts at the zero error minus 0.005
-  (Shaders.h:984); in `kCompose` zero wins when it is 0.02 better (Shaders.h:1158).
+  (shaders.h:984); in `kCompose` zero wins when it is 0.02 better (shaders.h:1158).
   Inside flat shapes the errors tie, so zero wins, and at the edges this leaves
   remnants of the other frame.
 - **Camera shortcut.** In `kDecide`, when the camera model is valid, the camera motion
   makes the block visible in only one of the two frames (it enters or leaves the
   screen, `edge > 0.5`) and the zero error is above 0.02, the block stores the camera
-  vector and returns before any flow candidate is tested (Shaders.h:990). The camera
+  vector and returns before any flow candidate is tested (shaders.h:990). The camera
   candidate is also scored before the flow candidates and wins ties. In `kCompose`,
   unexplained pixels try the camera vector before falling back to the nearer frame
-  (Shaders.h:1159). All of this is right for the background of a turn and wrong for an
+  (shaders.h:1159). All of this is right for the background of a turn and wrong for an
   object that moves on its own, above all near the screen edges.
 - **Timing.** When the presenter is late, `acquireAll` takes the newest frame and skips
   older ones, so one pair can span two or more game frames while the phases are spread
   over one interval. Vsync alignment in `presentAt` moves the display time while `t`
-  stays uniform. `RESEARCH-camera-turn.md` H3 measured 7.75 ms RMS and 31 ms maximum
+  stays uniform. `research-camera-turn.md` H3 measured 7.75 ms RMS and 31 ms maximum
   timing error at 10 fps with ±30% jitter, and recommended real-interval pacing; it is
-  not implemented yet (`Pacing.h` is unchanged on `dev`). The result is an uneven
+  not implemented yet (`pacing.h` is unchanged on `dev`). The result is an uneven
   apparent speed: a wrong position with no shape distortion.
 - **Linear model.** With two frames, any direction change puts the in-between frame on
   the chord, not the curve. This is not a bug, but it adds to the measured position
-  error and has to be separated from the other causes. H4 in `RESEARCH-camera-turn.md`
+  error and has to be separated from the other causes. H4 in `research-camera-turn.md`
   shows that a cubic path only helps when the endpoint velocities are reliable.
 - **No temporal predictor for objects.** Each pair is estimated from scratch, apart
   from the previous camera model, so object decisions can change from pair to pair
@@ -110,7 +110,7 @@ against the current path; real numbers come from GPU timer queries on the device
 | Confidence- and edge-aware filter instead of the 3x3 median (keeps a minority vector when its match is good) | 2 | low | low | phase 1 |
 | Colour matching (RGB or YCoCg) with a gradient term or census for lighting changes | 4 | 2 to 3 times the SAD reads | low | phase 1 |
 | Treat the camera vector as one candidate among others: no early return near the edges, no tie priority | 6 | none | low (turn scenes are the guard) | phase 1 |
-| 3DRS/EPZS-style predictors: same-level neighbours, previous pair's vector, dominant motion, zero, and a small residual search on top of the camera model (`RESEARCH-camera-turn.md` §10.3) | 1, 3, temporal flicker | low to medium | low, the parent vector stays a candidate | phase 2 |
+| 3DRS/EPZS-style predictors: same-level neighbours, previous pair's vector, dominant motion, zero, and a small residual search on top of the camera model (`research-camera-turn.md` §10.3) | 1, 3, temporal flicker | low to medium | low, the parent vector stays a candidate | phase 2 |
 | Finer blocks at L0: full-resolution 8x8, or overlapped blocks with stride 4 | 2, 6 | about 4 times the L0 flow work | low | phase 2 |
 | Two hypotheses per cell (forward and backward) with layer order from bidirectional consistency | 5 | medium | medium | phase 2 |
 | Quadratic motion from three frames (previous and current pair flow), falling back to linear when acceleration is near zero | linear model | low, no extra latency because it uses the past | medium unless it locks to linear at zero acceleration | phase 3 |
@@ -134,7 +134,7 @@ Notes on the hardware options:
 
 One change per experiment, each behind a switch (for example a `debug.rgt.fgv2.*`
 property) so it can be compared on the device without a rebuild. Record the evidence
-as before/after tables, like `RESEARCH-camera-turn.md` does.
+as before/after tables, like `research-camera-turn.md` does.
 
 1. **Phase 0: measure without changing the algorithm.** Asynchronous read-back
    (PBO + fence) of `flowF`/`flowB` before and after the median, `fieldF`/`fieldB`,
@@ -174,7 +174,7 @@ before any change, and reject any change that scores below it.
 - Zero held frames and zero one-sided pixels inside the square.
 - On the device: the spacing of presented frames (standard deviation) and the
   vsync-aligned share do not change.
-- The existing scenes keep the allowance used in `RESEARCH-camera-turn.md`: non-turn
+- The existing scenes keep the allowance used in `research-camera-turn.md`: non-turn
   scenes within 0.05 dB, turn scenes within 0.3 dB.
 
 **New scenes (host Mesa harness and device).** The current harness moves every object
@@ -221,5 +221,5 @@ scenes above.
 
 - [QCOM_motion_estimation (Khronos specification)](https://skia.googlesource.com/external/github.com/KhronosGroup/OpenGL-Registry/+/d6b528643f82f668bea08b8a347e962ff6614fed/extensions/QCOM/QCOM_motion_estimation.txt)
 - [Qualcomm: High-order filtering and block matching in Vulkan](https://www.qualcomm.com/developer/blog/2024/02/high-order-filtering-and-block-matching-new-image-processing-extension-vulkan-optimizes)
-- `engine/FrameGenV2/README.md` and `RESEARCH-camera-turn.md` on `dev`
-- Code: `engine/FrameGenV2` at 1cb78bb
+- `engine/framegen/README.md` and `research-camera-turn.md` on `dev`
+- Code: `engine/framegen` at 1cb78bb

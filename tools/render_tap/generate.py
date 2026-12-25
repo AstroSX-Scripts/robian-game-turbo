@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates the RenderTap call wrappers from the Khronos headers.
 
-RenderTap (engine/RenderTap) puts a wrapper in front of every
+RenderTap (engine/rendertap) puts a wrapper in front of every
 EGL, GLES and Vulkan entry point it can find, counts the calls per frame and
 logs their arguments. Writing several hundred wrappers by hand would drift from
 the headers, so this script reads the prototypes and writes them:
@@ -19,7 +19,7 @@ Why the output is committed: the engine is built by ndk-build (Bcore) and by
 CMake (module); a generator step in both builds is more to break than a file
 that changes only when this script does. The wrappers use only types from the
 NDK's own headers, never the function names themselves as tokens, because
-the Magisk build force-includes GlRuntime.h, which turns every GL name into a
+the Magisk build force-includes gl_runtime.h, which turns every GL name into a
 macro.
 """
 import argparse
@@ -61,7 +61,7 @@ VULKAN_FEATURES = {
 
 # Calls RenderTap decodes beyond the plain argument list. "before" runs ahead
 # of the real call, "after" gets its result too. The functions live in
-# RenderTapGles.cpp / RenderTapEgl.cpp / RenderTapVulkan.cpp.
+# gles.cpp / egl.cpp / vulkan.cpp.
 OBSERVED = {
     "gles": {
         "before": [
@@ -272,7 +272,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--khronos", required=True, type=pathlib.Path)
     root = pathlib.Path(__file__).resolve().parents[2]
-    parser.add_argument("--out", type=pathlib.Path, default=root / "engine/RenderTap/generated")
+    parser.add_argument("--out", type=pathlib.Path, default=root / "engine/rendertap/generated")
     options = parser.parse_args()
     options.out.mkdir(parents=True, exist_ok=True)
     emit("gles", gles_protos(options.khronos), options.out / "gles_calls.inc")

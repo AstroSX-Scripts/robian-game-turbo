@@ -2,7 +2,7 @@
 // frame is known: one test per scene of the host quality check, plus still
 // pictures, a scene cut, the HUD and the real frame, which must come out
 // exactly. Scores are PSNR in dB (higher is closer to the truth).
-#include "CpuMotion.h"
+#include "cpu_motion.h"
 #include "cpu_scenes.h"
 #include "engine_stubs.h"
 #include "env.h"
@@ -389,7 +389,7 @@ FG_TEST(quality, sources_agree, "an AHardwareBuffer frame and a GL texture frame
     FG_CHECK(q >= 40.0, "the frame source changes the result: %.2f dB apart", q);
 }
 
-// The search for motion on the CPU (CpuMotion.h).
+// The search for motion on the CPU (cpu_motion.h).
 
 float fromHalf(uint16_t half) {
     const int exponent = half >> 10 & 31, mantissa = half & 1023;

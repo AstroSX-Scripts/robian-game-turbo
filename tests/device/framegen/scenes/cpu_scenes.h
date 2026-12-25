@@ -31,7 +31,7 @@ struct Scene {
     bool cut = false;
     float zoom = 0;
     // Mean PSNR (dB, x4 phases at 960x544) the host quality check reports in
-    // FrameGenV2/README.md on llvmpipe; 0 when not documented there.
+    // framegen/README.md on llvmpipe; 0 when not documented there.
     double documented = 0;
     bool turning() const { return yaw != 0.f || pitch != 0.f; }
 };

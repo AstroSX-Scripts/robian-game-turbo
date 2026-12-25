@@ -1,5 +1,5 @@
 #include "VirtualLogTee.h"
-#include "engine/VirtualScreen.h"
+#include "engine/screen.h"
 #include "Dobby/dobby.h"
 
 #include <android/log.h>

@@ -5,7 +5,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
-#include "engine/Engine.h"
+#include "engine/engine.h"
 
 namespace engine = rgt::engine;
 

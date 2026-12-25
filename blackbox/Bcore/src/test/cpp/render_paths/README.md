@@ -9,7 +9,7 @@ each result with a reference: the same picture must come out of every path.
   half float, with damage regions, and with settings changed while they live.
 - The frame generation presenter: color correction in each of its draws.
 
-`Gles.cpp`, `Vulkan.cpp` and `Interpolator.cpp` are the engine's own files, on
+`gles.cpp`, `vulkan.cpp` and `interpolator.cpp` are the engine's own files, on
 Mesa's software drivers (llvmpipe and lavapipe). It shows that the passes are
 right, not how a phone's driver behaves: a pre-rotated window, for one, exists
 only there.

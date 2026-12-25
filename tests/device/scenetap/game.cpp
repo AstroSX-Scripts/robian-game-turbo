@@ -1,7 +1,7 @@
 // The Vulkan "game" of the SceneTap tests (see game.h).
 #include "game.h"
-#include "SceneTap/SceneTap.h"
-#include "SceneTap/SceneTapVulkan.h"
+#include "scenetap/scenetap.h"
+#include "scenetap/vulkan.h"
 #include <dlfcn.h>
 #include <algorithm>
 #include <cstring>

@@ -2,8 +2,8 @@
 // against what the game drew, pixel by pixel. No window and no app. Run with
 // tests/device/run.sh --suite=scenetap.
 #include "game.h"
-#include "SceneTap/SceneTap.h"
-#include "SceneTap/SceneTapGles.h"
+#include "scenetap/scenetap.h"
+#include "scenetap/gles.h"
 #include <dlfcn.h>
 #include <algorithm>
 #include <cmath>
