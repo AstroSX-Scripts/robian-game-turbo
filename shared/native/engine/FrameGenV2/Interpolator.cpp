@@ -265,7 +265,7 @@ bool Gpu::init(bool compute) {
             samplers(flowTop_, {"uSource", "uTarget", "uCoarse"});
             samplers(flowRefine_, {"uSource", "uTarget", "uCoarse"});
             samplers(median_, {"uFlow", "uSource", "uTarget"});
-            samplers(stats_, {"uFlowF", "uFlowB"});
+            samplers(stats_, {"uFlowF", "uFlowB", "uBefore"});
             samplers(occlusion_, {"uFlowF", "uFlowB", "uStats"});
             samplers(camera_, {"uFlowF", "uFlowB"});
             samplers(splat_, {"uFlowF", "uFlowB"});
@@ -381,6 +381,7 @@ bool Gpu::allocateAnalysis() {
     fieldF_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     fieldB_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     statsTexture_ = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
+    lastStats_ = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
     fadeTexture_ = makeTexture(GL_RGBA32F, 1, 1, GL_NEAREST);
     // Camera model: 7x1 RGBA32F. Explicitly zeroed so valid = 0 for the first
     // pair (the flow pass of that pair has no previous model to predict from).
@@ -388,6 +389,8 @@ bool Gpu::allocateAnalysis() {
     const float zeros[28] = {};
     glBindTexture(GL_TEXTURE_2D, cameraTexture_);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 7, 1, GL_RGBA, GL_FLOAT, zeros);
+    glBindTexture(GL_TEXTURE_2D, statsTexture_);  // no pair before the first
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_FLOAT, zeros);
     staticMask_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     tiles_ = makeTexture(GL_RGBA16F, gridWidth_[0], gridHeight_[0], GL_NEAREST);
     blockWidth_ = groups(width_, int(kBlock));
@@ -415,7 +418,7 @@ void Gpu::freeAnalysis() {
         deleteTexture(flowF_[level]);
         deleteTexture(flowB_[level]);
     }
-    for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &staticMask_, &tiles_,
+    for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &lastStats_, &staticMask_, &tiles_,
                             &blocks_, &picks_, &cameraTexture_, &fadeTexture_})
         deleteTexture(*texture);
     for (int i = 0; i < 2; ++i) {
@@ -864,6 +867,7 @@ void Gpu::analyze() {
         glBindTexture(GL_TEXTURE_2D, cameraTexture_);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 7, 1, GL_RGBA, GL_FLOAT, zeros);
     }
+    std::swap(statsTexture_, lastStats_);
     glUseProgram(stats_);
     glUniform2i(at(stats_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(stats_, "uThreshold"), kSceneCutCost);
@@ -872,6 +876,7 @@ void Gpu::analyze() {
     glUniform1f(at(stats_, "uConfirmed"), kConfirmed);
     bindTexture(0, smoothF_);
     bindTexture(1, smoothB_);
+    bindTexture(2, lastStats_);
     glBindImageTexture(0, statsTexture_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
     glDispatchCompute(1, 1, 1);
     barrier();

@@ -663,14 +663,16 @@ void main() {
 // turn too fast to follow: many did not, and few vectors lead back to where
 // they came from), gb = dominant motion of the forward flow
 // (vector median of 256 blocks sampled on a grid; in games the camera's
-// motion, i.e. the background layer), a = fraction of blocks without a good
-// match (fast motion beyond what the flow tracks).
+// motion, i.e. the background layer), a = how far the blocks moved on average,
+// negative when the pair before hardly moved: a game or a video that shows
+// every picture twice, so nothing says that the motion goes on.
 inline constexpr const char* kStats = R"(
 precision highp float;
 precision highp int;
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 uniform highp sampler2D uFlowF;
 uniform highp sampler2D uFlowB;
+uniform highp sampler2D uBefore;  // the pair before's statistics
 layout(rgba32f, binding = 0) writeonly uniform highp image2D uStats;
 uniform ivec2 uGrid;
 uniform float uThreshold;
@@ -678,6 +680,7 @@ uniform float uFraction;
 uniform float uLostFraction;
 uniform float uConfirmed;
 shared uint sBad;
+shared uint sMoved;
 shared uint sConfirmed;
 shared uint sBest;
 shared vec2 sSample[256];
@@ -691,6 +694,7 @@ void main() {
     int index = int(gl_LocalInvocationIndex);
     if (index == 0) {
         sBad = 0u;
+        sMoved = 0u;
         sConfirmed = 0u;
         sBest = 0xffffffffu;
     }
@@ -700,14 +704,17 @@ void main() {
     barrier();
     int count = uGrid.x * uGrid.y;
     uint bad = 0u, agreed = 0u;
+    float moved = 0.0;
     for (int i = index; i < count; i += 256) {
         ivec2 p = ivec2(i % uGrid.x, i / uGrid.x);
         vec3 f = texelFetch(uFlowF, p, 0).xyz, b = texelFetch(uFlowB, p, 0).xyz;
         if (min(f.z, b.z) > uThreshold) bad += 1u;
+        moved += min(length(f.xy), 64.0);
         if (confirmed(f.xy, p, uFlowB)) agreed += 1u;
         if (confirmed(b.xy, p, uFlowF)) agreed += 1u;
     }
     atomicAdd(sBad, bad);
+    atomicAdd(sMoved, uint(moved * 16.0));
     atomicAdd(sConfirmed, agreed);
     vec2 own = sSample[index];
     float distance = 0.0;
@@ -723,7 +730,9 @@ void main() {
         float bad = float(sBad) / float(max(count, 1));
         float agreed = float(sConfirmed) / float(max(2 * count, 1));
         float cut = bad > uFraction || (bad > uLostFraction && agreed < uConfirmed) ? 1.0 : 0.0;
-        imageStore(uStats, ivec2(0), vec4(cut, dominant, bad));
+        float motion = float(sMoved) / (16.0 * float(max(count, 1)));
+        if (motion > 4.0 * abs(texelFetch(uBefore, ivec2(0), 0).a)) motion = -motion;
+        imageStore(uStats, ivec2(0), vec4(cut, dominant, motion));
     }
 }
 )";
@@ -1687,6 +1696,10 @@ flat in mat3 vRotPrev;
 flat in mat3 vRotCur;
 out mediump vec4 oColor;
 
+// Past the newest frame (uT above 1) the pictures are moved on along the pair's
+// motion, and the colours are the newest frame's.
+mediump vec3 atPhase(mediump vec3 a, mediump vec3 b) { return mix(a, b, min(uT, 1.0)); }
+
 mediump float largest(mediump vec3 c) { return max(c.r, max(c.g, c.b)); }
 
 // Something passes over a still pixel between the two frames: both ends of |v|
@@ -1695,7 +1708,7 @@ mediump float largest(mediump vec3 c) { return max(c.r, max(c.g, c.b)); }
 mediump vec3 passes(vec2 x, vec2 v, mediump vec3 still) {
     if (dot(v, v) < 4.0) return still;
     vec2 p = (x - uT * v) * uInvSource, c = (x + (1.0 - uT) * v) * uInvSource;
-    mediump vec3 a = previousAt(p), b = currentAt(c), moved = mix(a, b, uT);
+    mediump vec3 a = previousAt(p), b = currentAt(c), moved = atPhase(a, b);
     mediump float contrast = largest(abs(moved - still)), apart = largest(abs(a - b));
     if (contrast < 4.0 / 255.0 || apart > 0.6 * contrast) return still;
     if (max(largest(abs(currentAt(p) - still)), largest(abs(previousAt(c) - still))) > 0.5 * contrast) return still;
@@ -1710,7 +1723,7 @@ mediump vec3 between(vec2 uv) {
     mediump vec3 b = currentAt(uv);
     int kind = int(pick.w + 0.5);
     if ((kind & 2) != 0 || all(lessThan(abs(b - a), vec3(1.5 / 255.0)))) {
-        a = mix(a, b, uT);
+        a = atPhase(a, b);
         return (kind & 1) != 0 ? passes(x, pick.xy, a) : a;
     }
     vec2 p = x - uT * pick.xy, c = x + (1.0 - uT) * pick.xy;
@@ -1726,14 +1739,14 @@ mediump vec3 between(vec2 uv) {
     }
     if (side < 1.5) a = previousAt(p * uInvSource);
     if (side < 0.5 || side > 1.5) b = currentAt(c * uInvSource);
-    return side > 1.5 ? b : side > 0.5 ? a : mix(a, b, uT);
+    return side > 1.5 ? b : side > 0.5 ? a : atPhase(a, b);
 }
 
 void main() {
     vec2 uv = gl_FragCoord.xy * uInvOutput;
     uv.y = 1.0 - uv.y;
     mediump vec3 color;
-    if (vStats.r > 0.5 && cameraTrust() < uCameraTrust) {
+    if ((vStats.r > 0.5 && cameraTrust() < uCameraTrust) || (uT > 1.0 && vStats.a < 0.0)) {
         oColor = shown(uT < 0.5 ? texture(uPrev, uv).rgb : texture(uCur, uv).rgb);
         return;
     }

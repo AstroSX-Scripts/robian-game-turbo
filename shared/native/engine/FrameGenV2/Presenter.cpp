@@ -536,6 +536,7 @@ float Session::displayHz(const Pacing& settings) {
             FGV2_LOG(ANDROID_LOG_INFO, "The display runs at %.0f Hz, %.0f asked for", 1e9 / double(interval), asked);
             // Planned in refreshes of the old length.
             playout_ = Playout{};
+            lead_ = Lead{};
             backlog_ = Backlog{};
             realOnly_ = RealOnly{};
             displayPhases_ = 0;
@@ -874,6 +875,9 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         outputWidth = width;
         outputHeight = height;
     }
+    drawWidth_ = outputWidth;
+    drawHeight_ = outputHeight;
+    guessedNs_ = 0;
 
     if (phases <= 1) {
         timer_.begin(GpuTimer::Current);
@@ -889,6 +893,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
             present(0);
         }
         playout_.restart();
+        lead_ = Lead{};
         ++phaseHistogram_[1];
         return;
     }
@@ -909,33 +914,34 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const int shown = everyRefresh ? batch.refreshes : std::min(phases, batch.refreshes);
     ++phaseHistogram_[std::min(shown, 16)];
     const Extras extras = Extras::plan(everyRefresh ? phases - shown : 0, shown, extra);
+    lead_.plan(settings.ahead && !crossFade, period_, refresh, batch.refreshes);
+    const Slots slots(batch.refreshes, shown, lead_, refresh, stamp - prevStamp);
     for (int frame = 1; frame <= shown; ++frame) {
-        const int slot = (frame * batch.refreshes + shown / 2) / shown;
-        const int64_t target = batch.realNs - (batch.refreshes - slot) * refresh;
+        const bool real = slots.real(frame);
+        const int64_t target = batch.realNs - (batch.refreshes - slots.refresh(frame)) * refresh;
         if (!waitUntil(target - Playout::aheadRefreshes(refresh) * refresh)) return;
         // Too late for its refresh: it would only replace the next one.
-        if (frame < shown && nowNs() > target - refresh) {
+        if (!real && nowNs() > target - refresh) {
             if (frame == 1) playout_.firstShown(true, refresh);
             continue;
         }
-        if (frame < shown && backlog_.skip(target)) {
+        if (!real && backlog_.skip(target)) {
             ++framesCaughtUp_;
             if (backlog_.again) playout_.startEarlier(refresh);
             continue;
         }
         // Merged frames lie evenly around their refresh's time, so its picture
         // does not move; otherwise the last one drawn is the one shown.
-        const int parts = extras.frames(frame, shown);
-        const float step = 1.f / float(batch.refreshes);
+        const int parts = extras.frames(slots.place(frame), shown);
         submitStart = nowNs();
         for (int part = 1; part <= parts; ++part) {
             const float offset = settings.shutter > 0.f ? settings.shutter * ((float(part) - 0.5f) / float(parts) - 0.5f)
                                                         : float(part - parts) / float(parts);
-            const float t = (float(slot) + offset) * step;
-            timer_.begin(frame == shown ? GpuTimer::Current : GpuTimer::Phase);
+            const float t = slots.phase(frame, offset);
+            timer_.begin(real ? GpuTimer::Current : GpuTimer::Phase);
             gpu_.setWeight(settings.shutter > 0.f ? 1.f / float(part) : 1.f);
-            if (frame == shown) gpu_.drawCurrent(outputWidth, outputHeight);
-            else if (crossFade) gpu_.drawMix(t, outputWidth, outputHeight);
+            if (real) gpu_.drawCurrent(outputWidth, outputHeight);
+            else if (crossFade) gpu_.drawMix(std::min(t, 1.f), outputWidth, outputHeight);
             else gpu_.drawPhase(t, outputWidth, outputHeight);
             timer_.end();
         }
@@ -943,10 +949,18 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         submitNs_ += nowNs() - submitStart;
         if (!present(target, refresh, frame == 1)) return;
         pollVsync();
-        if (frame == shown) break;
+        guessedNs_ = !real && slots.phase(frame) > 1.f ? target : 0;
+        if (real) continue;
         framesGenerated_ += parts;
         for (int part = 0; part < parts; ++part) notifyGenerated();
     }
+}
+
+void Session::settle() {
+    if (guessedNs_ == 0 || surfaceLost_ || nowNs() - guessedNs_ < Playout::kMaxPairNs) return;
+    guessedNs_ = 0;
+    gpu_.drawCurrent(drawWidth_, drawHeight_);
+    present(0);
 }
 
 void Session::run() {
@@ -978,7 +992,10 @@ void Session::run() {
         }
         hintFrameRate();
         takeQueued();
-        if (inflight_.empty()) continue;
+        if (inflight_.empty()) {
+            settle();
+            continue;
+        }
         const int64_t waitStart = nowNs();
         const bool gpuWait = switches().gpuWait != 0 && nativeFence_;
         const int done = gpuWait ? 1 : pollFence(inflight_.front().fence, kFencePollMs);
@@ -1011,10 +1028,10 @@ void Session::run() {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
             FGV2_LOG(ANDROID_LOG_INFO,
-                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s (keep up level %d, cap %s, none under the cap %.1f fps), "
+                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s%s (keep up level %d, cap %s, none under the cap %.1f fps), "
                      "display %.0f Hz",
                      framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
-                     current.force ? " forced" : "",
+                     current.force ? " forced" : "", current.ahead ? " guessing ahead" : "",
                      keepUp_.level,
                      current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
                      framesCapped_ / seconds,
@@ -1023,7 +1040,7 @@ void Session::run() {
                      "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s, left out to catch up %.1f/s; "
                      "%.1f ms behind the game, first frame %.1f ms after its pair, game frames drawn %.1f ms after their present",
                      framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds, framesCaughtUp_ / seconds,
-                     double(playout_.delayNs) / 1e6, double(playout_.startNs) / 1e6, readyStat_.mean());
+                     double(playout_.delayNs - lead_.refreshes * playout_.spacingNs) / 1e6, double(playout_.startNs) / 1e6, readyStat_.mean());
             readyStat_.clear();
             framesOnTime_ = framesLate_ = framesLost_ = framesCaughtUp_ = 0;
             const uint64_t queuedNow = queued_.load();

@@ -16,6 +16,7 @@ std::atomic<float> gOutputCapFps{120.f};
 std::atomic<int> gMode{0};
 std::atomic<bool> gHardwareMotion{false};
 std::atomic<bool> gForce{false};
+std::atomic<bool> gAhead{false};
 std::atomic<int> gScale{100};
 std::atomic<float> gShutter{0.f};
 std::atomic<float> gColor[4] = {{1.f}, {1.f}, {1.f}, {1.f}};
@@ -63,8 +64,8 @@ Pacing pacing() {
     return {gMultiplier.load(std::memory_order_relaxed), gDisplayHz.load(std::memory_order_relaxed),
             gSourceCapNs.load(std::memory_order_relaxed), gOutputCapFps.load(std::memory_order_relaxed),
             gMode.load(std::memory_order_relaxed), gHardwareMotion.load(std::memory_order_relaxed),
-            gForce.load(std::memory_order_relaxed), gScale.load(std::memory_order_relaxed),
-            gShutter.load(std::memory_order_relaxed),
+            gForce.load(std::memory_order_relaxed), gAhead.load(std::memory_order_relaxed),
+            gScale.load(std::memory_order_relaxed), gShutter.load(std::memory_order_relaxed),
             {gColor[0].load(std::memory_order_relaxed), gColor[1].load(std::memory_order_relaxed),
              gColor[2].load(std::memory_order_relaxed), gColor[3].load(std::memory_order_relaxed)}};
 }
@@ -131,6 +132,10 @@ void setHardwareMotion(bool on) {
 
 void setForceGeneration(bool on) {
     if (gForce.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Force generation %s", on ? "on" : "off");
+}
+
+void setGuessAhead(bool on) {
+    if (gAhead.exchange(on) != on) FGV2_LOG(ANDROID_LOG_INFO, "Guessing ahead %s", on ? "on" : "off");
 }
 
 void setGeneratedScale(int percent) {

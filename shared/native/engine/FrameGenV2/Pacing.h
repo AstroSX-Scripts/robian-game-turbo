@@ -568,6 +568,56 @@ struct Playout {
     }
 };
 
+// Guessing ahead: a pair's pictures are shown |refreshes| sooner than Playout
+// plans them, the newest game frame too. What is left of the batch gets pictures
+// guessed past that frame, moved on along the pair's motion, and the next pair
+// goes on from there. At most half the game's frame period: the further ahead,
+// the more a guess is off when the motion changes.
+struct Lead {
+    // Of the game's frame period: half, and a little for a game just above a
+    // rate that allows it (kCapSlack).
+    static constexpr double kMost = 0.55;
+    static constexpr double kHysteresis = 0.06;  // of a refresh
+    int most = 0;       // what the game's rate allows
+    int refreshes = 0;  // of the last pair
+    int before = 0;     // of the pair before it
+
+    // For a pair over |spread| refreshes; one of them is the real frame's.
+    void plan(bool on, double periodNs, int64_t refreshNs, int spread) {
+        const double fits = on && refreshNs > 0 ? kMost * periodNs / double(refreshNs) : 0.0;
+        if (fits < double(most) - kHysteresis || fits >= double(most + 1) + kHysteresis) most = int(fits);
+        before = refreshes;
+        refreshes = std::min(most, spread - 1);
+    }
+};
+
+// The |shown| frames of a pair, evenly on its |spread| refreshes.
+struct Slots {
+    int spread, shown, ahead;
+    float beat;       // a refresh, in the time between the pair's two game frames
+    float start;      // how much of that time the pair before has shown
+    int skipped = 0;  // frames of the even spacing that fell to the pair before
+
+    Slots(int spread, int shown, const Lead& lead, int64_t refreshNs, int64_t pairNs)
+        : spread(spread), shown(shown), ahead(lead.refreshes), beat(pairNs > 0 ? float(double(refreshNs) / double(pairNs)) : 0.f),
+          start(std::min(1.f, float(lead.before) * beat)) {
+        while (even(skipped + 1) <= ahead) ++skipped;
+    }
+    int even(int index) const { return (index * spread + shown / 2) / shown; }
+    // Of frame |frame|, from 1 to |shown|: its refresh, from 1 to |spread|.
+    int refresh(int frame) const { return even(skipped + frame) - ahead; }
+    bool real(int frame) const { return skipped + frame == shown; }
+    // The moment it shows, |offset| refreshes from its own: 0 the pair's first
+    // game frame, 1 the second. Past that one time goes on as on the display,
+    // never further than the pair's own motion once more.
+    float phase(int frame, float offset = 0.f) const {
+        const float at = float(refresh(frame)) + offset, newest = float(spread - ahead);
+        return at <= newest ? start + (1.f - start) * (at * (1.f / newest)) : std::min(1.f + (at - newest) * beat, 2.f);
+    }
+    // Its place for Extras, which counts the real frame last.
+    int place(int frame) const { return real(frame) ? shown : skipped + frame > shown ? frame - 1 : frame; }
+};
+
 // Android shows queued frames in order, one a refresh. With a frame for every
 // refresh, one that comes late pushes all after it a refresh back, for good:
 // the picture is a refresh later than planned, and every pair's first frame

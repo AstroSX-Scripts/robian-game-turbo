@@ -34,6 +34,7 @@ struct Feature {
     int width = 0, height = 0;  // SCREEN_RESOLUTION
     bool fullSize = false;      // shown at the display's size though drawn smaller
     bool generated = false;     // more frames shown than drawn
+    bool guessed = false;       // the last of them past the game's newest one
     int cap = 0;                // frames per second allowed
     bool soft = false;          // blends edges
     int samples = 0;            // MSAA the game asks for
@@ -75,6 +76,7 @@ const std::vector<Feature>& features() {
         add("generator-game-first", x2 + "2,VIRTUAL_FRAMEGEN_MODE=gamefirst").generated = true;
         add("generator-half-scale", x2 + "2,VIRTUAL_FRAMEGEN_SCALE=50").generated = true;
         add("generator-hw-motion", x2 + "2,VIRTUAL_FRAMEGEN_HW_MOTION=true").generated = true;
+        { Feature& g = add("generator-ahead", x2 + "4,VIRTUAL_FRAMEGEN_AHEAD=true"); g.generated = g.guessed = true; }
         { Feature& g = add("generator-reopen", x2 + "2"); g.generated = g.reopen = true; }
         small("generator-resolution", x2 + "2").generated = true;
         { Feature& g = small("generator-upscale", x2 + "2,VIRTUAL_UPSCALER=SGSR"); g.generated = g.fullSize = true; }
@@ -284,6 +286,18 @@ int runGame(const std::string& draw, const Feature& feature) {
     }
     const Screen::Report shown = settled(screen);
     run.check(shown, game.get());
+    if (feature.guessed && !unsupported(draw, feature)) {
+        // Once the game stands still its last frame takes the place of a guess.
+        // Now and then the last picture is no guess: a few more frames then.
+        bool followed = false;
+        for (int round = 0, frame = frames; round < 8 && good && !followed; ++round) {
+            const int before = settled(screen).frames;
+            usleep(300000);
+            followed = screen.report().frames == before + 1;
+            for (int more = 0; !followed && good && more < 10; ++more, usleep(24000)) good = game->draw(frame++);
+        }
+        run.expect(followed, "a guess stayed on the display after the game stopped");
+    }
     const int code = run.finish(shown, std::string(feature.name) == "off" ? game->gpu + ", " + game->version : "");
     if (good) game->stop();
     return code;

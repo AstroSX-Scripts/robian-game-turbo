@@ -444,6 +444,43 @@ instead of 30 in a simulated game of 8 ms a frame, 49 ms of delay instead of
 65), and every
 second one only when the GPU has no time for all. The 5 second log shows `forced` after the multiplier.
 
+## Guessing ahead
+
+Experimental: a Guess the next frame switch under frame generation (in the app
+and the in-game panel), saved as `VIRTUAL_FRAMEGEN_AHEAD` and applied live
+(`setGuessAhead`), off by default. Everything a pair shows then comes up to half
+a game frame sooner (`Lead` in `Pacing.h`), the real frame too: one refresh at
+30 fps on 60 Hz and at 60 fps on 120 Hz, two at 30 fps on 120 Hz, none for a
+game well above half the display's rate, such as 45 fps on 60 Hz. The refreshes
+left until the next pair get pictures at phases above 1: every pass moves the
+pair's content on along its motion, and the final pass takes the colours of the
+newest frame only. The next pair starts where the guesses ended (`Slots`), so in
+the pacing test the picture never steps back, also when the game's frames come
+unevenly. The 5 second log shows `guessing ahead` after the multiplier.
+
+| 24 moving scenes, half a frame ahead (device test `quality.guess_ahead`) | PSNR |
+|---|---|
+| guess | 27.5 dB |
+| in-between frame at phase 0.5 | 33.7 dB |
+| the newest frame again | 21.2 dB |
+
+Known limits:
+
+- A camera that stops or turns round is shown past that point and comes back
+  with the next game frame.
+- A moving object over a background that stands still is not moved ahead: the
+  tiles around it count as still. The real frame and the guesses after it all
+  show it in one place, and where a pair has one generated picture (30 fps on
+  60 Hz, 60 on 120) that one is a guess, so such objects move at the game's own
+  rate as if nothing were generated. In the render suite's game, a bar over a
+  still picture at 30 fps on 120 Hz, the bar was at a new place in 50% of the
+  pictures, without the switch in 98%.
+- A pair whose predecessor hardly moved gets no guesses but its real frame again
+  (`kStats`): in a video at 30 fps inside a game at 60 every second pair moves,
+  and each guess would jump back.
+- When the game stops presenting, its last real frame takes the place of the
+  guess after 250 ms (`Session::settle`).
+
 ## Switches (complex motion, phase 1)
 
 Four switches in `Switches.h` turn individual changes on and off in the host

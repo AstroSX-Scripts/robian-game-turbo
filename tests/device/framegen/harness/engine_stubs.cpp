@@ -10,7 +10,7 @@ float gColor[4] = {1.f, 1.f, 1.f, 1.f};
 
 namespace fgv2 {
 Pacing pacing() {
-    Pacing settings{2, 120.f, 0, 120.f, kModeQuality, fgtest::gHardwareMotion, false};
+    Pacing settings{2, 120.f, 0, 120.f, kModeQuality, fgtest::gHardwareMotion, false, false};
     for (int i = 0; i < 4; ++i) settings.color[i] = fgtest::gColor[i];
     return settings;
 }

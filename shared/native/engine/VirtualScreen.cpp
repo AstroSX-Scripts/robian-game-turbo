@@ -138,7 +138,7 @@ void applyConfig(std::istream& input) {
     float frameGenCap = 120.f;
     // Frame generation mode: quality (or absent, or a retired mode), gamefirst.
     int frameGenMode = 0;
-    bool hardwareMotion = false, forceGeneration = false;
+    bool hardwareMotion = false, forceGeneration = false, guessAhead = false;
     int frameGenScale = 100;
     auto options = virtual_blur::settings();
     // VIRTUAL_ANTI_ALIASING wins; before it, VIRTUAL_FXAA=true meant FXAA.
@@ -168,6 +168,7 @@ void applyConfig(std::istream& input) {
             frameGenMode = value == "gamefirst" ? 1 : 0;
         else if (key == "VIRTUAL_FRAMEGEN_HW_MOTION") hardwareMotion = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_FORCE") forceGeneration = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_AHEAD") guessAhead = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_SCALE") {
             const int percent = std::atoi(value.c_str());
             frameGenScale = percent > 0 ? percent : 100;
@@ -234,6 +235,7 @@ void applyConfig(std::istream& input) {
     fgv2::setMode(frameGenMode);
     fgv2::setHardwareMotion(hardwareMotion);
     fgv2::setForceGeneration(forceGeneration);
+    fgv2::setGuessAhead(guessAhead);
     fgv2::setGeneratedScale(frameGenScale);
     fgv2::setFrameBlending(options.frameBlend);
     fgv2::setColorCorrection(options.colorRed, options.colorGreen, options.colorBlue, options.colorSaturation);

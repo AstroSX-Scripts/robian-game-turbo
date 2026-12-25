@@ -17,6 +17,7 @@ data class FrameGenTestSettings(
     val gameFirst: Boolean = false,
     val hardwareMotion: Boolean = false,
     val force: Boolean = false,
+    val ahead: Boolean = false,
     val capPosition: Int = 0,
     val blending: Boolean = false,
     val shutter: Int = FrameBlending.DEFAULT_SHUTTER,
@@ -29,6 +30,7 @@ data class FrameGenTestSettings(
         appendLine("VIRTUAL_FRAMEGEN_MODE=${if (gameFirst) "gamefirst" else "quality"}")
         appendLine("VIRTUAL_FRAMEGEN_HW_MOTION=$hardwareMotion")
         appendLine("VIRTUAL_FRAMEGEN_FORCE=$force")
+        appendLine("VIRTUAL_FRAMEGEN_AHEAD=$ahead")
         appendLine("VIRTUAL_FRAMEGEN_MAX_FPS=$capValue")
         appendLine("VIRTUAL_FRAME_BLENDING=$blending")
         appendLine("VIRTUAL_FRAME_BLENDING_SHUTTER=$shutter")

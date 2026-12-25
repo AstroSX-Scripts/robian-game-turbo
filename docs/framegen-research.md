@@ -534,7 +534,7 @@ these scenes. Scores above 50 dB count as 50. Nothing here was tried in a game.
 | The same with a radius of 5 on the refining levels | +0.09 dB, objects +0.55, fast pan -0.26, for 2.5 times the positions | no |
 | Six more neighbours of the coarser level as starts (from ZeroFG) | many fast shapes +0.1 to +0.6 dB at all six sizes tried; mean of all 24 scenes at 960x544 +0.05, objects +0.2; single scenes from -0.5 (object in a fast pan) to +2.5 dB (object at the edge in a turn), at 960x544 only. With the game's depth +0.03 dB, no scene worse by more than 0.07. A game that fills the GPU loses 0.1 ms more a frame (5.2 to 5.3 at x2, two runs each) | yes |
 | Changed pixels count 3 to 16 times in the match (5.4) | fast square on a line up to +1.8 dB, objects in a pan down to -7, under grain -13 | no |
-| Guessing ahead of the newest frame, by half a frame time | 27.5 dB against 33.7 in between and 21.2 for holding the frame; see below | open |
+| Guessing ahead of the newest frame, by half a frame time | 27.5 dB against 33.7 in between and 21.2 for holding the frame; see below | yes, as an experimental switch that is off by default |
 | `glExtrapolateTex2DQCOM` | no error, but the output is black, untouched or wrong | no |
 | `Playout`: percentile 50 to 95, lead 1, two refreshes ahead, lower start | at most 3 ms less delay in the simulation, each for repeated or late pictures | no |
 | `APerformanceHint` session for a thread with 6 ms of work at 30 and 60 Hz | the work was not done sooner (6.6 to 7.5 ms, same or later) | no |
@@ -556,6 +556,42 @@ fps, 17 ms for half (arithmetic, not measured).
 What is wrong with it: a camera that stops is shown past its stop and snaps
 back, and an object over a still background is not moved ahead at all by the
 passes as they are.
+
+Built as `VIRTUAL_FRAMEGEN_AHEAD` (README, "Guessing ahead"). What the trials for
+it showed:
+
+- The final pass has to take the newest frame's colours only: mixing on past them
+  gives 26.6 dB instead of 27.5.
+- A pair after one without motion must not be guessed from. With every picture
+  shown twice, as a 30 fps video in a 60 fps game is, the guess was 27.4 dB from
+  the frame shown next, a jump back every second pair; now that frame is held.
+- Counting the guessed time in refreshes let the picture step back on 1.2% of the
+  refreshes of an uneven 22 fps game (simulation). Counted in the time between the
+  game's frames it never does. Uneven games move a little less evenly than without
+  guesses (simulation, RMS error of a step, in refreshes): 0.16 instead of 0.11 at
+  30 fps with frame times 25% up or down, 0.35 instead of 0.23 at 60 fps with 40%.
+- With a still camera it takes away most of what generation gives. A bar over a
+  still picture, at 30 fps on 120 Hz, was at a new place in 50% of the pictures
+  instead of 98%; on 60 Hz it moved at the game's own rate. The way out would be to
+  guess only while the whole picture moves; not built.
+- The whole engine under a small game, an `ImageReader` in place of the display,
+  from the start of a game frame:
+
+  | Game, display | Without | With | Sooner by (standard error) | Calculated |
+  |---|---|---|---|---|
+  | 30 fps, 60 Hz: to the refresh that would show it | 107 ms | 94 ms | 13 ms (3), 4 runs each | 17 ms |
+  | 60 fps, 120 Hz: to the picture's arrival | 61 ms | 55 ms | 6 ms (3), 17 runs each | 8 ms |
+  | 30 fps, 120 Hz | | | not told apart | 17 ms |
+
+  Medians, with and without taking turns to go first. In the last row runs alike
+  took 80 to 240 ms, with and without the switch: the phone was busy with other work,
+  and in the slow runs the game's own frames were finished 20 to 55 ms after their
+  present instead of 9. The display slept at 60 Hz, so 120 Hz was set by hand.
+- A guessed picture costs the GPU as much as an in-between one, and with the switch
+  off a heavy game loses no more than before: both within the noise of 0.2 to 0.3 ms
+  a frame (`contention.heavy_game_resolution`).
+
+Not tried in a game or on a real display.
 
 **Touches without batching.** The trial asked with each gesture's first touch,
 which a game that reads an input queue (NativeActivity) never passes on. The app

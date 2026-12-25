@@ -132,6 +132,9 @@ fun frameGenTestPanel(
                 toggle(stringResource(R.string.frame_generation_force), settings.force) {
                     onChange(settings.copy(force = !settings.force))
                 }
+                toggle(stringResource(R.string.frame_generation_ahead), settings.ahead) {
+                    onChange(settings.copy(ahead = !settings.ahead))
+                }
                 toggle(stringResource(R.string.frame_blending_title), settings.blending) {
                     onChange(settings.copy(blending = !settings.blending))
                 }

@@ -126,6 +126,8 @@
     <string name="frame_generation_hw_motion_note">Experimental, Adreno 7xx GPUs only. The GPU\'s own motion engine finds how the picture moved, so frame generation spends less GPU time on that. Changes apply while the game runs. Elsewhere it does nothing.</string>
     <string name="frame_generation_force">Force generation</string>
     <string name="frame_generation_force_note">Every game frame gets the full generation level, up to Max generated fps, even when generation falls behind or slows the game. This also overrides Game first. Changes apply while the game runs. The screen can\'t show more frames a second than its refresh rate.</string>
+    <string name="frame_generation_ahead">Guess the next frame</string>
+    <string name="frame_generation_ahead_note">Experimental. Each game frame is shown up to half a game frame sooner, and the pictures after it are guessed from the last movement, so the game responds sooner. When the camera stops or turns suddenly, the picture goes a little too far and comes back, and fast movement looks less clean. While the camera stands still, moving objects look less smooth than without this option. Does nothing for a game that runs near the screen\'s refresh rate. Changes apply while the game runs.</string>
     <string name="frame_generation_mode_note">Changes apply while the game runs. Generated frames always keep the full resolution. Game first keeps the game\'s own frame rate: it pauses generation for half a second now and then to measure that rate, and generates fewer frames (down to x2) when generation slows the game.</string>
     <string name="motion_blur_strength">Strength (0–8)</string>
     <string name="motion_blur_exposure">Exposure (1–50 ms)</string>

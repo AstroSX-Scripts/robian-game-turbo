@@ -252,6 +252,74 @@ FG_TEST(quality, camera_turns_back, "a camera that suddenly turns back is follow
     FG_CHECK(scores[1] >= scores[0] - 1.0, "%.2f dB after a turn the other way, %.2f dB without", scores[1], scores[0]);
 }
 
+// Past the newest frame (setGuessAhead): the truth is a frame the engine has not
+// seen yet. Every scene starts a frame before the pair, as a running game does.
+FG_TEST(quality, guess_ahead, "pictures guessed past the newest frame beat showing it again") {
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    const auto hud = hudMask(W, H);
+    double guessed = 0, held = 0;
+    int count = 0;
+    for (const Scene& scene : qualityScenes(W, H)) {
+        Engine engine(env);
+        startEngine(ctx, engine, W, H);
+        Run before{W, H, render(scene, -1.f, W, H), render(scene, 0.f, W, H)};
+        feed(ctx, engine, before);
+        Run run{W, H, before.f1, render(scene, 1.f, W, H)};
+        engine.source->upload(run.f1);
+        FG_REQUIRE(engine.gpu.ingest(engine.source->external(), W, H), "ingest failed");
+        engine.gpu.analyze();
+        run.flip = before.flip;
+        for (const float ahead : {0.25f, 0.5f}) {
+            const Image out = phase(engine, run, 1.f + ahead);
+            if (scene.cut || scene.name == "still") {
+                const double q = psnr(run.f1, out, W, H, run.flip);
+                FG_CHECK(q >= kExact, "\"%s\": %.2f dB from the newest frame, which nothing goes on from", scene.name.c_str(), q);
+                continue;
+            }
+            const Image truth = render(scene, 1.f + ahead, W, H);
+            const double q = psnr(truth, out, W, H, run.flip), n = psnr(truth, run.f1, W, H, false);
+            FG_CHECK(q >= n - 0.5, "\"%s\" %.2f ahead: %.2f dB, below the newest frame (%.2f dB)", scene.name.c_str(), ahead, q, n);
+            if (scene.hud) {
+                const double kept = psnr(truth, out, W, H, run.flip, &hud);
+                FG_CHECK(kept >= kExact, "\"%s\" %.2f ahead: the static HUD moved, %.2f dB", scene.name.c_str(), ahead, kept);
+            }
+            if (ahead < 0.5f) continue;
+            guessed += q;
+            held += n;
+            ++count;
+        }
+    }
+    guessed /= count;
+    held /= count;
+    ctx.info("half a game frame ahead: %.2f dB on average, the newest frame again %.2f", guessed, held);
+    ctx.metric("psnr", guessed, "dB", false);
+    FG_CHECK(guessed >= held + 4.0, "%.2f dB on average, the newest frame again %.2f", guessed, held);
+}
+
+FG_TEST(quality, guess_ahead_twice, "a game that shows every picture twice gets no guesses: they would jump back") {
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    for (const char* name : {"pan+object+HUD", "turn 6 deg/frame", "random shapes 20"}) {
+        Scene scene;
+        for (const Scene& s : qualityScenes(W, H))
+            if (s.name == name) scene = s;
+        Engine engine(env);
+        startEngine(ctx, engine, W, H);
+        Run run{W, H, render(scene, 0.f, W, H), render(scene, 0.f, W, H)};
+        feed(ctx, engine, run);
+        const bool flip = run.flip;
+        for (int frame = 1; frame <= 4; ++frame) {
+            run.f1 = render(scene, float((frame + 1) / 2), W, H);
+            engine.source->upload(run.f1);
+            FG_REQUIRE(engine.gpu.ingest(engine.source->external(), W, H), "ingest failed");
+            engine.gpu.analyze();
+            const double q = psnr(run.f1, phase(engine, run, 1.5f), W, H, flip);
+            FG_CHECK(q >= kExact, "\"%s\", frame %d: %.2f dB from the newest frame", name, frame, q);
+        }
+    }
+}
+
 FG_TEST(quality, sources_agree, "an AHardwareBuffer frame and a GL texture frame give the same in-between frame") {
     Env& env = ctx.gl();
 #ifndef __ANDROID__

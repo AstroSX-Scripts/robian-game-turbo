@@ -42,6 +42,9 @@ private const val HW_MOTION_KEY = "VIRTUAL_FRAMEGEN_HW_MOTION"
 // Force generation (FrameGenV2 setForceGeneration): "true" or absent.
 private const val FORCE_KEY = "VIRTUAL_FRAMEGEN_FORCE"
 
+// Guessing the next frame (FrameGenV2 setGuessAhead): "true" or absent.
+private const val AHEAD_KEY = "VIRTUAL_FRAMEGEN_AHEAD"
+
 // Resolution of the generated frames (FrameGenV2 setGeneratedScale): percent
 // of the window, absent = 100.
 private const val SCALE_KEY = "VIRTUAL_FRAMEGEN_SCALE"
@@ -107,6 +110,14 @@ fun frameGenerationSettings(
             saved = values[FORCE_KEY],
             title = R.string.frame_generation_force,
             note = R.string.frame_generation_force_note,
+            enabled = enabled,
+            onSettingChange = onSettingChange,
+        )
+        frameGenerationToggle(
+            key = AHEAD_KEY,
+            saved = values[AHEAD_KEY],
+            title = R.string.frame_generation_ahead,
+            note = R.string.frame_generation_ahead_note,
             enabled = enabled,
             onSettingChange = onSettingChange,
         )

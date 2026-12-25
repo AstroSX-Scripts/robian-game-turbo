@@ -66,6 +66,7 @@ struct Pacing {
     int mode;            // Mode in Pacing.h
     bool hardwareMotion; // setHardwareMotion
     bool force;          // setForceGeneration
+    bool ahead;          // setGuessAhead
     int scale = 100;     // setGeneratedScale
     float shutter = 0.f; // setFrameBlending
     float color[4] = {1.f, 1.f, 1.f, 1.f};  // setColorCorrection
@@ -198,7 +199,7 @@ private:
     int previous_ = -1, current_ = -1;
     GLuint flowF_[kMaxLevels] = {}, flowB_[kMaxLevels] = {};
     // flowF_[0] / flowB_[0] end up holding the final L0 flow (median, then occlusion fix).
-    GLuint smoothF_ = 0, smoothB_ = 0, fieldF_ = 0, fieldB_ = 0, statsTexture_ = 0;
+    GLuint smoothF_ = 0, smoothB_ = 0, fieldF_ = 0, fieldB_ = 0, statsTexture_ = 0, lastStats_ = 0;
     GLuint cameraTexture_ = 0;
     GLuint keys_[2] = {};
     // staticMask_: per 16x16 tile, unchanged between the two frames (once per
@@ -293,6 +294,9 @@ private:
     // when each has finished rendering. False when the session is stopping.
     bool waitUntil(int64_t untilNs);
     void processFrame(AImage* image, int fence, int64_t readyNs);
+    // The game has stopped, as on a menu that stands still: the picture that
+    // stays is its last frame, not one guessed past it.
+    void settle();
     // Shows the frame drawn, at |when| (0 = now). |refreshNs|: |when| is a
     // refresh of the display, not a time; |first| marks the first frame of a
     // batch.
@@ -355,6 +359,7 @@ private:
     int64_t vsyncRef_ = 0;
     DisplayRate displayRate_;
     Playout playout_;
+    Lead lead_;
     Backlog backlog_;
     int capPhases_ = 0;
     int displayPhases_ = 0;  // capPhases_ for the display's own rate
@@ -374,6 +379,8 @@ private:
     int64_t lastStamp_ = 0;
     // When the previous frame was due on the display, for the output effects.
     int64_t lastShown_ = 0;
+    int64_t guessedNs_ = 0;  // refresh of the picture shown last, when it is a guess
+    int drawWidth_ = 0, drawHeight_ = 0;
     double period_ = 0.0;
     float hintedHz_ = -1.f;
     uint64_t framesIn_ = 0, framesGenerated_ = 0, framesSkipped_ = 0;

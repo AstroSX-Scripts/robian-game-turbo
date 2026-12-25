@@ -49,6 +49,12 @@ void setHardwareMotion(bool on);
 // Off by default; applies live.
 void setForceGeneration(bool on);
 
+// Guessing ahead (experimental): real frames are shown up to half a game frame
+// sooner, and the refreshes until the next one get pictures guessed past them
+// along the last motion. They overshoot when the motion stops. Off by default;
+// applies live.
+void setGuessAhead(bool on);
+
 // Width and height of the in-between frames, in percent of the window (50 to
 // 100). Below 100 they are composed smaller and scaled up; real frames keep
 // full size. 100 by default; applies live.

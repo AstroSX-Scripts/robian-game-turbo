@@ -19,18 +19,22 @@ struct Shown {
     double late;       // share of the frames shown after their refresh
     double startMs;    // Playout::startNs at the end
     int held;          // refreshes that repeat a picture
+    double back;       // share of refreshes whose picture is older than the one before
+    double realMs;     // from a game frame's present to its own refresh, on average
 };
 
 // Presents the pairs of a game at 120 Hz as Session::processFrame does, or all
 // at once with |burst|, through Android's queue: three buffers acquired at
 // most, one more waiting that the next one replaces, and a compositor that
 // decides |ahead| refreshes before each one. |inOrder|: as Android shows frames
-// that ask for a time, none replaced, one a refresh.
+// that ask for a time, none replaced, one a refresh. |guess|: with Lead.
 Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, double phase, double ahead, bool burst,
-           double take = 0, int multiplier = 0, int extra = 0, bool inOrder = false) {
-    struct Frame { int64_t queued, done, desired; double content; bool first; };
+           double take = 0, int multiplier = 0, int extra = 0, bool inOrder = false, bool guess = false) {
+    struct Frame { int64_t queued, done, desired; double content; bool first; int64_t stamp; };
     const int64_t R = 8333333;
     Playout playout;
+    Lead lead;
+    double period = 0;
     Backlog backlog;
     size_t reported = 0;
     std::vector<Frame> frames;
@@ -80,21 +84,26 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
         gpu = std::max(gpu, now) + int64_t(analysis);
         const Playout::Batch batch = playout.plan(stamps[n - 1], stamps[n], ready, now, R, R);
         const Extras extras = Extras::plan(multiplier - batch.refreshes, batch.refreshes, extra);
-        for (int slot = 1; slot <= batch.refreshes; ++slot) {
-            const int parts = extras.frames(slot, batch.refreshes);
-            const int64_t target = batch.realNs - (batch.refreshes - slot) * R;
+        period = updatePeriod(period, stamps[n - 1], stamps[n], 250000000);
+        lead.plan(guess, period, R, batch.refreshes);
+        const Slots slots(batch.refreshes, batch.refreshes, lead, R, stamps[n] - stamps[n - 1]);
+        for (int frame = 1; frame <= batch.refreshes; ++frame) {
+            const bool real = slots.real(frame);
+            const int parts = extras.frames(slots.place(frame), batch.refreshes);
+            const int64_t target = batch.realNs - (batch.refreshes - slots.refresh(frame)) * R;
             if (!burst) now = std::max(now, target - Playout::kAheadRefreshes * R);
             now += 400000;
-            if (slot < batch.refreshes && now > target - R) continue;
-            if (slot < batch.refreshes && backlog.skip(target)) {
+            if (!real && now > target - R) continue;
+            if (!real && backlog.skip(target)) {
                 if (backlog.again) playout.startEarlier(R);
                 continue;
             }
             gpu = std::max(gpu, now) + int64_t(phase) * parts;
             frames.push_back({now, gpu, target - R / 2,
-                              double(stamps[n - 1]) + double(stamps[n] - stamps[n - 1]) * slot / batch.refreshes, slot == 1});
+                              double(stamps[n - 1]) + double(stamps[n] - stamps[n - 1]) * slots.phase(frame),
+                              frame == 1, real ? stamps[n] : 0});
             shownAt.push_back(0);
-            if (slot < batch.refreshes) generated += parts;
+            if (!real) generated += parts;
         }
     }
     display(now);
@@ -109,11 +118,20 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
         ++count;
         if (step > 0.01) ++result.fresh;
         else ++result.held;
+        if (step < -0.01) ++result.back;
         result.biggest = std::max(result.biggest, step);
         result.delayMs += (double(screen[i].first) - screen[i].second) / 1e6;
     }
     result.fresh /= count;
+    result.back /= count;
     result.delayMs /= count;
+    int reals = 0;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        if (frames[i].stamp < stamps[0] + 2000000000LL || shownAt[i] == 0) continue;
+        result.realMs += double(shownAt[i] - frames[i].stamp) / 1e6;
+        ++reals;
+    }
+    result.realMs /= std::max(1, reals);
     return result;
 }
 
@@ -624,6 +642,21 @@ int main() {
             }
         }
 
+        // Guessing ahead: a real frame is seen up to half a game frame sooner,
+        // nothing else changes, and the picture does not step back.
+        for (const bool inOrder : {false, true}) {
+            for (const auto* game : {&steady15, &steady30, &steady60, &uneven22, &uneven15}) {
+                const Shown plain = play(*game, 12e6, 5e6, 1.5e6, 1.4, false, 0, 0, 0, inOrder);
+                const Shown sooner = play(*game, 12e6, 5e6, 1.5e6, 1.4, false, 0, 0, 0, inOrder, true);
+                std::printf("guessing ahead, %zu frames, in order %d: real frame after %.0f ms, %.0f without; new %.0f%%, %.0f%% without; back %.2f%%\n",
+                            game->size(), inOrder, sooner.realMs, plain.realMs, 100 * sooner.fresh, 100 * plain.fresh, 100 * sooner.back);
+                const double frameMs = double(game->back() - game->front()) / 1e6 / double(game->size() - 1);
+                assert(sooner.realMs < plain.realMs - 0.3 * frameMs && sooner.realMs > plain.realMs - 0.6 * frameMs);
+                assert(sooner.delayMs < plain.delayMs - 0.3 * frameMs);
+                assert(sooner.fresh > plain.fresh - 0.03 && sooner.back < 0.005 && plain.back == 0);
+            }
+        }
+
         // Extra frames: none asked for, no room or one refresh; never on the
         // first refresh while others can take them, nor on the real frame's.
         assert(Extras::plan(0, 8, 3).count == 0);
@@ -668,6 +701,61 @@ int main() {
             assert(batch.realNs > last);
             last = batch.realNs;
         }
+    }
+
+    // Lead and Slots: how far ahead, and what each frame of a pair shows.
+    {
+        const auto refreshes = [](double fps, double hz) {
+            Lead lead;
+            for (int n = 0; n < 40; ++n) lead.plan(true, 1e9 / fps, int64_t(1e9 / hz), 100);
+            return lead.refreshes;
+        };
+        assert(refreshes(60, 60) == 0 && refreshes(45, 60) == 0 && refreshes(30, 60) == 1 && refreshes(20, 60) == 1);
+        assert(refreshes(60, 120) == 1 && refreshes(40, 120) == 1 && refreshes(30, 120) == 2 && refreshes(20, 120) == 3);
+        assert(refreshes(120, 120) == 0 && refreshes(10, 60) == 3);
+        // Off, or a pair of one refresh: none. A rate at a boundary does not
+        // switch it back and forth.
+        const int64_t R = 8333333;
+        Lead lead;
+        const auto next = [&](bool on, double periodNs, int spread) { return lead.plan(on, periodNs, R, spread), lead.refreshes; };
+        assert(next(false, 33e6, 4) == 0 && next(true, 33.3e6, 4) == 2 && lead.before == 0 && next(true, 33.3e6, 1) == 0 && lead.before == 2);
+        assert(next(true, 33.3e6, 2) == 1 && next(true, 30.4e6, 4) == 2 && next(true, 30.1e6, 4) == 2);
+        assert(next(true, 28e6, 4) == 1 && next(true, 30.4e6, 4) == 1 && next(false, 33.3e6, 4) == 0);
+        for (int spread = 1; spread <= 24; ++spread) {
+            for (int shown = 1; shown <= spread; ++shown) {
+                for (int before = 0; before <= 4; ++before) {
+                    for (int ahead = 0; ahead < std::min(spread, 13); ++ahead) {
+                        Lead lead;
+                        lead.before = before;
+                        lead.refreshes = ahead;
+                        // Two game frames a little nearer than the refreshes they get.
+                        const Slots slots(spread, shown, lead, R, int64_t(R * (spread - 0.4)));
+                        int reals = 0, places = 0;
+                        float last = std::min(1.f, before / (spread - 0.4f));
+                        for (int frame = 1; frame <= shown; ++frame) {
+                            const int refresh = slots.refresh(frame);
+                            const float phase = slots.phase(frame);
+                            assert(refresh > (frame > 1 ? slots.refresh(frame - 1) : 0) && refresh <= spread);
+                            assert(phase >= last - 1e-5f && phase <= 2.f);
+                            assert(slots.real(frame) == (refresh == spread - ahead) && (!slots.real(frame) || std::fabs(phase - 1.f) < 1e-5f));
+                            assert((phase > 1.f + 1e-5f) == (refresh > spread - ahead));
+                            if (ahead == 0) assert(refresh == (frame * spread + shown / 2) / shown);
+                            if (ahead == 0 && before == 0) assert(phase == float(refresh) * (1.f / float(spread)));
+                            reals += slots.real(frame);
+                            places += slots.place(frame);
+                            last = phase;
+                        }
+                        assert(reals == 1 && places == shown * (shown + 1) / 2);
+                    }
+                }
+            }
+        }
+        // One pair ends where the next one starts, however uneven: 30 fps on
+        // 120 Hz, the second pair with a refresh less than its time.
+        lead = Lead{};
+        for (int n = 0; n < 3; ++n) lead.plan(true, 33.3e6, R, 4);
+        const Slots first(4, 4, lead, R, 4 * R), second(3, 3, lead, R, 4 * R);
+        assert(first.phase(4) == 1.5f && second.start == 0.5f && second.phase(1) == 1.f && second.phase(3) == 1.5f);
     }
 
     // KeepUp: the levels, and what a lost game frame does.
