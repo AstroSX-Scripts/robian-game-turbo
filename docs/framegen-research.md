@@ -457,7 +457,8 @@ A higher multiplier is smoother but later. Analysis and queueing come on top.
    problem may be gone. If not, allow about one refresh of finished frames.
 4. **Test `realt` on the phone.** It gives each generated frame the content of its
    real display time. It should reduce judder at uneven frame rates.
-5. **`gpuWait` test.** Removes a CPU wait for the game's frame. Gain Unknown.
+5. **Waiting for the game's frame on the GPU** instead of the CPU. Tried and taken
+   out: a wait on the GPU holds every later pass and swap of the presenter behind it.
 6. **Extrapolation as an experiment.** Shows the real frame at once and guesses
    the next one. Without depth, revealed edges and sudden turns look wrong. Only
    as an optional low-latency mode.
@@ -629,3 +630,40 @@ Sources: [Android frame pacing](https://developer.android.com/games/sdk/frame-pa
 [GFFE](https://arxiv.org/abs/2406.18551), [Mob-FGSR](https://mob-fgsr.github.io),
 [post-render warp with late input, HPG 2020](https://research.nvidia.com/sites/default/files/pubs/2020-07_Post-Render-Warp-with/HPG_2020_Latewarp_AuthorVersion_0.pdf)
 (search summaries, not read in full).
+
+## 2026-12-25: the motion search on the CPU (Snapdragon 8 Gen 3, Adreno 750)
+
+A game that fills the GPU lost 7 of 30 frames a second to x2. Most of that is the
+search for motion (README, "What it costs the game"), and the CPU has room next to
+such a game. The same search in NEON costs the game a seventh of it (0.5 ms a game
+frame instead of 3.6) and scores the same.
+
+**What did not work, or not alone**
+
+- The search on the thread that shows frames. It stopped that thread for 12 to 15 ms
+  a game frame (6.5 to 9 of it the search, 2 to 3 the wait for the GPU to write the
+  luma), and the presenter took in 24 of 41 game frames. Hence a thread of its own,
+  and the next frame's copy while a pair is still on show.
+- More threads. Medians a pair beside a busy game: 6.0 ms with one, 4.0 with two,
+  3.6 with three, but the slowest tenth got slower with three (10.2 against 7.4 ms).
+  Two it is. Their priority made no difference (nice -10, -4 and 0). Tied to the fast
+  cores one thread kept its median and lost its worst cases (11.3 ms instead of 15.0
+  at 97%); not taken over, since which cores a game wants is not ours to know.
+- Another way to read the luma back. `glReadPixels` into a pixel buffer waits for the GPU
+  inside the call on this driver. Buffers shared with the CPU do not, nor does the compute
+  pass taken, which packs four pixels into a word. All cost the game the same, within
+  0.4 ms a frame.
+- The GPU's motion engine (`GL_QCOM_motion_estimation`). A heavy game loses as much to
+  it as to the shaders' search: 26.1 fps against 25.9, and 28.2 with the CPU's.
+
+**What it takes from a game's own threads.** Beside seven that work 14 of every 21 ms,
+nothing: they keep their pace, and x2 runs at 27.0 fps instead of 22.4 with the GPU's
+search. Beside ten at 18 ms, more than the phone has cores, 5% of their pace.
+
+**A mistake to avoid.** For a while the presenter seemed to lose a third of its time in
+the GPU timer, then in whatever GL call came next. It was proot, in which these trials
+ran: see [`tests/device/README.md`](../tests/device/README.md), "Results". Times now come
+from the same programs started through `adb shell`.
+
+Not measured: a real game on the real display, and what the search takes from the battery.
+It keeps two threads busy for 5 to 12 ms a game frame; the GPU saves 3.6 ms.

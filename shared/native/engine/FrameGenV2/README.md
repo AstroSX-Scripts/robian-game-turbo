@@ -19,9 +19,12 @@ These open-source frame generators were compared for use on Android:
 
 1. **Capture.** The game's window is redirected into an `AImageReader`
    (`AIMAGE_FORMAT_PRIVATE`, GPU sampled). A presenter thread imports each frame
-   zero-copy (AHardwareBuffer → EGLImage → external texture) after waiting on its
-   acquire fence on the GPU. The image is released with a fence.
-2. **Luma pyramid.** The frame is reduced to half-resolution luma, with up to 5 levels.
+   zero-copy (AHardwareBuffer → EGLImage → external texture) once its acquire
+   fence has signaled, and copies it while the pair before it is still on show.
+   The image is released with a fence.
+2. **Luma pyramid.** The frame is reduced to half-resolution luma, with up to 5
+   levels. From here to step 7 the CPU does the work where it can ("The search
+   on the CPU" below); the passes described are the GPU's.
 3. **Optical flow.** For each level and each direction (previous→current and
    current→previous) the flow is computed on 8x8 blocks:
    - One 64-thread workgroup per block, with the search window held in shared memory.
@@ -212,6 +215,44 @@ These open-source frame generators were compared for use on Android:
 - A dominant-motion fill for occluded blocks replaces zero or garbage vectors.
 - No back-pressure on the game: it never waits for the presenter.
 
+## The search on the CPU
+
+Steps 2 to 7 took most of what generation costs a game that fills the GPU. On
+64-bit ARM the CPU does them instead (`CpuMotion.h`): the same search in NEON,
+with whole numbers, and motions in steps of 1/32 of a half-resolution pixel.
+
+- With the copy of a game frame the GPU writes the frame's half-resolution luma
+  into a buffer (`kPack`). A thread of its own (`FrameGenMotion`, and one helper)
+  searches the pair, and the presenter puts what it found into the textures that
+  step 8 reads. The search takes 5 to 12 ms a pair beside a heavy game and up to
+  36 at worst: too long to hold up the thread that shows frames. When it did, that
+  thread took in little more than every second game frame.
+- So the presenter copies the game's next frame as soon as it is rendered, while
+  the pair before it is on show, and its search is mostly done when its turn comes.
+  The generator keeps three frames for that instead of two (10 MB more at
+  2376x1080). A pair with the game's depth and its picture without the HUD waits
+  for the pair before it: a frame's luma depends there on the pair it is in.
+- In-between frames whose motion is not there in time are left out. When more
+  than 30% of the pairs come late, the GPU searches the next 300, and more each
+  time that happens (`CpuSearch` in `Pacing.h`).
+- The GPU also searches on 32-bit ARM, with the hardware motion search, and with
+  the switch for the camera model, the median or the fades off.
+
+Over the scenes of the quality tests both score about the same: 36.00 dB from the
+CPU's search and 35.96 from the GPU's, 33.3 and 32.7 around moving objects. The
+log line `motion searched on the CPU` tells how many pairs came in time.
+
+The whole presenter beside a game that fills the GPU, on a warm Adreno 750 at
+2376x1080 and 120 Hz (two rounds in turn, within 0.3 fps and 3 ms of each other;
+the age is that of the picture on show, read back from it):
+
+| | GPU searches | CPU searches |
+|---|---|---|
+| Game alone | 29.7 fps, 92 ms old | |
+| Real frames only | 28.5 fps, 102 ms | |
+| x2 | 22.3 fps, 168 ms | 26.7 fps, 144 ms |
+| x3 | 21.7 fps, 169 ms | 25.7 fps, 147 ms |
+
 ## Validation
 
 `src/test/cpp/framegen_v2_quality/` runs `Interpolator.cpp` on the host
@@ -328,21 +369,22 @@ the resolution gave the game back 1.4 fps. The GPU times in the `timing ms` log
 line are far too low on this GPU (0.24 ms for the analysis, which takes about 5).
 
 At 1320x600 beside a game that fills the GPU at 29.6 fps (`heavy_game` in the
-contention tests; rounds within 0.3 ms of each other):
+contention tests; rounds within 0.5 ms of each other):
 
-| | Game | Cost a game frame |
-|---|---|---|
-| Real frames only | 28.7 fps | 1.1 ms |
-| + analysis | 26.0 fps | 4.7 ms |
-| x2 | 25.7 fps | 5.1 ms |
-| x3 | 25.5 fps | 5.4 ms |
-| x6 | 24.8 fps | 6.5 ms |
-| x6, hardware motion search | 24.9 fps | 6.3 ms |
-| x6, cross-fade without analysis | 28.0 fps | 2.0 ms |
+| | GPU searches | Cost a game frame | CPU searches | Cost a game frame |
+|---|---|---|---|---|
+| Real frames only | 28.6 fps | 1.2 ms | | |
+| + analysis | 25.9 fps | 4.8 ms | 28.2 fps | 1.7 ms |
+| x2 | 25.6 fps | 5.2 ms | 27.9 fps | 2.1 ms |
+| x3 | 25.4 fps | 5.6 ms | 27.6 fps | 2.4 ms |
+| x6 | 24.7 fps | 6.7 ms | 26.8 fps | 3.5 ms |
+| x6, hardware motion search | 24.9 fps | 6.4 ms | | |
+| x6, cross-fade without analysis | 27.9 fps | 2.0 ms | | |
 
-So a lower multiplier gives such a game almost nothing back. Of the 3.6 ms of
-analysis the coarse search levels take 1.2, the finest 1.1, the camera model
-and the scene statistics 0.6 and the rest 0.7. Scene captures are not in it.
+So a lower multiplier gives such a game almost nothing back. Of the 3.6 ms the
+GPU's analysis takes, the coarse search levels take 1.2, the finest 1.1, the
+camera model and the scene statistics 0.6 and the rest 0.7. Scene captures are
+not in it. The tables below were measured with the GPU's search.
 
 A lower game resolution gives far more (`heavy_game_resolution`, the most it can
 give: all of that game's work is per pixel; the phone slowed by 8% meanwhile):

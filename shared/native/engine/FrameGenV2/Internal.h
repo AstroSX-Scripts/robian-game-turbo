@@ -130,7 +130,7 @@ public:
     // Whether the current pair's motion is there.
     bool searched() const;
     void dropSearch() { search_ = Search::None; }  // not needed any more
-    double searchMs() const { return motion_ ? motion_->milliseconds() : 0.0; }
+    double searchMs() const { return motion_ ? motion_->milliseconds() : 0.0; }  // right after analyze()
     void onSearched(std::function<void()> call) { onSearched_ = std::move(call); }  // called on another thread
 
     // The motion between the previous and current frame, once a pair: what the
@@ -318,7 +318,6 @@ private:
     uint32_t count_[kStages] = {};
 };
 
-
 class Session {
 public:
     Session(ANativeWindow* window, int width, int height);
@@ -340,22 +339,42 @@ private:
         uint64_t used;
     };
 
+    struct InFlight {
+        AImage* image;
+        int fence;
+        int64_t stamp;    // when the game queued it, 0 = unknown
+        int64_t readyNs;  // when it was seen to have finished rendering, 0 = not yet
+    };
+
     static void onImage(void* context, AImageReader* reader);
     void run();
     bool setupEgl();
     void teardownEgl();
     GLuint import(AHardwareBuffer* buffer);
     void dropImports();
-    void waitFence(int fence);
-    void releaseImage(AImage* image);
-    void consumed(uint64_t count);
+    // A descriptor that signals when the GPU has done all asked of it so far; -1
+    // when it cannot be had.
+    int flushedFence();
+    void releaseImage(AImage* image, int fence);
     void sizeWindow(int width, int height);
     int acquireAll();
     void takeQueued();
-    // Sleeps until |untilNs|, taking in the game's frames meanwhile and noting
-    // when each has finished rendering. False when the session is stopping.
-    bool waitUntil(int64_t untilNs);
-    void processFrame(AImage* image, int fence, int64_t readyNs);
+    // Sleeps until |untilNs| at most: until the game queues a frame, one in
+    // flight has finished rendering, or the search for motion gets further.
+    void rest(int64_t untilNs);
+    // rest() until |untilNs|, copying the game's next frame meanwhile. |motion|:
+    // or until the current pair's motion is there. False when the session is
+    // stopping.
+    bool waitUntil(int64_t untilNs, bool motion = false);
+    void wake();
+    // Copies the oldest frame in flight that has finished rendering: its buffer
+    // goes back to the game and the search for its motion starts. |early|: the
+    // pair before it is still on show.
+    void takeNext(bool early);
+    bool takeIn(const InFlight& frame, bool early);
+    void startSearch();
+    void packedBy(int fence);  // -1: it is known to be done
+    void showNext();
     // The game has stopped, as on a menu that stands still: the picture that
     // stays is its last frame, not one guessed past it.
     void settle();
@@ -378,10 +397,10 @@ private:
     std::thread thread_;
 
     std::mutex mutex_;
-    std::condition_variable wake_, consumedChanged_, started_;
-    bool pending_ = false, stopping_ = false;
+    std::condition_variable started_;
+    std::atomic<bool> stopping_{false};
     State state_ = State::Starting;
-    uint64_t consumed_ = 0;
+    int wakeFd_ = -1;  // an eventfd, written by wake()
     std::atomic<uint64_t> queued_{0};
     // The game's own frame period, from its presents (game thread writes).
     // The frames the presenter takes cannot give it: while a batch is spread
@@ -460,13 +479,15 @@ private:
     GameFirst gameFirst_;
     int lastMode_ = -1;
     uint64_t framesProbed_ = 0;  // real frames that paused generation to measure the game's own rate
-    struct InFlight {
-        AImage* image;
-        int fence;
-        int64_t stamp;    // when the game queued it, 0 = unknown
-        int64_t readyNs;  // when it was seen to have finished rendering, 0 = not yet
-    };
     std::deque<InFlight> inflight_;  // taken in, oldest first, rendering maybe unfinished
+    // The frame after the current pair, copied (Gpu::prepare).
+    struct Next {
+        bool taken = false;
+        int64_t stamp = 0, readyNs = 0;
+    } next_;
+    int packedFence_ = -1;  // signals when the CPU can read what Gpu::pack() asked for
+    bool searchAhead_ = false;  // the last pair got in-between frames made from its motion
+    CpuSearch cpuSearch_;
     int64_t reportAt_ = 0;
     GpuTimer timer_;
     // Presenter wall time per real frame: busy in total, blocked in swaps.
@@ -477,6 +498,8 @@ private:
     // CPU ms per real frame: the buffer import, the pacing decision, GL
     // commands issued for the engine's passes, the output effect per present.
     Stat importStat_, planStat_, submitStat_, effectStat_;
+    Stat searchStat_;  // ms of one search on the CPU
+    uint64_t pairsSearched_ = 0, pairsUnsearched_ = 0;  // on the CPU: in time, and not
     int64_t submitNs_ = 0;
     int64_t lastProcessStartNs_ = 0;
     // The scene SceneTap captured of the frames taken in.

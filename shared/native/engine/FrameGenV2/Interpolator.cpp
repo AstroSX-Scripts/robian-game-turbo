@@ -857,6 +857,9 @@ bool Gpu::canSearch() const {
 }
 
 bool Gpu::canPack() const {
+    // With scenes a frame's luma depends on the pair it is in, and the pair on
+    // show still needs its own.
+    if (next_ >= 0 && (scenePair() || (frames_[current_].scene && frames_[next_].scene))) return false;
     return search_ == Search::None && beforeNewest() >= 0 && canSearch() && !(motion_ && motion_->busy());
 }
 

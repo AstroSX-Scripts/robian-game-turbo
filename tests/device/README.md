@@ -59,6 +59,12 @@ previous run's: an increase in ms or drops over 10% (`--tolerance=N`), or a
 picture score lower by more than 0.3 dB, fails `report.baseline`. Compare runs
 of the same phone, plugged in or not the same way, with the phone cool.
 
+Times count only in Termux itself or an `adb shell`. In a Linux container on the
+phone (proot) a system call takes about 100 to 400 microseconds more: an `ioctl` 205
+instead of 1.0, waking a thread 105 instead of 1.0 on an Adreno 750 phone. All
+that waits for the GPU or for another thread is slower there than in a game. The
+picture tests give the same results.
+
 ## Adding a suite
 
 Add a directory with its own `CMakeLists.txt`, call `add_subdirectory()` in

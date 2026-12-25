@@ -704,6 +704,35 @@ struct RealOnly {
     }
 };
 
+// Who searches for the motion. The CPU's search (CpuMotion.h) leaves the GPU to
+// the game, but has to be done by the time a pair's in-between frames are due.
+// Where it often is not, on slow cores or for a very fast game, the GPU searches
+// for a while.
+struct CpuSearch {
+    static constexpr double kMost = 0.3, kWeight = 1.0 / 32;  // late pairs, as a share of all
+    static constexpr int kRest = 300, kMaxRest = 4800, kCalm = 2000;  // pairs
+    double late = 0.0;
+    int resting = 0, rest = kRest, calm = 0;
+
+    bool use() const { return resting == 0; }
+    // Once a pair. |inTime|: of one the CPU searched.
+    void pair(bool onCpu, bool inTime) {
+        if (!onCpu) {
+            if (resting > 0) --resting;
+            return;
+        }
+        late += ((inTime ? 0.0 : 1.0) - late) * kWeight;
+        if (late > kMost) {
+            resting = rest;
+            rest = std::min(rest * 2, kMaxRest);
+            late = 0.0;
+            calm = 0;
+        } else if (++calm == kCalm) {
+            rest = kRest;
+        }
+    }
+};
+
 // The rate the display really runs at. Android may run it below its fastest
 // mode, or below the rate asked for: at 120 frames a second on 60 Hz half the
 // frames were never shown.

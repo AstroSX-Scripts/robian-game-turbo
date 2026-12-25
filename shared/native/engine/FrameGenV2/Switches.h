@@ -19,16 +19,13 @@ struct Switches {
     // frames instead of taking the camera model.
     int cameraCandidate = 1;
     // 1: the CPU searches for the motion where it can (CpuMotion.h). 0: always the GPU.
-    int cpuSearch = 0;
+    int cpuSearch = 1;
     // 1: the 3x3 vector median keeps a block's own vector when that vector
     // matches clearly better than the median vector does at this block.
     int confidentMedian = 1;
     // 1: content a vector carries off screen takes one real frame alone. 0:
     // both frames are always blended.
     int oneSided = 1;
-    // 1: the presenter takes a game frame before it has finished rendering
-    // and makes its own GPU work wait for it, instead of waiting on the CPU.
-    int gpuWait = 0;
     // 1: a brightness change of the whole picture is taken out before the
     // search, and tiles that change colour in place blend their two frames.
     // 0: fades are treated like motion that finds no match.
@@ -37,7 +34,7 @@ struct Switches {
 
 namespace detail {
 inline std::atomic<uint32_t>& bits() {
-    static std::atomic<uint32_t> value{0b10100111};
+    static std::atomic<uint32_t> value{0b10101111};
     return value;
 }
 }  // namespace detail
@@ -50,7 +47,6 @@ inline Switches switches() {
     s.confidentMedian = (value >> 2) & 1;
     s.cpuSearch = (value >> 3) & 1;
     s.oneSided = (value >> 5) & 1;
-    s.gpuWait = (value >> 6) & 1;
     s.fades = (value >> 7) & 1;
     return s;
 }
@@ -60,7 +56,6 @@ inline void setSwitches(const Switches& s) {
                            uint32_t(s.confidentMedian != 0) << 2 |
                            uint32_t(s.cpuSearch != 0) << 3 |
                            uint32_t(s.oneSided != 0) << 5 |
-                           uint32_t(s.gpuWait != 0) << 6 |
                            uint32_t(s.fades != 0) << 7;
     detail::bits().store(value, std::memory_order_relaxed);
 }
@@ -90,7 +85,6 @@ inline void refreshSwitches() {
     s.confidentMedian = detail::readSwitch("median", s.confidentMedian);
     s.cpuSearch = detail::readSwitch("cpu", s.cpuSearch);
     s.oneSided = detail::readSwitch("oneside", s.oneSided);
-    s.gpuWait = detail::readSwitch("gpuwait", s.gpuWait);
     s.fades = detail::readSwitch("fades", s.fades);
     setSwitches(s);
 #endif

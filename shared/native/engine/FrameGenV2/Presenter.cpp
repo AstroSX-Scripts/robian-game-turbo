@@ -15,6 +15,7 @@
 #include <poll.h>
 #include <string>
 #include <pthread.h>
+#include <sys/eventfd.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -33,12 +34,9 @@ constexpr size_t kInFlight = 2;
 // Above about 250 fps the motion between two game frames is a pixel or two and a
 // cross-fade replaces the optical flow, which costs more than such a game frame.
 constexpr double kCrossFadePeriodNs = 4e6;
-// How long one wait for a frame's fence lasts before newly queued frames
-// are taken in.
-constexpr int kFencePollMs = 2;
 constexpr size_t kMaxImports = 8;
 constexpr int64_t kMaxSourcePeriodNs = 250000000LL;
-constexpr auto kIdleWait = std::chrono::milliseconds(100);
+constexpr int64_t kIdleWaitNs = 100000000LL;
 constexpr auto kStartWait = std::chrono::seconds(3);
 
 bool hasExtension(const char* list, const char* name) {
@@ -73,6 +71,8 @@ Session::~Session() {
 
 bool Session::start() {
     const Ndk& api = ndk();
+    wakeFd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (wakeFd_ < 0) return false;
     if (api.readerNew(width_, height_, kFormatPrivate, kUsageSampled | kUsageColorOutput,
                       kReaderImages, &reader_) != 0 || !reader_) {
         reader_ = nullptr;
@@ -105,12 +105,8 @@ bool Session::start() {
 }
 
 void Session::stop() {
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        stopping_ = true;
-    }
-    wake_.notify_all();
-    consumedChanged_.notify_all();
+    stopping_ = true;
+    wake();
     if (thread_.joinable()) thread_.join();
     if (reader_) {
         ndk().readerListener(reader_, nullptr);
@@ -118,20 +114,20 @@ void Session::stop() {
         reader_ = nullptr;
         readerWindow_ = nullptr;
     }
+    if (wakeFd_ >= 0) close(wakeFd_);
+    wakeFd_ = -1;
     if (window_) {
         ANativeWindow_release(window_);
         window_ = nullptr;
     }
 }
 
-void Session::onImage(void* context, AImageReader*) {
-    auto* session = static_cast<Session*>(context);
-    {
-        std::lock_guard<std::mutex> lock(session->mutex_);
-        session->pending_ = true;
-    }
-    session->wake_.notify_one();
+void Session::wake() {
+    const uint64_t one = 1;
+    if (wakeFd_ >= 0) (void)!write(wakeFd_, &one, sizeof(one));
 }
+
+void Session::onImage(void* context, AImageReader*) { static_cast<Session*>(context)->wake(); }
 
 // Game thread, after its present returned. Never waits: the game runs at its
 // own rate and the presenter takes the newest frame, skipping any it could
@@ -221,14 +217,6 @@ void GpuTimer::take(double out[kStages]) {
         sum_[stage] = 0.0;
         count_[stage] = 0;
     }
-}
-
-void Session::consumed(uint64_t count) {
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        consumed_ = std::max(consumed_, count);
-    }
-    consumedChanged_.notify_all();
 }
 
 bool Session::setupEgl() {
@@ -417,57 +405,24 @@ void Session::dropImports() {
     imports_.clear();
 }
 
-// The game's rendering of the buffer may still be in flight.
-void Session::waitFence(int fence) {
-    if (fence < 0) return;
-    // The frame is needed whole before anything can be made from it. Waiting
-    // here, not on the GPU, keeps the presenter's queue free of the game's
-    // frame: a GPU-side wait held every later pass and swap behind it.
-    const int64_t start = nowNs();
-    if (switches().gpuWait == 0) {
-        pollfd ready{fence, POLLIN, 0};
-        int polled;
-        while ((polled = poll(&ready, 1, 1000)) < 0 && errno == EINTR) {}
-        fenceNs_ += nowNs() - start;
-        if (polled > 0) {
-            close(fence);
-            return;
-        }
-    }
-    if (nativeFence_) {
-        const EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence, EGL_NONE};
-        EGLSyncKHR sync = createSync_(display_, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
-        if (sync != EGL_NO_SYNC_KHR) {  // EGL now owns the descriptor
-            waitSync_(display_, sync, 0);
-            destroySync_(display_, sync);
-            return;
-        }
-    }
-    pollfd descriptor{fence, POLLIN, 0};
-    while (poll(&descriptor, 1, 1000) < 0 && errno == EINTR) {}
-    close(fence);
+int Session::flushedFence() {
+    if (!nativeFence_) return -1;
+    EGLSyncKHR sync = createSync_(display_, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
+    if (sync == EGL_NO_SYNC_KHR) return -1;
+    glFlush();
+    const int fence = dupFence_(display_, sync);
+    destroySync_(display_, sync);
+    return fence;
 }
 
-// Returns the buffer to the game as soon as the copy has executed on the GPU.
-void Session::releaseImage(AImage* image) {
-    int fence = -1;
-    if (nativeFence_) {
-        EGLSyncKHR sync = createSync_(display_, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
-        if (sync != EGL_NO_SYNC_KHR) {
-            glFlush();
-            fence = dupFence_(display_, sync);
-            destroySync_(display_, sync);
-        }
-    }
+// Returns the buffer to the game, which can draw into it again once |fence|, the
+// copy's, has signaled. Without one this waits for the copy.
+void Session::releaseImage(AImage* image, int fence) {
     if (fence < 0) {
-        if (clientWaitSync_ && createSync_ && destroySync_) {
-            EGLSyncKHR sync = createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr);
-            if (sync != EGL_NO_SYNC_KHR) {
-                clientWaitSync_(display_, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, 1000000000ULL);
-                destroySync_(display_, sync);
-            } else {
-                glFinish();
-            }
+        EGLSyncKHR sync = clientWaitSync_ && createSync_ && destroySync_ ? createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr) : EGL_NO_SYNC_KHR;
+        if (sync != EGL_NO_SYNC_KHR) {
+            clientWaitSync_(display_, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, 1000000000ULL);
+            destroySync_(display_, sync);
         } else {
             glFinish();
         }
@@ -612,14 +567,14 @@ int Session::acquireAll() {
         if (api.acquireNext(reader_, &image, &fence) != 0 || !image) break;
         int64_t stamp = 0;
         api.imageTimestamp(image, &stamp);
-        const int64_t last = inflight_.empty() ? lastStamp_ : inflight_.back().stamp;
+        const int64_t last = !inflight_.empty() ? inflight_.back().stamp : next_.taken ? next_.stamp : lastStamp_;
         if (last > 0 && stamp > last && stamp - last < apartNs_) {
             api.imageDelete(image, fence);
             ++leftOut_;
             ++dropped;
             continue;
         }
-        inflight_.push_back({image, fence, stamp, 0});
+        inflight_.push_back({image, fence, stamp, fence < 0 ? nowNs() : 0});
         while (inflight_.size() > kInFlight) {
             api.imageDelete(inflight_.front().image, inflight_.front().fence);
             inflight_.pop_front();
@@ -629,47 +584,49 @@ int Session::acquireAll() {
     return dropped;
 }
 
-namespace {
-// 1 signaled, 0 not yet, -1 error (treated as done).
-int pollFence(int fence, int timeoutMs) {
-    if (fence < 0) return 1;
-    pollfd ready{fence, POLLIN, 0};
-    int polled;
-    while ((polled = poll(&ready, 1, timeoutMs)) < 0 && errno == EINTR) {}
-    return polled == 0 ? 0 : 1;
-}
-}  // namespace
+void Session::takeQueued() { framesSkipped_ += uint64_t(acquireAll()); }
 
-void Session::takeQueued() {
-    const uint64_t count = queued_.load();
-    framesSkipped_ += uint64_t(acquireAll());
-    consumed(count);
-}
-
-bool Session::waitUntil(int64_t untilNs) {
-    const int64_t start = nowNs();
-    for (int64_t left; (left = untilNs - nowNs()) > 0;) {
-        const auto rendering = std::find_if(inflight_.begin(), inflight_.end(),
-                                            [](const InFlight& frame) { return frame.readyNs == 0; });
-        if (rendering != inflight_.end()) {
-            const int timeout = int(std::min<int64_t>(left / 1000000, kFencePollMs));
-            if (pollFence(rendering->fence, timeout)) {
-                rendering->readyNs = nowNs();
-                continue;
-            }
-            left = std::min<int64_t>(untilNs - nowNs(), 1000000);
-            if (left <= 0) break;
-        }
-        std::unique_lock<std::mutex> lock(mutex_);
-        wake_.wait_for(lock, std::chrono::nanoseconds(left), [&] { return pending_ || stopping_; });
-        if (stopping_) return false;
-        if (!pending_) continue;
-        pending_ = false;
-        lock.unlock();
+void Session::rest(int64_t untilNs) {
+    const auto rendering = std::find_if(inflight_.begin(), inflight_.end(), [](const InFlight& frame) { return frame.readyNs == 0; });
+    pollfd waits[3] = {{wakeFd_, POLLIN, 0}, {rendering != inflight_.end() ? rendering->fence : -1, POLLIN, 0}, {packedFence_, POLLIN, 0}};
+    const int64_t start = nowNs(), left = std::max<int64_t>(untilNs - start, 0);
+    const timespec most{time_t(left / 1000000000), long(left % 1000000000)};
+    const int events = ppoll(waits, 3, &most, nullptr);
+    const int64_t now = nowNs();
+    waitedNs_ += now - start;
+    if (events <= 0) return;
+    if (waits[1].revents) rendering->readyNs = now;
+    if (waits[2].revents) {
+        close(packedFence_);
+        packedFence_ = -1;
+        gpu_.startSearch();
+    }
+    if (waits[0].revents) {
+        uint64_t count;
+        (void)!read(wakeFd_, &count, sizeof(count));
         takeQueued();
     }
-    waitedNs_ += nowNs() - start;
-    return true;
+}
+
+bool Session::waitUntil(int64_t untilNs, bool motion) {
+    while (!stopping_ && nowNs() < untilNs && !(motion && gpu_.searched())) {
+        takeNext(true);
+        if (searchAhead_) startSearch();
+        rest(untilNs);
+    }
+    return !stopping_;
+}
+
+void Session::startSearch() {
+    if (!gpu_.wantsPack()) return;
+    gpu_.pack();
+    packedBy(flushedFence());
+}
+
+void Session::packedBy(int fence) {
+    if (packedFence_ >= 0) close(packedFence_);
+    packedFence_ = fence;
+    if (fence < 0) gpu_.startSearch();
 }
 
 // The frame's fence has signaled, so its capture is whole too.
@@ -727,44 +684,81 @@ void Session::returnScenes(bool all) {
     }
 }
 
-void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
+void Session::takeNext(bool early) {
+    const auto finished = [](InFlight& frame) {
+        pollfd ready{frame.fence, POLLIN, 0};
+        if (frame.readyNs == 0 && poll(&ready, 1, 0) > 0) frame.readyNs = nowNs();
+        return frame.readyNs > 0;
+    };
+    while (!next_.taken && !inflight_.empty() && finished(inflight_.front())) {
+        const InFlight frame = inflight_.front();
+        // Behind the game: when this frame's refresh has passed and a later one
+        // has finished too, go to that one.
+        if (inflight_.size() >= 2 && playout_.missed(frame.stamp, nowNs(), period_) && finished(inflight_[1])) {
+            ndk().imageDelete(frame.image, frame.fence);
+            ++framesSkipped_;
+        } else if (!takeIn(frame, early)) {
+            return;
+        }
+        inflight_.pop_front();
+        // A frame that found the reader full comes in now. Nothing else wakes
+        // this thread for it, and the game's next one would replace it.
+        takeQueued();
+    }
+}
+
+// False: not now, the frame needs the pair before it to be over.
+bool Session::takeIn(const InFlight& frame, bool early) {
     const Ndk& api = ndk();
     AHardwareBuffer* buffer = nullptr;
     BufferDesc description{};
-    int64_t stamp = 0;
-    if (api.imageBuffer(image, &buffer) != 0 || !buffer) {
-        if (fence >= 0) close(fence);
-        api.imageDelete(image, -1);
-        return;
-    }
-    api.bufferDescribe(buffer, &description);
-    api.imageTimestamp(image, &stamp);
+    const bool known = api.imageBuffer(frame.image, &buffer) == 0 && buffer;
+    if (known) api.bufferDescribe(buffer, &description);
     const int width = int(description.width), height = int(description.height);
-    if (width != frameWidth_ || height != frameHeight_) {
+    const bool resized = known && (width != frameWidth_ || height != frameHeight_);
+    if (early && resized) return false;
+    if (frame.fence >= 0) close(frame.fence);
+    if (resized) {
         dropImports();  // buffers of the old size are gone
         frameWidth_ = width;
         frameHeight_ = height;
         sizeWindow(width, height);
-    } else if (outputScale_.load() != sizedScale_) {
-        sizeWindow(width, height);
     }
     const int64_t importStart = nowNs();
-    const GLuint texture = import(buffer);
+    const GLuint texture = known ? import(buffer) : 0;
     importStat_.add(double(nowNs() - importStart) / 1e6);
-    waitFence(fence);
     if (!texture) {
-        api.imageDelete(image, -1);
-        return;
+        api.imageDelete(frame.image, -1);
+        return true;
     }
+    const int64_t submitStart = nowNs();
     timer_.begin(GpuTimer::Ingest);
-    int64_t submitStart = nowNs();
-    const bool ingested = gpu_.ingest(texture, width, height);
-    submitNs_ += nowNs() - submitStart;
+    const bool copied = gpu_.prepare(texture, width, height);
     timer_.end();
-    releaseImage(image);
-    if (ingested) takeScene(stamp);
-    if (!ingested || surfaceLost_) return;
+    if (copied) takeScene(frame.stamp);
+    // One batch of GPU work with the copy: each batch of its own takes the GPU
+    // from the game once more.
+    const bool packed = copied && searchAhead_ && gpu_.wantsPack();
+    if (packed) gpu_.pack();
+    const int fence = flushedFence();
+    if (packed) packedBy(fence >= 0 ? dup(fence) : -1);
+    releaseImage(frame.image, fence);
+    submitNs_ += nowNs() - submitStart;
+    if (!copied) return true;
+    next_ = {true, frame.stamp, frame.readyNs};
     ++framesIn_;
+    return true;
+}
+
+// The frame taken in and the in-between frames before it.
+void Session::showNext() {
+    int64_t stamp = next_.stamp;
+    const int64_t readyNs = next_.readyNs;
+    next_ = {};
+    gpu_.advance();
+    if (surfaceLost_) return;
+    const int width = frameWidth_, height = frameHeight_;
+    if (outputScale_.load() != sizedScale_) sizeWindow(width, height);
 
     // Pacing. The real-frame period comes from the frames' queue times; the
     // in-between frames are spread over it.
@@ -857,10 +851,6 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     }
     pollVsync();
     planStat_.add(double(nowNs() - planStart) / 1e6);
-    // This frame's image went back: a frame that found the reader full comes in
-    // now. Nothing else wakes this thread for it, and the game's next one would
-    // replace it.
-    takeQueued();
 
     EGLint outputWidth = 0, outputHeight = 0;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &outputWidth);
@@ -879,9 +869,12 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     drawHeight_ = outputHeight;
     guessedNs_ = 0;
 
+    const bool crossFade = period_ > 0.0 && period_ < kCrossFadePeriodNs;
+    searchAhead_ = phases > 1 && !crossFade;
     if (phases <= 1) {
+        gpu_.dropSearch();
         timer_.begin(GpuTimer::Current);
-        submitStart = nowNs();
+        const int64_t submitStart = nowNs();
         gpu_.drawCurrent(outputWidth, outputHeight);
         submitNs_ += nowNs() - submitStart;
         timer_.end();
@@ -897,16 +890,32 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         ++phaseHistogram_[1];
         return;
     }
-    const bool crossFade = period_ > 0.0 && period_ < kCrossFadePeriodNs;
     if (crossFade) ++framesCrossFaded_;
-    if (!crossFade) {
+    gpu_.setCpuSearch(cpuSearch_.use());
+    const bool onCpu = !crossFade && gpu_.canSearch();
+    const auto analyze = [&] {
         timer_.begin(GpuTimer::Analyze);
-        submitStart = nowNs();
-        for (float still; (still = gpu_.takeStill()) >= 0.f;) cameraMotion_.add(still, stamp);
+        const int64_t submitStart = nowNs();
         gpu_.analyze(settings.ahead);
-        glFlush();  // the GPU starts while this thread waits for the first refresh
         submitNs_ += nowNs() - submitStart;
         timer_.end();
+        if (onCpu) searchStat_.add(gpu_.searchMs());
+    };
+    bool found = crossFade;  // the pair's motion
+    if (onCpu) {
+        startSearch();
+        if (gpu_.searched()) {
+            analyze();
+            found = true;
+        }
+    } else if (!crossFade) {
+        gpu_.dropSearch();
+        analyze();
+        glFlush();  // the GPU starts while this thread waits for the first refresh
+        found = true;
+    }
+    if (!crossFade) {
+        for (float still; (still = gpu_.takeStill()) >= 0.f;) cameraMotion_.add(still, stamp);
     }
     const Playout::Batch batch = playout_.plan(prevStamp, stamp, readyNs, now, vsyncRef_, refresh);
     // Limited by the display alone, every refresh gets a frame, however many
@@ -924,8 +933,15 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         const bool real = slots.real(frame);
         const int64_t target = batch.realNs - (batch.refreshes - slots.refresh(frame)) * refresh;
         if (!waitUntil(target - Playout::aheadRefreshes(refresh) * refresh)) return;
+        if (!real && !found) {
+            if (!waitUntil(target - refresh, true)) return;
+            if (gpu_.searched()) {
+                analyze();
+                found = true;
+            }
+        }
         // Too late for its refresh: it would only replace the next one.
-        if (!real && nowNs() > target - refresh) {
+        if (!real && (!found || nowNs() > target - refresh)) {
             if (frame == 1) playout_.firstShown(true, refresh);
             continue;
         }
@@ -937,7 +953,7 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         // Merged frames lie evenly around their refresh's time, so its picture
         // does not move; otherwise the last one drawn is the one shown.
         const int parts = extras.frames(slots.place(frame), shown);
-        submitStart = nowNs();
+        const int64_t submitStart = nowNs();
         for (int part = 1; part <= parts; ++part) {
             const float offset = settings.shutter > 0.f ? settings.shutter * ((float(part) - 0.5f) / float(parts) - 0.5f)
                                                         : float(part - parts) / float(parts);
@@ -958,6 +974,11 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
         framesGenerated_ += parts;
         for (int part = 0; part < parts; ++part) notifyGenerated();
     }
+    if (!found) gpu_.dropSearch();
+    if (shown <= 1 || crossFade) return;
+    cpuSearch_.pair(onCpu, found);
+    if (!onCpu) return;
+    ++(found ? pairsSearched_ : pairsUnsearched_);
 }
 
 void Session::settle() {
@@ -971,6 +992,7 @@ void Session::run() {
     markPresenterThread();
     pthread_setname_np(pthread_self(), "FrameGenV2");
     setpriority(PRIO_PROCESS, 0, -4);
+    gpu_.onSearched([this] { wake(); });
     const bool ready = setupEgl() && gpu_.init(compute_);
     if (ready) timer_.init();
     {
@@ -978,7 +1000,6 @@ void Session::run() {
         state_ = ready ? State::Running : State::Failed;
     }
     started_.notify_all();
-    consumedChanged_.notify_all();
     if (!ready) {
         teardownEgl();
         return;
@@ -987,47 +1008,30 @@ void Session::run() {
              compute_ ? "3.1" : "3.0", gpu_.interpolationAvailable() ? "on" : "off",
              nativeFence_ ? "native" : "cpu", presentationTime_ ? "on" : "off");
     reportAt_ = nowNs() + 5000000000LL;
-    for (;;) {
-        {
-            std::unique_lock<std::mutex> lock(mutex_);
-            if (inflight_.empty()) wake_.wait_for(lock, kIdleWait, [&] { return pending_ || stopping_; });
-            if (stopping_) break;
-            pending_ = false;
-        }
+    while (!stopping_) {
+        const int64_t start = nowNs();
         hintFrameRate();
         takeQueued();
-        if (inflight_.empty()) {
+        takeNext(false);
+        if (!next_.taken) {
             settle();
+            const bool rendering = !inflight_.empty();
+            const int64_t restStart = nowNs();
+            rest(restStart + kIdleWaitNs);
+            if (rendering) fenceNs_ += nowNs() - restStart;
+            waitedNs_ = 0;
             continue;
         }
-        const int64_t waitStart = nowNs();
-        const bool gpuWait = switches().gpuWait != 0 && nativeFence_;
-        const int done = gpuWait ? 1 : pollFence(inflight_.front().fence, kFencePollMs);
-        fenceNs_ += nowNs() - waitStart;
-        if (!done) continue;  // still rendering: take in new frames meanwhile
-        // Behind the game: when this frame's refresh has passed and a later one
-        // has finished too, go to that one.
-        while (inflight_.size() >= 2 && playout_.missed(inflight_.front().stamp, nowNs(), period_) &&
-               pollFence(inflight_[1].fence, 0)) {
-            ndk().imageDelete(inflight_.front().image, inflight_.front().fence);
-            inflight_.pop_front();
-            ++framesSkipped_;
-        }
-        AImage* image = inflight_.front().image;
-        const int fence = inflight_.front().fence;
-        const int64_t readyNs = inflight_.front().readyNs, stamp = inflight_.front().stamp;
-        inflight_.pop_front();
-        if (fence >= 0 && !gpuWait) close(fence);
-        const int64_t busyStart = nowNs();
-        if (stamp > 0 && readyNs > stamp && readyNs - stamp < 1000000000LL) readyStat_.add(double(readyNs - stamp) / 1e6);
-        submitNs_ = waitedNs_ = 0;
-        processFrame(image, gpuWait ? fence : -1, readyNs > 0 ? readyNs : busyStart);
+        if (next_.stamp > 0 && next_.readyNs > next_.stamp && next_.readyNs - next_.stamp < 1000000000LL)
+            readyStat_.add(double(next_.readyNs - next_.stamp) / 1e6);
+        showNext();
         submitStat_.add(double(submitNs_) / 1e6);
-        const int64_t now = nowNs(), busy = now - busyStart - waitedNs_;
+        const int64_t now = nowNs(), busy = now - start - waitedNs_;
+        submitNs_ = waitedNs_ = 0;
         busyNs_ += busy;
         busyStat_.add(double(busy) / 1e6);
-        if (lastProcessStartNs_ > 0) gapStat_.add(double(busyStart - lastProcessStartNs_) / 1e6);
-        lastProcessStartNs_ = busyStart;
+        if (lastProcessStartNs_ > 0) gapStat_.add(double(start - lastProcessStartNs_) / 1e6);
+        lastProcessStartNs_ = start;
         if (now >= reportAt_) {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
@@ -1085,6 +1089,11 @@ void Session::run() {
                      "output effect %.3f/%.3f per present",
                      importStat_.mean(), importStat_.max, planStat_.mean(), planStat_.max, submitStat_.mean(),
                      submitStat_.max, effectStat_.mean(), effectStat_.max);
+            if (pairsSearched_ + pairsUnsearched_ > 0)
+                FGV2_LOG(ANDROID_LOG_INFO, "motion searched on the CPU: %.1f pairs/s, %.1f/s not in time, %.1f ms each, %.1f at most",
+                         pairsSearched_ / seconds, pairsUnsearched_ / seconds, searchStat_.mean(), searchStat_.max);
+            pairsSearched_ = pairsUnsearched_ = 0;
+            searchStat_.clear();
             importStat_.clear();
             planStat_.clear();
             submitStat_.clear();
@@ -1135,6 +1144,8 @@ void Session::run() {
     }
     for (const InFlight& frame : inflight_) ndk().imageDelete(frame.image, frame.fence);
     inflight_.clear();
+    if (packedFence_ >= 0) close(packedFence_);
+    packedFence_ = -1;
     teardownEgl();
 }
 

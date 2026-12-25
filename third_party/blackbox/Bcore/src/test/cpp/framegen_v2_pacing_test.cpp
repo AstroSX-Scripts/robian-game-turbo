@@ -954,5 +954,34 @@ int main() {
         }
         assert(switched.last > 0.9 * fresh.last);
     }
+    // The CPU keeps the search while few pairs come late, whatever a hitch does.
+    // Where many do the GPU has it for a while, longer each time.
+    {
+        CpuSearch search;
+        for (int i = 0; i < 5000; ++i) {
+            assert(search.use());
+            search.pair(true, i % 10 != 0 && i % 1000 > 5);
+        }
+        const auto untilRest = [&] {
+            int pairs = 0;
+            for (; search.use(); ++pairs) search.pair(true, false);
+            return pairs;
+        };
+        const auto restOf = [&] {
+            int pairs = 0;
+            for (; !search.use(); ++pairs) search.pair(false, true);
+            return pairs;
+        };
+        for (int rest = CpuSearch::kRest; rest <= CpuSearch::kMaxRest; rest *= 2) {
+            const int late = untilRest();
+            assert(late > 5 && late < 30);
+            assert(restOf() == rest);
+        }
+        untilRest();
+        assert(restOf() == CpuSearch::kMaxRest);
+        for (int i = 0; i < CpuSearch::kCalm; ++i) search.pair(true, true);
+        untilRest();
+        assert(restOf() == CpuSearch::kRest);
+    }
     return 0;
 }

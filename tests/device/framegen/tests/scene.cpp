@@ -272,7 +272,7 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
     for (size_t i = 0; i < stream.size(); ++i) frames.push_back(draw(c, float(i), W, H));
     auto take = [&](fgv2::Gpu& gpu, size_t i, char kind) {
         source->upload(frames[i].shown);
-        FG_REQUIRE(gpu.ingest(source->external(), W, H), "ingest failed");
+        FG_REQUIRE(gpu.prepare(source->external(), W, H), "prepare failed");
         if (kind == 'n') return;
         Image other;
         if (kind == 'x') other.assign(frames[i].scene.size(), 90);
@@ -282,6 +282,7 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
         FG_REQUIRE(gpu.ingestScene(scene), "ingestScene failed");
     };
     const fgv2::Switches usual = fgv2::switches();
+    int ahead = 0;
     for (const int fades : {1, 0}) {
         fgv2::Switches changed = usual;
         changed.fades = fades;
@@ -289,17 +290,34 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
         fgv2::Gpu running, all, none;
         for (fgv2::Gpu* gpu : {&running, &all, &none})
             FG_REQUIRE(gpu->init(true) && gpu->interpolationAvailable(), "Gpu::init(true) failed");
+        // As the presenter does: the next frame comes in, and the search for its
+        // motion starts, before the pair on show is drawn.
+        const auto takeNext = [&](size_t i) {
+            if (i == stream.size()) return;
+            take(running, i, stream[i]);
+            if (!running.wantsPack()) return;
+            running.pack();
+            running.startSearch();
+            ++ahead;
+        };
+        takeNext(0);
         for (size_t i = 0; i < stream.size(); ++i) {
             const bool usable = i > 0 && std::strchr("sd", stream[i - 1]) && std::strchr("sd", stream[i]);
-            take(running, i, stream[i]);
+            running.advance();
             take(all, i, 's');
+            all.advance();
             take(none, i, 'n');
-            if (i == 0) continue;
+            none.advance();
+            if (i == 0) {
+                takeNext(1);
+                continue;
+            }
             const Image truth = draw(c, float(i) - 0.5f, W, H).shown;
             double q[2];
             int k = 0;
             for (fgv2::Gpu* gpu : {&running, usable ? &all : &none}) {
                 gpu->analyze();
+                if (gpu == &running) takeNext(i + 1);
                 gpu->drawPhase(0.5f, W, H);
                 const Image out = env.read(W, H);
                 q[k++] = std::max(psnr(truth, out, W, H, true), psnr(truth, out, W, H, false));
@@ -312,6 +330,8 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
         for (fgv2::Gpu* gpu : {&running, &all, &none}) gpu->release();
     }
     fgv2::setSwitches(usual);
+    ctx.info("%d pairs searched ahead", ahead);
+    FG_CHECK(!fgv2::kCpuMotion || usual.cpuSearch == 0 || ahead >= 3, "%d pairs searched ahead", ahead);
 }
 
 FG_TEST(scene, formats, "every depth and picture format the capture may have reads the same") {
