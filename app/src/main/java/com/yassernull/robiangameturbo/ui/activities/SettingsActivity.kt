@@ -67,12 +67,12 @@ class SettingsActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        currentLanguage = Preferences.getSettings(this).language
+        currentLanguage = Preferences.getLanguage(this)
         currentVirtualMode = VirtualMode.isOn(this)
         super.onCreate(savedInstanceState)
         setContent {
             robianGameTurboTheme {
-                var language by remember { mutableStateOf(Preferences.getSettings(this).language) }
+                var language by remember { mutableStateOf(Preferences.getLanguage(this)) }
                 var virtualMode by remember { mutableStateOf(currentVirtualMode) }
                 val moduleFound = remember { VirtualMode.isModulePresent(this) }
                 var showLanguagePicker by remember { mutableStateOf(false) }
@@ -250,7 +250,7 @@ class SettingsActivity : ComponentActivity() {
                     languagePickerDialog(language, onLanguageSelected = { selected ->
                         language = selected
                         currentLanguage = selected
-                        Preferences.saveSettings(this, Preferences.getSettings(this).copy(language = selected))
+                        Preferences.saveLanguage(this, selected)
                         showLanguagePicker = false
                         recreate()
                     }, onDismiss = { showLanguagePicker = false })
@@ -277,7 +277,7 @@ class SettingsActivity : ComponentActivity() {
         super.onResume()
         refreshShizukuStatus?.invoke()
         val virtualMode = VirtualMode.isOn(this)
-        if (Preferences.getSettings(this).language != currentLanguage || virtualMode != currentVirtualMode) recreate()
+        if (Preferences.getLanguage(this) != currentLanguage || virtualMode != currentVirtualMode) recreate()
     }
 
     private fun openUrl(id: Int) {

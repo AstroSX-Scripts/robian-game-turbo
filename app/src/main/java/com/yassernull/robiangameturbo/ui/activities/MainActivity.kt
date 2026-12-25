@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        currentLanguage = Preferences.getSettings(this).language
+        currentLanguage = Preferences.getLanguage(this)
         currentVirtualMode = VirtualMode.isOn(this)
         super.onCreate(savedInstanceState)
         virtualPermissionGate = VirtualPermissionGate(this)
@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val virtualMode = VirtualMode.isOn(this)
-        if (Preferences.getSettings(this).language != currentLanguage || virtualMode != currentVirtualMode) {
+        if (Preferences.getLanguage(this) != currentLanguage || virtualMode != currentVirtualMode) {
             recreate()
             return
         }

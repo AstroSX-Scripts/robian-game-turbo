@@ -28,7 +28,13 @@ object CpuTuning {
     @Volatile private var root = false
 
     /** Whether the user gives this app root. A refusal is not kept: root may be given later. */
-    fun hasRoot(): Boolean = root || (PermissionManager.isRootAvailable() && run("id") != null).also { root = it }
+    fun hasRoot(): Boolean = root || (suAvailable() && run("id") != null).also { root = it }
+
+    private fun suAvailable(): Boolean = try {
+        ProcessBuilder("which", "su").start().waitFor() == 0
+    } catch (_: Exception) {
+        false
+    }
 
     /** The commands for [values], or none when they ask for nothing. */
     fun commands(values: Map<String, String>): List<String> {
