@@ -181,17 +181,17 @@ internal fun gpuSettings(
 
 @Composable
 internal fun framesSettings(values: Map<String, String>, enabled: Boolean, onSettingChange: (String, String) -> Unit) {
-    frameGenerationSettings(
-        values = values,
-        enabled = enabled,
-        onSettingChange = onSettingChange,
-    )
     gameFpsSlider(
         storedValue = values["GAME_FPS"].orEmpty(),
         enabled = enabled,
         unlockValue = values["VIRTUAL_UNLOCK_FPS"].orEmpty(),
         onUnlockValueChange = { onSettingChange("VIRTUAL_UNLOCK_FPS", it) },
     ) { onSettingChange("GAME_FPS", it) }
+    frameGenerationSettings(
+        values = values,
+        enabled = enabled,
+        onSettingChange = onSettingChange,
+    )
     lowLatencySwitch(
         values = values,
         enabled = enabled,

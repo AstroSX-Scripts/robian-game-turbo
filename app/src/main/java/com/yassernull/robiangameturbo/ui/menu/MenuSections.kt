@@ -84,12 +84,12 @@ internal fun cpuSection(menu: MenuActions) {
 @Composable
 internal fun framesSection(menu: MenuActions) {
     val values = menu.host.values
-    frameGenerationSettings(values, onSettingChange = menu::save)
     gameFpsSlider(
         storedValue = values["GAME_FPS"].orEmpty(),
         unlockValue = values["VIRTUAL_UNLOCK_FPS"].orEmpty(),
         onUnlockValueChange = { menu.save("VIRTUAL_UNLOCK_FPS", it) },
     ) { menu.save("GAME_FPS", it) }
+    frameGenerationSettings(values, onSettingChange = menu::save)
     lowLatencySwitch(values, onSettingChange = menu::save)
     frameBlendingSettings(values = values, onSettingChange = menu::save)
 }
