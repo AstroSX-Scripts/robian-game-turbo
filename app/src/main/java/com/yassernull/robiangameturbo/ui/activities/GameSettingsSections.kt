@@ -154,7 +154,6 @@ internal fun gpuSettings(
         value = values["GPU_VENDOR"].orEmpty(),
         options = options.gpuVendors,
         dividerAfterFirst = true,
-        selectedDisplay = values["GPU_VENDOR_CUSTOM"].orEmpty(),
         onCustomOptionClick = onCustomVendorClick,
         onSelect = { onSettingChange("GPU_VENDOR", it) },
     )
@@ -241,7 +240,7 @@ internal fun screenSettings(
         nativeWidth = screen.nativeWidth,
         nativeHeight = screen.nativeHeight,
         onCustomClick = {
-            onCustomField("SCREEN_RESOLUTION", values["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: values["SCREEN_RESOLUTION_CUSTOM"].orEmpty())
+            onCustomField("SCREEN_RESOLUTION", values["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" }.orEmpty())
         },
     ) { onSettingChange("SCREEN_RESOLUTION", it) }
     screenFpsSlider(

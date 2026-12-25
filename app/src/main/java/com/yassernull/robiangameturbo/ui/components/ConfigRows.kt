@@ -41,7 +41,6 @@ internal fun configDropdownRow(
     options: List<String>,
     enabled: Boolean = true,
     dividerAfterFirst: Boolean = false,
-    selectedDisplay: String = "",
     onCustomOptionClick: (() -> Unit)? = null,
     onSelect: (String) -> Unit,
 ) {
@@ -49,7 +48,7 @@ internal fun configDropdownRow(
     Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else DISABLED_ALPHA), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable(enabled = enabled) { expanded = true }.padding(vertical = 8.dp)) {
             Text(label, style = MaterialTheme.typography.titleMedium)
-            val displayValue = if (value == "Custom" && selectedDisplay.isNotBlank()) stringResource(R.string.option_custom_value, selectedDisplay) else optionLabel(value.ifBlank { "Default" })
+            val displayValue = optionLabel(value.ifBlank { "Default" })
             Text(displayValue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box(Modifier.wrapContentSize(Alignment.TopEnd)) {

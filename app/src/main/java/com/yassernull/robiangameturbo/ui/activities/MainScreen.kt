@@ -81,11 +81,7 @@ internal fun mainScreen(
         mutableStateOf(
             activePackage?.let { packageName ->
                 readAppConfig(context, packageName).getProperty("GPU_NAME", "Default").let { value ->
-                    when {
-                        value.equals("custom", true) -> prefs.getString("gpu_custom_name_$packageName", "Custom") ?: "Custom"
-                        value.equals("default", true) -> "Default"
-                        else -> value
-                    }
+                    if (value.equals("default", true)) "Default" else value
                 }
             } ?: prefs.getString("virtual_gpu_name", "Default") ?: "Default",
         )
@@ -287,13 +283,7 @@ internal fun mainScreen(
                         },
                         onCustomVendorClick = {
                             val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
-                            customVendorDraft = if (currentVendor == "Custom") {
-                                settingValues["GPU_VENDOR_CUSTOM"].orEmpty()
-                            } else if (currentVendor !in gpuConfigOptions.gpuVendors) {
-                                currentVendor
-                            } else {
-                                ""
-                            }
+                            customVendorDraft = currentVendor.takeUnless { it in gpuConfigOptions.gpuVendors }.orEmpty()
                             showCustomVendorDialog = true
                         },
                         onSettingChange = { key, value -> saveSetting(key, value) },
@@ -367,7 +357,6 @@ internal fun mainScreen(
             onValueChange = { customGpuName = it },
             onSave = {
                 gpuName = customGpuName
-                prefs.edit().remove("gpu_custom_name_${activeApp.packageName}").apply()
                 saveSetting("GPU_NAME", customGpuName)
                 showCustomDialog = false
             },

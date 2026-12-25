@@ -318,7 +318,6 @@
     <string name="patch_error_install">لم يثبّت أندرويد اللعبة: %1$s</string>
     <string name="option_default">افتراضي</string>
     <string name="option_custom">مخصص</string>
-    <string name="option_custom_value">مخصص: %1$s</string>
     <string name="option_on">تشغيل</string>
     <string name="option_off">إيقاف</string>
     <string name="option_max">الأقصى</string>

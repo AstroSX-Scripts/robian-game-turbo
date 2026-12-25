@@ -65,18 +65,6 @@ internal fun writeAppConfig(context: Context, packageName: String, enabled: Bool
     val file = appConfigFile(context, packageName)
     file.parentFile?.mkdirs()
     val properties = readAppConfig(context, packageName)
-    val oldCustomVendor = properties.getProperty("GPU_VENDOR_CUSTOM")
-    if (properties.getProperty("GPU_VENDOR") == "Custom" && !oldCustomVendor.isNullOrBlank()) {
-        properties.setProperty("GPU_VENDOR", oldCustomVendor)
-    }
-    properties.remove("GPU_VENDOR_CUSTOM")
-    listOf("SCREEN_RESOLUTION", "SCREEN_FPS", "SCREEN_DPI").forEach { key ->
-        val oldCustomValue = properties.getProperty("${key}_CUSTOM")
-        if (properties.getProperty(key) == "Custom" && !oldCustomValue.isNullOrBlank()) {
-            properties.setProperty(key, oldCustomValue)
-        }
-        properties.remove("${key}_CUSTOM")
-    }
     updates.forEach { (key, value) -> properties.setProperty(key, value) }
     properties.setProperty("ENABLED", enabled.toString())
     file.outputStream().use { properties.store(it, null) }
