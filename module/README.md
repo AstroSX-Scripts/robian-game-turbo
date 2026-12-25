@@ -1,4 +1,4 @@
-# Null Game Turbo (Magisk Zygisk)
+# Robian Game Turbo (Magisk Zygisk)
 
 A Zygisk module (Magisk built-in Zygisk, API v4) that applies the app's per-game
 profile to a normal, non-virtual game process. It runs the **same graphics engine

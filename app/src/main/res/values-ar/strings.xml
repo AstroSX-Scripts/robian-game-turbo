@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Null Game Turbo</string>
+    <string name="app_name">Robian Game Turbo</string>
     <string name="menu_set_wallpaper">تعيين كخلفية</string>
     <string name="set_as_lock_screen">تعيين كشاشة قفل</string>
     <string name="set_as_home_screen">تعيين كشاشة رئيسية</string>
@@ -16,12 +16,12 @@
     <string name="virtual_app_starting">جارٍ تجهيز التطبيق الافتراضي…</string>
     <string name="virtual_app_error">تعذر تشغيل التطبيق: %1$s</string>
     <string name="virtual_permission_title">صلاحيات التطبيق الافتراضي</string>
-    <string name="virtual_permission_rationale">يحتاج هذا التطبيق إلى %1$s. امنح الصلاحيات لتطبيق Null Game Turbo حتى يتمكن التطبيق الافتراضي من استخدامها.</string>
+    <string name="virtual_permission_rationale">يحتاج هذا التطبيق إلى %1$s. امنح الصلاحيات لتطبيق Robian Game Turbo حتى يتمكن التطبيق الافتراضي من استخدامها.</string>
     <string name="virtual_permission_continue">متابعة</string>
-    <string name="virtual_permission_denied">لم تُمنح الصلاحية: %1$s. فعّلها من إعدادات Null Game Turbo ثم حاول مرة أخرى.</string>
+    <string name="virtual_permission_denied">لم تُمنح الصلاحية: %1$s. فعّلها من إعدادات Robian Game Turbo ثم حاول مرة أخرى.</string>
     <string name="virtual_permission_open_settings">فتح الإعدادات</string>
     <string name="virtual_permission_all_files_title">الوصول إلى كل الملفات</string>
-    <string name="virtual_permission_all_files_message">تحتاج التطبيقات الافتراضية إلى الوصول لكل الملفات. في الشاشة التالية اسمح لتطبيق Null Game Turbo بإدارة كل الملفات، ثم ارجع إلى التطبيق.</string>
+    <string name="virtual_permission_all_files_message">تحتاج التطبيقات الافتراضية إلى الوصول لكل الملفات. في الشاشة التالية اسمح لتطبيق Robian Game Turbo بإدارة كل الملفات، ثم ارجع إلى التطبيق.</string>
     <string name="virtual_permission_missing">التطبيق المضيف لا يعلن الصلاحية المطلوبة: %1$s</string>
     <string name="virtual_permission_request_busy">لا يزال طلب صلاحيات آخر مفتوحًا.</string>
     <string name="virtual_mode_unavailable">يتطلب الوضع الافتراضي Android 7.0 أو أحدث.</string>

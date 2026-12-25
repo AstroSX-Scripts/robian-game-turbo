@@ -13,7 +13,7 @@ else
 fi
 
 VERSION=$(grep_prop version "${TMPDIR}/module.prop")
-ui_print "- Installing Null Game Turbo $VERSION"
+ui_print "- Installing Robian Game Turbo $VERSION"
 
 # check architecture
 support=false

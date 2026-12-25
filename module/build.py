@@ -10,7 +10,7 @@ from pathlib import Path
 from argparse import ArgumentParser
 
 MODULE_ID = "zygisk-next-module-test"
-MODULE_NAME = "Null Game Turbo"
+MODULE_NAME = "Robian Game Turbo"
 VER_NAME = "42"
 
 def initialize(args):

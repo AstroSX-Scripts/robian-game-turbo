@@ -1033,7 +1033,7 @@ private fun appPicker(
                     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
                         items(matchingApps, key = { it.packageName }) { app ->
                             val toggle = { onPendingChange(if (app.packageName in pending) pending - app.packageName else pending + app.packageName) }
-                            // Null Game Turbo itself is listed gray and cannot be picked.
+                            // Robian Game Turbo itself is listed gray and cannot be picked.
                             val pickable = app.packageName != ownPackage
                             // Slim rows: a small icon and little space above and below.
                             Row(
