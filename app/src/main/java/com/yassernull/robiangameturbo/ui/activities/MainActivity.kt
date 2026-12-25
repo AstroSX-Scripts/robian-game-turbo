@@ -25,15 +25,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +39,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Memory
@@ -62,12 +58,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -139,10 +133,10 @@ import com.yassernull.robiangameturbo.ui.home.gameHome
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
 import com.yassernull.robiangameturbo.utils.LocaleHelper
 import com.yassernull.robiangameturbo.utils.applyStatusBarColor
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private data class InstalledApp(val packageName: String, val label: String, val icon: Drawable, val system: Boolean)
 
@@ -219,7 +213,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun mainScreen(
     onSettings: () -> Unit,
@@ -241,7 +234,6 @@ private fun mainScreen(
     var virtualAppError by remember { mutableStateOf<String?>(null) }
     var sessionLog by remember { mutableStateOf<String?>(null) }
     val virtualMode = VirtualMode.isOn(context)
-    var menuOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
     var appSearch by remember { mutableStateOf("") }
     // System apps stay out of the app picker unless turned on in its menu.
@@ -358,6 +350,7 @@ private fun mainScreen(
     var customCpuManufacturer by remember(activePackage) { mutableStateOf("") }
     var customCpuInfo by remember(activePackage) { mutableStateOf("") }
     var showGameSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsSection by rememberSaveable { mutableStateOf(GameSettingsSection.DEVICE) }
     val cpuTuningOptions = remember { loadCpuTuningOptions() }
     val rooted by produceState(false, showGameSettings) { if (showGameSettings) value = withContext(Dispatchers.IO) { CpuTuning.hasRoot() } }
     val screenOptions = remember { loadScreenOptions(context) }
@@ -424,64 +417,27 @@ private fun mainScreen(
         )
     } else {
         // Without a selected game the game settings are shown grayed and cannot be
-        // changed; the app's own settings in the menu stay available.
+        // changed; the app's own under More stay available.
         val settingsLocked = settingsWithoutGame || activeApp == null
         val shownApp = activeApp.takeUnless { settingsLocked }
-        Scaffold(topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        shownApp?.let {
-                            appIcon(it, 36.dp)
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        Column {
-                            Text(shownApp?.label ?: stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
-                            shownApp?.let { Text(it.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { showGameSettings = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back)) }
-                },
-                actions = {
-                    if (activeApp != null && !settingsLocked && !virtualMode) {
-                        Switch(
-                            checked = enabled,
-                            onCheckedChange = {
-                                enabled = it
-                                writeAppConfig(context, activeApp.packageName, enabled, emptyMap())
-                            },
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_menu)) }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.menu_source_code)) }, leadingIcon = { Icon(Icons.Default.Code, null) }, onClick = {
-                                menuOpen = false
-                                openUrl(context, R.string.url_source_code)
-                            })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.menu_donate)) }, leadingIcon = { Icon(Icons.Default.Favorite, null) }, onClick = {
-                                menuOpen = false
-                                openUrl(context, R.string.url_donate)
-                            })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.menu_virtual_apps)) }, leadingIcon = { Icon(Icons.Default.PlayArrow, null) }, onClick = {
-                                menuOpen = false
-                                onVirtualApps()
-                            })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.menu_settings)) }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = {
-                                menuOpen = false
-                                onSettings()
-                            })
-                        }
-                    }
-                },
-            )
-        }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
-                lockedSettings(locked = settingsLocked) {
-                    run {
-                        Text(stringResource(R.string.section_device), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
+        gameSettingsLayout(
+            name = shownApp?.label ?: stringResource(R.string.app_name),
+            packageName = shownApp?.packageName,
+            icon = shownApp?.let { app -> { appIcon(app, 36.dp) } },
+            section = settingsSection,
+            onSection = { settingsSection = it },
+            onBack = { showGameSettings = false },
+        ) {
+            // Without it none of the settings below apply, so it is above every section.
+            if (shownApp != null && !virtualMode) {
+                switchRow(stringResource(R.string.menu_apply_settings), enabled) {
+                    enabled = it
+                    writeAppConfig(context, shownApp.packageName, enabled, emptyMap())
+                }
+            }
+            lockedSettings(locked = settingsLocked) {
+                when (settingsSection) {
+                    GameSettingsSection.DEVICE -> {
                         configDropdownRow(
                             label = stringResource(R.string.device_module),
                             value = selectedDeviceModule(settingValues, gpuConfigOptions.deviceModules),
@@ -501,8 +457,8 @@ private fun mainScreen(
                             },
                         )
                     }
-                    run {
-                        Text(stringResource(R.string.section_cpu), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
+
+                    GameSettingsSection.CPU -> {
                         val storedSocModel = settingValues["prop>ro.soc.model"].orEmpty()
                         val selectedCpuModel = when {
                             storedSocModel.isBlank() -> "Default"
@@ -552,155 +508,168 @@ private fun mainScreen(
                             )
                         }
                     }
-                    Text(stringResource(R.string.section_gpu), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    configDropdownRow(
-                        label = stringResource(R.string.gpu_name),
-                        value = gpuName,
-                        options = listOf("Default", "Custom") + gpuConfigOptions.gpuNames,
-                        onCustomOptionClick = {
-                            previousGpuName = gpuName
-                            customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
-                            showCustomDialog = true
-                        },
-                        dividerAfterFirst = true,
-                        onSelect = { selectedGpu ->
-                            gpuName = selectedGpu
-                            saveSetting("GPU_NAME", selectedGpu)
-                        },
-                    )
-                    configDropdownRow(
-                        label = stringResource(R.string.gpu_vendor),
-                        value = settingValues["GPU_VENDOR"].orEmpty(),
-                        options = gpuConfigOptions.gpuVendors,
-                        dividerAfterFirst = true,
-                        selectedDisplay = settingValues["GPU_VENDOR_CUSTOM"].orEmpty(),
-                        onCustomOptionClick = {
-                            val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
-                            customVendorDraft = if (currentVendor == "Custom") {
-                                settingValues["GPU_VENDOR_CUSTOM"].orEmpty()
-                            } else if (currentVendor !in gpuConfigOptions.gpuVendors) {
-                                currentVendor
-                            } else {
-                                ""
-                            }
-                            showCustomVendorDialog = true
-                        },
-                        onSelect = { saveSetting("GPU_VENDOR", it) },
-                    )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.gpu_advanced), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Switch(checked = advancedGpuSettings, onCheckedChange = { advancedGpuSettings = it })
-                    }
-                    AnimatedVisibility(
-                        visible = advancedGpuSettings,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Column {
-                            configDropdownRow(stringResource(R.string.gpu_type), settingValues["GPU_TYPE"].orEmpty(), gpuConfigOptions.gpuTypes, dividerAfterFirst = true) { saveSetting("GPU_TYPE", it) }
-                            configTextRow(stringResource(R.string.gpu_vendor_id), settingValues["VENDOR_ID"].orEmpty(), "") { saveSetting("VENDOR_ID", it) }
-                            configTextRow(stringResource(R.string.gpu_device_id), settingValues["DEVICE_ID"].orEmpty(), "") { saveSetting("DEVICE_ID", it) }
-                            configDropdownRow(stringResource(R.string.gpu_opengl_es_version), settingValues["OPENGL_ES_VERSION"].orEmpty(), gpuConfigOptions.openGlEsVersions, dividerAfterFirst = true) { saveSetting("OPENGL_ES_VERSION", it) }
-                            configDropdownRow(stringResource(R.string.gpu_vulkan_version), settingValues["VULKAN_VERSION"].orEmpty(), gpuConfigOptions.vulkanVersions, dividerAfterFirst = true) { saveSetting("VULKAN_VERSION", it) }
-                            configDropdownRow(stringResource(R.string.gpu_glsl_version), settingValues["GLSL_VERSION"].orEmpty(), gpuConfigOptions.glslVersions, dividerAfterFirst = true) { saveSetting("GLSL_VERSION", it) }
-                            configDropdownRow(stringResource(R.string.gpu_egl_version), settingValues["EGL_VERSION"].orEmpty(), gpuConfigOptions.eglVersions, dividerAfterFirst = true) { saveSetting("EGL_VERSION", it) }
-                            configTextRow(stringResource(R.string.gpu_driver_version), settingValues["DRIVER_VERSION"].orEmpty(), "") { saveSetting("DRIVER_VERSION", it) }
-                            configTextRow(stringResource(R.string.gpu_driver_name), settingValues["DRIVER_NAME"].orEmpty(), "") { saveSetting("DRIVER_NAME", it) }
-                            configTextRow(stringResource(R.string.gpu_driver_info), settingValues["DRIVER_INFO"].orEmpty(), "") { saveSetting("DRIVER_INFO", it) }
+
+                    GameSettingsSection.GPU -> {
+                        configDropdownRow(
+                            label = stringResource(R.string.gpu_name),
+                            value = gpuName,
+                            options = listOf("Default", "Custom") + gpuConfigOptions.gpuNames,
+                            onCustomOptionClick = {
+                                previousGpuName = gpuName
+                                customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
+                                showCustomDialog = true
+                            },
+                            dividerAfterFirst = true,
+                            onSelect = { selectedGpu ->
+                                gpuName = selectedGpu
+                                saveSetting("GPU_NAME", selectedGpu)
+                            },
+                        )
+                        configDropdownRow(
+                            label = stringResource(R.string.gpu_vendor),
+                            value = settingValues["GPU_VENDOR"].orEmpty(),
+                            options = gpuConfigOptions.gpuVendors,
+                            dividerAfterFirst = true,
+                            selectedDisplay = settingValues["GPU_VENDOR_CUSTOM"].orEmpty(),
+                            onCustomOptionClick = {
+                                val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
+                                customVendorDraft = if (currentVendor == "Custom") {
+                                    settingValues["GPU_VENDOR_CUSTOM"].orEmpty()
+                                } else if (currentVendor !in gpuConfigOptions.gpuVendors) {
+                                    currentVendor
+                                } else {
+                                    ""
+                                }
+                                showCustomVendorDialog = true
+                            },
+                            onSelect = { saveSetting("GPU_VENDOR", it) },
+                        )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.gpu_advanced), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Switch(checked = advancedGpuSettings, onCheckedChange = { advancedGpuSettings = it })
                         }
-                    }
-
-                    Spacer(Modifier.size(20.dp))
-                    Text(stringResource(R.string.section_graphics), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    gameFpsSlider(
-                        storedValue = settingValues["GAME_FPS"].orEmpty(),
-                        enabled = activeApp != null,
-                        unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
-                        onUnlockValueChange = { saveSetting("VIRTUAL_UNLOCK_FPS", it) },
-                    ) { saveSetting("GAME_FPS", it) }
-                    lowLatencySwitch(
-                        values = settingValues,
-                        enabled = activeApp != null,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-                    textureQualitySettings(
-                        values = settingValues,
-                        enabled = activeApp != null,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-
-                    Spacer(Modifier.size(20.dp))
-                    Text(stringResource(R.string.section_screen), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    resolutionSlider(
-                        storedValue = settingValues["SCREEN_RESOLUTION"].orEmpty(),
-                        nativeWidth = screenOptions.nativeWidth,
-                        nativeHeight = screenOptions.nativeHeight,
-                        onCustomClick = {
-                            screenCustomField = "SCREEN_RESOLUTION"
-                            screenCustomDraft = (settingValues["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_RESOLUTION_CUSTOM"].orEmpty())
-                        },
-                    ) { saveSetting("SCREEN_RESOLUTION", it) }
-                    upscalerSettings(
-                        storedValue = settingValues[Upscaler.KEY].orEmpty(),
-                        resolutionReduced = resolutionReduced(settingValues["SCREEN_RESOLUTION"].orEmpty(), screenOptions.nativeWidth, screenOptions.nativeHeight),
-                        enabled = activeApp != null,
-                    ) { saveSetting(Upscaler.KEY, it) }
-                    screenFpsSlider(
-                        storedValue = settingValues["SCREEN_FPS"].orEmpty(),
-                    ) { saveSetting("SCREEN_FPS", it) }
-                    frameBlendingSettings(
-                        values = settingValues,
-                        enabled = activeApp != null,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-                    Text(stringResource(R.string.menu_counters), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-                    overlayCounterSettings(settingValues, enabled = activeApp != null) { changes -> changes.forEach { (key, value) -> saveSetting(key, value) } }
-                    dpiSlider(
-                        storedValue = settingValues["SCREEN_DPI"].orEmpty(),
-                        onCustomClick = {
-                            screenCustomField = "SCREEN_DPI"
-                            screenCustomDraft = settingValues["SCREEN_DPI"].orEmpty().takeUnless { it == "Default" }.orEmpty()
-                        },
-                    ) { saveSetting("SCREEN_DPI", it) }
-                    Spacer(Modifier.size(20.dp))
-                    Text(stringResource(R.string.section_touch), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 12.dp))
-                    touchSensitivitySettings(
-                        values = settingValues,
-                        enabled = activeApp != null,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-
-                    frameGenerationSettings(
-                        values = settingValues,
-                        enabled = activeApp != null,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-
-                    motionBlurSettings(
-                        values = settingValues,
-                        enabled = activeApp != null,
-                        showRestartHint = true,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-
-                    if (virtualMode) {
-                        Button(
-                            enabled = activeApp != null && !virtualAppStarting,
-                            onClick = { activeApp?.packageName?.let { launchGame(it) } },
-                            modifier = Modifier.fillMaxWidth(),
+                        AnimatedVisibility(
+                            visible = advancedGpuSettings,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
                         ) {
-                            Text(stringResource(if (virtualAppStarting) R.string.virtual_app_starting else R.string.virtual_app_launch))
-                        }
-                        TextButton(onClick = {
-                            scope.launch {
-                                sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
+                            Column {
+                                configDropdownRow(stringResource(R.string.gpu_type), settingValues["GPU_TYPE"].orEmpty(), gpuConfigOptions.gpuTypes, dividerAfterFirst = true) { saveSetting("GPU_TYPE", it) }
+                                configTextRow(stringResource(R.string.gpu_vendor_id), settingValues["VENDOR_ID"].orEmpty(), "") { saveSetting("VENDOR_ID", it) }
+                                configTextRow(stringResource(R.string.gpu_device_id), settingValues["DEVICE_ID"].orEmpty(), "") { saveSetting("DEVICE_ID", it) }
+                                configDropdownRow(stringResource(R.string.gpu_opengl_es_version), settingValues["OPENGL_ES_VERSION"].orEmpty(), gpuConfigOptions.openGlEsVersions, dividerAfterFirst = true) { saveSetting("OPENGL_ES_VERSION", it) }
+                                configDropdownRow(stringResource(R.string.gpu_vulkan_version), settingValues["VULKAN_VERSION"].orEmpty(), gpuConfigOptions.vulkanVersions, dividerAfterFirst = true) { saveSetting("VULKAN_VERSION", it) }
+                                configDropdownRow(stringResource(R.string.gpu_glsl_version), settingValues["GLSL_VERSION"].orEmpty(), gpuConfigOptions.glslVersions, dividerAfterFirst = true) { saveSetting("GLSL_VERSION", it) }
+                                configDropdownRow(stringResource(R.string.gpu_egl_version), settingValues["EGL_VERSION"].orEmpty(), gpuConfigOptions.eglVersions, dividerAfterFirst = true) { saveSetting("EGL_VERSION", it) }
+                                configTextRow(stringResource(R.string.gpu_driver_version), settingValues["DRIVER_VERSION"].orEmpty(), "") { saveSetting("DRIVER_VERSION", it) }
+                                configTextRow(stringResource(R.string.gpu_driver_name), settingValues["DRIVER_NAME"].orEmpty(), "") { saveSetting("DRIVER_NAME", it) }
+                                configTextRow(stringResource(R.string.gpu_driver_info), settingValues["DRIVER_INFO"].orEmpty(), "") { saveSetting("DRIVER_INFO", it) }
                             }
-                        }) { Text(stringResource(R.string.virtual_session_log)) }
-                        virtualAppError?.let { error ->
-                            Text(stringResource(R.string.virtual_app_error, error), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+
+                    GameSettingsSection.FRAMES -> {
+                        frameGenerationSettings(
+                            values = settingValues,
+                            enabled = activeApp != null,
+                            onSettingChange = { key, value -> saveSetting(key, value) },
+                        )
+                        gameFpsSlider(
+                            storedValue = settingValues["GAME_FPS"].orEmpty(),
+                            enabled = activeApp != null,
+                            unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
+                            onUnlockValueChange = { saveSetting("VIRTUAL_UNLOCK_FPS", it) },
+                        ) { saveSetting("GAME_FPS", it) }
+                        lowLatencySwitch(
+                            values = settingValues,
+                            enabled = activeApp != null,
+                            onSettingChange = { key, value -> saveSetting(key, value) },
+                        )
+                        frameBlendingSettings(
+                            values = settingValues,
+                            enabled = activeApp != null,
+                            onSettingChange = { key, value -> saveSetting(key, value) },
+                        )
+                    }
+
+                    GameSettingsSection.GRAPHICS -> {
+                        upscalerSettings(
+                            storedValue = settingValues[Upscaler.KEY].orEmpty(),
+                            resolutionReduced = resolutionReduced(settingValues["SCREEN_RESOLUTION"].orEmpty(), screenOptions.nativeWidth, screenOptions.nativeHeight),
+                            enabled = activeApp != null,
+                        ) { saveSetting(Upscaler.KEY, it) }
+                        textureQualitySettings(
+                            values = settingValues,
+                            enabled = activeApp != null,
+                            onSettingChange = { key, value -> saveSetting(key, value) },
+                        )
+                        motionBlurSettings(
+                            values = settingValues,
+                            enabled = activeApp != null,
+                            showRestartHint = true,
+                            onSettingChange = { key, value -> saveSetting(key, value) },
+                        )
+                    }
+
+                    GameSettingsSection.SCREEN -> {
+                        resolutionSlider(
+                            storedValue = settingValues["SCREEN_RESOLUTION"].orEmpty(),
+                            nativeWidth = screenOptions.nativeWidth,
+                            nativeHeight = screenOptions.nativeHeight,
+                            onCustomClick = {
+                                screenCustomField = "SCREEN_RESOLUTION"
+                                screenCustomDraft = (settingValues["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_RESOLUTION_CUSTOM"].orEmpty())
+                            },
+                        ) { saveSetting("SCREEN_RESOLUTION", it) }
+                        screenFpsSlider(
+                            storedValue = settingValues["SCREEN_FPS"].orEmpty(),
+                        ) { saveSetting("SCREEN_FPS", it) }
+                        dpiSlider(
+                            storedValue = settingValues["SCREEN_DPI"].orEmpty(),
+                            onCustomClick = {
+                                screenCustomField = "SCREEN_DPI"
+                                screenCustomDraft = settingValues["SCREEN_DPI"].orEmpty().takeUnless { it == "Default" }.orEmpty()
+                            },
+                        ) { saveSetting("SCREEN_DPI", it) }
+                        Text(stringResource(R.string.menu_counters), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                        overlayCounterSettings(settingValues, enabled = activeApp != null) { changes -> changes.forEach { (key, value) -> saveSetting(key, value) } }
+                    }
+
+                    GameSettingsSection.TOUCH -> {
+                        touchSensitivitySettings(
+                            values = settingValues,
+                            enabled = activeApp != null,
+                            onSettingChange = { key, value -> saveSetting(key, value) },
+                        )
+                    }
+
+                    GameSettingsSection.MORE -> {
+                        if (virtualMode) {
+                            Button(
+                                enabled = activeApp != null && !virtualAppStarting,
+                                onClick = { activeApp?.packageName?.let { launchGame(it) } },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(if (virtualAppStarting) R.string.virtual_app_starting else R.string.virtual_app_launch))
+                            }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
+                                }
+                            }) { Text(stringResource(R.string.virtual_session_log)) }
+                            virtualAppError?.let { error ->
+                                Text(stringResource(R.string.virtual_app_error, error), color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
+            }
+            if (settingsSection == GameSettingsSection.MORE) {
+                // The app's own, open without a game too.
+                settingsAction(Icons.Default.Settings, stringResource(R.string.menu_settings), onSettings)
+                settingsAction(Icons.Default.PlayArrow, stringResource(R.string.menu_virtual_apps), onVirtualApps)
+                settingsAction(Icons.Default.Code, stringResource(R.string.menu_source_code)) { openUrl(context, R.string.url_source_code) }
+                settingsAction(Icons.Default.Favorite, stringResource(R.string.menu_donate)) { openUrl(context, R.string.url_donate) }
             }
         }
     }

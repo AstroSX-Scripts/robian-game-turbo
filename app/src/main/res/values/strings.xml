@@ -251,7 +251,7 @@
     <string name="floating_controls">Floating controls</string>
     <string name="session_log_empty">No session log yet.</string>
     <string name="section_device">Device</string>
-    <string name="section_gpu">Gpu Settings</string>
+    <string name="section_gpu">GPU</string>
     <string name="device_module">Device Module</string>
     <string name="cpu_model">CPU Model</string>
     <string name="cpu_governor">Cpu Governor</string>

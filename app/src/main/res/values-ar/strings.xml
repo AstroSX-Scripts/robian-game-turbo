@@ -228,7 +228,7 @@
     <string name="floating_controls">التحكم العائم</string>
     <string name="session_log_empty">لا يوجد سجل جلسة بعد.</string>
     <string name="section_device">الجهاز</string>
-    <string name="section_gpu">إعدادات المعالج الرسومي</string>
+    <string name="section_gpu">المعالج الرسومي</string>
     <string name="device_module">وحدة الجهاز</string>
     <string name="cpu_model">طراز المعالج</string>
     <string name="cpu_governor">حاكم المعالج</string>
