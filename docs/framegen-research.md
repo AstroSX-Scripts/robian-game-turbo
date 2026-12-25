@@ -532,7 +532,7 @@ these scenes. Scores above 50 dB count as 50. Nothing here was tried in a game.
 | Search without the camera of the pair before | steady 30 degree turn at 1920x1088: 21.1 to 17.0 dB | no |
 | Motion of the pair before as one more start | +0.03 dB, objects +0.1; crossing objects +0.8 | no, too little |
 | The same with a radius of 5 on the refining levels | +0.09 dB, objects +0.55, fast pan -0.26, for 2.5 times the positions | no |
-| Six more neighbours of the coarser level as starts (from ZeroFG) | many fast shapes +0.1 to +0.6 dB at all six sizes tried; mean of all 24 scenes at 960x544 +0.05, objects +0.2; single scenes from -0.5 (object in a fast pan) to +2.5 dB (object at the edge in a turn), at 960x544 only; GPU time the same | open |
+| Six more neighbours of the coarser level as starts (from ZeroFG) | many fast shapes +0.1 to +0.6 dB at all six sizes tried; mean of all 24 scenes at 960x544 +0.05, objects +0.2; single scenes from -0.5 (object in a fast pan) to +2.5 dB (object at the edge in a turn), at 960x544 only. With the game's depth +0.03 dB, no scene worse by more than 0.07. A game that fills the GPU loses 0.1 ms more a frame (5.2 to 5.3 at x2, two runs each) | yes |
 | Changed pixels count 3 to 16 times in the match (5.4) | fast square on a line up to +1.8 dB, objects in a pan down to -7, under grain -13 | no |
 | Guessing ahead of the newest frame, by half a frame time | 27.5 dB against 33.7 in between and 21.2 for holding the frame; see below | open |
 | `glExtrapolateTex2DQCOM` | no error, but the output is black, untouched or wrong | no |

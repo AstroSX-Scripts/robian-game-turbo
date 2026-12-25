@@ -355,9 +355,10 @@ void main() {
 // the previous frame pair, then searches +-RADIUS around the better one: a
 // camera keeps turning at about the same rate from frame to frame, so the
 // search reaches motion beyond +-RADIUS. With PREDICT it first scores the
-// upscaled parent vector, the two parent neighbours closest to this block,
-// their diagonal, zero and the previous camera model, then searches
-// +-RADIUS around the winner. The search window is staged in shared memory
+// upscaled parent vector, its four neighbours, the diagonal one closest to
+// this block, those two blocks away, zero and the previous camera model, then
+// searches +-RADIUS around the winner: a small or fast shape often lies in a
+// neighbour only. The search window is staged in shared memory
 // so every SAD reads shared memory only. A small penalty on the distance to
 // the parent prediction keeps vectors coherent in flat areas. On L0 the
 // minimum is refined to sub-pixel precision with a parabola fit.
@@ -378,7 +379,9 @@ uniform int uForward;
 
 // First pixels of the quads the search window needs, per side.
 const int WIN = 7 + 2 * RADIUS;
-#if defined(PREDICT) || defined(HWPREDICT)
+#if defined(PREDICT)
+const int CANDIDATES = 12;
+#elif defined(HWPREDICT)
 const int CANDIDATES = 6;
 #else
 const int CANDIDATES = 2;
@@ -445,6 +448,12 @@ void main() {
     candidates[3] = coarse(parent + side);
     candidates[4] = ivec2(0);
     candidates[5] = ivec2(floor(camera / uLevelScale + 0.5));
+    candidates[6] = coarse(parent - ivec2(side.x, 0));
+    candidates[7] = coarse(parent - ivec2(0, side.y));
+    candidates[8] = coarse(parent + ivec2(2, 0));
+    candidates[9] = coarse(parent - ivec2(2, 0));
+    candidates[10] = coarse(parent + ivec2(0, 2));
+    candidates[11] = coarse(parent - ivec2(0, 2));
 #elif defined(HWPREDICT)
     // The hardware vector, the same with y flipped (the extension does not
     // say which way its y axis runs), two neighbours' vectors, no motion and

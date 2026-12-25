@@ -31,6 +31,10 @@ These open-source frame generators were compared for use on Android:
      large per-pair camera turns (10 fps gameplay) fell outside the old
      window; adding a coarser pyramid level fixed reach too but regressed the
      fast-pan scene.
+   - A lower level starts from the best of twelve vectors: the level above at
+     this place and at nine neighbours up to two blocks away, no motion, and
+     the camera of the pair before. A small or fast shape is often found
+     in a neighbour only.
    - A smoothness penalty is added (λ = 4).
    - The finest level gets parabolic sub-pixel refinement.
 4. **Filtering.** A 3x3 vector median is applied.
