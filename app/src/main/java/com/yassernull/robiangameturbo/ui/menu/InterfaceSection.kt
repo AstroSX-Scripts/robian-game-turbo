@@ -23,16 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.ui.components.choiceRow
-import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
 import com.yassernull.robiangameturbo.ui.dialogs.ColorWheelView
 import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 
 @Composable
 internal fun interfaceSection(menu: MenuActions) {
-    val values = menu.host.values
-    heading(R.string.menu_counters)
-    overlayCounterSettings(values) { menu.save(it) }
-
     val style = menu.style
     heading(R.string.settings_theme)
     choiceRow(null, MenuLook.entries.map { it.name }, style.look.name, labels = MenuLook.entries.map { stringResource(it.label) }) { style.choose(MenuLook.valueOf(it)) }

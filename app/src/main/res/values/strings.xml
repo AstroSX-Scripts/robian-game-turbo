@@ -190,6 +190,7 @@
     <string name="game_fps_unlock">Allow unsynchronized game frames</string>
     <string name="section_graphics">Graphics</string>
     <string name="section_screen">Screen</string>
+    <string name="section_hud">HUD</string>
     <string name="section_touch">Touch</string>
     <string name="virtual_session_log_title">Virtual app session log</string>
     <string name="action_copy">Copy</string>
@@ -267,7 +268,6 @@
     <string name="menu_restart_needed">Restart the game to apply this</string>
     <string name="menu_performance_mode">Performance mode</string>
     <string name="menu_frame_time">Frame time</string>
-    <string name="menu_counters">Floating counters</string>
     <string name="menu_theme_white">White</string>
     <string name="menu_primary_color">Primary color</string>
     <string name="menu_move_up">Move up</string>

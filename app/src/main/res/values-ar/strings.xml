@@ -168,6 +168,7 @@
     <string name="game_fps_unlock">السماح بإطارات لعبة غير متزامنة</string>
     <string name="section_graphics">الرسوميات</string>
     <string name="section_screen">الشاشة</string>
+    <string name="section_hud">HUD</string>
     <string name="section_touch">اللمس</string>
     <string name="virtual_session_log_title">سجل جلسة التطبيق الافتراضي</string>
     <string name="action_copy">نسخ</string>
@@ -267,7 +268,6 @@
     <string name="menu_restart_needed">أعد تشغيل اللعبة لتطبيق هذا الإعداد</string>
     <string name="menu_performance_mode">وضع الأداء</string>
     <string name="menu_frame_time">زمن الإطار</string>
-    <string name="menu_counters">العدادات العائمة</string>
     <string name="menu_theme_white">أبيض</string>
     <string name="menu_primary_color">اللون الأساسي</string>
     <string name="menu_move_up">نقل إلى الأعلى</string>

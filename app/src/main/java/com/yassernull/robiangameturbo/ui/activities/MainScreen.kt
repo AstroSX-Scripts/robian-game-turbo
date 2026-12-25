@@ -302,6 +302,8 @@ internal fun mainScreen(
                         onSettingChange = { key, value -> saveSetting(key, value) },
                     )
 
+                    GameSettingsSection.HUD -> hudSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
+
                     GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
                     GameSettingsSection.MORE -> {

@@ -38,6 +38,7 @@ import com.yassernull.robiangameturbo.ui.components.gameColorCorrectionSettings
 import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
 import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
 import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
+import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
 import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
@@ -124,6 +125,10 @@ internal fun screenSection(menu: MenuActions) {
         onCustomClick = { menu.askText(dpi, values["SCREEN_DPI"].custom()) { menu.save("SCREEN_DPI", it.ifBlank { "Default" }) } },
     ) { menu.save("SCREEN_DPI", it) }
 }
+
+/** What shows over the game, like the frame counter. */
+@Composable
+internal fun hudSection(menu: MenuActions) = overlayCounterSettings(menu.host.values) { menu.save(it) }
 
 @Composable
 internal fun touchSection(menu: MenuActions) = touchSensitivitySettings(menu.host.values, enabled = !menu.host.patched, onSettingChange = menu::save)

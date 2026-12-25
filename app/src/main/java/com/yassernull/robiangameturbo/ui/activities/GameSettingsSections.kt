@@ -9,7 +9,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Memory
@@ -27,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.CpuModel
 import com.yassernull.robiangameturbo.config.CpuTuningOptions
@@ -250,7 +248,11 @@ internal fun screenSettings(
         storedValue = values["SCREEN_DPI"].orEmpty(),
         onCustomClick = { onCustomField("SCREEN_DPI", values["SCREEN_DPI"].orEmpty().takeUnless { it == "Default" }.orEmpty()) },
     ) { onSettingChange("SCREEN_DPI", it) }
-    Text(stringResource(R.string.menu_counters), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+}
+
+/** What shows over the game, like the frame counter. */
+@Composable
+internal fun hudSettings(values: Map<String, String>, enabled: Boolean, onSettingChange: (String, String) -> Unit) {
     overlayCounterSettings(values, enabled = enabled) { changes -> changes.forEach { (key, value) -> onSettingChange(key, value) } }
 }
 
