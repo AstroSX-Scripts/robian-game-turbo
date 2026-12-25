@@ -58,8 +58,8 @@ import com.yassernull.robiangameturbo.patch.PatchJob
 import com.yassernull.robiangameturbo.patch.PatchState
 import com.yassernull.robiangameturbo.patch.PatchedGame
 import com.yassernull.robiangameturbo.ui.components.switchRow
+import com.yassernull.robiangameturbo.ui.theme.applyStatusBarColor
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
-import com.yassernull.robiangameturbo.utils.applyStatusBarColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive

@@ -126,8 +126,8 @@ import com.yassernull.robiangameturbo.ui.dialogs.startupPermissionDialogs
 import com.yassernull.robiangameturbo.ui.home.HomeGame
 import com.yassernull.robiangameturbo.ui.home.appEntrance
 import com.yassernull.robiangameturbo.ui.home.gameHome
+import com.yassernull.robiangameturbo.ui.theme.applyStatusBarColor
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
-import com.yassernull.robiangameturbo.utils.applyStatusBarColor
 import com.yassernull.robiangameturbo.virtual.VirtualAppLauncher
 import com.yassernull.robiangameturbo.virtual.VirtualMode
 import com.yassernull.robiangameturbo.virtual.VirtualPermissionGate

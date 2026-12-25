@@ -1,7 +1,7 @@
 /*
 * Applies system bar colors for activity screens.
 */
-package com.yassernull.robiangameturbo.utils
+package com.yassernull.robiangameturbo.ui.theme
 
 import android.app.Activity
 import android.graphics.Color
