@@ -250,8 +250,8 @@ private fun frameGenTestScreen(onExit: () -> Unit) {
                 shadow = Shadow(Color.Black, blurRadius = 6f),
             )
             Column(Modifier.align(Alignment.BottomStart)) {
-                Text("${stringResource(R.string.frame_test_fps_label)} ${realFps + generatedFps}", style = counterStyle)
-                Text("${stringResource(R.string.frame_test_ms_label)} ${"%.1f".format(frameMs)}", style = counterStyle)
+                Text(stringResource(R.string.frame_test_fps_value, realFps + generatedFps), style = counterStyle)
+                Text(stringResource(R.string.frame_test_ms_value, frameMs), style = counterStyle)
             }
         }
         AnimatedVisibility(

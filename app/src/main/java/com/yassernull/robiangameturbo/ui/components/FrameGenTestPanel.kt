@@ -117,7 +117,7 @@ fun frameGenTestPanel(
                         FilterChip(
                             selected = settings.level == level,
                             onClick = { onChange(settings.copy(level = level)) },
-                            label = { Text("x$level") },
+                            label = { Text(stringResource(R.string.frame_multiplier, level)) },
                         )
                     }
                 }
@@ -158,7 +158,7 @@ fun frameGenTestPanel(
                 var shutter by remember(settings.shutter) { mutableFloatStateOf(settings.shutter.toFloat()) }
                 testSlider(
                     title = stringResource(R.string.frame_blending_shutter),
-                    value = "${shutter.roundToInt()}%",
+                    value = stringResource(R.string.unit_percent, shutter.roundToInt()),
                     position = shutter,
                     range = FrameBlending.MIN_SHUTTER.toFloat()..100f,
                     steps = 8,

@@ -3,6 +3,7 @@ package com.yassernull.robiangameturbo.overlay
 import com.yassernull.robiangameturbo.system.DeviceStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,9 +42,11 @@ class OverlayItemsTest {
     }
 
     @Test
-    fun memoryIsWrittenInGigabytes() {
+    fun memoryIsCountedInGigabytes() {
         val gib = 1024L * 1024 * 1024
-        assertEquals("5.3G/8G", DeviceStats.memoryText((5.3 * gib).toLong(), (7.4 * gib).toLong()))
-        assertEquals("-", DeviceStats.memoryText(0, 0))
+        val (used, total) = DeviceStats.memoryGib((5.3 * gib).toLong(), (7.4 * gib).toLong())!!
+        assertEquals(5.3, used, 0.01)
+        assertEquals(8, total)
+        assertNull(DeviceStats.memoryGib(0, 0))
     }
 }

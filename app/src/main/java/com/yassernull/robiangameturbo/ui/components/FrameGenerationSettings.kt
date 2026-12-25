@@ -129,7 +129,7 @@ fun frameGenerationSettings(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
-            Text("x${sliderLevel.roundToInt()}", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.frame_multiplier, sliderLevel.roundToInt()), style = MaterialTheme.typography.titleMedium)
         }
         Slider(
             value = sliderLevel,
@@ -177,7 +177,7 @@ fun frameGenerationSettings(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
-            Text("$scale%", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.unit_percent, scale), style = MaterialTheme.typography.titleMedium)
         }
         Slider(
             value = scaleSlider,

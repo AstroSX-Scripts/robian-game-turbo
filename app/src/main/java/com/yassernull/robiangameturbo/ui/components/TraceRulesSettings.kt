@@ -67,7 +67,7 @@ fun traceRulesSettings() {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.settings_trace_rules_label)) },
-                placeholder = { Text("break img+0xda92ac log\non img+0xda92ac watch [x0+0x400] w len=8 snapshot", fontFamily = FontFamily.Monospace) },
+                placeholder = { Text(stringResource(R.string.trace_rules_example), fontFamily = FontFamily.Monospace) },
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 isError = parsed.errors.isNotEmpty(),
                 minLines = 3,

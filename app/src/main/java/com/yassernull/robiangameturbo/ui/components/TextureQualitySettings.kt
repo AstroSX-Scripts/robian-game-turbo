@@ -49,7 +49,7 @@ fun textureQualitySettings(
 
     val msaa = Msaa.option(values[Msaa.KEY])
     stepSlider(
-        title = "MSAA",
+        title = stringResource(R.string.msaa_title),
         description = stringResource(Msaa.descriptionRes(msaa)) + when (Msaa.samples(msaa)) {
             0 -> ""
             1 -> stringResource(R.string.msaa_lower_vulkan_note)

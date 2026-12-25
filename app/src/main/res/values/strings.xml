@@ -250,8 +250,6 @@
     <string name="frame_test_fps_max">Max</string>
     <string name="frame_test_cpu">CPU load</string>
     <string name="frame_test_cpu_value" formatted="false">%d%%</string>
-    <string name="frame_test_fps_label">FPS</string>
-    <string name="frame_test_ms_label">MS</string>
     <string name="frame_test_close">Close</string>
     <string name="frame_test_benchmark">Benchmark test</string>
     <string name="frame_test_benchmark_running" formatted="false">Benchmark %1$d / %2$d</string>
@@ -359,4 +357,27 @@
     <string name="virtual_error_no_launch">The game has no screen to start.</string>
     <string name="virtual_error_launch_missing">The start screen is missing from the virtual install.</string>
     <string name="virtual_error_start">The game could not start (code %1$d).</string>
+    <string name="unit_percent" translatable="false">%1$d%%</string>
+    <string name="unit_fps" translatable="false">%1$d FPS</string>
+    <string name="unit_ms" translatable="false">%1$s ms</string>
+    <string name="unit_mb" translatable="false">%1$d MB</string>
+    <string name="frame_multiplier" translatable="false">x%1$d</string>
+    <string name="size_wxh" translatable="false">%1$d×%2$d</string>
+    <string name="dot_pair" translatable="false">%1$s · %2$s</string>
+    <string name="label_value" translatable="false">%1$s: %2$s</string>
+    <string name="value_range" translatable="false">%1$d – %2$d %3$s</string>
+    <string name="frames_plus_generated" translatable="false">%1$d + %2$d</string>
+    <string name="msaa_title" translatable="false">MSAA</string>
+    <string name="prop_soc_model" translatable="false">ro.soc.model</string>
+    <string name="prop_soc_manufacturer" translatable="false">ro.soc.manufacturer</string>
+    <string name="cpuinfo_path" translatable="false">/proc/cpuinfo</string>
+    <string name="memory_gib" translatable="false">%1$.1fG/%2$dG</string>
+    <string name="floating_ms_unknown" translatable="false">MS : -</string>
+    <string name="frame_test_fps_value" translatable="false">FPS %1$d</string>
+    <string name="frame_test_ms_value" translatable="false">MS %1$.1f</string>
+    <string name="trace_rules_example" translatable="false">break img+0xda92ac log\non img+0xda92ac watch [x0+0x400] w len=8 snapshot</string>
+    <string name="unit_hz">%1$d Hz</string>
+    <string name="resolution_custom_size">Custom · %1$d×%2$d</string>
+    <string name="resolution_percent_size" translatable="false">%1$d%% · %2$d×%3$d</string>
+    <string name="unit_ms_short" translatable="false">ms</string>
 </resources>

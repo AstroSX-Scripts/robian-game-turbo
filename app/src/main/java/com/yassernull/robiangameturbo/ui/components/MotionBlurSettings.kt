@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
@@ -30,6 +31,7 @@ fun motionBlurSettings(
     showRestartHint: Boolean = false,
     onSettingChange: (String, String) -> Unit,
 ) {
+    val context = LocalContext.current
     var isEnabled by remember(values["VIRTUAL_MOTION_BLUR"]) {
         mutableStateOf(values["VIRTUAL_MOTION_BLUR"].toBoolean())
     }
@@ -68,7 +70,7 @@ fun motionBlurSettings(
                     storedValue = values["VIRTUAL_MOTION_BLUR_EXPOSURE_MS"] ?: "16.667",
                     defaultValue = 16.667f,
                     valueRange = 1f..50f,
-                    valueText = { String.format(Locale.ROOT, "%.1f ms", it) },
+                    valueText = { context.getString(R.string.unit_ms, String.format(Locale.ROOT, "%.1f", it)) },
                     serializedValue = { String.format(Locale.ROOT, "%.2f", it) },
                     onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_EXPOSURE_MS", it) },
                 )
@@ -91,7 +93,7 @@ fun motionBlurSettings(
                     storedValue = values["VIRTUAL_MOTION_BLUR_TIMEOUT_MS"] ?: "150",
                     defaultValue = 150f,
                     valueRange = 16f..250f,
-                    valueText = { "${it.roundToInt()} ms" },
+                    valueText = { context.getString(R.string.unit_ms, it.roundToInt().toString()) },
                     serializedValue = { it.roundToInt().toString() },
                     onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_TIMEOUT_MS", it) },
                 )
@@ -100,7 +102,7 @@ fun motionBlurSettings(
                     storedValue = values["VIRTUAL_MOTION_BLUR_MEMORY_MB"] ?: "128",
                     defaultValue = 128f,
                     valueRange = 8f..128f,
-                    valueText = { "${it.roundToInt()} MB" },
+                    valueText = { context.getString(R.string.unit_mb, it.roundToInt()) },
                     serializedValue = { it.roundToInt().toString() },
                     onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_MEMORY_MB", it) },
                 )

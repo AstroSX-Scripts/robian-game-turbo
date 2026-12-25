@@ -13,7 +13,6 @@ import android.os.SystemClock
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.Locale
 import kotlin.math.ceil
 
 /** Null where the phone does not tell. */
@@ -24,14 +23,14 @@ data class DeviceStats(
     val totalMemory: Long = 0,
     val ping: Int? = null,
 ) {
-    /** "5.3G/8G" */
-    val memoryText: String get() = memoryText(usedMemory, totalMemory)
+    /** Used memory in GiB, and the total in whole GiB; null while unknown. */
+    val memoryGib: Pair<Double, Int>? get() = memoryGib(usedMemory, totalMemory)
 
     companion object {
         private const val GIB = 1024.0 * 1024.0 * 1024.0
 
         // The system keeps a part of the memory for itself, so the total is rounded up.
-        fun memoryText(used: Long, total: Long): String = if (total <= 0) "-" else String.format(Locale.ROOT, "%.1fG/%dG", used / GIB, ceil(total / GIB).toInt())
+        fun memoryGib(used: Long, total: Long): Pair<Double, Int>? = if (total <= 0) null else used / GIB to ceil(total / GIB).toInt()
     }
 }
 

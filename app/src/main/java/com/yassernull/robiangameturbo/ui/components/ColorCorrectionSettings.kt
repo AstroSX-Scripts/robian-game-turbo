@@ -44,7 +44,7 @@ fun gameColorCorrectionSettings(
         colorSlider(stringResource(R.string.settings_color_blue), values.blue, 255) {
             onValuesChanged(values.copy(blue = it))
         }
-        colorSlider(stringResource(R.string.settings_color_saturation), values.saturation, 200, "%") {
+        colorSlider(stringResource(R.string.settings_color_saturation), values.saturation, 200, percent = true) {
             onValuesChanged(values.copy(saturation = it))
         }
     }
@@ -55,11 +55,11 @@ private fun colorSlider(
     label: String,
     value: Int,
     maximum: Int,
-    valueSuffix: String = "",
+    percent: Boolean = false,
     onValueChange: (Int) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Text("$label: $value$valueSuffix", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.label_value, label, if (percent) stringResource(R.string.unit_percent, value) else value.toString()), style = MaterialTheme.typography.labelLarge)
         Slider(
             value = value.toFloat(),
             onValueChange = { onValueChange(it.roundToInt().coerceIn(0, maximum)) },

@@ -14,10 +14,10 @@ internal fun floatingCounterText(context: Context, items: List<OverlayItem>, fra
     when (item) {
         OverlayItem.FPS -> context.getString(R.string.floating_fps, frames.native)
         OverlayItem.GENERATED -> context.getString(R.string.floating_generated, frames.generated)
-        OverlayItem.MS -> frames.frameMs?.let { context.getString(R.string.floating_ms, it) } ?: "MS : -"
+        OverlayItem.MS -> frames.frameMs?.let { context.getString(R.string.floating_ms, it) } ?: context.getString(R.string.floating_ms_unknown)
         OverlayItem.CPU_TEMPERATURE -> context.getString(R.string.floating_cpu, temperature(stats.cpuTemperature))
         OverlayItem.DEVICE_TEMPERATURE -> context.getString(R.string.floating_device, temperature(stats.deviceTemperature))
-        OverlayItem.RAM -> context.getString(R.string.floating_ram, stats.memoryText)
-        OverlayItem.PING -> context.getString(R.string.floating_ping, stats.ping?.let { "$it ms" } ?: "-")
+        OverlayItem.RAM -> context.getString(R.string.floating_ram, stats.memoryGib?.let { (used, total) -> context.getString(R.string.memory_gib, used, total) } ?: "-")
+        OverlayItem.PING -> context.getString(R.string.floating_ping, stats.ping?.let { context.getString(R.string.unit_ms, it.toString()) } ?: "-")
     }
 }

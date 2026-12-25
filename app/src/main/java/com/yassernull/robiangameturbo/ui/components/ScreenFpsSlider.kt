@@ -56,7 +56,7 @@ fun screenFpsSlider(
                 when (fps.roundToInt()) {
                     DEFAULT_POSITION -> stringResource(R.string.screen_fps_default)
                     MAX_POSITION -> stringResource(R.string.screen_fps_max)
-                    else -> "${fps.roundToInt()} Hz"
+                    else -> stringResource(R.string.unit_hz, fps.roundToInt())
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -80,9 +80,8 @@ fun screenFpsSlider(
             enabled = enabled,
         )
         Row {
-            Text("${stringResource(R.string.screen_fps_default)} · 0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text("240", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(" · ${stringResource(R.string.screen_fps_max)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.dot_pair, stringResource(R.string.screen_fps_default), "0"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.dot_pair, "240", stringResource(R.string.screen_fps_max)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (onUnlockValueChange != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -132,7 +131,7 @@ fun gameFpsSlider(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.game_fps_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
-                if (fps.roundToInt() == 0) stringResource(R.string.screen_fps_default) else "${fps.roundToInt()} FPS",
+                if (fps.roundToInt() == 0) stringResource(R.string.screen_fps_default) else stringResource(R.string.unit_fps, fps.roundToInt()),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
             )

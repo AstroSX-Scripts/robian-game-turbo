@@ -567,14 +567,14 @@ internal fun mainScreen(
                     OutlinedTextField(
                         value = customCpuModel,
                         onValueChange = { customCpuModel = it },
-                        label = { Text("ro.soc.model") },
+                        label = { Text(stringResource(R.string.prop_soc_model)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = customCpuManufacturer,
                         onValueChange = { customCpuManufacturer = it },
-                        label = { Text("ro.soc.manufacturer") },
+                        label = { Text(stringResource(R.string.prop_soc_manufacturer)) },
                         placeholder = { Text(stringResource(R.string.gpu_vendor_example)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -582,7 +582,7 @@ internal fun mainScreen(
                     OutlinedTextField(
                         value = customCpuInfo,
                         onValueChange = { customCpuInfo = it },
-                        label = { Text("cpuinfo") },
+                        label = { Text(stringResource(R.string.cpuinfo_path)) },
                         minLines = 8,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     )

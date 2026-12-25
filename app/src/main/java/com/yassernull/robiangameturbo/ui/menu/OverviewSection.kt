@@ -44,17 +44,17 @@ internal fun overviewSection(menu: MenuActions) {
     }
     val frames = host.frames
     tiles(
-        stringResource(R.string.overlay_fps) to if (frames.generated > 0) "${frames.native} + ${frames.generated}" else "${frames.native}",
+        stringResource(R.string.overlay_fps) to if (frames.generated > 0) stringResource(R.string.frames_plus_generated, frames.native, frames.generated) else "${frames.native}",
         stringResource(R.string.overlay_ms) to (frames.frameMs?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "-"),
-        stringResource(R.string.overlay_ping) to (stats.ping?.let { "$it ms" } ?: "-"),
+        stringResource(R.string.overlay_ping) to (stats.ping?.let { stringResource(R.string.unit_ms, it.toString()) } ?: "-"),
     )
     tiles(
         stringResource(R.string.overlay_cpu_temperature) to degrees(stats.cpuTemperature),
         stringResource(R.string.overlay_device_temperature) to degrees(stats.deviceTemperature),
-        stringResource(R.string.overlay_ram) to stats.memoryText,
+        stringResource(R.string.overlay_ram) to (stats.memoryGib?.let { (used, total) -> stringResource(R.string.memory_gib, used, total) } ?: "-"),
     )
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        chart(stringResource(R.string.menu_frame_time), host.frameTimes, "ms", Modifier.weight(1f))
+        chart(stringResource(R.string.menu_frame_time), host.frameTimes, stringResource(R.string.unit_ms_short), Modifier.weight(1f))
         chart(stringResource(R.string.overlay_cpu_temperature), host.temperatures, "°", Modifier.weight(1f))
     }
     switchRow(
@@ -102,7 +102,7 @@ private fun chart(title: String, samples: List<Float>, unit: String, modifier: M
             drawPath(path, line, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         Text(
-            if (samples.isEmpty()) "-" else "${low.roundToInt()} – ${high.roundToInt()} $unit",
+            if (samples.isEmpty()) "-" else stringResource(R.string.value_range, low.roundToInt(), high.roundToInt(), unit),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

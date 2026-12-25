@@ -250,8 +250,6 @@
     <string name="frame_test_fps_max">الأقصى</string>
     <string name="frame_test_cpu">ضغط المعالج</string>
     <string name="frame_test_cpu_value" formatted="false">%d%%</string>
-    <string name="frame_test_fps_label">FPS</string>
-    <string name="frame_test_ms_label">MS</string>
     <string name="frame_test_close">إغلاق</string>
     <string name="frame_test_benchmark">اختبار الأداء</string>
     <string name="frame_test_benchmark_running" formatted="false">اختبار الأداء %1$d / %2$d</string>
@@ -356,4 +354,6 @@
     <string name="virtual_error_no_launch">ليس للعبة شاشة بدء.</string>
     <string name="virtual_error_launch_missing">شاشة البدء مفقودة من التثبيت الافتراضي.</string>
     <string name="virtual_error_start">تعذّر بدء اللعبة (الرمز %1$d).</string>
+    <string name="unit_hz">%1$d هرتز</string>
+    <string name="resolution_custom_size">مخصص · %1$d×%2$d</string>
 </resources>

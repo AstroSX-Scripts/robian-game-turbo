@@ -56,7 +56,7 @@ fun frameBlendingSettings(
             Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.frame_blending_shutter), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Text("${shutter.roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.unit_percent, shutter.roundToInt()), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
                 Slider(
                     value = shutter,

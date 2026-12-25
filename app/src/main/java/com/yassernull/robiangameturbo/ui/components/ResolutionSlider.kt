@@ -78,11 +78,11 @@ fun resolutionSlider(
     val moved = percent.roundToInt() != storedPercent.coerceIn(MIN_PERCENT, MAX_PERCENT)
     val current = percent.roundToInt()
     val label = when {
-        !moved && stored != null && stored.custom -> "Custom · ${stored.width}×${stored.height}"
-        !moved && stored != null -> "${stored.percent}% · ${stored.width}×${stored.height}"
+        !moved && stored != null && stored.custom -> stringResource(R.string.resolution_custom_size, stored.width, stored.height)
+        !moved && stored != null -> stringResource(R.string.resolution_percent_size, stored.percent, stored.width, stored.height)
         current >= MAX_PERCENT -> stringResource(R.string.screen_fps_default)
-        known -> scaledResolution(nativeWidth, nativeHeight, current).let { (w, h) -> "$current% · $w×$h" }
-        else -> "$current%"
+        known -> scaledResolution(nativeWidth, nativeHeight, current).let { (w, h) -> stringResource(R.string.resolution_percent_size, current, w, h) }
+        else -> stringResource(R.string.unit_percent, current)
     }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -115,8 +115,8 @@ fun resolutionSlider(
             enabled = enabled && known,
         )
         Row {
-            Text("$MIN_PERCENT%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text("$MAX_PERCENT% · ${stringResource(R.string.screen_fps_default)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.unit_percent, MIN_PERCENT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.dot_pair, stringResource(R.string.unit_percent, MAX_PERCENT), stringResource(R.string.screen_fps_default)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!known) {
             Text(

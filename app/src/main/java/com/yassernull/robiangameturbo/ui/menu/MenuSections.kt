@@ -161,6 +161,7 @@ internal fun deviceSection(menu: MenuActions) {
     val options = remember { loadGpuConfigOptions(context) }
     val customDevice = stringResource(R.string.set_props)
     val customCpu = stringResource(R.string.custom_cpu_model)
+    val cpuFields = listOf(stringResource(R.string.prop_soc_model), stringResource(R.string.prop_soc_manufacturer), stringResource(R.string.cpuinfo_path))
     fun saveDevice(props: Map<String, String>) {
         val old = values.keys.filter { it.startsWith("prop>") && !it.startsWith("prop>ro.soc.") }.associateWith { null }
         menu.save(old + props.mapKeys { "prop>${it.key}" })
@@ -186,7 +187,7 @@ internal fun deviceSection(menu: MenuActions) {
         enabled = !host.patched,
         dividerAfterFirst = true,
         onCustomOptionClick = {
-            menu.askTexts(customCpu, listOf("ro.soc.model", "ro.soc.manufacturer", "/proc/cpuinfo"), listOf(soc, values["prop>ro.soc.manufacturer"].orEmpty(), host.cpuInfo())) { (model, maker, info) ->
+            menu.askTexts(customCpu, cpuFields, listOf(soc, values["prop>ro.soc.manufacturer"].orEmpty(), host.cpuInfo())) { (model, maker, info) ->
                 host.saveCpuModel(model.trim(), maker.trim(), info.trimEnd())
                 menu.restart()
             }
