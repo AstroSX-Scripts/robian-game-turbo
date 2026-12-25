@@ -47,7 +47,6 @@
     <string name="settings_section_about">حول التطبيق</string>
     <string name="virtual_motion_blur">Motion Blur (ضبابية الحركة)</string>
     <string name="frame_generation_title">توليد الإطارات</string>
-    <string name="fps_counter_title">عداد إطارات عائم</string>
     <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d هرتز</string>
     <string name="screen_fps_default">افتراضي</string>
     <string name="screen_fps_max">الأقصى ∞</string>
@@ -60,7 +59,6 @@
     <string name="touch_sensitivity_note">يغيّر سرعة سحب الكاميرا يمينًا بنسبة 10٪ لكل درجة، حتى مع استخدام عصا الحركة يسارًا. 0 دون تغيير، و-5 نصف السرعة، و+10 ضعفها. تبقى أزرار اليسار وحركة التكبير بإصبعين دون تغيير.</string>
     <string name="frame_generation_enable">مولّد الإطارات</string>
     <string name="frame_generation_level">مستوى التوليد</string>
-    <string name="frame_generation_virtual_x2">Balanced x2</string>
     <string name="frame_generation_virtual_note">يدعم التطبيقات المتوافقة التي تستخدم Vulkan أو OpenGL ES. يحدّد شريط FPS سقف الإطارات الحقيقية. عند 30 إطارًا في الثانية يستهدف وضع x2 عرض 60 إطارًا. فعّله قبل تشغيل اللعبة؛ تغيير المستوى والحد يُطبَّق مباشرة. يتطلّب Android 8.0 أو أحدث.</string>
     <string name="frame_generation_max_fps">أقصى فريمات مع المولّد</string>
     <string name="frame_generation_max_fps_default">افتراضي (120)</string>
@@ -117,7 +115,6 @@
     <string name="settings_path_log_summary">عرض المسارات التي أعيد توجيهها عبر شيزيكو في آخر جلسة افتراضية.</string>
     <string name="settings_path_log_empty">لا توجد مسارات أعيد توجيهها في آخر جلسة افتراضية.</string>
     <string name="upscaler_title">رفع الدقة</string>
-    <string name="upscaler_select">اختيار طريقة رفع الدقة</string>
     <string name="upscaler_needs_lower_resolution">. اخفض الدقة لاستخدامه.</string>
     <string name="upscaler_supported_games">. يعمل مع ألعاب OpenGL ES 3 وVulkan.</string>
     <string name="upscaler_sgsr_note">Snapdragon GSR: رفع دقة يراعي الحواف مع زيادة الحدة</string>
@@ -132,7 +129,6 @@
     <string name="frame_blending_shutter">الغالق</string>
     <string name="frame_blending_shutter_note" formatted="false">100% يدمج كل إطارات التحديث بالتساوي. القيم الأقل تفضّل أحدث الإطارات: أثر أقل ونعومة أقل.</string>
     <string name="anti_aliasing_title">تنعيم الحواف</string>
-    <string name="anti_aliasing_select">اختيار تنعيم الحواف</string>
     <string name="anti_aliasing_before_upscaler">\u0020يعمل قبل رفع الدقة عند تفعيله.</string>
     <string name="anti_aliasing_strength">القوة</string>
     <string name="anti_aliasing_strength_note">مقدار تنعيم التفاصيل الدقيقة مثل الخطوط الرفيعة وأوراق الشجر.</string>
@@ -206,12 +202,9 @@
     <string name="custom_gpu_vendor">شركة معالج رسومي مخصصة</string>
     <string name="gpu_vendor_example">مثال: Qualcomm</string>
     <string name="custom_value">%1$s مخصص</string>
-    <string name="action_delete">حذف</string>
     <string name="set_props">ضبط الخصائص</string>
     <string name="prop_value">القيمة</string>
-    <string name="action_menu">القائمة</string>
     <string name="screen_fps_short">الإطارات</string>
-    <string name="selected_apps">التطبيقات المختارة</string>
     <string name="add_apps">إضافة تطبيقات</string>
     <string name="search_apps">البحث في التطبيقات</string>
     <string name="settings_trace_watch_break">وضع التتبع: + المراقبة/التوقف</string>
