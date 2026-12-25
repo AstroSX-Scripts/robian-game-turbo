@@ -71,6 +71,10 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     private var statsReadAt = 0L
     private val menu by lazy { Menu() }
 
+    // The graph's readings, one a second.
+    private var frameRates = emptyList<Int>()
+    private var graphSampledAt = 0L
+
     init {
         window = getSystemService(WINDOW_SERVICE) as WindowManager
         val type = owner.windowType
@@ -150,12 +154,17 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         val items = OverlayItems.shown(values).filter { it != OverlayItem.GENERATED || frameGeneration }
         val menuOpen = panel != null
         if (menuOpen || items.any { !it.fromEngine }) readStats(now, withPing = menuOpen || OverlayItem.PING in items)
-        if (menuOpen || items.any { it.fromEngine }) menu.frames = readFrameReports(configFile())
-        if (items.isEmpty()) {
+        val graph = OverlayItems.graph(values)
+        if (menuOpen || graph || items.any { it.fromEngine }) menu.frames = readFrameReports(configFile())
+        if (graph && now - graphSampledAt >= GRAPH_INTERVAL_MS) {
+            graphSampledAt = now
+            frameRates = (frameRates + menu.frames.native).takeLast(CounterGraph.SAMPLES)
+        }
+        if (items.isEmpty() && !graph) {
             counter.hide()
             return
         }
-        counter.show(floatingCounterText(this, items, menu.frames, menu.stats), OverlayItems.cornerDp(values))
+        counter.show(floatingCounterText(this, items, menu.frames, menu.stats), OverlayItems.cornerDp(values), frameRates.takeIf { graph })
     }
 
     private fun readStats(now: Long, withPing: Boolean) {
@@ -505,6 +514,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         const val PANEL_WIDTH_DP = 420
         const val PANEL_HEIGHT_DP = 360
         const val STATS_INTERVAL_MS = 1_000L
+        const val GRAPH_INTERVAL_MS = 1_000L
         const val BUBBLE_SIZE_DP = 48
         const val BUBBLE_SNAP_MS = 220L
         const val DOCKED_ALPHA = .8f

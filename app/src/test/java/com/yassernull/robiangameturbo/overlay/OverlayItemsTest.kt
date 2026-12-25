@@ -42,6 +42,21 @@ class OverlayItemsTest {
     }
 
     @Test
+    fun theGraphKeepsTheItemsAsTheyWere() {
+        val graph = OverlayItems.toggleGraph(true, emptyMap())
+        assertTrue(OverlayItems.graph(graph))
+        assertTrue(OverlayItems.shown(graph).isEmpty())
+        val fps = graph + OverlayItems.toggle(OverlayItem.FPS, true, graph)
+        assertTrue(OverlayItems.graph(fps))
+        assertEquals(listOf(OverlayItem.FPS), OverlayItems.shown(fps))
+        val off = fps + OverlayItems.toggle(OverlayItem.FPS, false, fps)
+        assertTrue(off[OverlayItems.ENGINE_KEY].toBoolean())
+        assertFalse((off + OverlayItems.toggleGraph(false, off))[OverlayItems.ENGINE_KEY].toBoolean())
+        assertEquals(OverlayItems.DEFAULT_CORNER_DP, OverlayItems.cornerDp(emptyMap()))
+        assertEquals(OverlayItems.MAX_CORNER_DP, OverlayItems.cornerDp(mapOf(OverlayItems.CORNER_KEY to "99")))
+    }
+
+    @Test
     fun memoryIsCountedInGigabytes() {
         val gib = 1024L * 1024 * 1024
         val (used, total) = DeviceStats.memoryGib((5.3 * gib).toLong(), (7.4 * gib).toLong())!!

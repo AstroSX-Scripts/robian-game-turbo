@@ -8,6 +8,8 @@ package com.yassernull.robiangameturbo.overlay
  * - One key per item. FPS, generated frames and ms come from the engine, which
  *   publishes them only while VIRTUAL_FPS_OVERLAY is on.
  * - VIRTUAL_OVERLAY_CORNER: how round the counter's corners are, in dp.
+ * - VIRTUAL_OVERLAY_GRAPH: a graph of the frame rate under the figures. It
+ *   needs the engine's figures too.
  */
 enum class OverlayItem(val id: String, val key: String, val default: Boolean, val fromEngine: Boolean) {
     FPS("fps", "VIRTUAL_OVERLAY_FPS", true, true),
@@ -23,6 +25,7 @@ object OverlayItems {
     const val ENGINE_KEY = "VIRTUAL_FPS_OVERLAY"
     const val ORDER_KEY = "VIRTUAL_OVERLAY_ORDER"
     const val CORNER_KEY = "VIRTUAL_OVERLAY_CORNER"
+    const val GRAPH_KEY = "VIRTUAL_OVERLAY_GRAPH"
     const val DEFAULT_CORNER_DP = 8
     const val MAX_CORNER_DP = 24
 
@@ -41,12 +44,23 @@ object OverlayItems {
 
     fun shown(values: Map<String, String>): List<OverlayItem> = order(values).filter { isOn(it, values) }
 
+    fun graph(values: Map<String, String>): Boolean = values[GRAPH_KEY].toBoolean() && values[ENGINE_KEY].toBoolean()
+
     /** The keys to save so that [item] is on or off and every other item stays as it is. */
     fun toggle(item: OverlayItem, on: Boolean, values: Map<String, String>): Map<String, String> {
         if (!item.fromEngine) return mapOf(item.key to on.toString())
-        val engine = OverlayItem.entries.filter { it.fromEngine }
-        val states = engine.associateWith { if (it == item) on else isOn(it, values) }
-        return states.entries.associate { (each, state) -> each.key to state.toString() } + (ENGINE_KEY to states.values.any { it }.toString())
+        return engineKeys(graph(values)) { if (it == item) on else isOn(it, values) }
+    }
+
+    /** The keys to save so that the graph is [on] and every item stays as it is. */
+    fun toggleGraph(on: Boolean, values: Map<String, String>): Map<String, String> =
+        engineKeys(on) { isOn(it, values) } + (GRAPH_KEY to on.toString())
+
+    // Each engine item's state written out, so that turning the engine's figures
+    // on for one of them or the graph does not bring back items left at their default.
+    private fun engineKeys(graph: Boolean, state: (OverlayItem) -> Boolean): Map<String, String> {
+        val states = OverlayItem.entries.filter { it.fromEngine }.associateWith(state)
+        return states.entries.associate { (each, on) -> each.key to on.toString() } + (ENGINE_KEY to (graph || states.values.any { it }).toString())
     }
 
     /** The order after [item] moves by [steps] places. */

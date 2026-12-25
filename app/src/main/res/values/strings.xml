@@ -299,6 +299,7 @@
     <string name="overlay_device_temperature">Device temperature</string>
     <string name="overlay_ram">RAM</string>
     <string name="overlay_ping">Ping</string>
+    <string name="overlay_graph">Frame rate graph</string>
     <string name="overlay_corner">Rounded corners</string>
     <string name="menu_apply_settings">Apply this game\'s settings</string>
     <string name="patch_game">Patch a game</string>

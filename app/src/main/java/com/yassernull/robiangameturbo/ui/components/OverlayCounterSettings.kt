@@ -58,6 +58,7 @@ internal fun overlayCounterSettings(values: Map<String, String>, enabled: Boolea
             }
         }
     }
+    switchRow(stringResource(R.string.overlay_graph), OverlayItems.graph(values), enabled) { onChange(OverlayItems.toggleGraph(it, values)) }
     val cornerTitle = stringResource(R.string.overlay_corner)
     counterSlider(cornerTitle, OverlayItems.cornerDp(values), 0..OverlayItems.MAX_CORNER_DP, { stringResource(R.string.unit_dp, it) }, enabled) {
         onChange(mapOf(OverlayItems.CORNER_KEY to it.toString()))

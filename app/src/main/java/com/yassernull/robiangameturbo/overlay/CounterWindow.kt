@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.TextView
 
 /** A window of [type] for the counter text, attached to [windowToken]. */
@@ -29,37 +30,48 @@ internal class CounterWindow(context: Context, private val window: WindowManager
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         setTextColor(Color.WHITE)
+    }
+    private val graph = CounterGraph(this).apply { setPadding(0, dp(4), 0, 0) }
+    private val content = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(8), dp(12), dp(8))
         background = GradientDrawable().apply { setColor(Color.argb(156, 60, 60, 60)) }
+        addView(label)
+        addView(graph, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         setOnTouchListener(DragListener())
     }
     private var attached = false
+    private var shownGraph = View.GONE
 
-    /** Shows [text], kept on screen, with corners [cornerDp] round. */
-    fun show(text: String, cornerDp: Int) {
-        (label.background as GradientDrawable).cornerRadius = dp(cornerDp).toFloat()
-        if (label.text.toString() == text && attached) return
+    /** Shows [text], kept on screen, with corners [cornerDp] round and, unless null, a graph of [frameRates]. */
+    fun show(text: String, cornerDp: Int, frameRates: List<Int>?) {
+        (content.background as GradientDrawable).cornerRadius = dp(cornerDp).toFloat()
+        graph.visibility = if (frameRates == null) View.GONE else View.VISIBLE
+        frameRates?.let(graph::show)
+        if (label.text.toString() == text && graph.visibility == shownGraph && attached) return
         label.text = text
-        label.measure(
+        label.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        shownGraph = graph.visibility
+        content.measure(
             View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.widthPixels, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST),
         )
-        val x = params.x.coerceIn(0, (resources.displayMetrics.widthPixels - label.measuredWidth).coerceAtLeast(0))
-        val y = params.y.coerceIn(0, (resources.displayMetrics.heightPixels - label.measuredHeight).coerceAtLeast(0))
+        val x = params.x.coerceIn(0, (resources.displayMetrics.widthPixels - content.measuredWidth).coerceAtLeast(0))
+        val y = params.y.coerceIn(0, (resources.displayMetrics.heightPixels - content.measuredHeight).coerceAtLeast(0))
         if (x != params.x || y != params.y) {
             params.x = x
             params.y = y
-            if (attached) window.updateViewLayout(label, params)
+            if (attached) window.updateViewLayout(content, params)
         }
         if (!attached) {
-            runCatching { window.addView(label, params) }
+            runCatching { window.addView(content, params) }
                 .onSuccess { attached = true }
                 .onFailure { android.util.Log.e(TAG, "Could not show the FPS counter", it) }
         }
     }
 
     fun hide() {
-        if (attached) runCatching { window.removeView(label) }
+        if (attached) runCatching { window.removeView(content) }
         attached = false
     }
 
