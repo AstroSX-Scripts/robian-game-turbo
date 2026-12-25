@@ -4,6 +4,10 @@ Puts the shared graphics engine and the app's own in-game menu into any game's A
 a game split into several (`.apks`, `.apkm`, `.xapk`). The
 patched game needs neither the app, nor the virtual environment, nor root.
 
+> [!WARNING]
+> Only for offline games, games that do not check their own signature, open-source games and launchers.
+> On an online game it can get the account banned.
+
 ```bash
 tools/apk_patch/patch_apk.py game.apk               # writes game_turbo.apk beside it
 tools/apk_patch/patch_apk.py game.apk other.apk --force

@@ -21,6 +21,20 @@
   <img src="https://github.com/YasserNull/logcat-live-wallpaper/blob/main/docs/images/screenshot2.jpg" width="30%">
 </p>
 
+## Patching a Game's APK
+[`tools/apk_patch`](tools/apk_patch/README.md) puts the graphics engine and the in-game menu into a copy of a game's APK. The patched game needs neither this app, nor the virtual environment, nor root.
+
+> [!WARNING]
+> This feature is meant only for:
+> - offline games,
+> - games that do not check their own signature,
+> - open-source games,
+> - launchers.
+>
+> Do not use it on online or competitive games: a patched APK has another signature and changed graphics calls, which can get your account banned. It does not get around signature checks or any other protection, so a game that has them may refuse to start.
+>
+> The patched game does not install over the original. Uninstalling the original deletes its saves, so back them up first. Patch only games you have the right to modify, and do not share the patched APK unless the game's license allows it.
+
 ## Usage Tips
 ### Lock Screen
 It’s better to use this wallpaper only on the lock screen, since using it on the home screen may cause visual clutter while using the device.
