@@ -123,8 +123,8 @@ Notes on the hardware options:
 - `GL_QCOM_motion_estimation` gives one vector per block from an R8 texture, with an
   RGBA16F result. The specification leaves the block size and search range to be
   queried on the device. Being in the Khronos registry does not mean that the
-  V@0762.41 driver exposes it, and `answer_assets/phase0_gles_probe.log` has no
-  extension list.
+  V@0762.41 driver exposes it; the device's GLES extension list has not been
+  checked yet.
 - Qualcomm documents `textureBlockMatchSADQCOM` in Vulkan from SM8550 onward; the
   Snapdragon 8 Gen 3 is SM8650. The current path is GLES, so using it means a Vulkan
   analysis path.
@@ -213,8 +213,6 @@ scenes above.
   camera model, causes 6 and 7 behave differently in the two cases.
 - Do Vulkan games go through the same FrameGen through AImageReader, as the README
   says? Older `docs/` files describe a separate Bcore path.
-- `answer.md` is not in the repository (only `answer_assets/`), so the other agent's
-  evidence on the complex tests was not available for this plan.
 - What analysis time per real frame is acceptable at x4? It sets how far phase 2 can go.
 
 ## Sources
