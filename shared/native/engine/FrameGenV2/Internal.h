@@ -129,7 +129,9 @@ public:
     void startSearch();
     // Whether the current pair's motion is there.
     bool searched() const;
-    void dropSearch() { search_ = Search::None; }  // not needed any more
+    // The pair on show needs none any more. One already running for the pair
+    // after it goes on.
+    void dropSearch();
     double searchMs() const { return motion_ ? motion_->milliseconds() : 0.0; }  // right after analyze()
     void onSearched(std::function<void()> call) { onSearched_ = std::move(call); }  // called on another thread
 

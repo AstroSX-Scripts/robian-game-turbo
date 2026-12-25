@@ -869,6 +869,11 @@ bool Gpu::searched() const {
     return search_ == Search::Started && hasPair() && searchAfter_ == frames_[current_].serial && !motion_->busy();
 }
 
+void Gpu::dropSearch() {
+    if (next_ >= 0 && searchAfter_ == frames_[next_].serial) return;
+    search_ = Search::None;
+}
+
 GLsizeiptr Gpu::packedRow() const { return GLsizeiptr(groups(levelWidth_[0], 4)) * 4; }
 
 void Gpu::unmap() {

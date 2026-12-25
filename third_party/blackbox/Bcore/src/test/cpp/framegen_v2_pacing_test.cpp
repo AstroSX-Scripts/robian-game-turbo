@@ -962,6 +962,10 @@ int main() {
             assert(search.use());
             search.pair(true, i % 10 != 0 && i % 1000 > 5);
         }
+        for (int i = 0; i < 5000; ++i) {  // runs of fifteen
+            assert(search.use());
+            search.pair(true, i % 150 > 14);
+        }
         const auto untilRest = [&] {
             int pairs = 0;
             for (; search.use(); ++pairs) search.pair(true, false);
@@ -974,7 +978,7 @@ int main() {
         };
         for (int rest = CpuSearch::kRest; rest <= CpuSearch::kMaxRest; rest *= 2) {
             const int late = untilRest();
-            assert(late > 5 && late < 30);
+            assert(late > 20 && late < 60);
             assert(restOf() == rest);
         }
         untilRest();

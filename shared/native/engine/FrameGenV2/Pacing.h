@@ -707,9 +707,11 @@ struct RealOnly {
 // Who searches for the motion. The CPU's search (CpuMotion.h) leaves the GPU to
 // the game, but has to be done by the time a pair's in-between frames are due.
 // Where it often is not, on slow cores or for a very fast game, the GPU searches
-// for a while.
+// for a while. A game with more busy threads than the phone has cores makes 10%
+// of the pairs late, up to eight in a row: over 32 pairs that looked like a CPU
+// too slow for it.
 struct CpuSearch {
-    static constexpr double kMost = 0.3, kWeight = 1.0 / 32;  // late pairs, as a share of all
+    static constexpr double kMost = 0.3, kWeight = 1.0 / 128;  // late pairs, as a share of all
     static constexpr int kRest = 300, kMaxRest = 4800, kCalm = 2000;  // pairs
     double late = 0.0;
     int resting = 0, rest = kRest, calm = 0;

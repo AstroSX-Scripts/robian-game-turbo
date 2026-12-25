@@ -10,8 +10,10 @@
 #include "pipeline.h"
 #include "source.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <thread>
 
 using namespace fgtest;
 
@@ -515,21 +517,34 @@ FG_TEST(quality, search_ahead, "a pair searched while the one before it is shown
     Env& env = ctx.gl();
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     searchOnCpu(true);
-    constexpr int kFrames = 8, kDropped = 5;
-    for (const char* name : {"pan+object+HUD", "turn 6 deg/frame"}) {
+    constexpr int kFrames = 8, kLate = 3, kDropped = 5;
+    const struct {
+        const char* name;
+        float darker;  // a frame, of the first one's brightness
+    } cases[] = {{"pan+object+HUD", 0.f}, {"turn 6 deg/frame", 0.f}, {"pan+object+HUD", 0.1f}};
+    for (const auto& [name, darker] : cases) {
         Scene scene;
         for (const Scene& s : qualityScenes(W, H))
             if (s.name == name) scene = s;
-        Engine plain(env), ahead(env);
-        for (Engine* engine : {&plain, &ahead}) startEngine(ctx, *engine, W, H);
+        Engine plain(env), ahead(env), onGpu(env);
+        for (Engine* engine : {&plain, &ahead, &onGpu}) startEngine(ctx, *engine, W, H);
+        onGpu.gpu.setCpuSearch(false);
         Image frames[kFrames];
-        for (int i = 0; i < kFrames; ++i) frames[i] = render(scene, float(i), W, H);
+        const auto picture = [&, darker = darker](float at) {
+            Image out = render(scene, at, W, H);
+            if (darker > 0.f)
+                for (auto& value : out) value = uint8_t(float(value) * (1.f - darker * at) + 0.5f);
+            return out;
+        };
+        for (int i = 0; i < kFrames; ++i) frames[i] = picture(float(i));
         const auto copy = [&](Engine& engine, int i) {
             engine.source->upload(frames[i]);
             FG_REQUIRE(engine.gpu.prepare(engine.source->external(), W, H), "prepare failed");
         };
-        copy(plain, 0);
-        plain.gpu.advance();
+        for (Engine* engine : {&plain, &onGpu}) {
+            copy(*engine, 0);
+            engine->gpu.advance();
+        }
         copy(ahead, 0);
         ahead.gpu.advance();
         copy(ahead, 1);
@@ -537,14 +552,28 @@ FG_TEST(quality, search_ahead, "a pair searched while the one before it is shown
         ahead.gpu.pack();
         Run run{W, H, {}, {}};
         for (int i = 1; i < kFrames; ++i) {
-            copy(plain, i);
-            plain.gpu.advance();
-            plain.gpu.analyze();
-            const Image wanted = phase(plain, run, 0.5f);
+            for (Engine* engine : {&plain, &onGpu}) {
+                copy(*engine, i);
+                engine->gpu.advance();
+                engine->gpu.analyze();
+            }
+            const Image wanted = phase(i == kDropped ? onGpu : plain, run, 0.5f);
 
             if (i % 2) ahead.gpu.startSearch();
             ahead.gpu.advance();
             if (i + 1 < kFrames) copy(ahead, i + 1);
+            // Its search did not start before the next frame came: the search is
+            // that of the next pair, and outlasts this one.
+            if (i == kLate) {
+                ahead.gpu.dropSearch();
+                for (int ms = 0; ms < 1000 && !ahead.gpu.wantsPack(); ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                ahead.gpu.pack();
+                ahead.gpu.startSearch();
+                FG_CHECK(!ahead.gpu.searched(), "pair %d has the motion of the next", i);
+                ahead.gpu.dropSearch();
+                continue;
+            }
+            if (i == kLate + 1) FG_CHECK(!ahead.gpu.wantsPack(), "the search for pair %d was lost with the pair before", i);
             if (i == kDropped) ahead.gpu.dropSearch();
             ahead.gpu.analyze();
             if (i + 1 < kFrames) {
@@ -556,9 +585,9 @@ FG_TEST(quality, search_ahead, "a pair searched while the one before it is shown
             const double q = psnr(wanted, out, W, H, false);
             // The GPU stands in for a search that was dropped.
             if (i == kDropped) {
-                const Image truth = render(scene, float(i) - 0.5f, W, H);
+                const Image truth = picture(float(i) - 0.5f);
                 const auto score = [&](const Image& picture) { return std::max(psnr(truth, picture, W, H, true), psnr(truth, picture, W, H, false)); };
-                FG_CHECK(score(out) >= score(wanted) - 1.0, "\"%s\", dropped: %.2f dB, %.2f searched in turn", name, score(out), score(wanted));
+                FG_CHECK(score(out) >= score(wanted) - 1.0, "\"%s\", dropped: %.2f dB, %.2f all on the GPU", name, score(out), score(wanted));
             } else {
                 FG_CHECK(q >= kExact, "\"%s\", pair %d: %.2f dB from the same pair searched in turn", name, i, q);
             }

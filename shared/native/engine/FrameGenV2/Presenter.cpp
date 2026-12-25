@@ -976,7 +976,11 @@ void Session::showNext() {
     }
     if (!found) gpu_.dropSearch();
     if (shown <= 1 || crossFade) return;
+    const bool usedCpu = cpuSearch_.use();
     cpuSearch_.pair(onCpu, found);
+    if (cpuSearch_.use() != usedCpu)
+        FGV2_LOG(ANDROID_LOG_INFO, usedCpu ? "Motion search: too slow on the CPU, on the GPU for %d pairs"
+                                           : "Motion search: on the CPU again", cpuSearch_.resting);
     if (!onCpu) return;
     ++(found ? pairsSearched_ : pairsUnsearched_);
 }
