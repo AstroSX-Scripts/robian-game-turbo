@@ -513,7 +513,7 @@ Java_top_niunaijun_blackbox_core_NativeCore_startVirtualTestScene(JNIEnv* env, j
     }
     robian::engine::setFpsPublisher(publish);
     robian::engine::startFrameGenerationOutput();
-    // RenderTap on the black hole scene: `su -c setprop debug.rgt.render_tap 1`,
+    // RenderTap on the black hole scene: `su -c setprop debug.robian.render_tap 1`,
     // then open the test screen; the scene's calls go to logcat (tag RenderTap).
     robian::render_tap::configure(robian::render_tap::optionsFromProfile(""));
     robian::render_tap::setMutePredicate(&framegen::onPresenterThread);

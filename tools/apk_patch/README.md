@@ -22,7 +22,7 @@ change both together. `build_parts.py` makes the engine and the classes the app 
 Needs Python 3.9, a JDK, and the Android SDK with build-tools, a platform and the
 NDK (`ANDROID_HOME`, or `sdk.dir` in `local.properties`). Signs with
 `~/.android/debug.keystore`; another key: `--keystore`, `--alias` and the
-password in `RGT_KEY_PASSWORD`. Use one key every time: Android only updates an
+password in `ROBIAN_KEY_PASSWORD`. Use one key every time: Android only updates an
 installed game signed with the same one, and uninstalling deletes its saves.
 
 ## Split games

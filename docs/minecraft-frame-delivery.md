@@ -47,7 +47,7 @@ unknown coverage, rather than proof of dropped frames.
 
 - Detailed diagnostics are **off by default** for both GLES and Vulkan. Enable
   explicitly before launching a game with:
-  `adb shell setprop debug.rgt.fg.diagnostics 1`; disable with value `0`.
+  `adb shell setprop debug.robian.fg.diagnostics 1`; disable with value `0`.
   Property changes are sampled once per second. GLES metadata/content readback
   uses a three-slot PBO ring and zero-timeout GL fence polling. Only signaled
   slots are mapped. Saturation skips diagnostics; failed slots are quarantined.

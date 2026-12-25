@@ -46,7 +46,7 @@ python3 tools/render_tap/generate.py --khronos <dir with GLES3/, EGL/, KHR/, vul
 Off by default. Either:
 
 - in the game's profile: `RENDER_TAP=true`, or
-- for every app, until the phone restarts: `su -c setprop debug.rgt.render_tap 1`
+- for every app, until the phone restarts: `su -c setprop debug.robian.render_tap 1`
 
 Then start the game and read the log in Termux:
 
@@ -137,6 +137,6 @@ frame and the camera values of every frame. The log is kept in
 the Vulkan wrappers with a made-up driver.
 
 In the app, the black hole test screen turns RenderTap on when
-`debug.rgt.render_tap` is 1. That scene draws its grid at z = 0 with no depth
+`debug.robian.render_tap` is 1. That scene draws its grid at z = 0 with no depth
 buffer, so its camera reaches the log as uniforms (`uView`, `uCamera`), not
 as depth.

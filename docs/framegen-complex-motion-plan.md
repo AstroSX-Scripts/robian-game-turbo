@@ -132,7 +132,7 @@ Notes on the hardware options:
 
 ## Phased plan
 
-One change per experiment, each behind a switch (for example a `debug.rgt.framegen.*`
+One change per experiment, each behind a switch (for example a `debug.robian.framegen.*`
 property) so it can be compared on the device without a rebuild. Record the evidence
 as before/after tables, like `research-camera-turn.md` does.
 

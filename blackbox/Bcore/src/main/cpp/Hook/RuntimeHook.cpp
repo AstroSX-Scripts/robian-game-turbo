@@ -14,7 +14,7 @@ static void reportLoadFailure(JNIEnv* env, const char* name, jstring result) {
     const int saved = errno;
     const char* error = env->GetStringUTFChars(result, nullptr);
     if (error) {
-        __android_log_print(ANDROID_LOG_ERROR, "RGT-Crash-Evidence", "nativeLoad failed: %.512s | %.1024s", name ? name : "(null)", error);
+        __android_log_print(ANDROID_LOG_ERROR, "GuestCrashEvidence", "nativeLoad failed: %.512s | %.1024s", name ? name : "(null)", error);
         env->ReleaseStringUTFChars(result, error);
     } else if (env->ExceptionCheck()) {
         // Only clear an exception created by diagnostic string conversion.

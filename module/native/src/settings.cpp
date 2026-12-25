@@ -213,7 +213,7 @@ void startOverlay(const Request &request) {
             int null = open("/dev/null", O_RDWR);
             if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
             execl("/system/bin/am", "am", command, "--user", user.c_str(), "-n", component,
-                  "--es", "rgt_game", request.package, static_cast<char *>(nullptr));
+                  "--es", "game", request.package, static_cast<char *>(nullptr));
             _exit(127);
         }
         _exit(0);
@@ -224,14 +224,14 @@ void startOverlay(const Request &request) {
 // Path where a game writes its counters when SELinux does not let it write to
 // this socket. The game owns its data directory; the companion is root.
 std::string gameFpsPath(uint32_t user, const std::string &package, uint32_t pid) {
-    return "/data/user/" + std::to_string(user) + "/" + package + "/.rgt_fps." + std::to_string(pid);
+    return "/data/user/" + std::to_string(user) + "/" + package + "/.robian_fps." + std::to_string(pid);
 }
 // The game's own data directory: the companion drops live profile updates here,
 // where the game (an ordinary app) can read them. Includes the trailing slash.
 std::string gameDataDirectory(uint32_t user, const std::string &package) {
     return "/data/user/" + std::to_string(user) + "/" + package + "/";
 }
-constexpr char liveProfileName[] = ".rgt_profile";
+constexpr char liveProfileName[] = ".robian_profile";
 struct FileStamp {
     int64_t seconds = 0, nanoseconds = 0, size = -1, inode = 0;
     bool operator==(const FileStamp &other) const {

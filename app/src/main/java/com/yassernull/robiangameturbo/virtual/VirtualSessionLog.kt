@@ -284,7 +284,7 @@ object VirtualSessionLog {
             if (isAbnormal(exit)) {
                 // Log the short conclusion separately; detailed evidence remains in the export.
                 val summary = report.lineSequence().take(10).joinToString("\n").take(3000)
-                Log.e("RGT-Crash", summary)
+                Log.e("GuestCrash", summary)
                 if (target) {
                     File(context.filesDir, "virtual-crash-report.log").writeText(report)
                     prefs.edit().putLong("crash_at", exit.timestamp).apply()

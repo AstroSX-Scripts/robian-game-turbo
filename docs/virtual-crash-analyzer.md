@@ -5,13 +5,13 @@ journal of lifecycle and BlackBox warnings/errors, original uncaught Java
 exceptions, native Runtime.nativeLoad failure evidence, and per-PID native
 capture / Android tombstone export. The host polls exit records while any guest
 is active, identifies target vs other guest/service by recorded identity, and
-logs abnormal exit summaries with RGT-Crash. No root required.
+logs abnormal exit summaries with GuestCrash. No root required.
 
 ## Testing
 
 - Build the app and install a debug build. Start a fresh virtual game.
 - Capture `adb logcat -b main -b system -b crash -v threadtime` externally and
-  `adb logcat -s RGT-Crash RGT-Crash-Evidence` for concise evidence.
+  `adb logcat -s GuestCrash GuestCrashEvidence` for concise evidence.
 - Export diagnostics after a crash and inspect processes/<pid>.identity,
   .events, .java, .native and .tombstone.pb when present.
 - Test a synthetic guest Java exception (including nested causes), a missing

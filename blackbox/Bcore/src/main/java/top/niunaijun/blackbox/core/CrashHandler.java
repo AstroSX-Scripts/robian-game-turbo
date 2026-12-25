@@ -41,7 +41,7 @@ public final class CrashHandler implements Thread.UncaughtExceptionHandler {
                 return;
             }
         } catch (Throwable failure) {
-            Log.e("RGT-Crash", "Previous uncaught exception handler failed", failure);
+            Log.e("GuestCrash", "Previous uncaught exception handler failed", failure);
         }
         // Only a last resort when the platform handler is missing or itself failed.
         android.os.Process.killProcess(android.os.Process.myPid());

@@ -11,7 +11,7 @@ them is in `../framegen/README.md`, "The game's scene".
 Off by default. Frame generation must be on, and the game restarted:
 
 - `VIRTUAL_FRAMEGEN_SCENE=true` in the game's profile, or
-- `su -c setprop debug.rgt.scene_tap 1`
+- `su -c setprop debug.robian.scene_tap 1`
 
 `adb logcat -s SceneTap FrameGen` then shows, with the generator's report
 (made-up numbers):

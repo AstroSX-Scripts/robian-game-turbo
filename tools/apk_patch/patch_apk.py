@@ -249,9 +249,9 @@ def sign(tools: Tools, source: Path, files: dict[str, bytes], output: Path, keys
     unsigned = output.with_name(output.name + ".unsigned")
     try:
         apkzip.add_files(source, unsigned, files)
-        run([tools.build_tools / "apksigner", "sign", "--ks", keystore, "--ks-key-alias", alias, "--ks-pass", "env:RGT_KEY_PASSWORD",
-             "--key-pass", "env:RGT_KEY_PASSWORD", "--alignment-preserved", "--v4-signing-enabled", "false", "--out", output, unsigned],
-            {"RGT_KEY_PASSWORD": password})
+        run([tools.build_tools / "apksigner", "sign", "--ks", keystore, "--ks-key-alias", alias, "--ks-pass", "env:ROBIAN_KEY_PASSWORD",
+             "--key-pass", "env:ROBIAN_KEY_PASSWORD", "--alignment-preserved", "--v4-signing-enabled", "false", "--out", output, unsigned],
+            {"ROBIAN_KEY_PASSWORD": password})
     finally:
         unsigned.unlink(missing_ok=True)
     after = signer(tools, output)
@@ -378,7 +378,7 @@ def main() -> int:
         raise PatchError(f"No such folder: {output.parent}")
     if arguments.app and not arguments.app.is_file():
         raise PatchError(f"No such file: {arguments.app}")
-    patch(source, output, Tools(arguments.sdk), arguments.app, find_key(arguments.keystore), arguments.alias, os.environ.get("RGT_KEY_PASSWORD", "android"))
+    patch(source, output, Tools(arguments.sdk), arguments.app, find_key(arguments.keystore), arguments.alias, os.environ.get("ROBIAN_KEY_PASSWORD", "android"))
     return 0
 
 

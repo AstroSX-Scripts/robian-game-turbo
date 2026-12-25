@@ -14,7 +14,7 @@ std::atomic<bool> gEnabled{false};
 bool wantedBy(const std::string& profile) {
 #ifdef __ANDROID__
     char property[PROP_VALUE_MAX] = {};
-    if (__system_property_get("debug.rgt.scene_tap", property) > 0 && property[0] == '1') return true;
+    if (__system_property_get("debug.robian.scene_tap", property) > 0 && property[0] == '1') return true;
 #endif
     std::istringstream lines(profile);
     std::string line;

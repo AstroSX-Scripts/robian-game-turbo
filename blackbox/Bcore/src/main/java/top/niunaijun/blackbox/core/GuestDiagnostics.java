@@ -10,7 +10,7 @@ import java.util.Properties;
 
 /** Bounded, per-process diagnostic journal. No guest behavior is changed by recording. */
 public final class GuestDiagnostics {
-    private static final String TAG = "RGT-Crash";
+    private static final String TAG = "GuestCrash";
     private static final int LIMIT = 128 * 1024;
     private static RandomAccessFile journal;
     private static RandomAccessFile crash;
@@ -106,7 +106,7 @@ public final class GuestDiagnostics {
                     dumpThreads(frames, now - changedAt);
                 }
             }
-        }, "RGT-FrameWatch");
+        }, "FrameWatch");
         watcher.setDaemon(true);
         watcher.start();
     }
@@ -165,7 +165,7 @@ public final class GuestDiagnostics {
                     String tracer = readTracerPid();
                     if (!tracer.equals(previous)) {
                         event("TRACER_STATUS", "TracerPid=" + tracer, null);
-                        Log.i("RGT-Crash-Evidence", "pid=" + Process.myPid() + " TracerPid=" + tracer);
+                        Log.i("GuestCrashEvidence", "pid=" + Process.myPid() + " TracerPid=" + tracer);
                         previous = tracer;
                     }
                     try { Thread.sleep(500); }

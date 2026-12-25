@@ -7,7 +7,7 @@
 // passes and draw counts. It changes nothing the game draws.
 //
 // Experimental (branch depth). Off unless RENDER_TAP=true is in the profile or
-// the system property debug.rgt.render_tap is 1. The log goes to logcat under
+// the system property debug.robian.render_tap is 1. The log goes to logcat under
 // the tag RenderTap (`su -c logcat -s RenderTap` in Termux), and to a file
 // when RENDER_TAP_FILE names one the game process may write.
 //
@@ -34,7 +34,7 @@ struct Options {
 
 // Options from profile text (RENDER_TAP, RENDER_TAP_FIRST, RENDER_TAP_CAPTURE_EVERY,
 // RENDER_TAP_CAPTURE_LINES, RENDER_TAP_SUMMARY, RENDER_TAP_FILE), with the
-// system property debug.rgt.render_tap=1 turning it on as well.
+// system property debug.robian.render_tap=1 turning it on as well.
 Options optionsFromProfile(const std::string& profile);
 void configure(const Options& options);
 bool enabled();

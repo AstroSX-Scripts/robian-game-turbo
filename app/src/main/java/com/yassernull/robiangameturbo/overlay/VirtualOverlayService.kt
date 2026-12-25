@@ -209,7 +209,7 @@ class VirtualOverlayService : Service() {
         const val HIDE_DELAY_MS = 1_250L
         const val STARTUP_TIMEOUT_MS = 20_000L
         const val VISIBILITY_STALE_MS = 3_500L
-        const val EXTRA_GAME = "rgt_game"
+        const val EXTRA_GAME = "game"
         const val NOTIFICATION_CHANNEL = "floating_controls"
         const val NOTIFICATION_ID = 0x5247
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")

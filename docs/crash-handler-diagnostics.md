@@ -17,7 +17,7 @@ Changes:
 Test: launch a synthetic guest with an uncaught background-thread exception.
 Confirm the original stack and AndroidRuntime report appear and no "recovered"
 message is emitted. Verify host startup, normal guest launch and repeated launch.
-Check logcat -s RGT-Crash RGT-Crash-Evidence AndroidRuntime CrashMonitor.
+Check logcat -s GuestCrash GuestCrashEvidence AndroidRuntime CrashMonitor.
 Compare Brawl Stars and Free Fire against an unmodified run; earlier termination
 after an uncaught exception is expected if the old handler swallowed it.
 No build or device validation performed. Native signal capture, JNI warnings,

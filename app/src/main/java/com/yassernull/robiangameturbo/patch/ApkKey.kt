@@ -27,7 +27,7 @@ internal class ApkKey private constructor(private val key: PrivateKey, val certi
     val digest: String get() = MessageDigest.getInstance("SHA-256").digest(certificate.encoded).toHex()
 
     fun sign(input: File, output: File) {
-        val signer = ApkSigner.SignerConfig.Builder("RGT", key, listOf(certificate)).build()
+        val signer = ApkSigner.SignerConfig.Builder("ROBIAN", key, listOf(certificate)).build()
         ApkSigner.Builder(listOf(signer)).setInputApk(input).setOutputApk(output)
             .setAlignmentPreserved(true).setV4SigningEnabled(false).build().sign()
         val result = ApkVerifier.Builder(output).build().verify()

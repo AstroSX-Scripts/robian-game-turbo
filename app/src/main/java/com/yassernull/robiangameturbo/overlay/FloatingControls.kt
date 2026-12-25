@@ -345,7 +345,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             android.util.Log.e(TAG, "Could not create the in-game floating window context", it)
             return
         }
-        val dialog = Dialog(panelContext, R.style.Theme_RGT_FloatingPanel)
+        val dialog = Dialog(panelContext, R.style.Theme_RobianGameTurbo_FloatingPanel)
         val panelWindow = dialog.window ?: run {
             lifecycleOwner.destroy()
             return

@@ -64,7 +64,7 @@ bool matches(int directory, const char *path) {
     return !std::strcmp(resolved, "/proc");
 }
 int openSnapshot(int flags) {
-    int file = int(syscall(SYS_memfd_create, "rgt-cpuinfo", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    int file = int(syscall(SYS_memfd_create, "cpuinfo", MFD_CLOEXEC | MFD_ALLOW_SEALING));
     if (file < 0) return -1;
     size_t done = 0;
     int error = 0;

@@ -9,13 +9,13 @@ done
 while [ -d "$MODDIR" ]; do
   [ -f "$MODDIR/disable" ] && exit 0
   [ -f "$MODDIR/remove" ] && exit 0
-  rgt_settings_ready=false
+  settings_ready=false
   if [ -e /sdcard/settings.prop ] || [ -e /data/media/0/settings.prop ]; then
-    rgt_settings_ready=true
+    settings_ready=true
   elif [ -d /sdcard ]; then
-    (set -C; cat "$MODDIR/settings.prop" > /sdcard/settings.prop) 2>/dev/null && rgt_settings_ready=true
+    (set -C; cat "$MODDIR/settings.prop" > /sdcard/settings.prop) 2>/dev/null && settings_ready=true
   fi
-  if [ "$rgt_settings_ready" = true ]; then
+  if [ "$settings_ready" = true ]; then
     exit 0
   fi
   sleep 5

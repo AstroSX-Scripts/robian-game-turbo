@@ -10,7 +10,7 @@ struct AHardwareBuffer;
 namespace robian::scene_tap {
 
 // On when the profile has VIRTUAL_FRAMEGEN_SCENE=true or the system property
-// debug.rgt.scene_tap is 1. Read at launch: the hooks and the Vulkan device
+// debug.robian.scene_tap is 1. Read at launch: the hooks and the Vulkan device
 // need it from the start.
 bool wantedBy(const std::string& profile);
 void configure(bool on);
