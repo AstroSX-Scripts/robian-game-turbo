@@ -61,3 +61,43 @@ internal fun readCpuInfo(context: Context, packageName: String? = null): String 
     val config = File(context.filesDir, "config")
     (packageName?.let { File(config, "cpuinfo_$it") }?.takeIf(File::isFile) ?: File(config, "cpuinfo").takeIf(File::isFile))?.readText().orEmpty()
 }.getOrDefault("")
+
+// The virtual environment and the module's companion read cpuinfo_<package>
+// whenever the profile sets prop>ro.soc.model. Recreate it when it is missing:
+// from the bundled model with that SoC, or from the shared file older versions
+// wrote in non-virtual mode.
+internal fun ensureCpuInfoFile(context: Context, packageName: String, models: List<CpuModel>) {
+    runCatching {
+        val config = File(context.filesDir, "config")
+        val target = File(config, "cpuinfo_$packageName")
+        if (target.isFile && target.length() > 0) return
+        val socModel = readAppConfig(context, packageName).getProperty("prop>ro.soc.model").orEmpty().trim()
+        if (socModel.isEmpty()) return
+        val text = models.firstOrNull { it.socModel == socModel }?.cpuInfo?.takeIf(String::isNotBlank)
+            ?: File(config, "cpuinfo").takeIf(File::isFile)?.readText()?.takeIf(String::isNotBlank)
+            ?: return
+        config.mkdirs()
+        target.writeText(normalizedCpuInfo(text))
+    }
+}
+
+internal fun writeAppConfig(context: Context, packageName: String, enabled: Boolean, updates: Map<String, String>) {
+    val file = appConfigFile(context, packageName)
+    file.parentFile?.mkdirs()
+    val properties = readAppConfig(context, packageName)
+    val oldCustomVendor = properties.getProperty("GPU_VENDOR_CUSTOM")
+    if (properties.getProperty("GPU_VENDOR") == "Custom" && !oldCustomVendor.isNullOrBlank()) {
+        properties.setProperty("GPU_VENDOR", oldCustomVendor)
+    }
+    properties.remove("GPU_VENDOR_CUSTOM")
+    listOf("SCREEN_RESOLUTION", "SCREEN_FPS", "SCREEN_DPI").forEach { key ->
+        val oldCustomValue = properties.getProperty("${key}_CUSTOM")
+        if (properties.getProperty(key) == "Custom" && !oldCustomValue.isNullOrBlank()) {
+            properties.setProperty(key, oldCustomValue)
+        }
+        properties.remove("${key}_CUSTOM")
+    }
+    updates.forEach { (key, value) -> properties.setProperty(key, value) }
+    properties.setProperty("ENABLED", enabled.toString())
+    file.outputStream().use { properties.store(it, null) }
+}
