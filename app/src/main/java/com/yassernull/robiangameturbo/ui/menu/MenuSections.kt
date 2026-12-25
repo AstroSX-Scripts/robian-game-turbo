@@ -59,6 +59,27 @@ private val START_KEYS = GPU_KEYS + setOf(
 /** Settings a running game does not pick up. */
 internal fun appliesAtStart(key: String): Boolean = key in START_KEYS || key.startsWith("prop>")
 
+/** How the phone's processor runs. Which processor the game sees is a device setting. */
+@Composable
+internal fun cpuSection(menu: MenuActions) {
+    val host = menu.host
+    val values = host.values
+    val tuning = remember { loadCpuTuningOptions() }
+    for ((label, key, choices) in listOf(
+        Triple(R.string.cpu_governor, CpuTuning.GOVERNOR_KEY, tuning.governors),
+        Triple(R.string.cpu_min_frequency, CpuTuning.MIN_KEY, tuning.frequencies),
+        Triple(R.string.cpu_max_frequency, CpuTuning.MAX_KEY, tuning.frequencies),
+    )) {
+        configDropdownRow(
+            label = stringResource(label),
+            value = values[key].orEmpty().ifBlank { "Default" },
+            options = listOf("Default") + choices,
+            enabled = host.rooted,
+            dividerAfterFirst = true,
+        ) { menu.save(key, it) }
+    }
+}
+
 @Composable
 internal fun framesSection(menu: MenuActions) {
     val values = menu.host.values
@@ -138,7 +159,6 @@ internal fun deviceSection(menu: MenuActions) {
     val values = host.values
     val context = LocalContext.current
     val options = remember { loadGpuConfigOptions(context) }
-    val tuning = remember { loadCpuTuningOptions() }
     val customDevice = stringResource(R.string.set_props)
     val customCpu = stringResource(R.string.custom_cpu_model)
     fun saveDevice(props: Map<String, String>) {
@@ -175,19 +195,6 @@ internal fun deviceSection(menu: MenuActions) {
         val model = options.cpuModels.firstOrNull { it.name == name }
         host.saveCpuModel(model?.socModel, model?.socManufacturer, model?.cpuInfo.orEmpty())
         menu.restart()
-    }
-    for ((label, key, choices) in listOf(
-        Triple(R.string.cpu_governor, CpuTuning.GOVERNOR_KEY, tuning.governors),
-        Triple(R.string.cpu_min_frequency, CpuTuning.MIN_KEY, tuning.frequencies),
-        Triple(R.string.cpu_max_frequency, CpuTuning.MAX_KEY, tuning.frequencies),
-    )) {
-        configDropdownRow(
-            label = stringResource(label),
-            value = values[key].orEmpty().ifBlank { "Default" },
-            options = listOf("Default") + choices,
-            enabled = host.rooted,
-            dividerAfterFirst = true,
-        ) { menu.save(key, it) }
     }
 
     presetRow(menu, R.string.gpu_name, "GPU_NAME", options.gpuNames)

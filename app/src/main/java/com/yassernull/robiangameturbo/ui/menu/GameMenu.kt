@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Palette
@@ -78,6 +79,7 @@ import kotlinx.coroutines.delay
 
 internal enum class MenuTab(val title: Int, val icon: ImageVector) {
     OVERVIEW(R.string.menu_overview, Icons.Default.MonitorHeart),
+    CPU(R.string.section_cpu, Icons.Default.Memory),
     FRAMES(R.string.menu_frames, Icons.Default.Animation),
     GRAPHICS(R.string.section_graphics, Icons.Default.ViewInAr),
     SCREEN(R.string.section_screen, Icons.Default.StayCurrentLandscape),
@@ -299,6 +301,7 @@ internal class MenuActions(
 private fun ColumnScope.menuSection(tab: MenuTab, menu: MenuActions) {
     when (tab) {
         MenuTab.OVERVIEW -> overviewSection(menu)
+        MenuTab.CPU -> cpuSection(menu)
         MenuTab.FRAMES -> framesSection(menu)
         MenuTab.GRAPHICS -> graphicsSection(menu)
         MenuTab.SCREEN -> screenSection(menu)
