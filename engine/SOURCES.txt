@@ -24,6 +24,9 @@ framegen/search.cpp
 framegen/analyze.cpp
 framegen/draw.cpp
 framegen/cpu_motion.cpp
+framegen/cpu_camera.cpp
+framegen/cpu_occlusion.cpp
+framegen/crew.cpp
 gl_runtime.cpp
 low_latency.cpp
 thumb_hook.cpp

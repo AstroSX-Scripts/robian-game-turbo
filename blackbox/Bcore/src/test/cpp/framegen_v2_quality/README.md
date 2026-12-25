@@ -10,7 +10,7 @@ Needs `libegl-mesa0`, `libgles-dev` and `libegl-dev`:
 ```bash
 cd blackbox/Bcore/src/test/cpp/framegen_v2_quality
 g++ -std=c++17 -O2 -I../../../../../../engine/framegen -Istub framegen_v2_quality.cpp \
-    ../../../../../../engine/framegen/{interpolator,gpu_util,ingest,search,analyze,draw,cpu_motion}.cpp -pthread -lEGL -lGLESv2 -o framegen_v2_quality
+    ../../../../../../engine/framegen/{interpolator,gpu_util,ingest,search,analyze,draw,cpu_motion,cpu_camera,cpu_occlusion,crew}.cpp -pthread -lEGL -lGLESv2 -o framegen_v2_quality
 LIBGL_ALWAYS_SOFTWARE=1 ./framegen_v2_quality            # 960x544
 HW=1282 HH=582 LIBGL_ALWAYS_SOFTWARE=1 ./framegen_v2_quality
 ONLY=turn LIBGL_ALWAYS_SOFTWARE=1 ./framegen_v2_quality # only scenes whose name contains "turn"

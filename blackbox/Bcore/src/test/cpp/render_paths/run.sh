@@ -10,7 +10,7 @@ out=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$out"' EXIT
 g++ -std=c++17 -O1 -DRGT_TARGET_VIRTUAL=1 -Istub -I"$engine/effects/shaders" -I"$engine/effects" -I"$engine/framegen" -I"$engine/.." \
     render_paths.cpp "$engine/effects/gles.cpp" "$engine/effects/vulkan.cpp" "$engine/effects/smaa_textures.cpp" \
-    "$engine/framegen/interpolator.cpp" "$engine/framegen/gpu_util.cpp" "$engine/framegen/ingest.cpp" "$engine/framegen/search.cpp" "$engine/framegen/analyze.cpp" "$engine/framegen/draw.cpp" "$engine/framegen/cpu_motion.cpp" -pthread -Wl,--wrap=clock_gettime -lX11 -lEGL -lGLESv2 -lvulkan -ldl -o "$out/render_paths"
+    "$engine/framegen/interpolator.cpp" "$engine/framegen/gpu_util.cpp" "$engine/framegen/ingest.cpp" "$engine/framegen/search.cpp" "$engine/framegen/analyze.cpp" "$engine/framegen/draw.cpp" "$engine/framegen/cpu_motion.cpp" "$engine/framegen/cpu_camera.cpp" "$engine/framegen/cpu_occlusion.cpp" "$engine/framegen/crew.cpp" -pthread -Wl,--wrap=clock_gettime -lX11 -lEGL -lGLESv2 -lvulkan -ldl -o "$out/render_paths"
 export LIBGL_ALWAYS_SOFTWARE=1
 VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
 export VK_ICD_FILENAMES

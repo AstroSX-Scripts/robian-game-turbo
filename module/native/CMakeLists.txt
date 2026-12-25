@@ -113,7 +113,12 @@ target_compile_options(${MODULE_NAME} PRIVATE
 set_source_files_properties("${RGT_ROOT}/engine/gl_runtime.cpp" PROPERTIES COMPILE_DEFINITIONS RGT_GL_RUNTIME_IMPL=1)
 # It searches every pair of game frames: far too slow without optimization, as
 # in a debug build.
-set_source_files_properties("${RGT_ROOT}/engine/framegen/cpu_motion.cpp" PROPERTIES COMPILE_OPTIONS -O2)
+set_source_files_properties(
+    "${RGT_ROOT}/engine/framegen/cpu_motion.cpp"
+    "${RGT_ROOT}/engine/framegen/cpu_camera.cpp"
+    "${RGT_ROOT}/engine/framegen/cpu_occlusion.cpp"
+    "${RGT_ROOT}/engine/framegen/crew.cpp"
+    PROPERTIES COMPILE_OPTIONS -O2)
 
 # REGISTER_ZYGISK_MODULE exports the ordinary Zygisk entry point.
 set_target_properties(${MODULE_NAME} PROPERTIES

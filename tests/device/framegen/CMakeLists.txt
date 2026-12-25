@@ -46,6 +46,9 @@ add_executable(framegen_device_test
     "${ENGINE_DIR}/analyze.cpp"
     "${ENGINE_DIR}/draw.cpp"
     "${ENGINE_DIR}/cpu_motion.cpp"
+    "${ENGINE_DIR}/cpu_camera.cpp"
+    "${ENGINE_DIR}/cpu_occlusion.cpp"
+    "${ENGINE_DIR}/crew.cpp"
     "${ENGINE_DIR}/../low_latency.cpp")
 # stub/common shadows <android/log.h> so the engine's log lines go to the
 # terminal; stub/host adds the Android headers a Linux host lacks.
