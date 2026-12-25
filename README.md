@@ -42,7 +42,7 @@
 </p>
 
 ## Patching a game's APK
-**Patch game** on the home screen (Android 8.0 or higher) puts the graphics engine and the in-game menu into a copy of a game's APK, which it then installs or saves. The patched game needs neither this app, nor the virtual environment, nor root. On a computer, [`tools/apk_patch`](tools/apk_patch/README.md) does the same.
+**Patch a game** on the home screen (Android 8.0 or higher) puts the graphics engine and the in-game menu into a copy of a game's APK, which it then installs or saves. The patched game needs neither this app, nor the virtual environment, nor root. On a computer, [`tools/apk_patch`](tools/apk_patch/README.md) does the same.
 
 > [!WARNING]
 > This feature is meant only for:
