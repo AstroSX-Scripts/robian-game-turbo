@@ -110,7 +110,7 @@ class FrameGenTestActivity : ComponentActivity() {
         NativeCore.setVirtualDisplayMaxRefreshRate(display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f)
         setContent {
             robianGameTurboTheme {
-                MaterialTheme(colorScheme = darkColorScheme()) { frameGenTestScreen(onExit = { finish() }) }
+                MaterialTheme(colorScheme = darkColorScheme()) { frameGenTestScreen(onBack = { finish() }) }
             }
         }
     }
@@ -150,7 +150,7 @@ private class SceneSurface : SurfaceHolder.Callback {
 }
 
 @Composable
-private fun frameGenTestScreen(onExit: () -> Unit) {
+private fun frameGenTestScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val surface = remember { SceneSurface() }
     var settings by remember { mutableStateOf(FrameGenTestSettings()) }
@@ -230,7 +230,7 @@ private fun frameGenTestScreen(onExit: () -> Unit) {
             },
         )
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
-            IconButton(onClick = onExit, modifier = Modifier.align(Alignment.TopStart)) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
             }
             val gearTurn by animateFloatAsState(if (panelOpen) 90f else 0f, label = "gearTurn")

@@ -100,7 +100,7 @@ internal fun mainScreen(
     onSettings: () -> Unit,
     onVirtualApps: () -> Unit,
     onLaunchVirtualApp: (String, () -> Unit, (String) -> Unit) -> Unit,
-    onShareDiagnostics: () -> Unit,
+    onShareFiles: () -> Unit,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -252,7 +252,7 @@ internal fun mainScreen(
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = onShareDiagnostics) { Text(stringResource(R.string.share_files)) }
+                    TextButton(onClick = onShareFiles) { Text(stringResource(R.string.share_files)) }
                     TextButton(onClick = { sessionLog = null }) { Text(stringResource(R.string.action_close)) }
                 }
             },

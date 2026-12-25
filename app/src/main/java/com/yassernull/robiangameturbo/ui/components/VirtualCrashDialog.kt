@@ -9,20 +9,20 @@ import androidx.compose.ui.res.stringResource
 import com.yassernull.robiangameturbo.R
 
 @Composable
-fun virtualCrashDialog(report: String, onCopy: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
+fun virtualCrashDialog(report: String, onCopyDiagnostics: () -> Unit, onShareFiles: () -> Unit, onClose: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = onClose,
         title = { Text(stringResource(R.string.virtual_crash_title)) },
         text = {
             DiagnosticText(report)
         },
         confirmButton = {
-            TextButton(onClick = onCopy) { Text(stringResource(R.string.copy_diagnostics)) }
+            TextButton(onClick = onCopyDiagnostics) { Text(stringResource(R.string.copy_diagnostics)) }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onShare) { Text(stringResource(R.string.share_files)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+                TextButton(onClick = onShareFiles) { Text(stringResource(R.string.share_files)) }
+                TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) }
             }
         },
     )

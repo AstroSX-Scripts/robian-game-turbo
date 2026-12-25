@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
                         onLaunchVirtualApp = { packageName, onReady, onError ->
                             virtualPermissionGate.request(packageName, onReady, onError)
                         },
-                        onShareDiagnostics = { shareVirtualDiagnostics(this) },
+                        onShareFiles = { shareVirtualDiagnostics(this) },
                         onExit = { finishAndRemoveTask() },
                     )
                     // Once the home screen is in, ask for the permissions the app still needs.
@@ -63,12 +63,12 @@ class MainActivity : ComponentActivity() {
                 pendingVirtualCrash?.let { report ->
                     virtualCrashDialog(
                         report = report,
-                        onCopy = {
+                        onCopyDiagnostics = {
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.virtual_crash_title), report))
                         },
-                        onShare = { shareVirtualDiagnostics(this) },
-                        onDismiss = {
+                        onShareFiles = { shareVirtualDiagnostics(this) },
+                        onClose = {
                             VirtualSessionLog.markCrashShown(applicationContext)
                             pendingVirtualCrash = null
                         },

@@ -65,12 +65,12 @@ class VirtualAppsActivity : ComponentActivity() {
                 pendingVirtualCrash?.let { report ->
                     virtualCrashDialog(
                         report = report,
-                        onCopy = {
+                        onCopyDiagnostics = {
                             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.virtual_crash_title), report))
                         },
-                        onShare = { shareVirtualDiagnostics(this) },
-                        onDismiss = {
+                        onShareFiles = { shareVirtualDiagnostics(this) },
+                        onClose = {
                             VirtualSessionLog.markCrashShown(applicationContext)
                             pendingVirtualCrash = null
                         },
