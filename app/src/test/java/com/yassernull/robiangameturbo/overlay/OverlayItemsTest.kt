@@ -54,6 +54,8 @@ class OverlayItemsTest {
         assertFalse((off + OverlayItems.toggleGraph(false, off))[OverlayItems.ENGINE_KEY].toBoolean())
         assertEquals(OverlayItems.DEFAULT_CORNER_DP, OverlayItems.cornerDp(emptyMap()))
         assertEquals(OverlayItems.MAX_CORNER_DP, OverlayItems.cornerDp(mapOf(OverlayItems.CORNER_KEY to "99")))
+        assertEquals(OverlayItems.DEFAULT_BLUR, OverlayItems.blur(emptyMap()))
+        assertEquals(0, OverlayItems.blur(mapOf(OverlayItems.BLUR_KEY to "-5")))
     }
 
     @Test

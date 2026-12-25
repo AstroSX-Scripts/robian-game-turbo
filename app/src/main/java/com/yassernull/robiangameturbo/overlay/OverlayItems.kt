@@ -8,6 +8,8 @@ package com.yassernull.robiangameturbo.overlay
  * - One key per item. FPS, generated frames and ms come from the engine, which
  *   publishes them only while VIRTUAL_FPS_OVERLAY is on.
  * - VIRTUAL_OVERLAY_CORNER: how round the counter's corners are, in dp.
+ * - VIRTUAL_OVERLAY_BLUR: how strongly the counter's background blurs the
+ *   game behind it, 0 (no background) to 100.
  * - VIRTUAL_OVERLAY_GRAPH: a graph of the frame rate under the figures. It
  *   needs the engine's figures too.
  */
@@ -26,6 +28,8 @@ object OverlayItems {
     const val ORDER_KEY = "VIRTUAL_OVERLAY_ORDER"
     const val CORNER_KEY = "VIRTUAL_OVERLAY_CORNER"
     const val GRAPH_KEY = "VIRTUAL_OVERLAY_GRAPH"
+    const val BLUR_KEY = "VIRTUAL_OVERLAY_BLUR"
+    const val DEFAULT_BLUR = 50
     const val DEFAULT_CORNER_DP = 8
     const val MAX_CORNER_DP = 24
 
@@ -43,6 +47,8 @@ object OverlayItems {
     }
 
     fun shown(values: Map<String, String>): List<OverlayItem> = order(values).filter { isOn(it, values) }
+
+    fun blur(values: Map<String, String>): Int = values[BLUR_KEY]?.toIntOrNull()?.coerceIn(0, 100) ?: DEFAULT_BLUR
 
     fun graph(values: Map<String, String>): Boolean = values[GRAPH_KEY].toBoolean() && values[ENGINE_KEY].toBoolean()
 

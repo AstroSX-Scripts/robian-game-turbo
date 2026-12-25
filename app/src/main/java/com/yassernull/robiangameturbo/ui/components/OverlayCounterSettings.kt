@@ -63,6 +63,9 @@ internal fun overlayCounterSettings(values: Map<String, String>, enabled: Boolea
     counterSlider(cornerTitle, OverlayItems.cornerDp(values), 0..OverlayItems.MAX_CORNER_DP, { stringResource(R.string.unit_dp, it) }, enabled) {
         onChange(mapOf(OverlayItems.CORNER_KEY to it.toString()))
     }
+    counterSlider(stringResource(R.string.overlay_blur), OverlayItems.blur(values), 0..100, { stringResource(R.string.unit_percent, it) }, enabled) {
+        onChange(mapOf(OverlayItems.BLUR_KEY to it.toString()))
+    }
 }
 
 /** A whole number from [range]; [onValueChange] gets it when the slider is let go. */
