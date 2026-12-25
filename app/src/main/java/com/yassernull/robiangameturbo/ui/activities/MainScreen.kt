@@ -161,16 +161,6 @@ internal fun mainScreen(
         }
         activePackage?.let { writeAppConfig(context, it, enabled, mapOf(key to value)) }
     }
-    fun saveBooleanOverride(key: String, value: String) {
-        saveSetting(
-            key,
-            when (value) {
-                "On" -> "true"
-                "Off" -> "false"
-                else -> "Default"
-            },
-        )
-    }
     fun saveDeviceModule(props: Map<String, String>) {
         settingValues = settingValues.filterKeys { !it.startsWith("prop>") || it == "prop>ro.soc.model" || it == "prop>ro.soc.manufacturer" }.filterKeys { it != "DEVICE_MODULE" } + props.mapKeys { "prop>${it.key}" }
         activePackage?.let { writeDeviceModuleConfig(context, it, enabled, props) }
@@ -726,22 +716,6 @@ internal fun mainScreen(
 }
 
 @Composable
-private fun configBooleanOverrideRow(label: String, value: String, onSelect: (String) -> Unit) {
-    val selectedValue = when (value.lowercase()) {
-        "true", "1" -> "On"
-        "false", "0" -> "Off"
-        else -> "Default"
-    }
-    configDropdownRow(
-        label = label,
-        value = selectedValue,
-        options = listOf("Default", "On", "Off"),
-        dividerAfterFirst = true,
-        onSelect = onSelect,
-    )
-}
-
-@Composable
 private fun configTextRow(
     label: String,
     value: String,
@@ -770,17 +744,11 @@ private fun configTextRow(
 
 private fun isCustomGpuValue(value: String, gpuNames: List<String>): Boolean = value == "Custom" || (value.isNotBlank() && value != "Default" && value !in gpuNames)
 
-// The virtual environment and the module's companion read cpuinfo_<package>
-// whenever the profile sets prop>ro.soc.model. Recreate it when it is missing:
-// from the bundled model with that SoC, or from the shared file older versions
-// wrote in non-virtual mode.
-
 private fun screenFieldLabel(key: String): Int = when (key) {
     "SCREEN_RESOLUTION" -> R.string.resolution_title
     "SCREEN_FPS" -> R.string.screen_fps_short
     else -> R.string.screen_dpi
 }
-
 
 private fun openUrl(context: Context, id: Int) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(id)))) }
