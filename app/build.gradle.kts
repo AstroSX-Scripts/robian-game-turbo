@@ -47,8 +47,8 @@ android {
             useLegacyPackaging = true
         }
     }
-    sourceSets["androidTest"].jniLibs.srcDir("build/virtual-blur-test-jni")
-    sourceSets["main"].jniLibs.srcDir("build/tracer-jni")
+    sourceSets["androidTest"].jniLibs.directories.add("build/virtual-blur-test-jni")
+    sourceSets["main"].jniLibs.directories.add("build/tracer-jni")
 }
 
 dependencies {
