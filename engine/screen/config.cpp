@@ -96,8 +96,7 @@ void applyConfig(std::istream& input) {
     bool hardwareMotion = false, forceGeneration = false, guessAhead = false;
     int frameGenScale = 100;
     auto options = virtual_blur::settings();
-    // VIRTUAL_ANTI_ALIASING wins; before it, VIRTUAL_FXAA=true meant FXAA.
-    int antiAliasing = -1; bool legacyFxaa = false; int smaaQuality = 2;
+    int antiAliasing = virtual_blur::AntiAliasOff; int smaaQuality = 2;
     float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
     bool frameBlend = false; float frameBlendShutter = 1.f;
     bool holdGame = false;
@@ -153,7 +152,6 @@ void applyConfig(std::istream& input) {
         else if (key == "VIRTUAL_COLOR_SATURATION") options.colorSaturation = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 2.f);
         else if (key == "VIRTUAL_ANTI_ALIASING")
             antiAliasing = value == "FXAA" ? virtual_blur::AntiAliasFxaa : value == "SMAA" ? virtual_blur::AntiAliasSmaa : virtual_blur::AntiAliasOff;
-        else if (key == "VIRTUAL_FXAA") legacyFxaa = value == "true";
         else if (key == "VIRTUAL_SMAA_QUALITY")
             smaaQuality = value == "Low" ? 0 : value == "Medium" ? 1 : value == "Ultra" ? 3 : 2;
         else if (key == "VIRTUAL_FXAA_STRENGTH") fxaaStrength = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
@@ -163,7 +161,7 @@ void applyConfig(std::istream& input) {
             frameBlendShutter = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.1f, 1.f);
     }
     // Absent keys mean the defaults, not the last values seen.
-    options.antiAliasing = antiAliasing >= 0 ? antiAliasing : legacyFxaa ? virtual_blur::AntiAliasFxaa : virtual_blur::AntiAliasOff;
+    options.antiAliasing = antiAliasing;
     options.fxaaStrength = fxaaStrength; options.fxaaPrecision = fxaaPrecision; options.smaaQuality = smaaQuality;
     interval = int64_t(virtual_blur::frameRatePeriod(fps));
     configuredDisplayRate = screenHz;

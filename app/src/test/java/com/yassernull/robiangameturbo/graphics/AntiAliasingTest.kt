@@ -13,14 +13,6 @@ class AntiAliasingTest {
     }
 
     @Test
-    fun theOldFxaaSwitchCountsOnlyWithoutTheModeKey() {
-        assertEquals("FXAA", AntiAliasing.mode(mapOf("VIRTUAL_FXAA" to "true")))
-        assertEquals("Off", AntiAliasing.mode(mapOf("VIRTUAL_FXAA" to "false")))
-        assertEquals("SMAA", AntiAliasing.mode(mapOf("VIRTUAL_FXAA" to "true", "VIRTUAL_ANTI_ALIASING" to "SMAA")))
-        assertEquals("Off", AntiAliasing.mode(mapOf("VIRTUAL_FXAA" to "true", "VIRTUAL_ANTI_ALIASING" to "Off")))
-    }
-
-    @Test
     fun smaaQualityDefaultsToHigh() {
         assertEquals("High", AntiAliasing.smaaQuality(null))
         assertEquals("High", AntiAliasing.smaaQuality("Extreme"))
