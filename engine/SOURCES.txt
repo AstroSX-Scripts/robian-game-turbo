@@ -1,4 +1,10 @@
-screen.cpp
+screen/config.cpp
+screen/size.cpp
+screen/input.cpp
+screen/egl.cpp
+screen/gl.cpp
+screen/vulkan.cpp
+screen/hooks.cpp
 launch_settings.cpp
 gpu.cpp
 private_vulkan.cpp

@@ -573,7 +573,7 @@ public final class VirtualScreen {
         }
     }
 
-    // Mirrors coversScreen in VirtualScreen.cpp.
+    // Mirrors coversScreen in engine/screen/size.cpp.
     private static boolean coversScreen(int viewWidth, int viewHeight) {
         if (realWidth <= 0 || realHeight <= 0 || viewWidth <= 0 || viewHeight <= 0) return true;
         int screenWidth = realWidth, screenHeight = realHeight;
