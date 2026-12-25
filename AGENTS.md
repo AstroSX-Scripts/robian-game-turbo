@@ -55,6 +55,11 @@ Tests that must run on the phone itself live in `tests/device/` (CMake, label `d
 ## Architecture
 
 - **App**: module `:app` (Compose UI). Settings are written to `files/config/<package>` as Java `Properties`.
+  Packages under `com.yassernull.robiangameturbo`: `config` (saved settings, locale), `graphics` (AA, MSAA,
+  upscaler, texture, frame blending options), `framegen` (test screen settings), `virtual` (virtual environment),
+  `system` (root, sysfs, Shizuku), `trace` (RGT Tracer), `overlay` (floating controls), `patch`, `embed`, `ipc`, `ui`.
+- **Vendored trees** sit at the top of the repo, next to `app/` (no `third_party/`): `blackbox/`, `arm32-runtime/`,
+  `dobby/`, `lsplant/`, each with its `UPSTREAM.md`.
 - **Virtual environment**: `blackbox/Bcore` (ndk-build, `Android.mk`), defines `RGT_TARGET_VIRTUAL=1`.
 - **Magisk module**: `module/` (CMake, Zygisk API v4), defines `RGT_TARGET_MAGISK=1` (`-DRGT_TARGET=MAGISK`).
 - **Shared graphics engine**: `shared/native/engine/` — ONE code base for both targets
