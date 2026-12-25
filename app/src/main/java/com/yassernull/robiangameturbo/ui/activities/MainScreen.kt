@@ -1,42 +1,16 @@
 // The home screen and the settings of the game chosen on it
 package com.yassernull.robiangameturbo.ui.activities
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,12 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.robiangameturbo.R
@@ -63,29 +34,12 @@ import com.yassernull.robiangameturbo.config.loadScreenOptions
 import com.yassernull.robiangameturbo.config.readAppConfig
 import com.yassernull.robiangameturbo.config.readCpuInfo
 import com.yassernull.robiangameturbo.config.readDeviceModuleProps
-import com.yassernull.robiangameturbo.config.selectedDeviceModule
 import com.yassernull.robiangameturbo.config.writeAppConfig
 import com.yassernull.robiangameturbo.config.writeCpuModelConfig
 import com.yassernull.robiangameturbo.config.writeDeviceModuleConfig
-import com.yassernull.robiangameturbo.graphics.Upscaler
 import com.yassernull.robiangameturbo.overlay.showFloatingControlsFor
 import com.yassernull.robiangameturbo.system.CpuTuning
-import com.yassernull.robiangameturbo.ui.components.DiagnosticText
-import com.yassernull.robiangameturbo.ui.components.configDropdownRow
-import com.yassernull.robiangameturbo.ui.components.dpiSlider
-import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
-import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
-import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
-import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
-import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
-import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
-import com.yassernull.robiangameturbo.ui.components.resolutionReduced
-import com.yassernull.robiangameturbo.ui.components.resolutionSlider
-import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
 import com.yassernull.robiangameturbo.ui.components.switchRow
-import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
-import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
-import com.yassernull.robiangameturbo.ui.components.upscalerSettings
 import com.yassernull.robiangameturbo.ui.home.HomeGame
 import com.yassernull.robiangameturbo.ui.home.gameHome
 import com.yassernull.robiangameturbo.virtual.VirtualAppLauncher
@@ -230,23 +184,7 @@ internal fun mainScreen(
     var screenCustomDraft by remember { mutableStateOf("") }
 
     sessionLog?.let { log ->
-        AlertDialog(
-            onDismissRequest = { sessionLog = null },
-            title = { Text(stringResource(R.string.virtual_session_log)) },
-            text = { DiagnosticText(log.ifBlank { stringResource(R.string.session_log_empty) }) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.virtual_session_log), log))
-                }) { Text(stringResource(R.string.action_copy)) }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = onShareFiles) { Text(stringResource(R.string.share_files)) }
-                    TextButton(onClick = { sessionLog = null }) { Text(stringResource(R.string.action_close)) }
-                }
-            },
-        )
+        sessionLogDialog(log, onShareFiles = onShareFiles, onClose = { sessionLog = null })
     }
 
     val homeGames = remember(selected, apps) {
@@ -311,229 +249,93 @@ internal fun mainScreen(
             }
             lockedSettings(locked = settingsLocked) {
                 when (settingsSection) {
-                    GameSettingsSection.DEVICE -> {
-                        configDropdownRow(
-                            label = stringResource(R.string.device_module),
-                            value = selectedDeviceModule(settingValues, gpuConfigOptions.deviceModules),
-                            options = listOf("Default", "Custom") + gpuConfigOptions.deviceModules.map { it.name },
-                            dividerAfterFirst = true,
-                            onCustomOptionClick = {
-                                val currentProps = activeApp?.let { readDeviceModuleProps(context, it.packageName) }.orEmpty()
-                                customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
-                                showCustomDeviceDialog = true
-                            },
-                            onSelect = { moduleName ->
-                                if (moduleName == "Default") {
-                                    saveDeviceModule(emptyMap())
-                                } else {
-                                    gpuConfigOptions.deviceModules.firstOrNull { it.name == moduleName }?.let { saveDeviceModule(it.props) }
-                                }
-                            },
-                        )
-                    }
+                    GameSettingsSection.DEVICE -> deviceSettings(
+                        values = settingValues,
+                        modules = gpuConfigOptions.deviceModules,
+                        onCustomClick = {
+                            val currentProps = activeApp?.let { readDeviceModuleProps(context, it.packageName) }.orEmpty()
+                            customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
+                            showCustomDeviceDialog = true
+                        },
+                        onModuleChange = { saveDeviceModule(it) },
+                    )
 
-                    GameSettingsSection.CPU -> {
-                        val storedSocModel = settingValues["prop>ro.soc.model"].orEmpty()
-                        val selectedCpuModel = when {
-                            storedSocModel.isBlank() -> "Default"
-                            gpuConfigOptions.cpuModels.any { it.socModel == storedSocModel } -> gpuConfigOptions.cpuModels.first { it.socModel == storedSocModel }.name
-                            else -> "Custom"
-                        }
-                        configDropdownRow(
-                            label = stringResource(R.string.cpu_model),
-                            value = selectedCpuModel,
-                            options = listOf("Default", "Custom") + gpuConfigOptions.cpuModels.map { it.name },
-                            dividerAfterFirst = true,
-                            onCustomOptionClick = {
-                                val knownModel = gpuConfigOptions.cpuModels.firstOrNull { it.socModel == storedSocModel }
-                                customCpuModel = storedSocModel.takeUnless { it.isBlank() || knownModel != null }.orEmpty()
-                                customCpuManufacturer = settingValues["prop>ro.soc.manufacturer"].orEmpty().ifBlank { knownModel?.socManufacturer.orEmpty() }
-                                customCpuInfo = activeApp?.let { readCpuInfo(context, it.packageName) }.orEmpty()
-                                showCustomCpuDialog = true
-                            },
-                            onSelect = { modelName ->
-                                if (modelName == "Default") {
-                                    saveCpuModel(null, null, "")
-                                } else {
-                                    gpuConfigOptions.cpuModels.firstOrNull { it.name == modelName }?.let { model ->
-                                        saveCpuModel(model.socModel, model.socManufacturer, model.cpuInfo)
-                                    }
-                                }
-                            },
-                        )
-                        switchRow(
-                            title = stringResource(R.string.menu_performance_mode),
-                            checked = settingValues[CpuTuning.PERFORMANCE_KEY].toBoolean() && rooted,
-                            enabled = rooted,
-                            icon = Icons.Default.Memory,
-                        ) { saveSetting(CpuTuning.PERFORMANCE_KEY, it.toString()) }
-                        for ((label, key, choices) in listOf(
-                            Triple(R.string.cpu_governor, CpuTuning.GOVERNOR_KEY, cpuTuningOptions.governors),
-                            Triple(R.string.cpu_min_frequency, CpuTuning.MIN_KEY, cpuTuningOptions.frequencies),
-                            Triple(R.string.cpu_max_frequency, CpuTuning.MAX_KEY, cpuTuningOptions.frequencies),
-                        )) {
-                            configDropdownRow(
-                                label = stringResource(label),
-                                value = settingValues[key].orEmpty().ifBlank { "Default" },
-                                options = listOf("Default") + choices,
-                                enabled = rooted,
-                                dividerAfterFirst = true,
-                                onSelect = { saveSetting(key, it) },
-                            )
-                        }
-                    }
+                    GameSettingsSection.CPU -> cpuSettings(
+                        values = settingValues,
+                        models = gpuConfigOptions.cpuModels,
+                        tuning = cpuTuningOptions,
+                        rooted = rooted,
+                        onCustomClick = { storedSocModel, knownModel ->
+                            customCpuModel = storedSocModel.takeUnless { it.isBlank() || knownModel != null }.orEmpty()
+                            customCpuManufacturer = settingValues["prop>ro.soc.manufacturer"].orEmpty().ifBlank { knownModel?.socManufacturer.orEmpty() }
+                            customCpuInfo = activeApp?.let { readCpuInfo(context, it.packageName) }.orEmpty()
+                            showCustomCpuDialog = true
+                        },
+                        onModelChange = { model ->
+                            if (model == null) saveCpuModel(null, null, "") else saveCpuModel(model.socModel, model.socManufacturer, model.cpuInfo)
+                        },
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
 
-                    GameSettingsSection.GPU -> {
-                        configDropdownRow(
-                            label = stringResource(R.string.gpu_name),
-                            value = gpuName,
-                            options = listOf("Default", "Custom") + gpuConfigOptions.gpuNames,
-                            onCustomOptionClick = {
-                                previousGpuName = gpuName
-                                customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
-                                showCustomDialog = true
-                            },
-                            dividerAfterFirst = true,
-                            onSelect = { selectedGpu ->
-                                gpuName = selectedGpu
-                                saveSetting("GPU_NAME", selectedGpu)
-                            },
-                        )
-                        configDropdownRow(
-                            label = stringResource(R.string.gpu_vendor),
-                            value = settingValues["GPU_VENDOR"].orEmpty(),
-                            options = gpuConfigOptions.gpuVendors,
-                            dividerAfterFirst = true,
-                            selectedDisplay = settingValues["GPU_VENDOR_CUSTOM"].orEmpty(),
-                            onCustomOptionClick = {
-                                val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
-                                customVendorDraft = if (currentVendor == "Custom") {
-                                    settingValues["GPU_VENDOR_CUSTOM"].orEmpty()
-                                } else if (currentVendor !in gpuConfigOptions.gpuVendors) {
-                                    currentVendor
-                                } else {
-                                    ""
-                                }
-                                showCustomVendorDialog = true
-                            },
-                            onSelect = { saveSetting("GPU_VENDOR", it) },
-                        )
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.gpu_advanced), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Switch(checked = advancedGpuSettings, onCheckedChange = { advancedGpuSettings = it })
-                        }
-                        AnimatedVisibility(
-                            visible = advancedGpuSettings,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
-                        ) {
-                            Column {
-                                configDropdownRow(stringResource(R.string.gpu_type), settingValues["GPU_TYPE"].orEmpty(), gpuConfigOptions.gpuTypes, dividerAfterFirst = true) { saveSetting("GPU_TYPE", it) }
-                                configTextRow(stringResource(R.string.gpu_vendor_id), settingValues["VENDOR_ID"].orEmpty(), "") { saveSetting("VENDOR_ID", it) }
-                                configTextRow(stringResource(R.string.gpu_device_id), settingValues["DEVICE_ID"].orEmpty(), "") { saveSetting("DEVICE_ID", it) }
-                                configDropdownRow(stringResource(R.string.gpu_opengl_es_version), settingValues["OPENGL_ES_VERSION"].orEmpty(), gpuConfigOptions.openGlEsVersions, dividerAfterFirst = true) { saveSetting("OPENGL_ES_VERSION", it) }
-                                configDropdownRow(stringResource(R.string.gpu_vulkan_version), settingValues["VULKAN_VERSION"].orEmpty(), gpuConfigOptions.vulkanVersions, dividerAfterFirst = true) { saveSetting("VULKAN_VERSION", it) }
-                                configDropdownRow(stringResource(R.string.gpu_glsl_version), settingValues["GLSL_VERSION"].orEmpty(), gpuConfigOptions.glslVersions, dividerAfterFirst = true) { saveSetting("GLSL_VERSION", it) }
-                                configDropdownRow(stringResource(R.string.gpu_egl_version), settingValues["EGL_VERSION"].orEmpty(), gpuConfigOptions.eglVersions, dividerAfterFirst = true) { saveSetting("EGL_VERSION", it) }
-                                configTextRow(stringResource(R.string.gpu_driver_version), settingValues["DRIVER_VERSION"].orEmpty(), "") { saveSetting("DRIVER_VERSION", it) }
-                                configTextRow(stringResource(R.string.gpu_driver_name), settingValues["DRIVER_NAME"].orEmpty(), "") { saveSetting("DRIVER_NAME", it) }
-                                configTextRow(stringResource(R.string.gpu_driver_info), settingValues["DRIVER_INFO"].orEmpty(), "") { saveSetting("DRIVER_INFO", it) }
+                    GameSettingsSection.GPU -> gpuSettings(
+                        values = settingValues,
+                        options = gpuConfigOptions,
+                        gpuName = gpuName,
+                        advanced = advancedGpuSettings,
+                        onAdvancedChange = { advancedGpuSettings = it },
+                        onCustomNameClick = {
+                            previousGpuName = gpuName
+                            customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
+                            showCustomDialog = true
+                        },
+                        onNameChange = { selectedGpu ->
+                            gpuName = selectedGpu
+                            saveSetting("GPU_NAME", selectedGpu)
+                        },
+                        onCustomVendorClick = {
+                            val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
+                            customVendorDraft = if (currentVendor == "Custom") {
+                                settingValues["GPU_VENDOR_CUSTOM"].orEmpty()
+                            } else if (currentVendor !in gpuConfigOptions.gpuVendors) {
+                                currentVendor
+                            } else {
+                                ""
                             }
-                        }
-                    }
+                            showCustomVendorDialog = true
+                        },
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
 
-                    GameSettingsSection.FRAMES -> {
-                        frameGenerationSettings(
-                            values = settingValues,
-                            enabled = activeApp != null,
-                            onSettingChange = { key, value -> saveSetting(key, value) },
-                        )
-                        gameFpsSlider(
-                            storedValue = settingValues["GAME_FPS"].orEmpty(),
-                            enabled = activeApp != null,
-                            unlockValue = settingValues["VIRTUAL_UNLOCK_FPS"].orEmpty(),
-                            onUnlockValueChange = { saveSetting("VIRTUAL_UNLOCK_FPS", it) },
-                        ) { saveSetting("GAME_FPS", it) }
-                        lowLatencySwitch(
-                            values = settingValues,
-                            enabled = activeApp != null,
-                            onSettingChange = { key, value -> saveSetting(key, value) },
-                        )
-                        frameBlendingSettings(
-                            values = settingValues,
-                            enabled = activeApp != null,
-                            onSettingChange = { key, value -> saveSetting(key, value) },
-                        )
-                    }
+                    GameSettingsSection.FRAMES -> framesSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
-                    GameSettingsSection.GRAPHICS -> {
-                        upscalerSettings(
-                            storedValue = settingValues[Upscaler.KEY].orEmpty(),
-                            resolutionReduced = resolutionReduced(settingValues["SCREEN_RESOLUTION"].orEmpty(), screenOptions.nativeWidth, screenOptions.nativeHeight),
-                            enabled = activeApp != null,
-                        ) { saveSetting(Upscaler.KEY, it) }
-                        textureQualitySettings(
-                            values = settingValues,
-                            enabled = activeApp != null,
-                            onSettingChange = { key, value -> saveSetting(key, value) },
-                        )
-                        motionBlurSettings(
-                            values = settingValues,
-                            enabled = activeApp != null,
-                            showRestartHint = true,
-                            onSettingChange = { key, value -> saveSetting(key, value) },
-                        )
-                    }
+                    GameSettingsSection.GRAPHICS -> graphicsSettings(settingValues, screenOptions, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
-                    GameSettingsSection.SCREEN -> {
-                        resolutionSlider(
-                            storedValue = settingValues["SCREEN_RESOLUTION"].orEmpty(),
-                            nativeWidth = screenOptions.nativeWidth,
-                            nativeHeight = screenOptions.nativeHeight,
-                            onCustomClick = {
-                                screenCustomField = "SCREEN_RESOLUTION"
-                                screenCustomDraft = (settingValues["SCREEN_RESOLUTION"].orEmpty().takeUnless { it == "Default" || it == "Custom" } ?: settingValues["SCREEN_RESOLUTION_CUSTOM"].orEmpty())
-                            },
-                        ) { saveSetting("SCREEN_RESOLUTION", it) }
-                        screenFpsSlider(
-                            storedValue = settingValues["SCREEN_FPS"].orEmpty(),
-                        ) { saveSetting("SCREEN_FPS", it) }
-                        dpiSlider(
-                            storedValue = settingValues["SCREEN_DPI"].orEmpty(),
-                            onCustomClick = {
-                                screenCustomField = "SCREEN_DPI"
-                                screenCustomDraft = settingValues["SCREEN_DPI"].orEmpty().takeUnless { it == "Default" }.orEmpty()
-                            },
-                        ) { saveSetting("SCREEN_DPI", it) }
-                        Text(stringResource(R.string.menu_counters), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-                        overlayCounterSettings(settingValues, enabled = activeApp != null) { changes -> changes.forEach { (key, value) -> saveSetting(key, value) } }
-                    }
+                    GameSettingsSection.SCREEN -> screenSettings(
+                        values = settingValues,
+                        screen = screenOptions,
+                        enabled = activeApp != null,
+                        onCustomField = { field, draft ->
+                            screenCustomField = field
+                            screenCustomDraft = draft
+                        },
+                        onSettingChange = { key, value -> saveSetting(key, value) },
+                    )
 
-                    GameSettingsSection.TOUCH -> {
-                        touchSensitivitySettings(
-                            values = settingValues,
-                            enabled = activeApp != null,
-                            onSettingChange = { key, value -> saveSetting(key, value) },
-                        )
-                    }
+                    GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
                     GameSettingsSection.MORE -> {
                         if (virtualMode) {
-                            Button(
-                                enabled = activeApp != null && !virtualAppStarting,
-                                onClick = { activeApp?.packageName?.let { launchGame(it) } },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(stringResource(if (virtualAppStarting) R.string.virtual_app_starting else R.string.virtual_app_launch))
-                            }
-                            TextButton(onClick = {
-                                scope.launch {
-                                    sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
-                                }
-                            }) { Text(stringResource(R.string.virtual_session_log)) }
-                            virtualAppError?.let { error ->
-                                Text(stringResource(R.string.virtual_app_error, error), color = MaterialTheme.colorScheme.error)
-                            }
+                            virtualLaunchSettings(
+                                canLaunch = activeApp != null,
+                                starting = virtualAppStarting,
+                                error = virtualAppError,
+                                onLaunch = { activeApp?.packageName?.let { launchGame(it) } },
+                                onSessionLog = {
+                                    scope.launch {
+                                        sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -549,148 +351,77 @@ internal fun mainScreen(
     }
 
     if (showCustomCpuDialog && activeApp != null) {
-        AlertDialog(
-            onDismissRequest = { showCustomCpuDialog = false },
-            title = { Text(stringResource(R.string.custom_cpu_model)) },
-            text = {
-                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(
-                        value = customCpuModel,
-                        onValueChange = { customCpuModel = it },
-                        label = { Text(stringResource(R.string.prop_soc_model)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = customCpuManufacturer,
-                        onValueChange = { customCpuManufacturer = it },
-                        label = { Text(stringResource(R.string.prop_soc_manufacturer)) },
-                        placeholder = { Text(stringResource(R.string.gpu_vendor_example)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    )
-                    OutlinedTextField(
-                        value = customCpuInfo,
-                        onValueChange = { customCpuInfo = it },
-                        label = { Text(stringResource(R.string.cpuinfo_path)) },
-                        minLines = 8,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    )
-                }
+        customCpuDialog(
+            model = customCpuModel,
+            onModelChange = { customCpuModel = it },
+            manufacturer = customCpuManufacturer,
+            onManufacturerChange = { customCpuManufacturer = it },
+            cpuInfo = customCpuInfo,
+            onCpuInfoChange = { customCpuInfo = it },
+            onSave = {
+                saveCpuModel(customCpuModel.trim(), customCpuManufacturer.trim(), customCpuInfo.trimEnd())
+                showCustomCpuDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    saveCpuModel(customCpuModel.trim(), customCpuManufacturer.trim(), customCpuInfo.trimEnd())
-                    showCustomCpuDialog = false
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = { TextButton(onClick = { showCustomCpuDialog = false }) { Text(stringResource(R.string.action_close)) } },
+            onClose = { showCustomCpuDialog = false },
         )
     }
 
     if (showCustomDialog && activeApp != null) {
-        AlertDialog(
-            onDismissRequest = {
-                gpuName = previousGpuName
+        textFieldDialog(
+            title = stringResource(R.string.custom_gpu_name),
+            label = stringResource(R.string.gpu_name),
+            value = customGpuName,
+            onValueChange = { customGpuName = it },
+            onSave = {
+                gpuName = customGpuName
+                prefs.edit().remove("gpu_custom_name_${activeApp.packageName}").apply()
+                saveSetting("GPU_NAME", customGpuName)
                 showCustomDialog = false
             },
-            title = { Text(stringResource(R.string.custom_gpu_name)) },
-            text = {
-                OutlinedTextField(
-                    value = customGpuName,
-                    onValueChange = { customGpuName = it },
-                    label = { Text(stringResource(R.string.gpu_name)) },
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    gpuName = customGpuName
-                    prefs.edit().remove("gpu_custom_name_${activeApp.packageName}").apply()
-                    saveSetting("GPU_NAME", customGpuName)
-                    showCustomDialog = false
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    gpuName = previousGpuName
-                    showCustomDialog = false
-                }) { Text(stringResource(R.string.action_close)) }
+            onClose = {
+                gpuName = previousGpuName
+                showCustomDialog = false
             },
         )
     }
 
     if (showCustomVendorDialog && activeApp != null) {
-        AlertDialog(
-            onDismissRequest = { showCustomVendorDialog = false },
-            title = { Text(stringResource(R.string.custom_gpu_vendor)) },
-            text = {
-                OutlinedTextField(
-                    value = customVendorDraft,
-                    onValueChange = { customVendorDraft = it },
-                    label = { Text(stringResource(R.string.gpu_vendor)) },
-                    singleLine = true,
-                )
+        textFieldDialog(
+            title = stringResource(R.string.custom_gpu_vendor),
+            label = stringResource(R.string.gpu_vendor),
+            value = customVendorDraft,
+            onValueChange = { customVendorDraft = it },
+            onSave = {
+                saveSetting("GPU_VENDOR", customVendorDraft)
+                showCustomVendorDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    saveSetting("GPU_VENDOR", customVendorDraft)
-                    showCustomVendorDialog = false
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = { TextButton(onClick = { showCustomVendorDialog = false }) { Text(stringResource(R.string.action_close)) } },
+            onClose = { showCustomVendorDialog = false },
         )
     }
 
     screenCustomField?.let { field ->
-        AlertDialog(
-            onDismissRequest = { screenCustomField = null },
-            title = { Text(stringResource(R.string.custom_value, stringResource(screenFieldLabel(field)))) },
-            text = {
-                OutlinedTextField(
-                    value = screenCustomDraft,
-                    onValueChange = { screenCustomDraft = it },
-                    label = { Text(stringResource(screenFieldLabel(field))) },
-                    singleLine = true,
-                )
+        textFieldDialog(
+            title = stringResource(R.string.custom_value, stringResource(screenFieldLabel(field))),
+            label = stringResource(screenFieldLabel(field)),
+            value = screenCustomDraft,
+            onValueChange = { screenCustomDraft = it },
+            onSave = {
+                saveSetting(field, screenCustomDraft)
+                screenCustomField = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    saveSetting(field, screenCustomDraft)
-                    screenCustomField = null
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = { TextButton(onClick = { screenCustomField = null }) { Text(stringResource(R.string.action_close)) } },
+            onClose = { screenCustomField = null },
         )
     }
 
     if (showCustomDeviceDialog && activeApp != null) {
-        AlertDialog(
-            onDismissRequest = { showCustomDeviceDialog = false },
-            title = { Text(stringResource(R.string.set_props)) },
-            text = {
-                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    customDevicePropKeys.forEach { propName ->
-                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            Text(propName, style = MaterialTheme.typography.labelMedium)
-                            OutlinedTextField(
-                                value = customDeviceValues[propName].orEmpty(),
-                                onValueChange = { value -> customDeviceValues = customDeviceValues + (propName to value) },
-                                label = { Text(stringResource(R.string.prop_value)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
+        customDeviceDialog(
+            values = customDeviceValues,
+            onValuesChange = { customDeviceValues = it },
+            onSave = {
+                saveDeviceModule(customDeviceValues.filterValues { it.isNotBlank() })
+                showCustomDeviceDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    saveDeviceModule(customDeviceValues.filterValues { it.isNotBlank() })
-                    showCustomDeviceDialog = false
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = { TextButton(onClick = { showCustomDeviceDialog = false }) { Text(stringResource(R.string.action_close)) } },
+            onClose = { showCustomDeviceDialog = false },
         )
     }
 
@@ -712,33 +443,6 @@ internal fun mainScreen(
             },
             onDismiss = { showPicker = false },
         )
-    }
-}
-
-@Composable
-private fun configTextRow(
-    label: String,
-    value: String,
-    defaultValue: String,
-    isUint32: Boolean = false,
-    onValueChange: (String) -> Unit,
-) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = { newValue ->
-                if (!isUint32 || newValue.isEmpty() || (newValue.all(Char::isDigit) && newValue.toULongOrNull()?.let { it <= 4_294_967_295uL } == true)) {
-                    onValueChange(newValue)
-                }
-            },
-            label = { Text(label) },
-            keyboardOptions = KeyboardOptions(keyboardType = if (isUint32) KeyboardType.Number else KeyboardType.Text),
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = { onValueChange(defaultValue) }) {
-            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.reset_value, label))
-        }
     }
 }
 
