@@ -1,4 +1,4 @@
-// Tests RGT Tracer rule parsing, validation and encoding
+// Tests Tracer rule parsing, validation and encoding
 package com.yassernull.robiangameturbo.trace
 
 import com.yassernull.robiangameturbo.trace.TraceRules.Access

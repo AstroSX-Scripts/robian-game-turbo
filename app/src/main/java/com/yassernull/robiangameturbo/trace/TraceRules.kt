@@ -1,4 +1,4 @@
-// Parses and validates RGT Tracer watch/break rules
+// Parses and validates Tracer watch/break rules
 package com.yassernull.robiangameturbo.trace
 
 object TraceRules {

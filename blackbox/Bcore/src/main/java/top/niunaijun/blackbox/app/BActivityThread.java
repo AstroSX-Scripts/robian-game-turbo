@@ -478,7 +478,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
         if (TracerSwitch.isEnabled()) {
             boolean allowed = NativeCore.allowTracer();
-            GuestDiagnostics.event("TRACER_ALLOWED", allowed ? "RGT Tracer may attach" : "PR_SET_DUMPABLE failed", null);
+            GuestDiagnostics.event("TRACER_ALLOWED", allowed ? "the tracer may attach" : "PR_SET_DUMPABLE failed", null);
         }
         GuestDiagnostics.event("NATIVE_INIT", hooksDisabled ? "Starting without native hooks" : "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);

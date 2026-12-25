@@ -6,7 +6,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 
 /** "Trace mode: + watch/break" from Settings, read by a guest before it starts. */
 public final class TracerSwitch {
-    public static final String FLAG_PATH = "config/allow_rgt_tracer";
+    public static final String FLAG_PATH = "config/allow_tracer";
 
     private TracerSwitch() {
     }

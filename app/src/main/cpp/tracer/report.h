@@ -1,4 +1,4 @@
-// Formats breakpoint and watchpoint hits for rgt-breakpoints.txt
+// Formats breakpoint and watchpoint hits for breakpoints.txt
 #pragma once
 
 #include "hwdebug.h"

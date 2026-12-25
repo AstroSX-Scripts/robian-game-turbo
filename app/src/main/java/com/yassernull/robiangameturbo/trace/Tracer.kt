@@ -1,4 +1,4 @@
-// Runs the root RGT Tracer against guest processes and collects rgt-breakpoints.txt
+// Runs the root tracer against guest processes and collects breakpoints.txt
 package com.yassernull.robiangameturbo.trace
 
 import android.content.Context
@@ -7,11 +7,11 @@ import top.niunaijun.blackbox.core.TracerSwitch
 import java.io.File
 import java.io.OutputStream
 
-object RgtTracer {
-    const val OUTPUT_FILE = "rgt-breakpoints.txt"
-    private const val TAG = "RGT-Tracer"
-    private const val PREFS = "rgt_tracer"
-    private const val EXECUTABLE = "librgt_tracer.so"
+object Tracer {
+    const val OUTPUT_FILE = "breakpoints.txt"
+    private const val TAG = "Tracer"
+    private const val PREFS = "tracer"
+    private const val EXECUTABLE = "libtracer.so"
     private const val MAX_OUTPUT_BYTES = 16L * 1024 * 1024
     private val suPaths = listOf("/system/bin/su", "/system/xbin/su", "/debug_ramdisk/su", "/sbin/su", "/data/adb/ksu/bin/su")
     private val slotPattern = Regex("hw slots: breakpoints=(\\d+) watchpoints=(\\d+)")
@@ -81,7 +81,7 @@ object RgtTracer {
             session.input.write(TraceRules.encode(parsed.rules).toByteArray())
             session.input.flush()
         }
-        append(output, "# RGT Tracer: PID $pid, ${parsed.rules.size} rules, ${if (su != null) "root via $su" else "no root (same app user)"}\n")
+        append(output, "# Tracer: PID $pid, ${parsed.rules.size} rules, ${if (su != null) "root via $su" else "no root (same app user)"}\n")
         Log.i(TAG, "Tracing PID $pid with ${parsed.rules.size} rules")
         Thread({
             runCatching {
@@ -103,7 +103,7 @@ object RgtTracer {
             val code = runCatching { process.waitFor() }.getOrDefault(-1)
             append(output, "# PID $pid: tracer exited with code $code\n")
             synchronized(this) { if (sessions[pid] === session) sessions.remove(pid) }
-        }, "rgt-tracer-$pid").apply {
+        }, "tracer-$pid").apply {
             isDaemon = true
             start()
         }

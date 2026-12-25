@@ -106,8 +106,8 @@
     <string name="settings_logs_on">On: the session log and per-game event journal are recorded.</string>
     <string name="settings_logs_off">Off: nothing is recorded. Takes effect now; running games stop recording.</string>
     <string name="settings_trace_watch_break">Trace mode: + watch/break</string>
-    <string name="settings_trace_watch_break_off">Off: RGT Tracer does not attach to games.</string>
-    <string name="settings_trace_watch_break_on">On: RGT Tracer attaches to the game (root if present, otherwise as the same app user) and records hits in rgt-breakpoints.txt in the session zip. Takes effect from the next game launch.</string>
+    <string name="settings_trace_watch_break_off">Off: the tracer does not attach to games.</string>
+    <string name="settings_trace_watch_break_on">On: the tracer attaches to the game (root if present, otherwise as the same app user) and records hits in breakpoints.txt in the session zip. Takes effect from the next game launch.</string>
     <string name="settings_trace_rules_label">Rules, one per line</string>
     <string name="settings_trace_rules_help">break &lt;loc&gt; [log|dump|snapshot|count] [count=N]\nwatch &lt;loc|[loc]+off&gt; [w|rw] [len=1|2|4|8] [action] [count=N]\non &lt;loc&gt; watch [&lt;reg&gt;+&lt;off&gt;] [w|rw] [len=N] [action] [count=N]\n&lt;loc&gt;: 0xADDR, module+0xOFF or mapping+0xOFF</string>
     <string name="settings_trace_rules_ok">%1$d valid rules</string>

@@ -1,4 +1,4 @@
-// RGT Tracer: ptrace breakpoints and watchpoints for one guest process
+// Tracer: ptrace breakpoints and watchpoints for one guest process
 #include "hwdebug.h"
 #include "maps.h"
 #include "report.h"
@@ -668,7 +668,7 @@ int main(int argc, char **argv) {
         if (threads.empty()) usleep(100000);
     }
     if (threads.empty()) {
-        info("RGT Tracer could not attach to PID " + std::to_string(target.pid) + ": " + strerror(attach_error) +
+        info("Tracer could not attach to PID " + std::to_string(target.pid) + ": " + strerror(attach_error) +
              (attach_error == EPERM ? " (the system blocks ptrace for this app user; root is needed on this device)" : ""));
         return 1;
     }
@@ -677,7 +677,7 @@ int main(int argc, char **argv) {
     bool compat = false;
     Registers registers{};
     if (!first || !read_registers(first, &registers, &compat) || compat) {
-        info(compat ? "PID " + std::to_string(target.pid) + " is a 32-bit process; RGT Tracer supports 64-bit guests only"
+        info(compat ? "PID " + std::to_string(target.pid) + " is a 32-bit process; Tracer supports 64-bit guests only"
                     : "could not read registers of PID " + std::to_string(target.pid));
         detach_all();
         return 1;

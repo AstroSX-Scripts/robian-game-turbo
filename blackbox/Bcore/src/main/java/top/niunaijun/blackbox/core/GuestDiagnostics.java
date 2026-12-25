@@ -171,7 +171,7 @@ public final class GuestDiagnostics {
                     try { Thread.sleep(500); }
                     catch (InterruptedException interrupted) { return; }
                 }
-            }, "rgt-tracer-observer");
+            }, "tracer-observer");
             watcher.setDaemon(true);
             watcher.start();
         } catch (Throwable ignored) {

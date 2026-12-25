@@ -49,7 +49,7 @@ android {
         }
     }
     sourceSets["androidTest"].jniLibs.srcDir("build/virtual-blur-test-jni")
-    sourceSets["main"].jniLibs.srcDir("build/rgt-tracer-jni")
+    sourceSets["main"].jniLibs.srcDir("build/tracer-jni")
 }
 
 dependencies {
@@ -88,10 +88,10 @@ val virtualBlurTestLibrary by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("virtual-blur-test-jni"))
     commandLine("python", file("src/androidTest/cpp/build.py"), "--output", layout.buildDirectory.dir("virtual-blur-test-jni").get().asFile)
 }
-val rgtTracerExecutable by tasks.registering(Exec::class) {
+val tracerExecutable by tasks.registering(Exec::class) {
     inputs.dir("src/main/cpp/tracer")
-    outputs.dir(layout.buildDirectory.dir("rgt-tracer-jni"))
-    commandLine("python", file("src/main/cpp/tracer/build.py"), "--output", layout.buildDirectory.dir("rgt-tracer-jni").get().asFile)
+    outputs.dir(layout.buildDirectory.dir("tracer-jni"))
+    commandLine("python", file("src/main/cpp/tracer/build.py"), "--output", layout.buildDirectory.dir("tracer-jni").get().asFile)
 }
 
 // The engine and the classes that go into the games the app patches.
@@ -125,12 +125,12 @@ val patchParts by tasks.registering(PatchParts::class) {
     sources.from(root.dir("blackbox/Bcore/src/main/cpp").asFileTree.matching { include("Utils/HookGate.*", "Dobby/**") })
 }
 androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(patchParts, PatchParts::output) }
-val rgtTracerNativeTest by tasks.registering(Exec::class) {
+val tracerNativeTest by tasks.registering(Exec::class) {
     inputs.dir("src/main/cpp/tracer")
     inputs.file("src/test/cpp/tracer_test.cpp")
     commandLine("python", file("src/main/cpp/tracer/build.py"), "--test")
 }
 tasks.configureEach {
     if (name.startsWith("merge") && name.endsWith("AndroidTestJniLibFolders")) dependsOn(virtualBlurTestLibrary)
-    if (name.startsWith("merge") && name.endsWith("JniLibFolders") && !name.endsWith("AndroidTestJniLibFolders")) dependsOn(rgtTracerExecutable)
+    if (name.startsWith("merge") && name.endsWith("JniLibFolders") && !name.endsWith("AndroidTestJniLibFolders")) dependsOn(tracerExecutable)
 }

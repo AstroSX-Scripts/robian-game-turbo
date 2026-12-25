@@ -1,4 +1,4 @@
-// Settings for RGT Tracer watch/break rules with live validation
+// Settings for Tracer watch/break rules with live validation
 package com.yassernull.robiangameturbo.ui.components
 
 import androidx.compose.animation.AnimatedContent
@@ -34,16 +34,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.trace.RgtTracer
+import com.yassernull.robiangameturbo.trace.Tracer
 import com.yassernull.robiangameturbo.trace.TraceRules
 
 @Composable
 fun traceRulesSettings() {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(RgtTracer.isEnabled(context)) }
-    var text by remember { mutableStateOf(RgtTracer.rules(context)) }
+    var enabled by remember { mutableStateOf(Tracer.isEnabled(context)) }
+    var text by remember { mutableStateOf(Tracer.rules(context)) }
     val parsed = remember(text) { TraceRules.parse(text) }
-    val slots = remember(enabled) { RgtTracer.slots(context) }
+    val slots = remember(enabled) { Tracer.slots(context) }
     ListItem(
         headlineContent = { Text(stringResource(R.string.settings_trace_watch_break)) },
         supportingContent = {
@@ -53,7 +53,7 @@ fun traceRulesSettings() {
         trailingContent = {
             Switch(checked = enabled, onCheckedChange = {
                 enabled = it
-                RgtTracer.setEnabled(context, it)
+                Tracer.setEnabled(context, it)
             })
         },
     )
@@ -63,7 +63,7 @@ fun traceRulesSettings() {
                 value = text,
                 onValueChange = {
                     text = it
-                    RgtTracer.setRules(context, it)
+                    Tracer.setRules(context, it)
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.settings_trace_rules_label)) },

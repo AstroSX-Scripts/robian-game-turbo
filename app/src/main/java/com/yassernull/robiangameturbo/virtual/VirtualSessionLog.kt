@@ -8,7 +8,7 @@ import android.os.SystemClock
 import android.util.AtomicFile
 import android.util.Log
 import com.yassernull.robiangameturbo.system.ShizukuLogcat
-import com.yassernull.robiangameturbo.trace.RgtTracer
+import com.yassernull.robiangameturbo.trace.Tracer
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -81,7 +81,7 @@ object VirtualSessionLog {
         app.filesDir.listFiles { file ->
             file.name.startsWith("virtual-native-crash-") && file.name.endsWith(".log")
         }?.forEach(File::delete)
-        RgtTracer.startSession(app)
+        Tracer.startSession(app)
         val sessionFile = File(app.filesDir, "virtual-session.log")
         sessionFile.writeText("Session: $packageName\nStarted: $startedAt\n")
         val token = ++generation
@@ -142,7 +142,7 @@ object VirtualSessionLog {
                 // Poll exits even while a different guest/service stays alive.
                 refresh(app)
                 val targetPids = sessionIdentities(app, startedAt).filterValues { it.guest == packageName }.keys
-                targetPids.forEach { RgtTracer.attach(app, it) }
+                targetPids.forEach { Tracer.attach(app, it) }
                 val exists = manager.runningAppProcesses.orEmpty().any { it.pid in targetPids }
                 if (exists) {
                     seen = true
@@ -354,7 +354,7 @@ object VirtualSessionLog {
                 "virtual-crash-report.log",
                 "virtual-java-crash.log",
                 "virtual-tombstone.pb",
-                RgtTracer.OUTPUT_FILE,
+                Tracer.OUTPUT_FILE,
             ).forEach { name ->
                 val source = File(context.filesDir, name)
                 if (source.isFile) {

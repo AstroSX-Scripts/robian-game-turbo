@@ -1,4 +1,4 @@
-// Host tests for RGT Tracer maps resolution and rule decoding
+// Host tests for Tracer maps resolution and rule decoding
 #include "maps.h"
 #include "rules.h"
 

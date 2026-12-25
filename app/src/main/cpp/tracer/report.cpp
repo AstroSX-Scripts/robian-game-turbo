@@ -1,4 +1,4 @@
-// Formats breakpoint and watchpoint hits for rgt-breakpoints.txt
+// Formats breakpoint and watchpoint hits for breakpoints.txt
 #include "report.h"
 
 #include <cinttypes>
