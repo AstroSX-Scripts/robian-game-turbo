@@ -90,7 +90,6 @@ import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.CpuModel
 import com.yassernull.robiangameturbo.core.CpuTuning
 import com.yassernull.robiangameturbo.core.Preferences
-import com.yassernull.robiangameturbo.core.Upscaler
 import com.yassernull.robiangameturbo.core.VirtualAppLauncher
 import com.yassernull.robiangameturbo.core.VirtualMode
 import com.yassernull.robiangameturbo.core.VirtualPermissionGate
@@ -108,6 +107,7 @@ import com.yassernull.robiangameturbo.core.selectedDeviceModule
 import com.yassernull.robiangameturbo.core.shareVirtualDiagnostics
 import com.yassernull.robiangameturbo.core.writeCpuModelConfig
 import com.yassernull.robiangameturbo.core.writeDeviceModuleConfig
+import com.yassernull.robiangameturbo.graphics.Upscaler
 import com.yassernull.robiangameturbo.service.showFloatingControlsFor
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow

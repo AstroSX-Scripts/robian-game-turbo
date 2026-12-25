@@ -19,8 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.AntiAliasing
-import com.yassernull.robiangameturbo.core.Fxaa
+import com.yassernull.robiangameturbo.graphics.AntiAliasing
+import com.yassernull.robiangameturbo.graphics.Fxaa
 import kotlin.math.roundToInt
 
 /**

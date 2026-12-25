@@ -5,8 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.Msaa
-import com.yassernull.robiangameturbo.core.TextureQuality
+import com.yassernull.robiangameturbo.graphics.Msaa
+import com.yassernull.robiangameturbo.graphics.TextureQuality
 
 /**
  * Mipmap LOD bias, texture filtering, MSAA, anti-aliasing and anisotropic filtering for

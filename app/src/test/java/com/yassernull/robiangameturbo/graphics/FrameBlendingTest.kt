@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.graphics
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.graphics
 
 /**
  * Texture quality for virtual apps, read when the game starts.

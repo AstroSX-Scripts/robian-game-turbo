@@ -5,7 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.Upscaler
+import com.yassernull.robiangameturbo.graphics.Upscaler
 
 /**
  * Upscaler choice for a virtual app. It has an effect only below 100%
