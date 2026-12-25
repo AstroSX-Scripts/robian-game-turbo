@@ -12,6 +12,11 @@ effects/gles.cpp
 effects/vulkan.cpp
 framegen/framegen.cpp
 framegen/presenter.cpp
+framegen/presenter_util.cpp
+framegen/gpu_timer.cpp
+framegen/output.cpp
+framegen/frames.cpp
+framegen/show.cpp
 framegen/interpolator.cpp
 framegen/gpu_util.cpp
 framegen/ingest.cpp
