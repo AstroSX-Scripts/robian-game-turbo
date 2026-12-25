@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.AtomicFile
 import android.util.Log
+import com.yassernull.robiangameturbo.system.ShizukuLogcat
 import java.io.File
 import java.util.Properties
 import java.util.zip.ZipEntry

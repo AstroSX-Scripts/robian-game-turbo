@@ -71,7 +71,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.DeviceStats
+import com.yassernull.robiangameturbo.system.DeviceStats
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.LocalShowSettingNotes
 import com.yassernull.robiangameturbo.ui.theme.menuTheme

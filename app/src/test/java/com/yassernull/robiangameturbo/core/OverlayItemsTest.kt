@@ -1,5 +1,6 @@
 package com.yassernull.robiangameturbo.core
 
+import com.yassernull.robiangameturbo.system.DeviceStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

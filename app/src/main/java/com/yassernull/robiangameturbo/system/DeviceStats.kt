@@ -1,5 +1,5 @@
 // Temperatures, memory and ping of this phone
-package com.yassernull.robiangameturbo.core
+package com.yassernull.robiangameturbo.system
 
 import android.app.ActivityManager
 import android.content.Context

@@ -24,10 +24,10 @@ import com.yassernull.robiangameturbo.config.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.config.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.config.loadScreenOptions
 import com.yassernull.robiangameturbo.config.selectedDeviceModule
-import com.yassernull.robiangameturbo.core.CpuTuning
 import com.yassernull.robiangameturbo.graphics.Msaa
 import com.yassernull.robiangameturbo.graphics.TextureQuality
 import com.yassernull.robiangameturbo.graphics.Upscaler
+import com.yassernull.robiangameturbo.system.CpuTuning
 import com.yassernull.robiangameturbo.ui.components.ColorCorrectionValues
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow

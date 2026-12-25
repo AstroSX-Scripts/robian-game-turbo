@@ -102,7 +102,6 @@ import com.yassernull.robiangameturbo.config.readDeviceModuleProps
 import com.yassernull.robiangameturbo.config.selectedDeviceModule
 import com.yassernull.robiangameturbo.config.writeCpuModelConfig
 import com.yassernull.robiangameturbo.config.writeDeviceModuleConfig
-import com.yassernull.robiangameturbo.core.CpuTuning
 import com.yassernull.robiangameturbo.core.VirtualAppLauncher
 import com.yassernull.robiangameturbo.core.VirtualMode
 import com.yassernull.robiangameturbo.core.VirtualPermissionGate
@@ -110,6 +109,7 @@ import com.yassernull.robiangameturbo.core.VirtualSessionLog
 import com.yassernull.robiangameturbo.core.shareVirtualDiagnostics
 import com.yassernull.robiangameturbo.graphics.Upscaler
 import com.yassernull.robiangameturbo.service.showFloatingControlsFor
+import com.yassernull.robiangameturbo.system.CpuTuning
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.dpiSlider

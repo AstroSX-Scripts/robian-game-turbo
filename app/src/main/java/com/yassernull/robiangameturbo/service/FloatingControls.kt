@@ -40,12 +40,12 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.readCpuInfo
 import com.yassernull.robiangameturbo.config.writeCpuModelConfig
-import com.yassernull.robiangameturbo.core.CpuTuning
-import com.yassernull.robiangameturbo.core.DeviceStats
-import com.yassernull.robiangameturbo.core.DeviceStatsReader
 import com.yassernull.robiangameturbo.core.OverlayItem
 import com.yassernull.robiangameturbo.core.OverlayItems
-import com.yassernull.robiangameturbo.core.readGpuName
+import com.yassernull.robiangameturbo.system.CpuTuning
+import com.yassernull.robiangameturbo.system.DeviceStats
+import com.yassernull.robiangameturbo.system.DeviceStatsReader
+import com.yassernull.robiangameturbo.system.readGpuName
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.floatingCounterText
 import com.yassernull.robiangameturbo.ui.menu.CHART_SAMPLES
