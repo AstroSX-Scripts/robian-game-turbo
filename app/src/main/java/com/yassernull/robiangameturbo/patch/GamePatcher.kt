@@ -16,7 +16,6 @@ private const val OVERLAY = "android.permission.SYSTEM_ALERT_WINDOW"
 private const val APPLICATION = "manifest/application"
 private const val SPLITS_REQUIRED = "com.android.vending.splits.required"
 private val ABIS = listOf("arm64-v8a", "armeabi-v7a")
-private val OTHER_COPIES = setOf(LIBRARY, "librgt_game_turbo.so") // the second: from the older scripts
 private val NATIVE = Regex("lib/([^/]+)/[^/]+\\.so")
 
 /** What every game gets. The app's build makes the first two (tools/apk_patch/build_parts.py); [app] is its own APK, with the menu. */
@@ -109,7 +108,7 @@ internal class GamePatcher(private val parts: PatchParts, private val work: File
 
         /** Refuses the games this cannot patch. */
         fun inspect(names: List<String>, manifest: BinaryManifest, hasSplits: Boolean) {
-            if (names.any { it.substringAfterLast('/') in OTHER_COPIES }) throw PatchException(R.string.patch_error_already)
+            if (names.any { it.substringAfterLast('/') == LIBRARY }) throw PatchException(R.string.patch_error_already)
             val top = manifest.first("manifest")
             if (top == null || manifest.first(APPLICATION) == null) throw PatchException(R.string.patch_error_manifest)
             if (hasSplits) return

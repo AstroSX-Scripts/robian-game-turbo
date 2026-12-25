@@ -41,7 +41,7 @@ MENU_PROCESS = ":robian_menu"
 FACTORY = "robian.embed.Components"
 OVERLAY = "android.permission.SYSTEM_ALERT_WINDOW"
 ABIS = ("arm64-v8a", "armeabi-v7a")
-OTHER_COPIES = ("librobian_embed.so", "librgt_game_turbo.so")  # the second: from the older scripts
+OTHER_COPIES = ("librobian_embed.so",)
 MIN_SDK = 21
 APPLICATION = "manifest/application"
 
