@@ -3,6 +3,7 @@ package com.yassernull.robiangameturbo.ui.home
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -162,7 +163,6 @@ fun gameHome(
     // The game being opened. A 32-bit game can take a while before its window
     // appears, so the home screen keeps animating until the game covers it.
     var launching by remember { mutableStateOf<String?>(null) }
-    onScreenHidden { launching = null }
     LaunchedEffect(error) { if (error != null) launching = null }
     LaunchedEffect(launching) {
         if (launching != null) {
@@ -171,13 +171,19 @@ fun gameHome(
         }
     }
     // 0 on the home screen, 1 once the game being opened has taken the stage.
-    val entering by animateFloatAsState(
-        targetValue = if (launching != null) 1f else 0f,
-        animationSpec = tween(650, easing = FastOutSlowInEasing),
-        label = "entering",
-    )
+    val entrance = remember { Animatable(0f) }
+    val entering by entrance.asState()
+    LaunchedEffect(launching) {
+        entrance.animateTo(if (launching != null) 1f else 0f, tween(650, easing = FastOutSlowInEasing))
+    }
     val taps = rememberTapRippleState()
     val homeScope = rememberCoroutineScope()
+    // The game has the screen now, or had it. At once: a hidden screen draws no
+    // frames, so a fade would run only when the user comes back.
+    onScreenLeft(returned = !starting) {
+        launching = null
+        homeScope.launch { entrance.snapTo(0f) }
+    }
     // The background turns a little as the phone moves.
     val tilt by rememberDeviceTilt()
     // Where the home screen and the carousel are laid out, to put the fabric's

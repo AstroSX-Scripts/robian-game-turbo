@@ -97,15 +97,20 @@ internal fun launchRing(radius: Dp, visibility: () -> Float, modifier: Modifier 
     }
 }
 
-/** Runs [action] when the screen is no longer visible, such as when a game's window covers it. */
+/**
+ * Runs [action] when the screen is no longer visible, such as when a game's window covers it. Also when the user
+ * is back on it, as a game that crashes before its first frame never hides it. Without [returned] that does not
+ * count: the app is still opening the game, and it was a question for a permission that went away.
+ */
 @Composable
-internal fun onScreenHidden(action: () -> Unit) {
+internal fun onScreenLeft(returned: Boolean, action: () -> Unit) {
     val context = LocalContext.current
     val owner = remember(context) { context.lifecycleOwner() }
     val latest by rememberUpdatedState(action)
+    val counts by rememberUpdatedState(returned)
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) latest()
+            if (event == Lifecycle.Event.ON_STOP || (event == Lifecycle.Event.ON_RESUME && counts)) latest()
         }
         owner?.lifecycle?.addObserver(observer)
         onDispose { owner?.lifecycle?.removeObserver(observer) }
