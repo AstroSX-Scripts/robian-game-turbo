@@ -1,6 +1,0 @@
-enabled=1
-fps_limit=0
-framegen_level=x2
-CPU_FILE=true
-prop>ro.soc.model=SM8650
-settings.system>wifi_on=0

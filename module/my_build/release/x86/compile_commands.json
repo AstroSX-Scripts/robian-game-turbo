@@ -1,8 +1,0 @@
-[
-{
-  "directory": "/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/x86",
-  "command": "/data/data/com.termux/files/home/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-aarch64/bin/clang++ --target=i686-none-linux-android26 --sysroot=/data/data/com.termux/files/home/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-aarch64/sysroot -Dzygisk_next_module_test_EXPORTS -I/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/native -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -O2 -g -DNDEBUG -std=gnu++17 -fPIC -fvisibility=hidden -o CMakeFiles/zygisk-next-module-test.dir/rtx_gpu_spoof_zygisk.cpp.o -c /data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/native/rtx_gpu_spoof_zygisk.cpp",
-  "file": "/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/native/rtx_gpu_spoof_zygisk.cpp",
-  "output": "/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/release/x86/CMakeFiles/zygisk-next-module-test.dir/rtx_gpu_spoof_zygisk.cpp.o"
-}
-]

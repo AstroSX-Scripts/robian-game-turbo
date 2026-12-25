@@ -1,8 +1,0 @@
-[
-{
-  "directory": "/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/debug/arm64-v8a",
-  "command": "/data/data/com.termux/files/home/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-aarch64/bin/clang++ --target=aarch64-none-linux-android26 --sysroot=/data/data/com.termux/files/home/android-sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-aarch64/sysroot -Dzygisk_next_module_test_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security    -fno-exceptions -fno-rtti -fvisibility=hidden -fvisibility-inlines-hidden -fno-limit-debug-info  -fPIC -o CMakeFiles/zygisk-next-module-test.dir/example.cpp.o -c /data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/native/example.cpp",
-  "file": "/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/native/example.cpp",
-  "output": "/data/data/com.termux/files/home/rtx-zygisk/ZygiskNextModuleSample/my_build/debug/arm64-v8a/CMakeFiles/zygisk-next-module-test.dir/example.cpp.o"
-}
-]

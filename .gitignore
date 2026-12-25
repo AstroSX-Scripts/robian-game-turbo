@@ -5,8 +5,9 @@ build/
 **/build
 
 *.log
-module/release/*.zip
 module/my_build/
+module/output/
+module/release/
 graphify-out/
 .claude/
 __pycache__/
