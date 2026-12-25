@@ -24,8 +24,8 @@ internal class ArchiveContext private constructor(base: Context, private val arc
     override fun setTheme(resid: Int) = look.applyStyle(resid, true)
     override fun getClassLoader(): ClassLoader = ArchiveContext::class.java.classLoader!!
     override fun getApplicationContext(): Context = baseContext.applicationContext.let { if (it == null || it === baseContext) this else ArchiveContext(it, archive) }
-    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = super.getSharedPreferences("rgt_$name", mode)
-    override fun getFilesDir(): File = File(super.getFilesDir(), "rgt")
+    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = super.getSharedPreferences("robian_$name", mode)
+    override fun getFilesDir(): File = File(super.getFilesDir(), "robian")
 
     override fun createDisplayContext(display: Display): Context = ArchiveContext(super.createDisplayContext(display), archive)
     override fun createWindowContext(type: Int, options: Bundle?): Context = ArchiveContext(super.createWindowContext(type, options), archive)

@@ -1,4 +1,4 @@
-package rgt.embed;
+package robian.embed;
 
 import android.content.Context;
 
@@ -10,7 +10,7 @@ final class Profile {
 
     /** The settings file, which may not exist yet. */
     static String prepare(Context context) {
-        File root = new File(context.getFilesDir(), "rgt");
+        File root = new File(context.getFilesDir(), "robian");
         File folder = new File(root, "config");
         folder.mkdirs();
         File file = new File(folder, context.getPackageName());

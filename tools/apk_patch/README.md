@@ -44,7 +44,7 @@ the app's last build in `app/build/outputs/apk`; when its sources changed since,
 first builds the app (`assembleDebug`). Another one: `--app app-release.apk`, which
 is smaller, as a debug build adds about 14 MB to a game.
 
-It runs in a process of its own (`:rgt_menu`), over the game, as long as the game
+It runs in a process of its own (`:robian_menu`), over the game, as long as the game
 is on screen. The game's `Application` is not started there (Android 9 and later).
 On its first start the game asks once to draw over other apps. If that is refused,
 the menu is a window of the game's activity instead.
@@ -61,10 +61,10 @@ sources each run.
   It also gets the menu's service, `SYSTEM_ALERT_WINDOW`, and a component factory
   that hands everything to the game's own one, if it has one.
 - A DEX file (`java/`), the library for the ABIs the game has, and the menu
-  (`assets/rgt/menu.gz`), which is unpacked on the first start (about 50 MB).
+  (`assets/robian/menu.gz`), which is unpacked on the first start (about 50 MB).
 - Everything else stays at its byte offset. The old signature goes.
 
-Settings are kept for each game in its private files (`files/rgt/config`).
+Settings are kept for each game in its private files (`files/robian/config`).
 
 ## Limits
 

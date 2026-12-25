@@ -11,7 +11,7 @@ namespace engine = robian::engine;
 
 extern "C" {
 JNIEXPORT jboolean JNICALL
-Java_rgt_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint height, jfloat refreshRate) {
+Java_robian_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint height, jfloat refreshRate) {
     if (!engine::loadGraphicsLibraries()) {
         __android_log_print(ANDROID_LOG_ERROR, "RobianGameTurbo", "EGL and GLES are not available; nothing is hooked");
         return JNI_FALSE;
@@ -40,14 +40,14 @@ Java_rgt_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint 
 }
 
 JNIEXPORT void JNICALL
-Java_rgt_embed_Engine_touchScale(JNIEnv* env, jclass, jfloatArray out) {
+Java_robian_embed_Engine_touchScale(JNIEnv* env, jclass, jfloatArray out) {
     float scale[2];
     engine::touchScale(scale);
     env->SetFloatArrayRegion(out, 0, 2, scale);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_rgt_embed_Engine_lowLatency(JNIEnv*, jclass) {
+Java_robian_embed_Engine_lowLatency(JNIEnv*, jclass) {
     return engine::lowLatencyWanted() ? JNI_TRUE : JNI_FALSE;
 }
 }

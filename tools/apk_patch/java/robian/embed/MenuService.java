@@ -1,4 +1,4 @@
-package rgt.embed;
+package robian.embed;
 
 import android.app.Service;
 import android.content.Context;
@@ -28,7 +28,7 @@ import dalvik.system.DexClassLoader;
  * as an activity of the game is on screen and bound to it (see MenuLink).
  */
 public final class MenuService extends Service {
-    static final String PROCESS = ":rgt_menu";
+    static final String PROCESS = ":robian_menu";
     static final int SHOW = IBinder.FIRST_CALL_TRANSACTION;
     private static final String ENTRY = "com.yassernull.robiangameturbo.embed.EmbeddedMenu";
 
@@ -69,7 +69,7 @@ public final class MenuService extends Service {
             } catch (IOException | RuntimeException error) {
                 Log.e(Engine.TAG, "The menu cannot be unpacked", error);
             }
-        }, "rgt-menu").start();
+        }, "robian-menu").start();
     }
 
     private void open(File archive) {
@@ -107,14 +107,14 @@ public final class MenuService extends Service {
 
     /** The app's APK out of this one, once for each version of it. */
     static synchronized File unpack(Context context) throws IOException {
-        File folder = new File(context.getCodeCacheDir(), "rgt_menu");
+        File folder = new File(context.getCodeCacheDir(), "robian_menu");
         File archive = new File(folder, Built.read(MenuService.class.getClassLoader()).menu + ".apk");
         if (archive.isFile()) return archive;
         folder.mkdirs();
         File[] old = folder.listFiles();
         if (old != null) for (File file : old) file.delete();
         File part = new File(folder, "part");
-        try (InputStream input = new GZIPInputStream(context.getAssets().open("rgt/menu.gz"), 1 << 16); OutputStream output = new FileOutputStream(part)) {
+        try (InputStream input = new GZIPInputStream(context.getAssets().open("robian/menu.gz"), 1 << 16); OutputStream output = new FileOutputStream(part)) {
             byte[] block = new byte[1 << 16];
             for (int size; (size = input.read(block)) > 0; ) output.write(block, 0, size);
         }

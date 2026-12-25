@@ -30,18 +30,18 @@ import menu
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BUILD = ROOT / "build/apk_patch"
-LIBRARY = "librgt_embed.so"
-PROVIDER = "rgt.embed.BootstrapProvider"
-OTHER_PROVIDERS = "rgt.embed.Processes$P"
+LIBRARY = "librobian_embed.so"
+PROVIDER = "robian.embed.BootstrapProvider"
+OTHER_PROVIDERS = "robian.embed.Processes$P"
 MOST_PROCESSES = 16  # the main one and the classes of Processes.java
-BUILT = "assets/rgt/built"
-MENU = "assets/rgt/menu.gz"
-MENU_SERVICE = "rgt.embed.MenuService"
-MENU_PROCESS = ":rgt_menu"
-FACTORY = "rgt.embed.Components"
+BUILT = "assets/robian/built"
+MENU = "assets/robian/menu.gz"
+MENU_SERVICE = "robian.embed.MenuService"
+MENU_PROCESS = ":robian_menu"
+FACTORY = "robian.embed.Components"
 OVERLAY = "android.permission.SYSTEM_ALERT_WINDOW"
 ABIS = ("arm64-v8a", "armeabi-v7a")
-OTHER_COPIES = ("librgt_embed.so", "librgt_game_turbo.so")  # the second: from the older scripts
+OTHER_COPIES = ("librobian_embed.so", "librgt_game_turbo.so")  # the second: from the older scripts
 MIN_SDK = 21
 APPLICATION = "manifest/application"
 
@@ -167,7 +167,7 @@ def patch_manifest(raw: bytes, splits: list[axml.Manifest] = ()) -> tuple[bytes,
     manifest.set_true(application, "hasCode")
     for number, process in enumerate(processes):
         attributes = {"name": f"{OTHER_PROVIDERS}{number}" if number else PROVIDER, "exported": False,
-                      "authorities": f"{package}.rgt.embed{number or ''}", "initOrder": 1000}
+                      "authorities": f"{package}.robian.embed{number or ''}", "initOrder": 1000}
         if process:
             attributes["process"] = process
         manifest.add_element(manifest.first(APPLICATION), "provider", attributes)

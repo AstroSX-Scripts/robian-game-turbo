@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds what every patched game gets, for the app to patch games itself; its Gradle build runs this.
 
-    build_parts.py --output FOLDER     writes FOLDER/patch/classes.dex and FOLDER/patch/<abi>/librgt_embed.so
+    build_parts.py --output FOLDER     writes FOLDER/patch/classes.dex and FOLDER/patch/<abi>/librobian_embed.so
 """
 
 from __future__ import annotations

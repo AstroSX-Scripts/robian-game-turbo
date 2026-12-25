@@ -9,7 +9,7 @@ LOCAL_SRC_FILES := $(BCORE_CPP)/Dobby/$(TARGET_ARCH_ABI)/libdobby.a
 include $(PREBUILT_STATIC_LIBRARY)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := rgt_embed
+LOCAL_MODULE := robian_embed
 LOCAL_SRC_FILES := embed_jni.cpp $(BCORE_CPP)/Utils/HookGate.cpp \
     $(addprefix $(REPO_ROOT)/engine/,$(shell cat $(REPO_ROOT)/engine/SOURCES.txt))
 LOCAL_C_INCLUDES := $(REPO_ROOT) $(BCORE_CPP) $(BCORE_CPP)/Dobby

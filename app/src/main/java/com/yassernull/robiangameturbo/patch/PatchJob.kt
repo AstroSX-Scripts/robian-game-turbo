@@ -73,7 +73,7 @@ internal object PatchJob {
                     // A split game is copied out of its archive as well.
                     checkSpace(work, copy.length(), if (GameArchive.apks(copy).isEmpty()) 1 else 3)
                     fun asset(path: String) = app.assets.open("patch/$path").use { it.readBytes() }
-                    val parts = PatchParts({ asset("classes.dex") }, { asset("$it/librgt_embed.so") }, File(app.applicationInfo.sourceDir))
+                    val parts = PatchParts({ asset("classes.dex") }, { asset("$it/librobian_embed.so") }, File(app.applicationInfo.sourceDir))
                     GamePatcher(parts, work, alive) { show(it.title) }.patch(copy, if (sign) ApkKey.of(File(app.filesDir, "patched_games.key")) else null)
                 }
                 PatchState.Done(name, game)

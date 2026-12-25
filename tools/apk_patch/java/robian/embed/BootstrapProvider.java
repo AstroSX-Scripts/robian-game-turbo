@@ -1,4 +1,4 @@
-package rgt.embed;
+package robian.embed;
 
 import android.app.Activity;
 import android.app.Application;
@@ -31,7 +31,7 @@ public class BootstrapProvider extends ContentProvider implements Application.Ac
             display.getRealMetrics(size);
             float fastest = display.getRefreshRate();
             for (Display.Mode mode : display.getSupportedModes()) fastest = Math.max(fastest, mode.getRefreshRate());
-            System.loadLibrary("rgt_embed");
+            System.loadLibrary("robian_embed");
             Engine.started = Engine.start(profile, size.widthPixels, size.heightPixels, fastest);
         } catch (Throwable error) {
             Log.e(Engine.TAG, "The engine is not available; the game runs without it", error);

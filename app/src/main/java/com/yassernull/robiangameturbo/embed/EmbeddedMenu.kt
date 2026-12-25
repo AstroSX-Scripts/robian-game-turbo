@@ -23,7 +23,7 @@ private const val REFRESH_MS = 500L
 
 /**
  * The app's own floating controls, in a process of the game that draws nothing else.
- * rgt.embed.MenuService calls this by name, on the main thread. [archive] is the app's APK.
+ * robian.embed.MenuService calls this by name, on the main thread. [archive] is the app's APK.
  */
 @Keep
 class EmbeddedMenu(private val host: Context, archive: String) {

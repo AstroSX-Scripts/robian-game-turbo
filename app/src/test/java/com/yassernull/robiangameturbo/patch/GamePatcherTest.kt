@@ -170,12 +170,12 @@ class GamePatcherTest {
             fun read(name: String) = apk.getInputStream(apk.getEntry(name)).readBytes()
             assertArrayEquals(raw("factory.patched"), read("AndroidManifest.xml"))
             assertEquals("dex", String(read("classes2.dex")))
-            assertEquals("armeabi-v7a", String(read("lib/armeabi-v7a/librgt_embed.so")))
-            assertNull(apk.getEntry("lib/arm64-v8a/librgt_embed.so"))
-            val (factory, version) = String(read("assets/rgt/built")).lines()
+            assertEquals("armeabi-v7a", String(read("lib/armeabi-v7a/librobian_embed.so")))
+            assertNull(apk.getEntry("lib/arm64-v8a/librobian_embed.so"))
+            val (factory, version) = String(read("assets/robian/built")).lines()
             assertEquals("com.example.\u0644\u0639\u0628\u0629.Parts", factory)
             assertEquals(16, version.length)
-            val menu = ZipInputStream(GZIPInputStream(read("assets/rgt/menu.gz").inputStream())).use { zip -> generateSequence { zip.nextEntry }.map { it.name }.toList() }
+            val menu = ZipInputStream(GZIPInputStream(read("assets/robian/menu.gz").inputStream())).use { zip -> generateSequence { zip.nextEntry }.map { it.name }.toList() }
             assertEquals(listOf("AndroidManifest.xml", "assets/config.json", "classes.dex", "lib/arm64-v8a/libandroidx.graphics.path.so", "resources.arsc"), menu)
         }
     }
@@ -204,8 +204,8 @@ class GamePatcherTest {
             val parts = listOf("base.apk", "config.APK").map { name -> File(folder.root, "out-$name").also { it.writeBytes(zip.getInputStream(zip.getEntry(name)).readBytes()) } }
             for (part in parts) assertEquals(listOf(key.certificate), com.android.apksig.ApkVerifier.Builder(part).setMinCheckedPlatformVersion(26).build().verify().signerCertificates)
             val (first, second) = parts.map { file -> ZipDirectory(file).records.map { it.name } }
-            assertTrue("assets/rgt/menu.gz" in first && "lib/arm64-v8a/librgt_embed.so" !in first)
-            assertTrue("assets/rgt/menu.gz" !in second && "lib/arm64-v8a/librgt_embed.so" in second)
+            assertTrue("assets/robian/menu.gz" in first && "lib/arm64-v8a/librobian_embed.so" !in first)
+            assertTrue("assets/robian/menu.gz" !in second && "lib/arm64-v8a/librobian_embed.so" in second)
         }
         assertEquals(listOf("", "config.arm64_v8a"), GameInstaller.choose(done.sets, 34, listOf("arm64-v8a")).map { it.split })
     }
@@ -213,7 +213,7 @@ class GamePatcherTest {
     @Test
     fun gamesItCannotPatchAreRefused() {
         fun game(manifest: String, vararg names: String) = zip("x.apk", mapOf("AndroidManifest.xml" to raw(manifest)) + names.associateWith { byteArrayOf(1) })
-        assertEquals(R.string.patch_error_already, refusal { patch(game("plain", "lib/arm64-v8a/librgt_embed.so"), null) })
+        assertEquals(R.string.patch_error_already, refusal { patch(game("plain", "lib/arm64-v8a/librobian_embed.so"), null) })
         assertEquals(R.string.patch_error_abi, refusal { patch(game("plain", "lib/x86/libgame.so"), null) })
         assertEquals(R.string.patch_error_one_part, refusal { patch(game("needy"), null) })
         assertEquals(R.string.patch_error_one_part, refusal { patch(game("split"), null) })

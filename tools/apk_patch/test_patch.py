@@ -81,7 +81,7 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(patch_apk.game_processes(axml.Manifest(raw)), ["", ":game"])
 
     def test_no_more_processes_than_there_are_providers(self):
-        source = (patch_apk.HERE / "java/rgt/embed/Processes.java").read_text()
+        source = (patch_apk.HERE / "java/robian/embed/Processes.java").read_text()
         most = patch_apk.MOST_PROCESSES
         self.assertEqual(source.count("extends BootstrapProvider"), most - 1)
         self.assertIn(f"class P{most - 1} ", source)

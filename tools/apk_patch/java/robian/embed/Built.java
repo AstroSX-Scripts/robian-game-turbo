@@ -1,4 +1,4 @@
-package rgt.embed;
+package robian.embed;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
  * then go into every game, and the app can patch without a compiler.
  */
 final class Built {
-    private static final String FILE = "assets/rgt/built";
+    private static final String FILE = "assets/robian/built";
 
     /** The full name of the game's own component factory, or empty. */
     final String factory;

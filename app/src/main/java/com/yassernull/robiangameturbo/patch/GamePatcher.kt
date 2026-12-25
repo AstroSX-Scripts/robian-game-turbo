@@ -5,13 +5,13 @@ import com.yassernull.robiangameturbo.R
 import java.io.File
 import java.io.OutputStream
 
-private const val LIBRARY = "librgt_embed.so"
-private const val PROVIDER = "rgt.embed.BootstrapProvider"
-private const val OTHER_PROVIDERS = "rgt.embed.Processes\$P"
+private const val LIBRARY = "librobian_embed.so"
+private const val PROVIDER = "robian.embed.BootstrapProvider"
+private const val OTHER_PROVIDERS = "robian.embed.Processes\$P"
 private const val MOST_PROCESSES = 16 // the main one and the classes of Processes.java
-private const val FACTORY = "rgt.embed.Components"
-private const val MENU_SERVICE = "rgt.embed.MenuService"
-private const val MENU_PROCESS = ":rgt_menu"
+private const val FACTORY = "robian.embed.Components"
+private const val MENU_SERVICE = "robian.embed.MenuService"
+private const val MENU_PROCESS = ":robian_menu"
 private const val OVERLAY = "android.permission.SYSTEM_ALERT_WINDOW"
 private const val APPLICATION = "manifest/application"
 private const val SPLITS_REQUIRED = "com.android.vending.splits.required"
@@ -89,8 +89,8 @@ internal class GamePatcher(private val parts: PatchParts, private val work: File
             val free = generateSequence(1) { it + 1 }.map { if (it == 1) "classes.dex" else "classes$it.dex" }.first { it !in set.base.names }
             set.base.files["AndroidManifest.xml"] = Payload.of(patchManifest(set.base.raw, set.splits.map { it.manifest }))
             set.base.files[free] = dex
-            set.base.files["assets/rgt/menu.gz"] = packed
-            set.base.files["assets/rgt/built"] = Payload.of("${ownFactory(set.base.manifest)}\n$version\n".toByteArray())
+            set.base.files["assets/robian/menu.gz"] = packed
+            set.base.files["assets/robian/built"] = Payload.of("${ownFactory(set.base.manifest)}\n$version\n".toByteArray())
         }
         for (abi in ABIS) {
             val having = places.flatMap { it[abi].orEmpty() }
@@ -171,7 +171,7 @@ internal class GamePatcher(private val parts: PatchParts, private val work: File
                 val attributes = mutableMapOf<String, Any>(
                     "name" to if (number == 0) PROVIDER else OTHER_PROVIDERS + number,
                     "exported" to false,
-                    "authorities" to packageName + ".rgt.embed" + if (number == 0) "" else number,
+                    "authorities" to packageName + ".robian.embed" + if (number == 0) "" else number,
                     "initOrder" to 1000,
                 )
                 if (process.isNotEmpty()) attributes["process"] = process
