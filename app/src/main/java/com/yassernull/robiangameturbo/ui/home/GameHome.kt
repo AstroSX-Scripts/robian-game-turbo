@@ -12,14 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -32,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -88,6 +85,7 @@ internal val CAROUSEL_LIFT = 36.dp
 
 // Gap between the top bar and the screen's sides.
 private val TOP_BAR_MARGIN = 8.dp
+private val PATCH_SIZE = 48.dp
 
 private const val TEST_TAPS = 3
 private const val TEST_TAP_WINDOW_MS = 700L
@@ -211,18 +209,6 @@ fun gameHome(
                     color = colors.onBackground,
                     maxLines = 1,
                 )
-                Spacer(Modifier.weight(1f))
-                if (onPatchGame != null) {
-                    FilledTonalButton(
-                        onClick = onPatchGame,
-                        enabled = launching == null,
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.padding(top = 4.dp).height(36.dp),
-                    ) {
-                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(16.dp))
-                        Text(stringResource(R.string.patch_game), maxLines = 1)
-                    }
-                }
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -243,6 +229,23 @@ fun gameHome(
                     },
                     onGameSettings, onExit,
                 )
+            }
+        }
+        // Patch game at the bottom left in either language, level with the
+        // middle of Play.
+        if (onPatchGame != null) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                FilledTonalIconButton(
+                    onClick = onPatchGame,
+                    enabled = launching == null,
+                    shape = CircleShape,
+                    modifier = Modifier.align(Alignment.BottomStart).safeDrawingPadding()
+                        .padding(start = TOP_BAR_MARGIN, bottom = BUTTONS_BOTTOM_MARGIN + (PLAY_SIZE - PATCH_SIZE) / 2)
+                        .size(PATCH_SIZE)
+                        .graphicsLayer { alpha = 1f - entering },
+                ) {
+                    Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
+                }
             }
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

@@ -27,6 +27,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 
+internal val PLAY_SIZE = 68.dp
+
 /**
  * Game settings, Play and Exit. With no game selected (none added yet, or the
  * carousel still moving), Play turns gray, and its color changes smoothly, and
@@ -82,7 +84,7 @@ internal fun homeButtons(
                 disabledContainerColor = playColor,
                 disabledContentColor = playContent,
             ),
-            modifier = Modifier.size(68.dp),
+            modifier = Modifier.size(PLAY_SIZE),
         ) {
             if (starting) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = colors.onPrimary, strokeWidth = 3.dp)
