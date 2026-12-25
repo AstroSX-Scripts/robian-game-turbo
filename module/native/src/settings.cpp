@@ -103,7 +103,7 @@ void timeout(int socket) {
 }
 std::string profileDirectory(const Request &request) {
     std::string directory = request.user == 0 ? "/data/data/" : "/data/user/" + std::to_string(request.user) + "/";
-    return directory + "com.yassernull.nullgameturbo/files/config/";
+    return directory + "com.yassernull.robiangameturbo/files/config/";
 }
 bool profileSetsSocModel(const std::string &profile) {
     static constexpr char key[] = "prop>ro.soc.model=";
@@ -205,7 +205,7 @@ void startOverlay(const Request &request) {
     __system_property_get("ro.build.version.sdk", sdkText);
     const char *command = std::atoi(sdkText) >= 26 ? "start-foreground-service" : "startservice";
     const std::string user = std::to_string(request.user);
-    const char *component = "com.yassernull.nullgameturbo/com.yassernull.robiangameturbo.overlay.VirtualOverlayService";
+    const char *component = "com.yassernull.robiangameturbo/com.yassernull.robiangameturbo.overlay.VirtualOverlayService";
     pid_t child = fork();
     if (child == 0) {
         if (fork() == 0) {

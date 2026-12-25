@@ -42,7 +42,7 @@ Everything the virtual screen offers: Device Module, CPU model/governor/frequenc
 GPU identity, Game FPS (and unlock), resolution, upscaler, screen FPS, FPS counter,
 DPI, screen modes, touch scaling, frame generation and Motion Blur. The settings
 are the app's `VIRTUAL_*` keys, read from the profile
-`/data/data/com.yassernull.nullgameturbo/files/config/<package>`.
+`/data/data/com.yassernull.robiangameturbo/files/config/<package>`.
 
 Settings are read once when the game starts; restart the game after a change.
 
