@@ -22,7 +22,7 @@ int routeLoader() {
     };
 #define FGTEST_EGL(name) wrap(#name, fgtest::gl::name);
 #define FGTEST_GLES(name) wrap(#name, fgtest::gl::name);
-#include "gl_functions.inc"
+#include "loader_functions.inc"
 #undef FGTEST_EGL
 #undef FGTEST_GLES
     return wrapped;

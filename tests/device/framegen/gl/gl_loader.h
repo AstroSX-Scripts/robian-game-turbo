@@ -18,7 +18,7 @@
 namespace fgtest::gl {
 #define FGTEST_EGL(name) extern decltype(&::name) name;
 #define FGTEST_GLES(name) extern decltype(&::name) name;
-#include "gl_functions.inc"
+#include "loader_functions.inc"
 #undef FGTEST_EGL
 #undef FGTEST_GLES
 

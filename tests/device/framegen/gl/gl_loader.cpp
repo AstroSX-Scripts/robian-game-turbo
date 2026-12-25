@@ -8,7 +8,7 @@
 namespace fgtest::gl {
 #define FGTEST_EGL(name) decltype(&::name) name = nullptr;
 #define FGTEST_GLES(name) decltype(&::name) name = nullptr;
-#include "gl_functions.inc"
+#include "loader_functions.inc"
 #undef FGTEST_EGL
 #undef FGTEST_GLES
 
@@ -89,7 +89,7 @@ bool load(Libraries& libraries, std::string& error) {
     if (!name && eglGetProcAddress)                                                       \
         name = reinterpret_cast<decltype(name)>(eglGetProcAddress(#name));                \
     if (!name) missing += " " #name;
-#include "gl_functions.inc"
+#include "loader_functions.inc"
 #undef FGTEST_EGL
 #undef FGTEST_GLES
     loaded.egl = fileOf(reinterpret_cast<void*>(eglGetDisplay), eglName);
