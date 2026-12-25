@@ -434,7 +434,7 @@ slider (`VIRTUAL_FRAMEGEN_SCALE`, 50 to 100 percent of the window's width
 and height, 100 by default, `setGeneratedScale`): below 100 the in-between
 frames are composed smaller and scaled up; real frames keep full size.
 
-- **Quality** (default, the key absent, or a value from an older build):
+- **Quality** (default, the key absent, or any other value):
   every in-between frame the multiplier and the cap allow.
 - **Game first**: keeps the game's own frame rate (`GameFirst` in `pacing.h`).
   Generation pauses for 30 real frames to measure the game's frame rate on

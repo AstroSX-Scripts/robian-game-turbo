@@ -74,9 +74,7 @@ internal fun mainScreen(
     var showSystemApps by remember { mutableStateOf(false) }
     val apps = remember { loadApps(context) }
     val gpuConfigOptions = remember { loadGpuConfigOptions(context) }
-    var gpuOptions by remember { mutableStateOf(emptyList<String>()) }
     val activeApp = apps.firstOrNull { it.packageName == activePackage && it.packageName in selected }
-    var gpuMenuOpen by remember { mutableStateOf(false) }
     var gpuName by remember(activePackage, virtualMode) {
         mutableStateOf(
             activePackage?.let { packageName ->
