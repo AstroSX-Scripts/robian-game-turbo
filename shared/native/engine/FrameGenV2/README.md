@@ -458,6 +458,22 @@ newest frame only. The next pair starts where the guesses ended (`Slots`), so in
 the pacing test the picture never steps back, also when the game's frames come
 unevenly. The 5 second log shows `guessing ahead` after the multiplier.
 
+Only while the camera moves (`CameraMotion`). Over a background that stands
+still a guess moves an object in part at best: the tiles it moves into count as
+still, and a small or flat one stays where it is. The real frame and the guesses
+after it would show it in one place, and where a pair has one generated picture
+(30 fps on 60 Hz, 60 on 120) that one would be a guess, so such objects would
+move at the game's own rate as if nothing were generated. While it finds still
+tiles, `kStaticTiles` therefore counts the tiles with detail and those of them
+that moved by less than a pixel; flat ones, such as a sky, say nothing.
+`Gpu::takeStill` reads the counts a pair later, behind a fence it never waits
+for. Two pairs in a row with less than 55% of the detail standing still turn the
+guesses on, 300 ms without a pair below 85% turn them off, and the next pair
+makes up for the time between. So the first three pairs or so of a camera turn,
+100 ms at 30 fps, come no sooner than without the switch. The dominant motion of
+`kStats` cannot tell this: it is near zero for a camera that moves forward. The
+5 second log says in what share of the pairs it guessed.
+
 | 24 moving scenes, half a frame ahead (device test `quality.guess_ahead`) | PSNR |
 |---|---|
 | guess | 27.5 dB |
@@ -468,13 +484,16 @@ Known limits:
 
 - A camera that stops or turns round is shown past that point and comes back
   with the next game frame.
-- A moving object over a background that stands still is not moved ahead: the
-  tiles around it count as still. The real frame and the guesses after it all
-  show it in one place, and where a pair has one generated picture (30 fps on
-  60 Hz, 60 on 120) that one is a guess, so such objects move at the game's own
-  rate as if nothing were generated. In the render suite's game, a bar over a
-  still picture at 30 fps on 120 Hz, the bar was at a new place in 50% of the
-  pictures, without the switch in 98%.
+- Small or flat objects are often not moved ahead while the camera moves either: the
+  place they move to looks the same in both frames. In the render suite's game, with
+  stripes that move behind its bar, 33 to 50% of the pictures at 30 fps on 60 Hz
+  showed the bar where the one before had it, without the switch 5 to 9%. Large
+  objects with a texture are moved: in the three pans without grain among the quality
+  scenes a guess is 4 to 8 dB nearer to the truth inside them than the newest frame;
+  an in-between picture is 15 to 18 nearer.
+- A still camera in front of something that moves all over the picture (water,
+  leaves in the wind) counts as a moving one. An object over a flat background
+  that makes up more than half of the picture's detail does too.
 - A pair whose predecessor hardly moved gets no guesses but its real frame again
   (`kStats`): in a video at 30 fps inside a game at 60 every second pair moves,
   and each guess would jump back.

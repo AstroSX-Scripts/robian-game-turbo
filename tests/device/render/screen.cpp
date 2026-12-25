@@ -5,12 +5,20 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace render {
+Stripes stripes = Stripes::None;
+
 std::vector<Rect> scene(int frame) {
     std::vector<Rect> all{{0, 0, .5f, .5f, kQuarters[0]}, {.5f, 0, 1, .5f, kQuarters[1]},
                           {0, .5f, .5f, 1, kQuarters[2]}, {.5f, .5f, 1, 1, kQuarters[3]}};
     for (int i = 0; i < 40; ++i) all.push_back({.40f, .30f + i * .002f, .44f + i * .003f, .302f + i * .002f, {0, 0, 0}});
+    if (stripes != Stripes::None) for (int i = 0; i < 26; ++i) {
+        const float left = std::fmod(float(i) * .0385f + float(i * i % 7) * .0025f + (stripes == Stripes::Moving ? float(frame) * .006f : 0.f), 1.f);
+        const float right = std::min(1.f, left + .008f + float(i * 5 % 3) * .004f);
+        for (auto [top, bottom] : {std::pair{.07f, .17f}, {.23f, .42f}, {.83f, .93f}}) all.push_back({left, top, right, bottom, {0, 0, 0}});
+    }
     const float x = .30f + float(frame % 40) * .01f;
     all.push_back({x, .44f, x + .03f, .56f, {0, 0, 0}});
     return all;

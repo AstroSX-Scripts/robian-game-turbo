@@ -35,6 +35,7 @@ struct Feature {
     bool fullSize = false;      // shown at the display's size though drawn smaller
     bool generated = false;     // more frames shown than drawn
     bool guessed = false;       // the last of them past the game's newest one
+    bool unguessed = false;     // asked for, but nothing to guess from: the camera stands still
     int cap = 0;                // frames per second allowed
     bool soft = false;          // blends edges
     int samples = 0;            // MSAA the game asks for
@@ -77,6 +78,7 @@ const std::vector<Feature>& features() {
         add("generator-half-scale", x2 + "2,VIRTUAL_FRAMEGEN_SCALE=50").generated = true;
         add("generator-hw-motion", x2 + "2,VIRTUAL_FRAMEGEN_HW_MOTION=true").generated = true;
         { Feature& g = add("generator-ahead", x2 + "4,VIRTUAL_FRAMEGEN_AHEAD=true"); g.generated = g.guessed = true; }
+        { Feature& g = add("generator-ahead-still", x2 + "4,VIRTUAL_FRAMEGEN_AHEAD=true"); g.generated = g.unguessed = true; }
         { Feature& g = add("generator-reopen", x2 + "2"); g.generated = g.reopen = true; }
         small("generator-resolution", x2 + "2").generated = true;
         { Feature& g = small("generator-upscale", x2 + "2,VIRTUAL_UPSCALER=SGSR"); g.generated = g.fullSize = true; }
@@ -248,6 +250,7 @@ const Feature* named(const std::string& name) {
 }
 
 int runGame(const std::string& draw, const Feature& feature) {
+    stripes = feature.guessed ? Stripes::Moving : feature.unguessed ? Stripes::Still : Stripes::None;
     Run run;
     run.draw = draw;
     run.feature = &feature;
@@ -297,6 +300,17 @@ int runGame(const std::string& draw, const Feature& feature) {
             for (int more = 0; !followed && good && more < 10; ++more, usleep(24000)) good = game->draw(frame++);
         }
         run.expect(followed, "a guess stayed on the display after the game stopped");
+    }
+    if (feature.unguessed && !unsupported(draw, feature)) {
+        // No guess was shown, so no real frame has to take its place.
+        int followed = 0;
+        for (int round = 0, frame = frames; round < 4 && good; ++round) {
+            const int before = settled(screen).frames;
+            usleep(300000);
+            followed += screen.report().frames != before;
+            for (int more = 0; good && more < 10; ++more, usleep(24000)) good = game->draw(frame++);
+        }
+        run.expect(!followed, "guessed with a still camera in " + std::to_string(followed) + " of 4 rounds");
     }
     const int code = run.finish(shown, std::string(feature.name) == "off" ? game->gpu + ", " + game->version : "");
     if (good) game->stop();

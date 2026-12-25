@@ -568,6 +568,32 @@ struct Playout {
     }
 };
 
+// Whether the camera moves, from Gpu::takeStill() of each pair. A guess moves
+// the picture on, but hardly an object over a background that stands still: with
+// a still camera, showing real frames sooner mostly takes in-between pictures away.
+struct CameraMotion {
+    // Of the picture's detail, the share that stood still. In recorded games
+    // mostly 0.25 to 0.5 in motion (the HUD, the far distance), 0.9 and more
+    // with a still camera.
+    static constexpr float kMoves = 0.55f, kStands = 0.85f;
+    static constexpr int kPairs = 2;  // in a row: a scene cut is one
+    static constexpr int64_t kHoldNs = 300000000LL;
+
+    bool moves = false;
+    int pairs = 0;
+    int64_t movedNs = 0;  // the last pair that did not stand still
+
+    void add(float still, int64_t stampNs) {
+        pairs = still < kMoves ? pairs + 1 : 0;
+        if (pairs >= kPairs) moves = true;
+        if (still <= kStands) movedNs = stampNs;
+    }
+    bool at(int64_t stampNs) {
+        if (stampNs - movedNs >= kHoldNs) moves = false;
+        return moves;
+    }
+};
+
 // Guessing ahead: a pair's pictures are shown |refreshes| sooner than Playout
 // plans them, the newest game frame too. What is left of the batch gets pictures
 // guessed past that frame, moved on along the pair's motion, and the next pair
@@ -583,11 +609,12 @@ struct Lead {
     int before = 0;     // of the pair before it
 
     // For a pair over |spread| refreshes; one of them is the real frame's.
-    void plan(bool on, double periodNs, int64_t refreshNs, int spread) {
+    // |moves|: see CameraMotion.
+    void plan(bool on, bool moves, double periodNs, int64_t refreshNs, int spread) {
         const double fits = on && refreshNs > 0 ? kMost * periodNs / double(refreshNs) : 0.0;
         if (fits < double(most) - kHysteresis || fits >= double(most + 1) + kHysteresis) most = int(fits);
         before = refreshes;
-        refreshes = std::min(most, spread - 1);
+        refreshes = moves ? std::min(most, spread - 1) : 0;
     }
 };
 

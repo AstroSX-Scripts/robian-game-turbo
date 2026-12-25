@@ -19,6 +19,10 @@ struct Rect { float x0, y0, x1, y1; Color color; };
 struct Vertex { float x, y; float r, g, b; };
 // The quarters, a bar that moves over their middle and a stepped slope for anti-aliasing.
 std::vector<Rect> scene(int frame);
+// Stripes all over the scene() as well, clear of the spots Screen looks at. They
+// move together, as a turning camera moves everything, or stand still.
+enum class Stripes { None, Still, Moving };
+extern Stripes stripes;
 std::vector<Vertex> triangles(int frame);
 
 // What a game wants, and what the engine told it.

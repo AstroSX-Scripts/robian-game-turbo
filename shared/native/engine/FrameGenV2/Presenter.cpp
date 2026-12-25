@@ -902,7 +902,8 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     if (!crossFade) {
         timer_.begin(GpuTimer::Analyze);
         submitStart = nowNs();
-        gpu_.analyze();
+        for (float still; (still = gpu_.takeStill()) >= 0.f;) cameraMotion_.add(still, stamp);
+        gpu_.analyze(settings.ahead);
         glFlush();  // the GPU starts while this thread waits for the first refresh
         submitNs_ += nowNs() - submitStart;
         timer_.end();
@@ -914,7 +915,10 @@ void Session::processFrame(AImage* image, int fence, int64_t readyNs) {
     const int shown = everyRefresh ? batch.refreshes : std::min(phases, batch.refreshes);
     ++phaseHistogram_[std::min(shown, 16)];
     const Extras extras = Extras::plan(everyRefresh ? phases - shown : 0, shown, extra);
-    lead_.plan(settings.ahead && !crossFade, period_, refresh, batch.refreshes);
+    lead_.plan(settings.ahead && !crossFade, cameraMotion_.at(stamp), period_, refresh, batch.refreshes);
+    ++pairs_;
+    pairsGuessed_ += lead_.refreshes > 0;
+    leadNs_ += lead_.refreshes * refresh;
     const Slots slots(batch.refreshes, shown, lead_, refresh, stamp - prevStamp);
     for (int frame = 1; frame <= shown; ++frame) {
         const bool real = slots.real(frame);
@@ -1031,7 +1035,8 @@ void Session::run() {
                      "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s%s (keep up level %d, cap %s, none under the cap %.1f fps), "
                      "display %.0f Hz",
                      framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
-                     current.force ? " forced" : "", current.ahead ? " guessing ahead" : "",
+                     current.force ? " forced" : "",
+                     current.ahead ? (" guessing ahead in " + std::to_string(pairs_ ? 100 * pairsGuessed_ / pairs_ : 0) + "% of pairs").c_str() : "",
                      keepUp_.level,
                      current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
                      framesCapped_ / seconds,
@@ -1040,7 +1045,9 @@ void Session::run() {
                      "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s, left out to catch up %.1f/s; "
                      "%.1f ms behind the game, first frame %.1f ms after its pair, game frames drawn %.1f ms after their present",
                      framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds, framesCaughtUp_ / seconds,
-                     double(playout_.delayNs - lead_.refreshes * playout_.spacingNs) / 1e6, double(playout_.startNs) / 1e6, readyStat_.mean());
+                     double(playout_.delayNs - (pairs_ ? leadNs_ / int64_t(pairs_) : 0)) / 1e6, double(playout_.startNs) / 1e6, readyStat_.mean());
+            pairs_ = pairsGuessed_ = 0;
+            leadNs_ = 0;
             readyStat_.clear();
             framesOnTime_ = framesLate_ = framesLost_ = framesCaughtUp_ = 0;
             const uint64_t queuedNow = queued_.load();

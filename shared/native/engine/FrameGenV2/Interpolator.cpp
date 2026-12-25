@@ -323,6 +323,7 @@ void Gpu::release() {
         deleteProgram(*program);
     releaseScenePrograms();
     freeUpscale();
+    freeCounts();
     if (vbo_) glDeleteBuffers(1, &vbo_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
     vbo_ = vao_ = 0;
@@ -814,7 +815,7 @@ bool Gpu::estimateHardware() {
     return true;
 }
 
-void Gpu::analyze() {
+void Gpu::analyze(bool count) {
     if (!hasPair()) return;
     refreshSwitches();
     // A kept pyramid is of the shown frame, HUD and all.
@@ -901,8 +902,53 @@ void Gpu::analyze() {
     glUniform1i(at(staticTiles_, "uFades"), switches().fades);
     glBindImageTexture(0, staticMask_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
     glUniform2i(at(staticTiles_, "uSize"), levelWidth_[0], levelHeight_[0]);
+    DetailCount& counted = counts_[nextCount_];
+    count = count && !counted.done;  // the GPU is that far behind: not this pair
+    glUniform1i(at(staticTiles_, "uCount"), count);
+    if (count) {
+        const GLuint zeros[2] = {};
+        if (!counted.buffer) glGenBuffers(1, &counted.buffer);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, counted.buffer);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(zeros), zeros, GL_DYNAMIC_READ);
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, count ? counted.buffer : keys_[0]);
     glDispatchCompute(GLuint(gridWidth_[0]), GLuint(gridHeight_[0]), 1);
     barrier();
+    if (!count) return;
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    counted.done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    nextCount_ = (nextCount_ + 1) % int(std::size(counts_));
+}
+
+float Gpu::takeStill() {
+    const int size = int(std::size(counts_));
+    for (int i = 0; i < size; ++i) {
+        DetailCount& counted = counts_[(nextCount_ + i) % size];  // the oldest first
+        if (!counted.done) continue;
+        const GLenum state = glClientWaitSync(counted.done, 0, 0);
+        if (state == GL_TIMEOUT_EXPIRED) return -1.f;
+        glDeleteSync(counted.done);
+        counted.done = nullptr;
+        if (state == GL_WAIT_FAILED) continue;
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, counted.buffer);
+        const void* data = glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, 2 * sizeof(GLuint), GL_MAP_READ_BIT);
+        GLuint tiles[2] = {};
+        if (data) {
+            std::memcpy(tiles, data, sizeof(tiles));
+            glUnmapBuffer(GL_SHADER_STORAGE_BUFFER);
+        }
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+        if (data) return tiles[0] ? float(tiles[1]) / float(tiles[0]) : 1.f;
+    }
+    return -1.f;
+}
+
+void Gpu::freeCounts() {
+    for (DetailCount& counted : counts_) {
+        if (counted.done) glDeleteSync(counted.done);
+        if (counted.buffer) glDeleteBuffers(1, &counted.buffer);
+        counted = {};
+    }
 }
 
 void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {

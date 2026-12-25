@@ -572,8 +572,20 @@ it showed:
   30 fps with frame times 25% up or down, 0.35 instead of 0.23 at 60 fps with 40%.
 - With a still camera it takes away most of what generation gives. A bar over a
   still picture, at 30 fps on 120 Hz, was at a new place in 50% of the pictures
-  instead of 98%; on 60 Hz it moved at the game's own rate. The way out would be to
-  guess only while the whole picture moves; not built.
+  instead of 98%; on 60 Hz it moved at the game's own rate. So the engine guesses
+  only while the camera moves (README, "Guessing ahead"). At 30 fps on 120 Hz the
+  pictures that show the bar where the one before had it went from 30 to 48% to 1 to
+  4%, as without the switch (4 runs before, 5 after).
+- What tells a moving camera, tried on 9 clips of recorded games and 2 of the app's
+  own test scene, 7 to 9 s each, through the engine's own passes: the dominant motion and the camera model were
+  often near zero while a car drove or the player walked, and the share of tiles
+  without motion called a black hole on a dark sky still while the camera circled
+  it. Of the tiles with detail, mostly 25 to 50% stood still in motion (the app's own
+  menu left out) and over 90% with a still camera. The limits come from these clips; they were taken from the screen,
+  with generated and repeated pictures in them, and are no measure of how often a
+  game switches.
+- Reading the count back takes the presenter 0.2 ms a pair (median, `glMapBufferRange`
+  after its fence); submitting a pair takes no longer than before.
 - The whole engine under a small game, an `ImageReader` in place of the display,
   from the start of a game frame:
 
@@ -587,6 +599,15 @@ it showed:
   took 80 to 240 ms, with and without the switch: the phone was busy with other work,
   and in the slow runs the game's own frames were finished 20 to 55 ms after their
   present instead of 9. The display slept at 60 Hz, so 120 Hz was set by hand.
+  That game's picture stands still behind its bar, so today it gets no guesses. With
+  a picture that moves the pairs are planned as they were then, 88 to 96% of them
+  with guesses, but it could not be measured again: the phone was in use, and runs
+  alike took 85 to 250 ms. With minus without was -24 and -3 ms (4 and 5 runs each,
+  standard errors 44 and 14) at 60 Hz and +54 ms (2 runs each) at 120.
+- Tried for the objects that stay behind (README, "Known limits") and not taken over:
+  where two motions match, take the one the newest frame shows moving there. Inside
+  the objects of the pans it gives 1 to 2.9 dB, a turn of 6 degrees loses 0.5 dB, and
+  small or flat objects still do not move.
 - A guessed picture costs the GPU as much as an in-between one, and with the switch
   off a heavy game loses no more than before: both within the noise of 0.2 to 0.3 ms
   a frame (`contention.heavy_game_resolution`).

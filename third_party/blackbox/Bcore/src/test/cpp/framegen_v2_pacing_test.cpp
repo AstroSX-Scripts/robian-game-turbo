@@ -27,9 +27,10 @@ struct Shown {
 // at once with |burst|, through Android's queue: three buffers acquired at
 // most, one more waiting that the next one replaces, and a compositor that
 // decides |ahead| refreshes before each one. |inOrder|: as Android shows frames
-// that ask for a time, none replaced, one a refresh. |guess|: with Lead.
+// that ask for a time, none replaced, one a refresh. |guess|: with Lead, for
+// |turns| pairs in every two times as many when given.
 Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, double phase, double ahead, bool burst,
-           double take = 0, int multiplier = 0, int extra = 0, bool inOrder = false, bool guess = false) {
+           double take = 0, int multiplier = 0, int extra = 0, bool inOrder = false, bool guess = false, size_t turns = 0) {
     struct Frame { int64_t queued, done, desired; double content; bool first; int64_t stamp; };
     const int64_t R = 8333333;
     Playout playout;
@@ -85,7 +86,7 @@ Shown play(const std::vector<int64_t>& stamps, double gameGpu, double analysis, 
         const Playout::Batch batch = playout.plan(stamps[n - 1], stamps[n], ready, now, R, R);
         const Extras extras = Extras::plan(multiplier - batch.refreshes, batch.refreshes, extra);
         period = updatePeriod(period, stamps[n - 1], stamps[n], 250000000);
-        lead.plan(guess, period, R, batch.refreshes);
+        lead.plan(guess, turns == 0 || n / turns % 2 == 0, period, R, batch.refreshes);
         const Slots slots(batch.refreshes, batch.refreshes, lead, R, stamps[n] - stamps[n - 1]);
         for (int frame = 1; frame <= batch.refreshes; ++frame) {
             const bool real = slots.real(frame);
@@ -654,6 +655,10 @@ int main() {
                 assert(sooner.realMs < plain.realMs - 0.3 * frameMs && sooner.realMs > plain.realMs - 0.6 * frameMs);
                 assert(sooner.delayMs < plain.delayMs - 0.3 * frameMs);
                 assert(sooner.fresh > plain.fresh - 0.03 && sooner.back < 0.005 && plain.back == 0);
+                for (size_t turns : {1, 2, 5, 13}) {
+                    const Shown both = play(*game, 12e6, 5e6, 1.5e6, 1.4, false, 0, 0, 0, inOrder, true, turns);
+                    assert(both.fresh > plain.fresh - 0.03 && both.back < 0.005);
+                }
             }
         }
 
@@ -703,11 +708,32 @@ int main() {
         }
     }
 
+    // CameraMotion: two pairs in a row turn it on, a while without motion off.
+    {
+        const int64_t pair = 33333333;
+        CameraMotion camera;
+        int64_t stamp = 1000000000;
+        const auto next = [&](float still) { return camera.add(still, stamp += pair), camera.at(stamp); };
+        assert(!camera.at(stamp) && !next(1.f) && !next(0.1f) && !next(1.f));  // a scene cut
+        assert(!next(0.3f) && next(0.3f) && next(0.8f));
+        for (int n = 0; n < 8; ++n) assert(next(1.f));  // a pause between two swipes
+        assert(next(0.3f));
+        for (int n = 0; n < 12; ++n) assert(next(1.f) == (n < 9));
+        // In between it goes on as it was.
+        for (int n = 0; n < 60; ++n) assert(!next(0.8f));
+        assert(!next(0.5f) && next(0.5f));
+        for (int n = 0; n < 60; ++n) assert(next(0.8f));
+        // Nothing heard: the GPU is behind, or no pair was analysed.
+        assert(camera.at(stamp + CameraMotion::kHoldNs - 1) && !camera.at(stamp + CameraMotion::kHoldNs));
+        // A game that shows every picture twice.
+        for (int n = 0; n < 60; ++n) assert(!next(n % 2 ? 1.f : 0.3f));
+    }
+
     // Lead and Slots: how far ahead, and what each frame of a pair shows.
     {
         const auto refreshes = [](double fps, double hz) {
             Lead lead;
-            for (int n = 0; n < 40; ++n) lead.plan(true, 1e9 / fps, int64_t(1e9 / hz), 100);
+            for (int n = 0; n < 40; ++n) lead.plan(true, true, 1e9 / fps, int64_t(1e9 / hz), 100);
             return lead.refreshes;
         };
         assert(refreshes(60, 60) == 0 && refreshes(45, 60) == 0 && refreshes(30, 60) == 1 && refreshes(20, 60) == 1);
@@ -717,10 +743,15 @@ int main() {
         // switch it back and forth.
         const int64_t R = 8333333;
         Lead lead;
-        const auto next = [&](bool on, double periodNs, int spread) { return lead.plan(on, periodNs, R, spread), lead.refreshes; };
+        const auto next = [&](bool on, double periodNs, int spread) { return lead.plan(on, true, periodNs, R, spread), lead.refreshes; };
         assert(next(false, 33e6, 4) == 0 && next(true, 33.3e6, 4) == 2 && lead.before == 0 && next(true, 33.3e6, 1) == 0 && lead.before == 2);
         assert(next(true, 33.3e6, 2) == 1 && next(true, 30.4e6, 4) == 2 && next(true, 30.1e6, 4) == 2);
         assert(next(true, 28e6, 4) == 1 && next(true, 30.4e6, 4) == 1 && next(false, 33.3e6, 4) == 0);
+        // A camera that stands still takes the lead away for as long as it
+        // does, also from a rate that would not get it anew.
+        assert(next(true, 17e6, 2) == 1 && next(true, 15.5e6, 2) == 1);
+        lead.plan(true, false, 15.5e6, R, 2);
+        assert(lead.refreshes == 0 && lead.before == 1 && next(true, 15.5e6, 2) == 1 && lead.before == 0);
         for (int spread = 1; spread <= 24; ++spread) {
             for (int shown = 1; shown <= spread; ++shown) {
                 for (int before = 0; before <= 4; ++before) {
@@ -753,7 +784,7 @@ int main() {
         // One pair ends where the next one starts, however uneven: 30 fps on
         // 120 Hz, the second pair with a refresh less than its time.
         lead = Lead{};
-        for (int n = 0; n < 3; ++n) lead.plan(true, 33.3e6, R, 4);
+        for (int n = 0; n < 3; ++n) lead.plan(true, true, 33.3e6, R, 4);
         const Slots first(4, 4, lead, R, 4 * R), second(3, 3, lead, R, 4 * R);
         assert(first.phase(4) == 1.5f && second.start == 0.5f && second.phase(1) == 1.f && second.phase(3) == 1.5f);
     }

@@ -1138,10 +1138,13 @@ uniform highp sampler2D uCurLuma;
 uniform highp sampler2D uFlowF;
 uniform highp sampler2D uFlowB;
 layout(rgba16f, binding = 0) writeonly uniform highp image2D uStatic;
+layout(std430, binding = 0) buffer Detail { uint uDetailed, uStood; };  // see DetailCount
 uniform ivec2 uSize;
 uniform int uFades;  // Switches::fades
+uniform int uCount;  // 1: count the tiles with detail
 shared uint sMoved;
 shared uint sEdges;
+shared uint sDetail;
 shared vec2 sLuma[64];
 
 // Content that changed colour where it stands (a menu, an effect or an object
@@ -1171,7 +1174,7 @@ bool changedInPlace(ivec2 tile) {
 }
 
 void main() {
-    if (gl_LocalInvocationIndex == 0u) { sMoved = 0u; sEdges = 0u; }
+    if (gl_LocalInvocationIndex == 0u) { sMoved = 0u; sEdges = 0u; sDetail = 0u; }
     memoryBarrierShared();
     barrier();
     ivec2 p = min(ivec2(gl_GlobalInvocationID.xy), uSize - 1);
@@ -1181,10 +1184,12 @@ void main() {
     memoryBarrierShared();
     barrier();
     // An edge stands still when both frames show it here.
-    if (abs(luma.y - luma.x) <= 0.5) {
+    bool same = abs(luma.y - luma.x) <= 0.5;
+    if (same || uCount != 0) {
         uint i = gl_LocalInvocationIndex;
         vec2 right = abs(sLuma[(i & 7u) < 7u ? i + 1u : i] - luma), below = abs(sLuma[i < 56u ? i + 8u : i] - luma);
-        if (max(min(right.x, right.y), min(below.x, below.y)) > 10.0) atomicAdd(sEdges, 1u);
+        if (same && max(min(right.x, right.y), min(below.x, below.y)) > 10.0) atomicAdd(sEdges, 1u);
+        if (max(right.y, below.y) > 10.0) atomicOr(sDetail, 1u);
     }
     memoryBarrierShared();
     barrier();
@@ -1192,6 +1197,11 @@ void main() {
         ivec2 tile = ivec2(gl_WorkGroupID.xy);
         float still = sMoved == 0u ? 1.0 : uFades != 0 && changedInPlace(tile) ? 2.0 : 0.0;
         imageStore(uStatic, tile, vec4(still, float(sEdges) / 64.0, 0.0, 0.0));
+        // Half-resolution pixels: less than one of the frame's.
+        if (uCount != 0 && sDetail != 0u) {
+            atomicAdd(uDetailed, 1u);
+            if (length(texelFetch(uFlowF, tile, 0).xy) < 0.5) atomicAdd(uStood, 1u);
+        }
     }
 }
 )";

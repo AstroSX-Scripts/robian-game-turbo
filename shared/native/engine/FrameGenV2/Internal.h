@@ -108,8 +108,14 @@ public:
     GLuint currentColor() const { return current_ >= 0 ? frames_[current_].color : 0; }
     GLuint previousColor() const { return previous_ >= 0 ? frames_[previous_].color : 0; }
     bool hasPair() const { return previous_ >= 0 && current_ >= 0 && interpolation_ && sizeInterpolates_; }
-    // Estimates motion between the previous and current frame once.
-    void analyze();
+    // Estimates motion between the previous and current frame once. |count|:
+    // for takeStill().
+    void analyze(bool count = false);
+    // Of the tiles with detail, the share that did not move in a pair analysed
+    // with |count|: about 1 while the camera stands still, whatever else moves.
+    // Each such pair comes once, a pair or two late, as this never waits for the
+    // GPU; -1 = none ready.
+    float takeStill();
     // Draws to the bound window: an in-between frame at phase t, or the real frame.
     void drawPhase(float t, int outputWidth, int outputHeight);
     void drawCurrent(int outputWidth, int outputHeight);
@@ -207,6 +213,14 @@ private:
     // phase). blocks_: per 4x4-pixel block, motion and side (per phase).
     // picks_: the same per 2x2 pixels, what the final pass draws.
     GLuint staticMask_ = 0, tiles_ = 0, blocks_ = 0, picks_ = 0;
+    // What kStaticTiles counts, until the CPU has read it: tiles with detail
+    // and those of them that stood still.
+    struct DetailCount {
+        GLuint buffer = 0;
+        GLsync done = nullptr;
+    } counts_[4];
+    int nextCount_ = 0;
+    void freeCounts();
     int blockWidth_ = 0, blockHeight_ = 0;
     // In-between frames below full resolution are composed here, then scaled
     // to the window.
@@ -359,7 +373,10 @@ private:
     int64_t vsyncRef_ = 0;
     DisplayRate displayRate_;
     Playout playout_;
+    CameraMotion cameraMotion_;
     Lead lead_;
+    uint64_t pairs_ = 0, pairsGuessed_ = 0;  // since the last report
+    int64_t leadNs_ = 0;                     // of all of them
     Backlog backlog_;
     int capPhases_ = 0;
     int displayPhases_ = 0;  // capPhases_ for the display's own rate

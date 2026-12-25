@@ -320,6 +320,47 @@ FG_TEST(quality, guess_ahead_twice, "a game that shows every picture twice gets 
     }
 }
 
+// What CameraMotion decides from: Gpu::takeStill() of one pair per scene.
+FG_TEST(quality, camera_stands, "the share of the picture that stands still tells a still camera from a moving one") {
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    const auto share = [&](const Image& f0, const Image& f1) {
+        Engine engine(env);
+        startEngine(ctx, engine, W, H);
+        Run run{W, H, f0, f1};
+        feed(ctx, engine, run);
+        FG_CHECK(engine.gpu.takeStill() < 0.f, "a pair nobody asked to count was counted");
+        engine.gpu.analyze(true);
+        glFinish();
+        const float still = engine.gpu.takeStill();
+        FG_CHECK(still >= 0.f && engine.gpu.takeStill() < 0.f, "the count did not come once");
+        // More pairs than there is room for, read by nobody: none may wait.
+        for (int i = 0; i < 12; ++i) engine.gpu.analyze(true);
+        glFinish();
+        int results = 0;
+        for (float again; (again = engine.gpu.takeStill()) >= 0.f; ++results)
+            FG_CHECK(std::fabs(again - still) < 0.01f, "%.2f, then %.2f for the same pair", still, again);
+        FG_CHECK(results >= 2 && results <= 12, "%d results kept", results);
+        return still;
+    };
+    int moving = 0, standing = 0;
+    for (const Scene& scene : qualityScenes(W, H)) {
+        const bool moves = scene.bvx != 0 || scene.bvy != 0 || scene.turning() || scene.zoom != 0;
+        // Shapes all over the picture leave little of the background to see, and
+        // a flat one has no detail.
+        if (scene.cut || scene.flatBackground || scene.name.rfind("random", 0) == 0) continue;
+        const float still = share(render(scene, 0.f, W, H), render(scene, 1.f, W, H));
+        ctx.info("%-26s %3.0f%% stands still", scene.name.c_str(), 100 * still);
+        if (moves) FG_CHECK(still < fgv2::CameraMotion::kMoves, "\"%s\" counts as a still camera: %.2f", scene.name.c_str(), still);
+        else FG_CHECK(still > fgv2::CameraMotion::kStands, "\"%s\" counts as a moving camera: %.2f", scene.name.c_str(), still);
+        ++(moves ? moving : standing);
+    }
+    FG_CHECK(moving >= 10 && standing >= 3, "%d scenes with a moving camera and %d with a still one", moving, standing);
+    // Nothing to see: no reason to guess.
+    const Image black(size_t(W) * H * 4, 0);
+    FG_CHECK(share(black, black) == 1.f, "a black picture moves");
+}
+
 FG_TEST(quality, sources_agree, "an AHardwareBuffer frame and a GL texture frame give the same in-between frame") {
     Env& env = ctx.gl();
 #ifndef __ANDROID__
