@@ -45,7 +45,7 @@
     <string name="settings_color_green">Green</string>
     <string name="settings_color_blue">Blue</string>
     <string name="settings_color_saturation">Saturation</string>
-    <string name="virtual_color_adjustment_summary">Adjust the active game image. RGB values of 255 and saturation of 100% keep the original colors.</string>
+    <string name="virtual_color_adjustment_summary" formatted="false">Adjust the active game image. RGB values of 255 and saturation of 100% keep the original colors.</string>
     <string name="settings_section_about">About</string>
     <string name="virtual_motion_blur">Motion Blur</string>
     <string name="frame_generation_title">Frame Generation</string>
@@ -58,7 +58,7 @@
     <string name="screen_fps_exceeds_physical">The game may render up to the requested %1$d FPS; this screen can display at most %2$d distinct frames per second.</string>
     <string name="touch_sensitivity_title">Touch sensitivity</string>
     <string name="touch_sensitivity_value">Sensitivity: %1$+d</string>
-    <string name="touch_sensitivity_note">Adjusts right-side camera drags by 10% per step, including while using the left movement control. 0 is unchanged; -5 is half speed and +10 is double speed. Left-side controls and right-side pinch gestures stay unchanged.</string>
+    <string name="touch_sensitivity_note" formatted="false">Adjusts right-side camera drags by 10% per step, including while using the left movement control. 0 is unchanged; -5 is half speed and +10 is double speed. Left-side controls and right-side pinch gestures stay unchanged.</string>
     <string name="frame_generation_enable">Frame generator</string>
     <string name="frame_generation_level">Generation level</string>
     <string name="frame_generation_virtual_note">Supports compatible Vulkan and OpenGL ES surfaces. The FPS slider limits real frames. At 30 FPS, x2 targets 60 FPS. Enable it before starting the game; level and cap changes apply live. Requires Android 8.0 or later.</string>
@@ -253,7 +253,7 @@
     <string name="frame_test_benchmark_results">Benchmark results</string>
     <string name="frame_test_benchmark_best">Best overall</string>
     <string name="frame_test_benchmark_apply">Apply best</string>
-    <string name="frame_test_benchmark_note">Compares speed only, not picture quality. Each option runs 5 seconds at 0%, 50% and 100% CPU load.</string>
+    <string name="frame_test_benchmark_note" formatted="false">Compares speed only, not picture quality. Each option runs 5 seconds at 0%, 50% and 100% CPU load.</string>
     <string name="frame_test_benchmark_row" formatted="false">%1$s: %2$d FPS (real %3$d)</string>
     <string name="frame_test_benchmark_load" formatted="false">CPU load %d%%</string>
     <string name="frame_test_variant_off">Without frame generation</string>
