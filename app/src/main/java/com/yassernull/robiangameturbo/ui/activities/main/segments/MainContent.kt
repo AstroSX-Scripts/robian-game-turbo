@@ -6,6 +6,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
@@ -57,6 +62,9 @@ import com.yassernull.robiangameturbo.ui.dialogs.loadApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+// How long one screen takes to fade into another; res/anim/page_fade_* match it.
+private const val PAGE_FADE_MS = 220
 
 @Composable
 internal fun mainContent(
@@ -194,152 +202,159 @@ internal fun mainContent(
     var settingsWithoutGame by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showGameSettings) { showGameSettings = false }
 
-    if (!showGameSettings) {
-        gameHome(
-            games = homeGames,
-            activePackage = activePackage,
-            starting = virtualAppStarting,
-            error = virtualAppError,
-            onActiveChange = { packageName ->
-                if (packageName != activePackage) {
-                    activePackage = packageName
-                    virtualAppError = null
-                    prefs.edit().putString("active_package", packageName).apply()
+    // The home screen and the game settings fade into each other.
+    AnimatedContent(
+        targetState = showGameSettings,
+        transitionSpec = { fadeIn(tween(PAGE_FADE_MS)) togetherWith fadeOut(tween(PAGE_FADE_MS)) },
+        label = "homeOrSettings",
+    ) { settings ->
+            if (!settings) {
+            gameHome(
+                games = homeGames,
+                activePackage = activePackage,
+                starting = virtualAppStarting,
+                error = virtualAppError,
+                onActiveChange = { packageName ->
+                    if (packageName != activePackage) {
+                        activePackage = packageName
+                        virtualAppError = null
+                        prefs.edit().putString("active_package", packageName).apply()
+                    }
+                },
+                onPlay = { launchGame(it) },
+                onPlayOnItsOwn = { launchGame(it, virtual = false) },
+                onGameSettings = { packageName ->
+                    if (packageName != null) {
+                        activePackage = packageName
+                        prefs.edit().putString("active_package", packageName).apply()
+                    }
+                    settingsWithoutGame = packageName == null
+                    showGameSettings = true
+                },
+                onAddGames = {
+                    pending = selected
+                    appSearch = ""
+                    showPicker = true
+                },
+                onExit = onExit,
+                onTestScreen = { context.startActivity(Intent(context, FrameGenTestActivity::class.java)) },
+                // The library that signs games needs Android 8.
+                onPatchGame = if (Build.VERSION.SDK_INT >= 26) ({ context.startActivity(Intent(context, PatchGameActivity::class.java)) }) else null,
+                onAppSettings = onSettings,
+            )
+        } else {
+            // Without a selected game the game settings are shown grayed and cannot be
+            // changed; the links under More stay available.
+            val settingsLocked = settingsWithoutGame || activeApp == null
+            val shownApp = activeApp.takeUnless { settingsLocked }
+            gameSettingsLayout(
+                name = shownApp?.label ?: stringResource(R.string.app_name),
+                packageName = shownApp?.packageName,
+                icon = shownApp?.let { app -> { appIcon(app, 36.dp) } },
+                section = settingsSection,
+                onSection = { settingsSection = it },
+                onBack = { showGameSettings = false },
+            ) {
+                // Without it none of the settings below apply, so it is above every section.
+                if (shownApp != null && modulePresent) {
+                    switchRow(stringResource(R.string.menu_apply_settings), enabled) {
+                        enabled = it
+                        writeAppConfig(context, shownApp.packageName, enabled, emptyMap())
+                    }
                 }
-            },
-            onPlay = { launchGame(it) },
-            onPlayOnItsOwn = { launchGame(it, virtual = false) },
-            onGameSettings = { packageName ->
-                if (packageName != null) {
-                    activePackage = packageName
-                    prefs.edit().putString("active_package", packageName).apply()
-                }
-                settingsWithoutGame = packageName == null
-                showGameSettings = true
-            },
-            onAddGames = {
-                pending = selected
-                appSearch = ""
-                showPicker = true
-            },
-            onExit = onExit,
-            onTestScreen = { context.startActivity(Intent(context, FrameGenTestActivity::class.java)) },
-            // The library that signs games needs Android 8.
-            onPatchGame = if (Build.VERSION.SDK_INT >= 26) ({ context.startActivity(Intent(context, PatchGameActivity::class.java)) }) else null,
-            onAppSettings = onSettings,
-        )
-    } else {
-        // Without a selected game the game settings are shown grayed and cannot be
-        // changed; the links under More stay available.
-        val settingsLocked = settingsWithoutGame || activeApp == null
-        val shownApp = activeApp.takeUnless { settingsLocked }
-        gameSettingsLayout(
-            name = shownApp?.label ?: stringResource(R.string.app_name),
-            packageName = shownApp?.packageName,
-            icon = shownApp?.let { app -> { appIcon(app, 36.dp) } },
-            section = settingsSection,
-            onSection = { settingsSection = it },
-            onBack = { showGameSettings = false },
-        ) {
-            // Without it none of the settings below apply, so it is above every section.
-            if (shownApp != null && modulePresent) {
-                switchRow(stringResource(R.string.menu_apply_settings), enabled) {
-                    enabled = it
-                    writeAppConfig(context, shownApp.packageName, enabled, emptyMap())
-                }
-            }
-            lockedSettings(locked = settingsLocked) {
-                when (settingsSection) {
-                    GameSettingsSection.DEVICE -> {
-                        deviceSettings(
+                lockedSettings(locked = settingsLocked) {
+                    when (settingsSection) {
+                        GameSettingsSection.DEVICE -> {
+                            deviceSettings(
+                                values = settingValues,
+                                modules = gpuConfigOptions.deviceModules,
+                                cpuModels = gpuConfigOptions.cpuModels,
+                                onCustomClick = {
+                                    val currentProps = activeApp?.let { readDeviceModuleProps(context, it.packageName) }.orEmpty()
+                                    customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
+                                    showCustomDeviceDialog = true
+                                },
+                                onModuleChange = { saveDeviceModule(it) },
+                                onCustomCpuClick = { storedSocModel, knownModel ->
+                                    customCpuModel = storedSocModel.takeUnless { it.isBlank() || knownModel != null }.orEmpty()
+                                    customCpuManufacturer = settingValues["prop>ro.soc.manufacturer"].orEmpty().ifBlank { knownModel?.socManufacturer.orEmpty() }
+                                    customCpuInfo = activeApp?.let { readCpuInfo(context, it.packageName) }.orEmpty()
+                                    showCustomCpuDialog = true
+                                },
+                                onCpuModelChange = { model ->
+                                    if (model == null) saveCpuModel(null, null, "") else saveCpuModel(model.socModel, model.socManufacturer, model.cpuInfo)
+                                },
+                            )
+                            gpuSettings(
+                                values = settingValues,
+                                options = gpuConfigOptions,
+                                gpuName = gpuName,
+                                advanced = advancedGpuSettings,
+                                onAdvancedChange = { advancedGpuSettings = it },
+                                onCustomNameClick = {
+                                    previousGpuName = gpuName
+                                    customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
+                                    showCustomDialog = true
+                                },
+                                onNameChange = { selectedGpu ->
+                                    gpuName = selectedGpu
+                                    saveSetting("GPU_NAME", selectedGpu)
+                                },
+                                onCustomVendorClick = {
+                                    val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
+                                    customVendorDraft = currentVendor.takeUnless { it in gpuConfigOptions.gpuVendors }.orEmpty()
+                                    showCustomVendorDialog = true
+                                },
+                                onSettingChange = { key, value -> saveSetting(key, value) },
+                            )
+                        }
+
+                        GameSettingsSection.CPU -> cpuSettings(
                             values = settingValues,
-                            modules = gpuConfigOptions.deviceModules,
-                            cpuModels = gpuConfigOptions.cpuModels,
-                            onCustomClick = {
-                                val currentProps = activeApp?.let { readDeviceModuleProps(context, it.packageName) }.orEmpty()
-                                customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
-                                showCustomDeviceDialog = true
-                            },
-                            onModuleChange = { saveDeviceModule(it) },
-                            onCustomCpuClick = { storedSocModel, knownModel ->
-                                customCpuModel = storedSocModel.takeUnless { it.isBlank() || knownModel != null }.orEmpty()
-                                customCpuManufacturer = settingValues["prop>ro.soc.manufacturer"].orEmpty().ifBlank { knownModel?.socManufacturer.orEmpty() }
-                                customCpuInfo = activeApp?.let { readCpuInfo(context, it.packageName) }.orEmpty()
-                                showCustomCpuDialog = true
-                            },
-                            onCpuModelChange = { model ->
-                                if (model == null) saveCpuModel(null, null, "") else saveCpuModel(model.socModel, model.socManufacturer, model.cpuInfo)
-                            },
+                            tuning = cpuTuningOptions,
+                            rooted = rooted,
+                            onSettingChange = { key, value -> saveSetting(key, value) },
                         )
-                        gpuSettings(
+
+                        GameSettingsSection.FRAMES -> framesSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
+
+                        GameSettingsSection.GRAPHICS -> graphicsSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
+
+                        GameSettingsSection.SCREEN -> screenSettings(
                             values = settingValues,
-                            options = gpuConfigOptions,
-                            gpuName = gpuName,
-                            advanced = advancedGpuSettings,
-                            onAdvancedChange = { advancedGpuSettings = it },
-                            onCustomNameClick = {
-                                previousGpuName = gpuName
-                                customGpuName = if (isCustomGpuValue(gpuName, gpuConfigOptions.gpuNames)) gpuName else ""
-                                showCustomDialog = true
-                            },
-                            onNameChange = { selectedGpu ->
-                                gpuName = selectedGpu
-                                saveSetting("GPU_NAME", selectedGpu)
-                            },
-                            onCustomVendorClick = {
-                                val currentVendor = settingValues["GPU_VENDOR"].orEmpty()
-                                customVendorDraft = currentVendor.takeUnless { it in gpuConfigOptions.gpuVendors }.orEmpty()
-                                showCustomVendorDialog = true
+                            screen = screenOptions,
+                            enabled = activeApp != null,
+                            onCustomField = { field, draft ->
+                                screenCustomField = field
+                                screenCustomDraft = draft
                             },
                             onSettingChange = { key, value -> saveSetting(key, value) },
                         )
-                    }
 
-                    GameSettingsSection.CPU -> cpuSettings(
-                        values = settingValues,
-                        tuning = cpuTuningOptions,
-                        rooted = rooted,
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
+                        GameSettingsSection.HUD -> hudSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
-                    GameSettingsSection.FRAMES -> framesSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
+                        GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
-                    GameSettingsSection.GRAPHICS -> graphicsSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
-
-                    GameSettingsSection.SCREEN -> screenSettings(
-                        values = settingValues,
-                        screen = screenOptions,
-                        enabled = activeApp != null,
-                        onCustomField = { field, draft ->
-                            screenCustomField = field
-                            screenCustomDraft = draft
-                        },
-                        onSettingChange = { key, value -> saveSetting(key, value) },
-                    )
-
-                    GameSettingsSection.HUD -> hudSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
-
-                    GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
-
-                    GameSettingsSection.MORE -> {
-                        virtualLaunchSettings(
-                            canLaunch = activeApp != null,
-                            starting = virtualAppStarting,
-                            error = virtualAppError,
-                            onLaunch = { activeApp?.packageName?.let { launchGame(it) } },
-                            onSessionLog = {
-                                scope.launch {
-                                    sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
-                                }
-                            },
-                        )
+                        GameSettingsSection.MORE -> {
+                            virtualLaunchSettings(
+                                canLaunch = activeApp != null,
+                                starting = virtualAppStarting,
+                                error = virtualAppError,
+                                onLaunch = { activeApp?.packageName?.let { launchGame(it) } },
+                                onSessionLog = {
+                                    scope.launch {
+                                        sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
-            }
-            if (settingsSection == GameSettingsSection.MORE) {
-                // Open without a game too.
-                settingsAction(Icons.Default.Code, stringResource(R.string.menu_source_code)) { openUrl(context, R.string.url_source_code) }
-                settingsAction(Icons.Default.Favorite, stringResource(R.string.menu_donate)) { openUrl(context, R.string.url_donate) }
+                if (settingsSection == GameSettingsSection.MORE) {
+                    // Open without a game too.
+                    settingsAction(Icons.Default.Code, stringResource(R.string.menu_source_code)) { openUrl(context, R.string.url_source_code) }
+                    settingsAction(Icons.Default.Favorite, stringResource(R.string.menu_donate)) { openUrl(context, R.string.url_donate) }
+                }
             }
         }
     }

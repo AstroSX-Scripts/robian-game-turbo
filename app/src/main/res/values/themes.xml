@@ -3,10 +3,19 @@
 
     <style name="Theme.RobianGameTurbo" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowAnimationStyle">@style/PageFade</item>
     </style>
 
     <!-- The main screen opens on black, where its splash screen plays. -->
     <style name="Theme.RobianGameTurbo.Launch">
         <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
+    <!-- Screens of the app fade into each other instead of sliding. -->
+    <style name="PageFade" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/page_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/page_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/page_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/page_fade_out</item>
     </style>
 </resources>
