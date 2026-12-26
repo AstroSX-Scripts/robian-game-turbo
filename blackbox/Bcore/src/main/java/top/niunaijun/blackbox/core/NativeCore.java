@@ -130,7 +130,7 @@ public class NativeCore {
     /** {real fps, generated fps, tenths of a millisecond between real frames}. */
     public static native int[] getVirtualTestStats();
     public static native void setVirtualMotionBlur(boolean enabled);
-    public static native void setVirtualMotionBlurSettings(float strength, float exposureMs, int historyScale, int timeoutMs, int memoryMb, boolean debug, boolean log);
+    public static native void setVirtualMotionBlurSettings(float strength, float exposureMs, int historyScale, int timeoutMs, int memoryMb, boolean debug, boolean blurLog);
 
     /** android.os.Build's fields from the profile's prop> overrides, after startVirtualEngine. */
     public static native void applyVirtualBuildFields();

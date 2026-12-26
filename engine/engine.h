@@ -77,7 +77,7 @@ void setLiveConfigPath(const std::string& path);
 
 void setMotionBlur(bool enabled);
 void setMotionBlurSettings(float strength, float exposureMs, int scale, int timeoutMs, int memoryMb, bool debug,
-                           bool log);
+                           bool blurLog);
 
 // GPU identity keys (GPU_NAME, GPU_VENDOR, ...). Applies once.
 void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& options);

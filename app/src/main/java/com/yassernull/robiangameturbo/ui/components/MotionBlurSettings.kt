@@ -111,11 +111,6 @@ fun motionBlurSettings(
                     checked = values["VIRTUAL_MOTION_BLUR_DEBUG"].toBoolean(),
                     onCheckedChange = { onSettingChange("VIRTUAL_MOTION_BLUR_DEBUG", it.toString()) },
                 )
-                motionBlurToggle(
-                    label = stringResource(R.string.motion_blur_log),
-                    checked = values["VIRTUAL_MOTION_BLUR_LOG"].toBoolean(),
-                    onCheckedChange = { onSettingChange("VIRTUAL_MOTION_BLUR_LOG", it.toString()) },
-                )
                 if (showRestartHint) {
                     settingNote(
                         stringResource(R.string.motion_blur_restart_hint),
@@ -125,6 +120,16 @@ fun motionBlurSettings(
             }
         }
     }
+}
+
+/** Shown in Logs. It has nothing to record while motion blur is off. */
+@Composable
+internal fun blurLogSwitch(values: Map<String, String>, enabled: Boolean = true, onSettingChange: (String, String) -> Unit) {
+    switchRow(
+        stringResource(R.string.blur_log),
+        values["VIRTUAL_BLUR_LOG"].toBoolean(),
+        enabled = enabled && values["VIRTUAL_MOTION_BLUR"].toBoolean(),
+    ) { onSettingChange("VIRTUAL_BLUR_LOG", it.toString()) }
 }
 
 @Composable

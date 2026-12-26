@@ -11,7 +11,7 @@ struct Settings {
     float strength = 4.f, exposureMs = 16.667f;
     ColorFilter color;
     int scale = 1, timeoutMs = 150, memoryMb = 128;
-    bool debug = false, log = false;
+    bool debug = false, blurLog = false;
     // Post-process anti-aliasing (VIRTUAL_ANTI_ALIASING): an AntiAliasing value.
     int antiAliasing = 0;
     // FXAA: strength is the sub-pixel amount, precision sets the edge

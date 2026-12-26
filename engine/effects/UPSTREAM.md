@@ -15,7 +15,7 @@ Virtual profiles accept the following settings, applied by restarting with Start
 | VIRTUAL_MOTION_BLUR_TIMEOUT_MS | 150 | 16–250 ms |
 | VIRTUAL_MOTION_BLUR_MEMORY_MB | 128 | 8–128 MiB; insufficient budgets retain raw frames |
 | VIRTUAL_MOTION_BLUR_DEBUG | false | true / false; motion map on the left, normal processing on the right |
-| VIRTUAL_MOTION_BLUR_LOG | false | true / false; processing diagnostics |
+| VIRTUAL_BLUR_LOG | false | true / false; processing diagnostics |
 
 The source project’s package filters are represented by the controller’s existing per-app profiles. No system-wide application filter or compositor scheduling code is loaded.
 

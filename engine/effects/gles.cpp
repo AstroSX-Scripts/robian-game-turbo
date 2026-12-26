@@ -374,7 +374,7 @@ void drawGles(EGLDisplay display, EGLSurface surface, int64_t intervalNs) {
             const WindowTarget target;
             use(s, 2, 0, w, h, strength);
         }
-        if (!s.announced && options.log) {
+        if (!s.announced && options.blurLog) {
             s.announced = true;
             __android_log_print(ANDROID_LOG_INFO, "VirtualMotionBlur",
                                 "OpenGL active %dx%d strength=%.2f exposure=%.2f history=%dx%d", w, h, options.strength,
@@ -416,7 +416,7 @@ void setMotionBlur(bool value) {
         virtual_blur::installVulkan();
     }
 }
-void setMotionBlurSettings(float strength, float exposure, int scale, int timeout, int memory, bool debug, bool log) {
+void setMotionBlurSettings(float strength, float exposure, int scale, int timeout, int memory, bool debug, bool blurLog) {
     virtual_blur::Settings options = virtual_blur::settings();
     options.strength = std::isfinite(strength) ? std::clamp(strength, 0.f, 8.f) : 4.f;
     options.exposureMs = std::isfinite(exposure) ? std::clamp(exposure, 1.f, 50.f) : 16.667f;
@@ -424,7 +424,7 @@ void setMotionBlurSettings(float strength, float exposure, int scale, int timeou
     options.timeoutMs = std::clamp(int(timeout), 16, 250);
     options.memoryMb = std::clamp(int(memory), 8, 128);
     options.debug = debug;
-    options.log = log;
+    options.blurLog = blurLog;
     virtual_blur::configureSettings(options);
 }
 }  // namespace robian::engine

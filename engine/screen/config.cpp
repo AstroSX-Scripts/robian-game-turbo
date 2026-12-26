@@ -188,8 +188,8 @@ void applyConfig(std::istream& input) {
             sensitivity = std::clamp(std::atoi(value.c_str()), -5, 10);
         else if (key == "VIRTUAL_MOTION_BLUR_DEBUG")
             options.debug = value == "true";
-        else if (key == "VIRTUAL_MOTION_BLUR_LOG")
-            options.log = value == "true";
+        else if (key == "VIRTUAL_BLUR_LOG")
+            options.blurLog = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_STRENGTH")
             options.strength = std::clamp(std::strtof(value.c_str(), nullptr), 0.f, 8.f);
         else if (key == "VIRTUAL_MOTION_BLUR_EXPOSURE_MS")
@@ -268,7 +268,7 @@ void applyConfig(std::istream& input) {
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
-        previous.memoryMb != options.memoryMb || previous.debug != options.debug || previous.log != options.log ||
+        previous.memoryMb != options.memoryMb || previous.debug != options.debug || previous.blurLog != options.blurLog ||
         previous.color != options.color || previous.antiAliasing != options.antiAliasing ||
         previous.fxaaStrength != options.fxaaStrength || previous.fxaaPrecision != options.fxaaPrecision ||
         previous.smaaQuality != options.smaaQuality || previous.frameBlend != options.frameBlend ||

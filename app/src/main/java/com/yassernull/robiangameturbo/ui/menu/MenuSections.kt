@@ -29,6 +29,7 @@ import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
 import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
+import com.yassernull.robiangameturbo.ui.components.blurLogSwitch
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.debugSettings
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
@@ -208,13 +209,14 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
 }
 
 /**
- * A patched game and a module game: what the game can turn off and the logs it
- * keeps. A virtual game: what it can turn off, then the switches of Logs & debug
+ * The motion blur log, then for a patched game and a module game: what the game can turn off and the logs it
+ * keeps; for a virtual game: what it can turn off, then the switches of Logs & debug
  * in App settings for every virtual game, then the saved session logs.
  */
 @Composable
 internal fun logsSection(menu: MenuActions) {
     val files = menu.host.gameFiles
+    blurLogSwitch(menu.host.values, onSettingChange = menu::save)
     if (files != null) {
         gameDebugSettings(files)
         if (!menu.host.virtualMode) return

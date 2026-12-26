@@ -84,7 +84,7 @@ VkResult blurFrame(VkQueue queue, const VkPresentInfoKHR& info, bool correct, Vk
     s->last = now;
     s->generation = configGeneration();
     s->write = 1 - s->write;
-    if (blurred && !s->announced && options.log) {
+    if (blurred && !s->announced && options.blurLog) {
         s->announced = true;
         __android_log_print(ANDROID_LOG_INFO, "VirtualMotionBlur", "Vulkan active %ux%u", s->extent.width,
                             s->extent.height);

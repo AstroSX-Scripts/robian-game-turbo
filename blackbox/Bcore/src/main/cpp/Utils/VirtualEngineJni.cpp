@@ -113,8 +113,8 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMotionBlur(JNIEnv*, jclass
 }
 
 JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMotionBlurSettings(JNIEnv*, jclass, jfloat strength, jfloat exposure, jint scale, jint timeout, jint memory, jboolean debug, jboolean log) {
-    robian::engine::setMotionBlurSettings(strength, exposure, scale, timeout, memory, debug, log);
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualMotionBlurSettings(JNIEnv*, jclass, jfloat strength, jfloat exposure, jint scale, jint timeout, jint memory, jboolean debug, jboolean blurLog) {
+    robian::engine::setMotionBlurSettings(strength, exposure, scale, timeout, memory, debug, blurLog);
 }
 
 JNIEXPORT void JNICALL

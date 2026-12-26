@@ -66,7 +66,7 @@
     <string name="motion_blur_timeout">History timeout (16–250 ms)</string>
     <string name="motion_blur_memory">Memory limit (8–128 MB)</string>
     <string name="motion_blur_debug">Motion map preview</string>
-    <string name="motion_blur_log">Diagnostic logs</string>
+    <string name="blur_log">Blur log</string>
     <string name="motion_blur_restart_hint">Press Start to apply changes. Unsupported rendering paths keep their original frames.</string>
     <string name="virtual_crash_title">Virtual app stopped unexpectedly</string>
     <string name="copy_diagnostics">Copy diagnostics</string>

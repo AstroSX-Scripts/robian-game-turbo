@@ -64,7 +64,7 @@
     <string name="motion_blur_timeout">مهلة السجل (16–250 مللي ثانية)</string>
     <string name="motion_blur_memory">حد الذاكرة (8–128 ميجابايت)</string>
     <string name="motion_blur_debug">معاينة خريطة الحركة</string>
-    <string name="motion_blur_log">سجلات التشخيص</string>
+    <string name="blur_log">سجل الضبابية</string>
     <string name="motion_blur_restart_hint">اضغط ابدأ لتطبيق التغييرات. مسارات الرسم غير المدعومة تعرض الإطارات الأصلية.</string>
     <string name="virtual_crash_title">توقف التطبيق الافتراضي بشكل غير متوقع</string>
     <string name="copy_diagnostics">نسخ التشخيص</string>
