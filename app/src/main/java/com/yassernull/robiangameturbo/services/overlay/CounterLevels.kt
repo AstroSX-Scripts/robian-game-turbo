@@ -6,9 +6,9 @@ import com.yassernull.robiangameturbo.core.managers.DeviceStats
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 
 internal enum class CounterLevel(val color: Int) {
-    GOOD(Color.rgb(0x66, 0xBB, 0x6A)),
-    FAIR(Color.rgb(0xFF, 0xCA, 0x28)),
-    BAD(Color.rgb(0xEF, 0x53, 0x50)),
+    GOOD(Color.rgb(0x00, 0xFF, 0x00)),
+    FAIR(Color.rgb(0xFF, 0xFF, 0x00)),
+    BAD(Color.rgb(0xFF, 0x00, 0x00)),
 }
 
 internal object CounterLevels {
