@@ -38,9 +38,6 @@ private val GLASS_BLUR = 12.dp
 private const val GLASS_TINT_ALPHA = .12f
 private const val GLASS_EDGE_ALPHA = .2f
 
-// Content of a button that cannot be pressed now.
-private const val DISABLED_ALPHA = .38f
-
 /**
  * A clear button over [LocalGlassBackdrop], in the text color and not the
  * theme's accent: the background shows through it, blurred. A disabled button
