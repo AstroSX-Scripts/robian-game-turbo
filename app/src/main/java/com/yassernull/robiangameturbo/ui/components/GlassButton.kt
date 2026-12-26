@@ -4,7 +4,6 @@ package com.yassernull.robiangameturbo.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -33,14 +32,13 @@ import com.kyant.backdrop.effects.blur
 internal val LocalGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 // How much the background is blurred behind a button, and how much of the
-// text color tints it so the button shows on a plain background too.
+// text color tints it: 90% clear, so only a hint of the button shows.
 private val GLASS_BLUR = 12.dp
-private const val GLASS_TINT_ALPHA = .12f
-private const val GLASS_EDGE_ALPHA = .2f
+private const val GLASS_TINT_ALPHA = .1f
 
 /**
- * A clear button over [LocalGlassBackdrop], in the text color and not the
- * theme's accent: the background shows through it, blurred. A disabled button
+ * A clear button over [LocalGlassBackdrop], with no edge, in the text color and
+ * not the theme's accent: the background shows through it, blurred. A disabled button
  * fades its content, smoothly. [onLongClick], when given, runs on a long press.
  */
 @Composable
@@ -73,7 +71,6 @@ internal fun glassButton(
                 },
             )
             .clip(shape)
-            .border(1.dp, tint.copy(alpha = GLASS_EDGE_ALPHA), shape)
             .combinedClickable(
                 interactionSource = press,
                 indication = ripple(color = tint),
