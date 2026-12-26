@@ -13,6 +13,7 @@ import android.view.WindowManager;
 import android.view.View;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
+import com.yassernull.robiangameturbo.screen.GameActivities;
 import com.yassernull.robiangameturbo.screen.WindowRaster;
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
@@ -34,7 +35,6 @@ public final class VirtualScreen {
     private static final WeakHashMap<View, Boolean> rasterViews = new WeakHashMap<>();
     private static boolean loggedRaster, warnedRaster;
     private static final WeakHashMap<View, String> fixedSurfaces = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Boolean> loggedTitles = new WeakHashMap<>();
     private static final WeakHashMap<Activity, String> diagnosedViews = new WeakHashMap<>();
     private static final String DIAG = "VirtualDiag";
 
@@ -114,14 +114,10 @@ public final class VirtualScreen {
         return width > 0 && reducesDisplay;
     }
 
-    private static boolean reducesFor(String kind) {
-        return !kind.equals("Java Activity") && !kind.startsWith("Mono");
-    }
-
     private static void chooseDisplayFor(Activity activity) {
-        String kind = activityKind(activity);
-        boolean reduce = reducesFor(kind);
-        String game = reduce || width == 0 || !kind.equals("Java Activity") ? null : engineGameOf(activity);
+        String kind = GameActivities.kind(activity);
+        boolean reduce = GameActivities.reducesDisplay(kind);
+        String game = reduce || width == 0 || !kind.equals(GameActivities.JAVA) ? null : GameActivities.engineGameOf(activity);
         boolean launcher = game != null;
         if (launcher) reduce = true;
         if (reduce != reducesDisplay || launcher != launcherDisplay || !loggedDisplayChoice) {
@@ -133,41 +129,6 @@ public final class VirtualScreen {
         }
         launcherDisplay = launcher;
         reducesDisplay = reduce;
-    }
-
-    private static String engineGame;
-    private static boolean engineGameKnown;
-
-    /**
-     * The engine activity of a plain Java activity's app, or null. Such an
-     * activity is the game's launcher (the GTA port's runs its game in a
-     * NativeActivity in another process): it offers the screen's own size as
-     * the native resolution and launches the game with it, so it is told the
-     * reduced display the game gets, the screen this game runs on.
-     */
-    private static String engineGameOf(Activity activity) {
-        if (engineGameKnown) return engineGame;
-        engineGameKnown = true;
-        try {
-            android.content.pm.PackageInfo info = activity.getPackageManager().getPackageInfo(
-                    activity.getPackageName(), android.content.pm.PackageManager.GET_ACTIVITIES);
-            if (info.activities == null) return null;
-            ClassLoader loader = activity.getClassLoader();
-            for (android.content.pm.ActivityInfo declared : info.activities) {
-                try {
-                    String kind = classKind(Class.forName(declared.name, false, loader));
-                    if (reducesFor(kind)) {
-                        engineGame = declared.name + " (" + kind + ")";
-                        return engineGame;
-                    }
-                } catch (ClassNotFoundException | LinkageError unavailable) {
-                    // Declared by a library the app leaves out.
-                }
-            }
-        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException error) {
-            Log.w(DIAG, "Cannot list the activities of " + activity.getPackageName(), error);
-        }
-        return null;
     }
 
     private static boolean loggedDisplayChoice;
@@ -342,28 +303,6 @@ public final class VirtualScreen {
         resources.updateConfiguration(config, metrics);
     }
 
-    /** The Activity kind decides how a game gets its surface and its touches. */
-    private static String activityKind(Activity activity) {
-        return classKind(activity.getClass());
-    }
-
-    private static String classKind(Class<?> activityClass) {
-        for (Class<?> type = activityClass; type != null && type != Activity.class; type = type.getSuperclass()) {
-            String name = type.getName();
-            if (name.equals("android.app.NativeActivity")) return "NativeActivity (native window + AInputQueue)";
-            if (name.equals("com.google.androidgamesdk.GameActivity")) return "GameActivity (SurfaceView + Java input)";
-            if (name.startsWith("com.unity3d.player.")) return "Unity (" + type.getSimpleName() + ")";
-            if (name.startsWith("com.epicgames.")) return "Unreal (" + type.getSimpleName() + ")";
-            if (name.startsWith("org.libsdl.app.")) return "SDL (SDLActivity)";
-            if (name.startsWith("org.godotengine.")) return "Godot (" + type.getSimpleName() + ")";
-            if (name.startsWith("org.cocos2dx.") || name.startsWith("com.cocos.")) return "Cocos (" + type.getSimpleName() + ")";
-            if (name.startsWith("com.badlogic.gdx.")) return "libGDX (" + type.getSimpleName() + ")";
-            if (name.startsWith("com.yoyogames.")) return "GameMaker (" + type.getSimpleName() + ")";
-            if (name.startsWith("crc64") || name.startsWith("mono.")) return "Mono/Xamarin (" + type.getSimpleName() + ")";
-        }
-        return "Java Activity";
-    }
-
     /**
      * How a touch in window pixels maps into a Java-surface game's screen, or null to leave it.
      * A game that learns its screen from its SurfaceView (surfaceChanged) and was given a surface
@@ -451,18 +390,13 @@ public final class VirtualScreen {
         StringBuilder surfaces = new StringBuilder();
         describeSurfaces(decor, surfaces, 0);
         DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
-        String line = "Window " + activity.getClass().getName() + " kind=" + activityKind(activity)
+        String line = "Window " + activity.getClass().getName() + " kind=" + GameActivities.kind(activity)
                 + " window=" + decor.getWidth() + "x" + decor.getHeight()
                 + " display=" + metrics.widthPixels + "x" + metrics.heightPixels + "@" + metrics.densityDpi + "dpi"
                 + " surfaces:" + (surfaces.length() == 0 ? " none (draws to the window itself)" : surfaces.toString());
         if (line.equals(diagnosedViews.get(activity))) return;
         diagnosedViews.put(activity, line);
         Log.i(DIAG, line);
-    }
-
-    /** Engines that size their rendering by the surface and map touches from the view to it. */
-    private static boolean followsSurfaceSize(String kind) {
-        return kind.startsWith("Unity") || kind.startsWith("Unreal");
     }
 
     /**
@@ -479,8 +413,8 @@ public final class VirtualScreen {
      */
     private static void fixSurfaceSizes(Activity activity, View decor) {
         if (width == 0 || decor.getWidth() <= 0 || decor.getHeight() <= 0) return;
-        String kind = activityKind(activity);
-        if (!followsSurfaceSize(kind)) return;
+        String kind = GameActivities.kind(activity);
+        if (!GameActivities.followsSurfaceSize(kind)) return;
         fixSurfaces(decor, decor, kind);
     }
 
@@ -501,70 +435,6 @@ public final class VirtualScreen {
         if (view instanceof android.view.ViewGroup) {
             android.view.ViewGroup group = (android.view.ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); ++i) fixSurfaces(group.getChildAt(i), decor, kind);
-        }
-    }
-
-    /**
-     * A game window draws its own screen: an action bar or title bar left by
-     * the theme (Minecraft showed its name across the top) is hidden.
-     */
-    private static void hideGameTitle(Activity activity, View decor) {
-        if (activityKind(activity).equals("Java Activity")) return;
-        try {
-            android.app.ActionBar bar = activity.getActionBar();
-            if (bar != null && bar.isShowing()) {
-                bar.hide();
-                Log.i(DIAG, "Hid the action bar of game window " + activity.getClass().getName());
-            }
-        } catch (RuntimeException ignored) {
-            // AppCompat windows have no framework action bar.
-        }
-        try {
-            Object bar = activity.getClass().getMethod("getSupportActionBar").invoke(activity);
-            if (bar != null && (Boolean) bar.getClass().getMethod("isShowing").invoke(bar)) {
-                bar.getClass().getMethod("hide").invoke(bar);
-                Log.i(DIAG, "Hid the AppCompat action bar of game window " + activity.getClass().getName());
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // Not an AppCompat activity.
-        }
-        CharSequence title = activity.getTitle();
-        if (title != null && title.length() > 0) hideTitleViews(decor, title.toString(), activity);
-    }
-
-    /** A visible title text inside a bar (action bar, toolbar or title container) is hidden with its bar. */
-    private static void hideTitleViews(View view, String title, Activity activity) {
-        if (view.getVisibility() != View.VISIBLE) return;
-        if (view instanceof android.widget.TextView && title.contentEquals(((android.widget.TextView) view).getText())) {
-            StringBuilder chain = new StringBuilder(view.getClass().getSimpleName());
-            for (android.view.ViewParent parent = view.getParent(); parent instanceof View; parent = parent.getParent()) {
-                View bar = (View) parent;
-                String name = bar.getClass().getName();
-                chain.append(" < ").append(bar.getClass().getSimpleName());
-                boolean titleBar = name.contains("ActionBar") || name.contains("Toolbar")
-                        || bar.getId() == android.R.id.title || (bar.getId() != View.NO_ID
-                        && "title_container".equals(resourceName(bar)));
-                if (titleBar) {
-                    bar.setVisibility(View.GONE);
-                    Log.i(DIAG, "Hid title bar \"" + title + "\" of game window " + activity.getClass().getName() + ": " + chain);
-                    return;
-                }
-            }
-            if (loggedTitles.put(activity, true) == null)
-                Log.i(DIAG, "Title text \"" + title + "\" shown outside a bar, left as is: " + chain);
-            return;
-        }
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); ++i) hideTitleViews(group.getChildAt(i), title, activity);
-        }
-    }
-
-    private static String resourceName(View view) {
-        try {
-            return view.getResources().getResourceEntryName(view.getId());
-        } catch (RuntimeException unnamed) {
-            return "";
         }
     }
 
@@ -666,7 +536,7 @@ public final class VirtualScreen {
         ensureRealDisplay(activity);
         if (!diagnosedViews.containsKey(activity)) {
             diagnosedViews.put(activity, "");
-            Log.i(DIAG, "Activity " + activity.getClass().getName() + " kind=" + activityKind(activity)
+            Log.i(DIAG, "Activity " + activity.getClass().getName() + " kind=" + GameActivities.kind(activity)
                     + " resolution=" + (width > 0 ? width + "x" + height : "native"));
             View decor = activity.getWindow().getDecorView();
             WeakReference<Activity> weakActivity = new WeakReference<>(activity);
@@ -676,7 +546,7 @@ public final class VirtualScreen {
                 Activity owner = weakActivity.get();
                 View root = weakDecor.get();
                 if (owner == null || root == null) return;
-                hideGameTitle(owner, root);
+                GameActivities.hideTitle(owner, root);
                 keepReducedDisplay(owner);
                 fixSurfaceSizes(owner, root);
                 diagnoseWindow(owner, root);
