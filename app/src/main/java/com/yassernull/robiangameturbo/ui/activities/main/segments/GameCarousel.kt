@@ -1,5 +1,5 @@
 // The games on the home screen, in a carousel where the centered one is large
-package com.yassernull.robiangameturbo.ui.home
+package com.yassernull.robiangameturbo.ui.activities.main.segments
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.launchRing
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 

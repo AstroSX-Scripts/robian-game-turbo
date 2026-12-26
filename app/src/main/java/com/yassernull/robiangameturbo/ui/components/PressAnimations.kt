@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.ui.home
+package com.yassernull.robiangameturbo.ui.components
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState

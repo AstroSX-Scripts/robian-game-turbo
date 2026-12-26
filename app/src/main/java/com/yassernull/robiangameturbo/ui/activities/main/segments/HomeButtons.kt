@@ -1,5 +1,5 @@
 // Game settings, Play and Exit under the games on the home screen
-package com.yassernull.robiangameturbo.ui.home
+package com.yassernull.robiangameturbo.ui.activities.main.segments
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween

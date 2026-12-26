@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.ui.home
+package com.yassernull.robiangameturbo.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing

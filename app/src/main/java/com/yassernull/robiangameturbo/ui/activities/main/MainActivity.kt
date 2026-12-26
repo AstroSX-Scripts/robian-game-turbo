@@ -22,9 +22,9 @@ import com.yassernull.robiangameturbo.core.virtual.shareVirtualDiagnostics
 import com.yassernull.robiangameturbo.ui.activities.main.segments.mainContent
 import com.yassernull.robiangameturbo.ui.activities.settings.SettingsActivity
 import com.yassernull.robiangameturbo.ui.activities.virtualApps.VirtualAppsActivity
+import com.yassernull.robiangameturbo.ui.components.appEntrance
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
 import com.yassernull.robiangameturbo.ui.dialogs.startupPermissionDialogs
-import com.yassernull.robiangameturbo.ui.home.appEntrance
 import com.yassernull.robiangameturbo.ui.theme.applyStatusBarColor
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
 

@@ -56,8 +56,6 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.virtualLaunchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
 import com.yassernull.robiangameturbo.ui.components.switchRow
-import com.yassernull.robiangameturbo.ui.home.HomeGame
-import com.yassernull.robiangameturbo.ui.home.gameHome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

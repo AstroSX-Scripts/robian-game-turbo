@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.ui.home
+package com.yassernull.robiangameturbo.ui.activities.main.segments
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
@@ -61,6 +61,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.onScreenLeft
+import com.yassernull.robiangameturbo.ui.components.rememberDeviceTilt
+import com.yassernull.robiangameturbo.ui.components.rememberTapRippleState
+import com.yassernull.robiangameturbo.ui.components.spacetimeBackground
+import com.yassernull.robiangameturbo.ui.components.tapRipples
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
