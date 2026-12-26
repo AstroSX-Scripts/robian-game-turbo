@@ -10,7 +10,7 @@ from pathlib import Path
 
 import apkzip
 
-ENTRY = "Lcom/yassernull/robiangameturbo/embed/EmbeddedMenu;"
+ENTRY = "Lcom/yassernull/robiangameturbo/core/embed/EmbeddedMenu;"
 # What the menu needs. The app's engine and the virtual environment's files stay out.
 WANTED = re.compile(r"AndroidManifest\.xml|resources\.arsc|classes\d*\.dex|res/.+|assets/config\.json|META-INF/services/.+|"
                     r"lib/(?:arm64-v8a|armeabi-v7a)/libandroidx\.graphics\.path\.so")

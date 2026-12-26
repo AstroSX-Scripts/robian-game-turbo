@@ -1,5 +1,5 @@
 // The in-game menu inside a patched game: loaded from the game's APK by tools/apk_patch
-package com.yassernull.robiangameturbo.embed
+package com.yassernull.robiangameturbo.core.embed
 
 import android.content.Context
 import android.content.Intent

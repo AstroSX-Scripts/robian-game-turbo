@@ -1,5 +1,5 @@
 // A game's context with the resources of this app, which is not installed but lies in a file
-package com.yassernull.robiangameturbo.embed
+package com.yassernull.robiangameturbo.core.embed
 
 import android.content.ComponentCallbacks
 import android.content.Context
