@@ -58,11 +58,6 @@ fun screenFpsSlider(
             settingNote(
                 stringResource(R.string.screen_fps_physical_max, maxHz),
             )
-            if (rate is FrameRate.Fixed && rate.fps > maxHz) {
-                settingNote(
-                    stringResource(R.string.screen_fps_exceeds_physical, rate.fps, maxHz),
-                )
-            }
         }
     }
 }

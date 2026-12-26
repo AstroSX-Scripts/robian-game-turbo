@@ -41,8 +41,7 @@ fun antiAliasingSettings(
             options = AntiAliasing.options,
             selected = mode,
             enabled = enabled,
-            note = stringResource(AntiAliasing.descriptionRes(mode)) +
-                if (mode != AntiAliasing.OFF) stringResource(R.string.anti_aliasing_before_upscaler) else "",
+            note = stringResource(AntiAliasing.descriptionRes(mode)),
         ) {
             mode = it
             onSettingChange(AntiAliasing.KEY, it)

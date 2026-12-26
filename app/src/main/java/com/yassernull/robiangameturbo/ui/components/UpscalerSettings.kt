@@ -25,11 +25,7 @@ fun upscalerSettings(
         options = Upscaler.options,
         selected = selected,
         enabled = enabled,
-        note = stringResource(Upscaler.descriptionRes(selected)) + when {
-            selected == Upscaler.OFF -> ""
-            !resolutionReduced -> stringResource(R.string.upscaler_needs_lower_resolution)
-            else -> stringResource(R.string.upscaler_supported_games)
-        },
+        note = stringResource(Upscaler.descriptionRes(selected)) + if (selected != Upscaler.OFF && !resolutionReduced) stringResource(R.string.upscaler_needs_lower_resolution) else "",
         onSelect = onValueChange,
     )
 }

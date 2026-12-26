@@ -50,11 +50,7 @@ fun textureQualitySettings(
     val msaa = Msaa.option(values[Msaa.KEY])
     stepSlider(
         title = stringResource(R.string.msaa_title),
-        description = stringResource(Msaa.descriptionRes(msaa)) + when (Msaa.samples(msaa)) {
-            0 -> ""
-            1 -> stringResource(R.string.msaa_lower_vulkan_note)
-            else -> stringResource(R.string.msaa_lower_note)
-        },
+        description = stringResource(Msaa.descriptionRes(msaa)),
         options = Msaa.options,
         selectedIndex = Msaa.options.indexOf(msaa),
         enabled = enabled,
@@ -69,6 +65,4 @@ fun textureQualitySettings(
         selectedIndex = TextureQuality.anisotropyIndex(values[TextureQuality.ANISOTROPY_KEY]),
         enabled = enabled,
     ) { onSettingChange(TextureQuality.ANISOTROPY_KEY, it) }
-
-    settingNote(stringResource(R.string.texture_apply_note))
 }

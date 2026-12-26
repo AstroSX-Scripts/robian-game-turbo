@@ -28,7 +28,6 @@ import kotlin.math.roundToInt
 fun motionBlurSettings(
     values: Map<String, String>,
     enabled: Boolean = true,
-    showRestartHint: Boolean = false,
     onSettingChange: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -54,6 +53,7 @@ fun motionBlurSettings(
                 },
             )
         }
+        settingNote(stringResource(R.string.motion_blur_note))
         AnimatedVisibility(visible = isEnabled) {
             Column(Modifier.fillMaxWidth()) {
                 motionBlurSlider(
@@ -111,12 +111,6 @@ fun motionBlurSettings(
                     checked = values["VIRTUAL_MOTION_BLUR_DEBUG"].toBoolean(),
                     onCheckedChange = { onSettingChange("VIRTUAL_MOTION_BLUR_DEBUG", it.toString()) },
                 )
-                if (showRestartHint) {
-                    settingNote(
-                        stringResource(R.string.motion_blur_restart_hint),
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
             }
         }
     }

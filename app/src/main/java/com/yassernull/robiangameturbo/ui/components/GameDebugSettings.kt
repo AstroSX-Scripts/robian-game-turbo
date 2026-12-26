@@ -49,7 +49,7 @@ import kotlinx.coroutines.withContext
 private val gameParts = listOf(
     Triple("off_engine", R.string.game_engine, R.string.game_engine_summary),
     Triple("off_touches", R.string.game_touches, R.string.game_touches_summary),
-    Triple("off_logs", R.string.settings_session_logs, R.string.game_logs_summary),
+    Triple("off_logs", R.string.settings_session_logs, R.string.settings_session_logs_summary),
 )
 
 // The game's own copy of the text of a shared log, when the media store cannot take the file.

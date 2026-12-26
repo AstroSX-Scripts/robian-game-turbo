@@ -106,6 +106,7 @@ fun frameGenerationSettings(
                 },
             )
         }
+        settingNote(stringResource(R.string.frame_generation_enable_note))
         frameGenerationMode(values[MODE_KEY], enabled, onSettingChange)
         frameGenerationToggle(
             key = HW_MOTION_KEY,
@@ -149,6 +150,7 @@ fun frameGenerationSettings(
             steps = VIRTUAL_MAX_LEVEL - 2,
             enabled = enabled,
         )
+        settingNote(stringResource(R.string.frame_generation_level_note))
         frameGenCapSlider(values[CAP_KEY], enabled) { onSettingChange(CAP_KEY, it) }
         settingNote(
             stringResource(R.string.frame_generation_max_fps_note),
@@ -175,17 +177,6 @@ fun frameGenerationSettings(
         )
         settingNote(
             stringResource(R.string.frame_generation_resolution_note),
-        )
-        Text(
-            stringResource(R.string.frame_generation_how_it_works),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        settingNote(
-            stringResource(R.string.frame_generation_about),
-        )
-        settingNote(
-            stringResource(R.string.frame_generation_virtual_note),
         )
     }
 }

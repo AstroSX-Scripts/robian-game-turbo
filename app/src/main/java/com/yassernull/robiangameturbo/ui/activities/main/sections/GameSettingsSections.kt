@@ -214,7 +214,6 @@ internal fun graphicsSettings(values: Map<String, String>, enabled: Boolean, onS
     motionBlurSettings(
         values = values,
         enabled = enabled,
-        showRestartHint = true,
         onSettingChange = onSettingChange,
     )
 }
