@@ -89,7 +89,8 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("virtual_overlay", 0)
             x = dockedX(right = prefs.getBoolean("docked_right", false))
-            y = prefs.getInt("y", dp(220))
+            // The menu opens beside the icon and cannot be moved, so the icon stays at the top.
+            y = dp(BUBBLE_TOP_DP)
         }
         bubble = ImageView(this).apply {
             setImageDrawable(getDrawable(R.mipmap.ic_launcher))
@@ -127,13 +128,11 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     // fit and moved back on screen, and a docked icon stays on its edge of the new width.
     fun screenTurned() {
         if (panel != null) {
-            bubbleParams.y = bubbleParams.y.coerceIn(0, (resources.displayMetrics.heightPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0))
             sizePanelParams()
             updatePanelPosition()
             return
         }
         bubbleParams.x = dockedX(right = getSharedPreferences("virtual_overlay", 0).getBoolean("docked_right", false))
-        bubbleParams.y = bubbleParams.y.coerceIn(0, (resources.displayMetrics.heightPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0))
         bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
     }
 
@@ -194,7 +193,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         private var downX = 0f
         private var downY = 0f
         private var startX = 0
-        private var startY = 0
         private var moved = false
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             when (event.action) {
@@ -204,7 +202,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
                     downX = event.rawX
                     downY = event.rawY
                     startX = bubbleParams.x
-                    startY = bubbleParams.y
                     moved = false
                     return true
                 }
@@ -213,7 +210,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
                     val dy = (event.rawY - downY).toInt()
                     if (abs(dx) > dp(5) || abs(dy) > dp(5))moved = true
                     bubbleParams.x = (startX + dx).coerceIn(dockedX(right = false), dockedX(right = true))
-                    bubbleParams.y = (startY + dy).coerceIn(0, (resources.displayMetrics.heightPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0))
                     window.updateViewLayout(view, bubbleParams)
                     updatePanelPosition()
                     return true
@@ -267,7 +263,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     private fun dockBubble() {
         val view = bubble ?: return
         val right = nearestRight()
-        getSharedPreferences("virtual_overlay", 0).edit().putBoolean("docked_right", right).putInt("y", bubbleParams.y).apply()
+        getSharedPreferences("virtual_overlay", 0).edit().putBoolean("docked_right", right).apply()
         moveBubbleTo(dockedX(right))
         setDocked(view, docked = true, animate = true)
     }
@@ -531,6 +527,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         const val STATS_INTERVAL_MS = 1_000L
         const val GRAPH_INTERVAL_MS = 1_000L
         const val BUBBLE_SIZE_DP = 48
+        const val BUBBLE_TOP_DP = 8
         const val BUBBLE_SNAP_MS = 220L
         const val DOCKED_ALPHA = .8f
 
