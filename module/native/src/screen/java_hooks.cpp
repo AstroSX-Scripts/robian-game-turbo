@@ -80,12 +80,11 @@ bool setup(JNIEnv* env) {
     int overrideCount = overrides::installJavaHooks(env, loader, load, robian::art::hookNatives());
     if (!settings().screen.fields && !frameIntervalNs() && !host::wantsDisplayInfo()) return overrideCount > 0;
     if (!checked(env, robian::art::registerScreenNatives(env, helper), "screen native bridge")) return false;
-    jmethodID install = env->GetStaticMethodID(helper, "install", "(IIFIJ)I");
+    jmethodID install = env->GetStaticMethodID(helper, "installFromProfile", "(Ljava/lang/String;)I");
     if (!checked(env, install, "screen installer")) return false;
-    const auto& s = settings().screen;
-    jint active = env->CallStaticIntMethod(helper, install, (s.fields & Resolution) ? s.width : 0,
-                                           (s.fields & Resolution) ? s.height : 0, (s.fields & Fps) ? s.fps : 0.0f,
-                                           (s.fields & Dpi) ? s.dpi : 0, static_cast<jlong>(frameIntervalNs()));
+    jstring profile = env->NewStringUTF(profileText().c_str());
+    if (!checked(env, profile, "profile text")) return false;
+    jint active = env->CallStaticIntMethod(helper, install, profile);
     return checked(env, active > 0 || overrideCount > 0, "screen Java hooks");
 }
 }  // namespace
