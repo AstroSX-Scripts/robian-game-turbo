@@ -1,5 +1,5 @@
 // Patches a game's file on the phone: what it is for on one side, the file and the buttons on the other
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.patchGame
 
 import android.content.BroadcastReceiver
 import android.content.Context

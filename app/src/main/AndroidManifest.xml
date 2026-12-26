@@ -156,25 +156,25 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".ui.activities.SettingsActivity"
+            android:name=".ui.activities.settings.SettingsActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="false"
             android:label="@string/menu_settings"
             android:theme="@style/Theme.RobianGameTurbo" />
         <activity
-            android:name=".ui.activities.VirtualAppsActivity"
+            android:name=".ui.activities.virtualApps.VirtualAppsActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="false"
             android:label="@string/virtual_apps_title"
             android:theme="@style/Theme.RobianGameTurbo" />
         <activity
-            android:name=".ui.activities.PatchGameActivity"
+            android:name=".ui.activities.patchGame.PatchGameActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="false"
             android:label="@string/patch_game"
             android:theme="@style/Theme.RobianGameTurbo" />
         <activity
-            android:name=".ui.activities.FrameGenTestActivity"
+            android:name=".ui.activities.frameGenTest.FrameGenTestActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="false"
             android:theme="@style/Theme.RobianGameTurbo" />

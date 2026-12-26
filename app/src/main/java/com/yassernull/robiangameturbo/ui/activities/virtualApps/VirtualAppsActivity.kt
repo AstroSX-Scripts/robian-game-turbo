@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.virtualApps
 
 import android.content.ClipData
 import android.content.ClipboardManager

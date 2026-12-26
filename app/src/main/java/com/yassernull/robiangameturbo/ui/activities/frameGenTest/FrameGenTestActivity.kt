@@ -1,5 +1,5 @@
 // Black hole test screen: frame generation on a scene the app renders itself
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.frameGenTest
 
 import android.content.Context
 import android.hardware.display.DisplayManager

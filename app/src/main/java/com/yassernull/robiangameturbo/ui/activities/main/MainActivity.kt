@@ -19,9 +19,9 @@ import com.yassernull.robiangameturbo.core.virtual.VirtualMode
 import com.yassernull.robiangameturbo.core.virtual.VirtualPermissionGate
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.core.virtual.shareVirtualDiagnostics
-import com.yassernull.robiangameturbo.ui.activities.SettingsActivity
-import com.yassernull.robiangameturbo.ui.activities.VirtualAppsActivity
 import com.yassernull.robiangameturbo.ui.activities.main.segments.mainContent
+import com.yassernull.robiangameturbo.ui.activities.settings.SettingsActivity
+import com.yassernull.robiangameturbo.ui.activities.virtualApps.VirtualAppsActivity
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
 import com.yassernull.robiangameturbo.ui.dialogs.startupPermissionDialogs
 import com.yassernull.robiangameturbo.ui.home.appEntrance

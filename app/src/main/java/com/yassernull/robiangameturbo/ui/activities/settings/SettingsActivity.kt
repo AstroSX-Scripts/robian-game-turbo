@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.settings
 
 import android.content.Context
 import android.content.Intent
