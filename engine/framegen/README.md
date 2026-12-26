@@ -156,10 +156,12 @@ These open-source frame generators were compared for use on Android:
    - A pair taken in late still starts on the next free refresh, down to two
      refreshes ahead (`kLeadRefreshes`): its first frame may come late, but no
      refresh is given up in advance.
-   - With a cap up to 120 or the display's rate, no more frames are drawn than
+   - Without Force and with a cap up to 120 or the display's rate, no more frames are drawn than
      the display has refreshes. With a higher cap, or none, the rest of the
      multiplier is drawn too (`Extras` in `pacing.h`), up to four frames a
-     refresh. The display shows one picture a refresh whatever is drawn: with
+     refresh. Force ignores the display's rate whatever the cap: it draws as many
+     a refresh as the multiplier needs, from the start, also where the game alone
+     fills the display. The display shows one picture a refresh whatever is drawn: with
      frame blending on the frames of a refresh are averaged into it, over the
      part of the refresh its shutter sets; with it off only the last one is
      seen. They come one more a refresh at a time, none on a pair's first

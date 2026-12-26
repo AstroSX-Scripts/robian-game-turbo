@@ -242,6 +242,9 @@ struct GeneratedCap {
         return int(credit + 1e-6);
     }
     void spend(int frames) { credit = count == 0 ? 0.0 : credit - frames; }
+    // Whether it allows a frame for each of the |refreshes| of a game frame. If not, none is
+    // drawn beyond the display's rate: it waits for a pair with a refresh to show it on.
+    bool fills(int refreshes) const { return count == 0 || perFrame >= double(refreshes - 1); }
     // Whether the next pair gets one, after |frames| more for this one.
     bool nextPair(int frames) const { return count == 0 || credit - frames + perFrame + 1e-6 >= 1.0; }
 };
@@ -263,23 +266,28 @@ constexpr float kDefaultCapFps = 120.f;
 // Force never goes below a frame for every refresh, unless the game's own
 // frames fill them: a game at 1000 to 1800 fps kept the GPU busy, the presenter
 // fell behind it, and the picture stood still for 250 ms at a time. Where extra
-// frames are allowed it leaves out game frames from the start, up to
+// frames are allowed, kMostExtra a refresh or more, it leaves out game frames from the start, up to
 // kForcedSpanNs a pair: the analysis of one pair costs as much as five frames,
 // so half the pairs make room for many more. A multiplier the display's
 // refreshes can hold (x2 at 60 fps on 120 Hz) has no extra frames to draw: every
 // game frame is taken in then.
-// Extra frames also go when the game runs more than kSlowed slower than it did
+// With Force they are there from the start, all the multiplier needs, whatever
+// the display's rate, and half of them go at a time, only for a presenter that
+// is really behind (kForcedLeak).
+// Without it they also go when the game runs more than kSlowed slower than it did
 // without them: a game that waits for the GPU loses no frame, it draws fewer.
 // A drop within kFailedNs of a raise doubles the wait before the next one;
 // later ones, such as a hitch of the game, do not. kCalmNs without a drop, much
 // longer than the longest wait, resets it. So does a new cap or Force setting.
 struct KeepUp {
-    static constexpr int kMostExtra = 3;
+    static constexpr int kMostExtra = 3;  // Force: as many as the multiplier needs (Extras::needed)
     static constexpr int kMaxStride = 8;
     static constexpr double kMaxSpanNs = 58e6, kForcedSpanNs = 40e6;
     // Game frames lost, less kLeak for each one taken in. The few that wait
     // for the presenter come and go, so they never add up to kLost.
     static constexpr double kLost = 4.0, kLeak = 1.0 / 32;
+    // With Force extra frames stay until the presenter misses this share of the game's.
+    static constexpr double kForcedLeak = 0.25;
     static constexpr double kFew = 2.0;  // fewer than this do not hold up a raise
     static constexpr double kRaiseNs = 0.6e9, kMaxRaiseNs = 40e9, kFailedNs = 15e9, kCalmNs = 160e9;
     static constexpr double kSlowed = 1.2;
@@ -314,7 +322,7 @@ struct KeepUp {
         return phases < 2 || periodNs <= 0.0 ? 1 : std::clamp(int(spanNs / periodNs), 1, kMaxStride);
     }
     static int startStride(int phases, double periodNs, int highest, bool force) {
-        return force && highest > 0 ? strides(phases, periodNs, kForcedSpanNs) : 1;
+        return force && highest >= kMostExtra ? strides(phases, periodNs, kForcedSpanNs) : 1;
     }
     static int lowest(int phases, double periodNs, int highest, bool force) {
         const int left = strides(phases, periodNs, kMaxSpanNs) - startStride(phases, periodNs, highest, force);
@@ -340,11 +348,12 @@ struct KeepUp {
     // one that were not left out on purpose; |phases|: frames per game frame
     // at level 0. True: a level down, start over with the newest real frame.
     bool update(int lostFrames, int phases, double periodNs, int highest, bool force, bool more = true) {
-        if (highest != lastHighest || force != lastForce) {
+        if ((highest > 0) != (lastHighest > 0) || force != lastForce) {
             *this = KeepUp{};
-            lastHighest = highest;
             lastForce = force;
+            if (force) level = highest;
         }
+        lastHighest = highest;
         // Not a new cap: the levels and waits stay when the game's rate moves
         // the multiplier past the display's.
         if (!more) highest = 0;
@@ -352,15 +361,15 @@ struct KeepUp {
         if (std::fabs(slowNs - strideNs) > kChange * strideNs) strideNs = slowNs;
         const int least = lowest(phases, strideNs, highest, force);
         level = std::clamp(level, least, highest);
-        lost = std::clamp(lost + lostFrames - kLeak, 0.0, kLost);
+        lost = std::clamp(lost + lostFrames - (force && level > 0 ? kForcedLeak : kLeak), 0.0, kLost);
         const double tookNs = periodNs * plan(phases, highest, force).stride;
         sinceRaiseNs += tookNs;
         if ((sinceDropNs += tookNs) >= kCalmNs) raiseNs = kRaiseNs;
         if (++held > kSettle) meanNs = meanNs > 0.0 ? meanNs + (periodNs - meanNs) / 16.0 : periodNs;
         if (level <= 0 && meanNs > 0.0) freeNs = meanNs;
-        const bool slowed = level > 0 && held >= kMeasure && freeNs > 0.0 && meanNs > kSlowed * freeNs;
+        const bool slowed = !force && level > 0 && held >= kMeasure && freeNs > 0.0 && meanNs > kSlowed * freeNs;
         if ((lost >= kLost && level > least) || slowed) {
-            --level;
+            level = force && level > 1 ? level / 2 : level - 1;
             if (sinceRaiseNs < kFailedNs) raiseNs = std::min(raiseNs * 2.0, kMaxRaiseNs);
             lost = cleanNs = sinceDropNs = meanNs = 0.0;
             held = 0;
@@ -387,15 +396,22 @@ struct Extras {
     // |wanted|: frames allowed beyond the |shown| ones, the real one included.
     // |each|: extra frames a refresh.
     static Extras plan(int wanted, int shown, int each) {
-        if (wanted <= 0 || shown <= 1 || each <= 0) return {};
-        return {std::min(wanted, each * (shown > 2 ? shown - 2 : 1)), each + 1};
+        if (wanted <= 0 || shown < 1 || each <= 0) return {};
+        return {std::min(wanted, each * places(shown)), each + 1};
+    }
+    // The refreshes that can take extra frames.
+    static int places(int shown) { return shown > 2 ? shown - 2 : 1; }
+    // Extra frames a refresh for all |phases| where the display has |shown| refreshes.
+    static int needed(int phases, int shown) {
+        return phases <= shown ? 0 : (phases - shown + places(shown) - 1) / places(shown);
     }
 
     // Frames to draw for refresh |frame| (from 1) of |shown|; the last is the
-    // real frame's. The first gets no extra ones unless it is the only one:
-    // the analysis ran just before it.
+    // real frame's, and gets extra ones, drawn before it, only when it is alone. The first gets no extra ones unless it
+    // is the only one: the analysis ran just before it.
     int frames(int frame, int shown) const {
-        const int others = shown > 2 ? shown - 2 : 1, place = shown > 2 ? frame - 1 : frame;
+        if (shown == 1) return 1 + count;
+        const int others = places(shown), place = shown > 2 ? frame - 1 : frame;
         if (count <= 0 || frame >= shown || place < 1) return 1;
         return 1 + std::min(most - 1, count * place / others - count * (place - 1) / others);
     }
@@ -717,17 +733,20 @@ struct Backlog {
 };
 
 // A game well above the display's rate leaves nothing to generate: its frames
-// are shown as they are, also with Force, one a refresh. Drawing every one of
+// are shown as they are, one a refresh; with Force, which ignores the display's
+// rate, only above kForcedNs a frame. Drawing every one of
 // them took the GPU from the game: the black hole scene ran at 1000 fps instead
 // of 1800.
 struct RealOnly {
     static constexpr double kEnter = 0.6, kLeave = 0.75;  // of a refresh, the game's frame period
+    static constexpr double kForcedNs = 4e6;              // the longest period that counts with Force
     static constexpr double kApart = 0.75;                // of a refresh, between two frames taken in
     bool on = false;
     int64_t shownNs = 0;  // refresh of the last frame
 
-    bool update(double periodNs, int64_t refreshNs) {
-        on = periodNs > 0.0 && periodNs < (on ? kLeave : kEnter) * double(refreshNs);
+    bool update(double periodNs, int64_t refreshNs, bool force = false) {
+        on =
+            periodNs > 0.0 && periodNs < (on ? kLeave : kEnter) * double(refreshNs) && (!force || periodNs < kForcedNs);
         if (!on) shownNs = 0;
         return on;
     }

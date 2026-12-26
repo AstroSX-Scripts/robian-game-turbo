@@ -50,6 +50,7 @@ struct Feature {
     bool guessed = false;       // the last of them past the game's newest one
     bool unguessed = false;     // asked for, but nothing to guess from: the camera stands still
     int cap = 0;                // frames per second allowed
+    int forced = 0;             // the multiplier Force has to reach, past the display's rate too
     int mostGenerated = 0;      // generated frames per second allowed, fewer than the game draws
     bool soft = false;          // blends edges
     int samples = 0;            // MSAA the game asks for
@@ -113,6 +114,19 @@ const std::vector<Feature>& features() {
             Feature& g = add(name, x2 + "4,VIRTUAL_FRAMEGEN_MAX_GENERATED=" + std::to_string(most));
             g.generated = true;
             g.mostGenerated = most;
+        }
+        // Force goes past the display's rate, whatever that is.
+        for (const auto& [name, display, level] : {std::tuple{"generator-force-60hz-x2", 60, 2},
+                                                   {"generator-force-60hz-x4", 60, 4},
+                                                   {"generator-force-120hz-x4", 120, 4},
+                                                   {"generator-force-120hz-x8", 120, 8}}) {
+            Feature& g = add(
+                name,
+                "VIRTUAL_FRAMEGEN_X2=true,VIRTUAL_FRAMEGEN_FORCE=true,VIRTUAL_FPS_OVERLAY=true,VIRTUAL_FRAMEGEN_MAX_GENERATED=max,VIRTUAL_FRAMEGEN_LEVEL=" +
+                    std::to_string(level));
+            g.generated = true;
+            g.display = display;
+            g.forced = level;
         }
         small("generator-resolution", x2 + "2").generated = true;
         {
@@ -234,12 +248,12 @@ struct Run {
         engine::setLiveConfigPath(profilePath);
     }
 
-    // The counter file the engine writes beside the profile: the game's frames per second.
-    int counted() const {
+    // The counter file the engine writes beside the profile: the game's frames per second, or the generated ones.
+    int counted(bool generated = false) const {
         std::ifstream file(profilePath + ".fps." + std::to_string(getpid()));
-        int native = -1;
-        file >> native;
-        return native;
+        int native = -1, made = -1;
+        file >> native >> made;
+        return generated ? made : native;
     }
 
     void check(const Screen::Report& shown, const Game* game) {
@@ -270,6 +284,14 @@ struct Run {
             expect(rate < feature->mostGenerated * 1.15 && rate > wanted * (draw == "vulkan-turned" ? .4 : .7),
                    std::to_string(int(rate)) + " generated fps under a cap of " +
                        std::to_string(feature->mostGenerated) + ", the game at " + std::to_string(int(drawn / spent)));
+        } else if (generatesMore && feature->forced) {
+            // The display shows no more than its rate: the counter tells what was drawn. A phone that
+            // is busy or saves power reaches less than all of it, but never stops at the display's rate.
+            const int made = counted(true), wanted = int((feature->forced - 1) * drawn / spent);
+            expect(made > std::min(wanted / 2, feature->display),
+                   std::to_string(made) + " generated fps forced on a " + std::to_string(feature->display) +
+                       " Hz display instead of " + std::to_string(wanted) + ", the game at " +
+                       std::to_string(int(drawn / spent)));
         } else if (generatesMore)
             expect(shown.frames > drawn * 1.3, "no generated frames: " + std::to_string(drawn) + " drawn, " +
                                                    std::to_string(shown.frames) + " shown");
@@ -389,7 +411,7 @@ int runGame(const std::string& draw, const Feature& feature, AInputQueue* touche
     const bool turns = draw == "vulkan-turned";
     if (turns) screen.turn(true);
     bool good = start();
-    const int frames = feature.counter ? 140 : feature.generated ? 60 : 40;
+    const int frames = feature.forced ? 260 : feature.counter ? 140 : feature.generated ? 60 : 40;
     run.started = seconds();
     for (int frame = 0; good && frame < frames; ++frame) {
         if (feature.reopen && frame == frames / 2) {
@@ -402,7 +424,7 @@ int runGame(const std::string& draw, const Feature& feature, AInputQueue* touche
         good = game->draw(frame);
         run.drawn += good;
         // A capped game draws as fast as it may; others at their own steady pace.
-        if (!feature.cap && !feature.fast) usleep(feature.generated ? 24000 : 14000);
+        if (!feature.cap && !feature.fast) usleep(feature.generated && !feature.forced ? 24000 : 14000);
     }
     run.spent = seconds() - run.started;
     run.expect(good, "the game stopped: " + game->error);

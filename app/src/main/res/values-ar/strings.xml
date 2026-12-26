@@ -54,7 +54,7 @@
     <string name="frame_generation_hw_motion">بحث الحركة بالعتاد</string>
     <string name="frame_generation_hw_motion_note">تجريبي. يسرّع التوليد، على Adreno 7xx فقط.</string>
     <string name="frame_generation_force">فرض التوليد</string>
-    <string name="frame_generation_force_note">يولّد المستوى كاملًا حتى إن تباطأت اللعبة.</string>
+    <string name="frame_generation_force_note">يولّد المستوى كاملًا متجاوزًا تردد الشاشة، حتى إن تباطأت اللعبة.</string>
     <string name="frame_generation_ahead">تخمين الإطار التالي</string>
     <string name="frame_generation_ahead_note">تجريبي. استجابة أسرع، لكن الصورة أقل نقاءً في الحركة السريعة.</string>
     <string name="frame_generation_mode_note">الجودة: أكثر سلاسة. اللعبة أولًا: يقلل الإطارات المولّدة إذا تباطأت اللعبة.</string>

@@ -425,6 +425,12 @@ int main() {
         assert(near(generated(30, 0, 4), 90));     // no cap
         assert(near(generated(30, 30, 2, 0.3), 30));
         assert(near(generated(30.8, 30, 2), 30.8));  // no gap for a game a little faster
+        GeneratedCap few, off;
+        few.phases(10, 1e9 / 40);
+        off.phases(0, 1e9 / 40);
+        assert(few.fills(1) && !few.fills(2) && off.fills(8));
+        few.phases(80, 1e9 / 40);
+        assert(few.fills(3) && !few.fills(4));
         for (double fps = 20; fps <= 144; fps += 3.7)
             for (float cap : {10.f, 30.f, 45.f, 60.f, 120.f})
                 assert(generated(fps, cap, 16) <= cap * kCapSlack + 0.1);
@@ -695,10 +701,19 @@ int main() {
             }
         }
 
-        // Extra frames: none asked for, no room or one refresh; never on the
-        // first refresh while others can take them, nor on the real frame's.
+        // Extra frames: none asked for or no room; never on the first refresh
+        // while others can take them, nor on the real frame's unless it is alone.
         assert(Extras::plan(0, 8, 3).count == 0);
-        assert(Extras::plan(8, 1, 3).count == 0);
+        assert(Extras::plan(8, 1, 3).count == 3 && Extras::plan(1, 1, 3).count == 1);
+        assert(Extras::plan(1, 1, 3).frames(1, 1) == 2);
+        // As many a refresh as Force needs for the whole multiplier.
+        for (int phases = 2; phases <= 16; ++phases)
+            for (int shown = 1; shown <= 8; ++shown) {
+                const Extras all = Extras::plan(phases - shown, shown, Extras::needed(phases, shown));
+                int frames = 0;
+                for (int frame = 1; frame <= shown; ++frame) frames += all.frames(frame, shown);
+                assert(frames == std::max(phases, shown));
+            }
         assert(Extras::plan(8, 8, 0).count == 0);
         const Extras extras = Extras::plan(7, 9, 3);
         int drawn = 0;

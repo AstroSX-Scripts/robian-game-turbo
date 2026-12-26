@@ -30,8 +30,8 @@ void Session::showNext() {
     const bool force = settings.force;
     int phases = plan.phases;
     // Generated cap: the in-between frames stay within it, whatever the game's
-    // own rate. More frames than the display has refreshes are drawn only for
-    // a cap above its rate.
+    // own rate. More frames than the display has refreshes are drawn only with
+    // Force or for a cap above its rate.
     const float displayHz = this->displayHz(settings);
     const int64_t refresh = int64_t(1e9 / double(displayHz));
     int capPhases = 0;
@@ -42,10 +42,10 @@ void Session::showNext() {
                                   period_ > (displayPhases_ > 1 ? 1.15 : 1.25) * double(refresh) ? 2 : 1);
     }
     const bool beyond =
-        settings.generatedCapFps <= 0.f || settings.generatedCapFps > std::max(displayHz, kDefaultCapFps);
+        force || settings.generatedCapFps <= 0.f || settings.generatedCapFps > std::max(displayHz, kDefaultCapFps);
     const int allowed = beyond ? plan.phases : std::min(plan.phases, displayPhases_);
     phases = std::min(phases, allowed);
-    const bool realOnly = realOnly_.update(period_, refresh);
+    const bool realOnly = realOnly_.update(period_, refresh, force);
     if (realOnly) phases = 1;
     // A newly chosen mode starts Game first over: a new baseline of the
     // game's own rate.
@@ -88,8 +88,11 @@ void Session::showNext() {
     int stride = 1, extra = 0;
     if (phases > 1) {
         const int level = keepUp_.level, each = std::min(phases, displayPhases_);
-        const int highest = beyond ? KeepUp::kMostExtra : 0;
-        const bool more = phases > displayPhases_;
+        // Pairs with fewer refreshes than most need extra frames too, or Force
+        // would stay at the display's rate.
+        const int refreshes = std::max(1, int(period_ / double(refresh) + 0.05));
+        const int highest = !beyond ? 0 : force ? std::max(1, Extras::needed(phases, refreshes)) : KeepUp::kMostExtra;
+        const bool more = force || phases > displayPhases_;
         const bool startOver = prevStamp > 0 && keepUp_.update(lost, each, period_, highest, force, more);
         const KeepUp::Plan keep = keepUp_.plan(each, highest, force, more);
         if (keepUp_.level != level)
@@ -185,7 +188,8 @@ void Session::showNext() {
     const bool everyRefresh = phases >= displayPhases_ * stride;
     const int shown = std::min({everyRefresh ? batch.refreshes : phases, batch.refreshes, most + 1});
     ++phaseHistogram_[std::min(shown, 16)];
-    const Extras extras = Extras::plan(everyRefresh ? std::min(phases, most + 1) - shown : 0, shown, extra);
+    const bool merges = everyRefresh && generatedCap_.fills(displayPhases_);
+    const Extras extras = Extras::plan(merges ? std::min(phases, most + 1) - shown : 0, shown, extra);
     // Read while this pair is shown, as the next game frame comes in.
     searchAhead_ = !crossFade && generatedCap_.nextPair(shown - 1 + extras.count);
     lead_.plan(settings.ahead && !crossFade && generates, cameraMotion_.at(stamp), period_, refresh, batch.refreshes);
@@ -197,7 +201,11 @@ void Session::showNext() {
         const bool real = slots.real(frame);
         const int64_t target = batch.realNs - (batch.refreshes - slots.refresh(frame)) * refresh;
         if (!waitUntil(target - Playout::aheadRefreshes(refresh) * refresh)) return;
-        if (!real && !found) {
+        // Merged frames lie evenly around their refresh's time, so its picture
+        // does not move; otherwise the last one drawn is the one shown. Alone on
+        // its refresh, the real frame has the extra ones drawn before it.
+        int parts = extras.frames(slots.place(frame), shown);
+        if ((!real || parts > 1) && !found) {
             if (!waitUntil(target - refresh, true)) return;
             if (gpu_.searched()) {
                 analyze();
@@ -214,18 +222,17 @@ void Session::showNext() {
             if (backlog_.again) playout_.startEarlier(refresh);
             continue;
         }
-        // Merged frames lie evenly around their refresh's time, so its picture
-        // does not move; otherwise the last one drawn is the one shown.
-        const int parts = extras.frames(slots.place(frame), shown);
+        if (!found) parts = 1;
         const int64_t submitStart = nowNs();
         for (int part = 1; part <= parts; ++part) {
             const float offset = settings.shutter > 0.f
                                      ? settings.shutter * ((float(part) - 0.5f) / float(parts) - 0.5f)
                                      : float(part - parts) / float(parts);
-            const float t = slots.phase(frame, offset);
-            timer_.begin(real ? GpuTimer::Current : GpuTimer::Phase);
+            const bool newest = real && part == parts;
+            const float t = real ? std::min(slots.phase(frame, offset), 1.f) : slots.phase(frame, offset);
+            timer_.begin(newest ? GpuTimer::Current : GpuTimer::Phase);
             gpu_.setWeight(settings.shutter > 0.f ? 1.f / float(part) : 1.f);
-            if (real)
+            if (newest)
                 gpu_.drawCurrent(outputWidth, outputHeight);
             else if (crossFade)
                 gpu_.drawMix(std::min(t, 1.f), outputWidth, outputHeight);
@@ -238,13 +245,13 @@ void Session::showNext() {
         if (!present(target, refresh, frame == 1)) return;
         pollVsync();
         guessedNs_ = !real && slots.phase(frame) > 1.f ? target : 0;
-        if (real) continue;
-        framesGenerated_ += parts;
-        generatedCap_.spend(parts);
-        for (int part = 0; part < parts; ++part) notifyGenerated();
+        const int made = real ? parts - 1 : parts;
+        framesGenerated_ += made;
+        generatedCap_.spend(made);
+        for (int part = 0; part < made; ++part) notifyGenerated();
     }
     if (!found) gpu_.dropSearch();
-    if (shown <= 1 || crossFade) return;
+    if (shown + extras.count <= 1 || crossFade) return;
     const bool usedCpu = cpuSearch_.use();
     cpuSearch_.pair(onCpu, found);
     if (cpuSearch_.use() != usedCpu)
