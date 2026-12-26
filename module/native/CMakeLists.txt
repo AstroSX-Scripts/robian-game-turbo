@@ -74,6 +74,7 @@ add_library(${MODULE_NAME} SHARED
     src/engine_host.cpp
     src/screen/config.cpp
     src/screen/java_hooks.cpp
+    "${REPO_ROOT}/engine/art/art_hooks.cpp"
     ${ENGINE_SOURCES}
     "${SCREEN_DEX_HEADER}"
 )

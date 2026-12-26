@@ -1,4 +1,4 @@
-#include "../src/elf_symbols.h"
+#include "engine/art/elf_symbols.h"
 #include <cassert>
 #include <cstdio>
 

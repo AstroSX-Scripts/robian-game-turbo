@@ -1,0 +1,84 @@
+// LSPlant set up on the loaded ART, with Dobby as its inline hooker.
+#include "art_hooks.h"
+#include "elf_symbols.h"
+#include "../engine.h"
+#include "../hook.h"
+#include <android/log.h>
+#include <dobby.h>
+#include <link.h>
+#include <lsplant.hpp>
+#include <cstring>
+#include <mutex>
+
+namespace robian::art {
+namespace {
+constexpr const char* kTag = "RobianJavaHooks";
+ElfSymbols art;
+
+int findArt(dl_phdr_info* info, size_t, void*) {
+    if (!info->dlpi_name) return 0;
+    const char* name = std::strrchr(info->dlpi_name, '/');
+    name = name ? name + 1 : info->dlpi_name;
+    return !std::strcmp(name, "libart.so") && art.load(info->dlpi_name, info->dlpi_addr) ? 1 : 0;
+}
+void* inlineHook(void* target, void* replacement) {
+    void* backup = nullptr;
+    if (engine::hookFunction(target, replacement, &backup, "art") != 0) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "ART inline hook rejected target=%p", target);
+        return nullptr;
+    }
+    return backup;
+}
+jobject hook(JNIEnv* env, jclass, jobject target, jobject owner, jobject callback) {
+    return lsplant::Hook(env, target, owner, callback);
+}
+jboolean deoptimize(JNIEnv* env, jclass, jobject method) { return lsplant::Deoptimize(env, method); }
+void reportDisplay(JNIEnv*, jclass, jint width, jint height, jfloat maxRefreshRate) {
+    engine::setWindowSize(width, height);
+    engine::setDisplayMaxRefreshRate(maxRefreshRate);
+}
+const JNINativeMethod kHooks[] = {
+    {"hook", "(Ljava/lang/reflect/Method;Ljava/lang/Object;Ljava/lang/reflect/Method;)Ljava/lang/reflect/Method;",
+     reinterpret_cast<void*>(hook)},
+    {"deoptimize", "(Ljava/lang/reflect/Method;)Z", reinterpret_cast<void*>(deoptimize)}};
+const JNINativeMethod kDisplay[] = {{"reportDisplay", "(IIF)V", reinterpret_cast<void*>(reportDisplay)}};
+}  // namespace
+
+bool init(JNIEnv* env) {
+    static std::once_flag once;
+    static bool ready = false;
+    std::call_once(once, [env] {
+        if (dl_iterate_phdr(findArt, nullptr) != 1) {
+            __android_log_print(ANDROID_LOG_WARN, kTag, "ART symbols not found; no Java hooks");
+            return;
+        }
+        lsplant::InitInfo info;
+        info.inline_hooker = inlineHook;
+        info.inline_unhooker = [](void* target) { return DobbyDestroy(target) == 0; };
+        info.art_symbol_resolver = [](std::string_view name) { return art.find(name); };
+        info.art_symbol_prefix_resolver = [](std::string_view name) { return art.find(name, true); };
+        info.generated_class_name = "RobianJavaHooks_";
+        ready = lsplant::Init(env, info);
+        if (env->ExceptionCheck()) {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+            ready = false;
+        }
+        if (!ready) __android_log_print(ANDROID_LOG_WARN, kTag, "LSPlant could not start; no Java hooks");
+    });
+    return ready;
+}
+
+const JNINativeMethod* hookNatives() { return kHooks; }
+
+bool registerScreenNatives(JNIEnv* env, jclass screenHooks) {
+    const bool registered = env->RegisterNatives(screenHooks, kHooks, kHookNativeCount) == JNI_OK &&
+                            env->RegisterNatives(screenHooks, kDisplay, 1) == JNI_OK;
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        return false;
+    }
+    return registered;
+}
+}  // namespace robian::art

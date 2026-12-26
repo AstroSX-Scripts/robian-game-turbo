@@ -1,19 +1,17 @@
 #include "screen.h"
 #include "../settings.h"
 #include "../log.h"
-#include "../elf_symbols.h"
 #include "../fps_limiter.h"
 #include "../engine_host.h"
 #include "../overrides/config.h"
 #include "../overrides/java_hooks.h"
 #include "screen_hooks_dex.h"
-#include <dobby.h>
+#include "engine/art/art_hooks.h"
 #include <lsplant.hpp>
 #include <cstring>
 
 namespace game_module::screen {
 namespace {
-ElfSymbols art;
 jobject retainedLoader = nullptr;
 bool checked(JNIEnv* env, bool valid, const char* stage) {
     if (valid && !env->ExceptionCheck()) return true;
@@ -23,27 +21,6 @@ bool checked(JNIEnv* env, bool valid, const char* stage) {
     }
     MODULE_WARN("[Screen] Java setup failed: %s", stage);
     return false;
-}
-int findArt(dl_phdr_info* info, size_t, void*) {
-    if (!info->dlpi_name) return 0;
-    const char* name = std::strrchr(info->dlpi_name, '/');
-    name = name ? name + 1 : info->dlpi_name;
-    return !std::strcmp(name, "libart.so") && art.load(info->dlpi_name, info->dlpi_addr) ? 1 : 0;
-}
-void* inlineHook(void* target, void* replacement) {
-    dobby_dummy_func_t backup = nullptr;
-    if (DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(replacement), &backup) != 0) {
-        MODULE_WARN("[Screen] ART inline hook rejected target=%p", target);
-        return nullptr;
-    }
-    return reinterpret_cast<void*>(backup);
-}
-jobject hook(JNIEnv* env, jclass, jobject target, jobject owner, jobject callback) {
-    return lsplant::Hook(env, target, owner, callback);
-}
-jboolean deoptimize(JNIEnv* env, jclass, jobject method) { return lsplant::Deoptimize(env, method); }
-void reportDisplay(JNIEnv*, jclass, jint width, jint height, jfloat maxRefreshRate) {
-    host::reportDisplay(width, height, maxRefreshRate);
 }
 bool trustPayload(JNIEnv* env, jobject loader) {
     jclass base = env->FindClass("dalvik/system/BaseDexClassLoader");
@@ -77,14 +54,7 @@ bool trustPayload(JNIEnv* env, jobject loader) {
     return checked(env, trusted, "embedded DEX trust");
 }
 bool setup(JNIEnv* env) {
-    if (!checked(env, dl_iterate_phdr(findArt, nullptr) == 1, "loaded ART symbols")) return false;
-    lsplant::InitInfo init;
-    init.inline_hooker = inlineHook;
-    init.inline_unhooker = [](void* target) { return DobbyDestroy(target) == 0; };
-    init.art_symbol_resolver = [](std::string_view name) { return art.find(name); };
-    init.art_symbol_prefix_resolver = [](std::string_view name) { return art.find(name, true); };
-    init.generated_class_name = "RobianGameTurboScreen_";
-    if (!checked(env, lsplant::Init(env, init), "LSPlant initialization")) return false;
+    if (!checked(env, robian::art::init(env), "LSPlant initialization")) return false;
     jclass classLoader = env->FindClass("java/lang/ClassLoader");
     if (!checked(env, classLoader, "ClassLoader")) return false;
     jmethodID system = env->GetStaticMethodID(classLoader, "getSystemClassLoader", "()Ljava/lang/ClassLoader;");
@@ -107,22 +77,9 @@ bool setup(JNIEnv* env) {
     if (!checked(env, name, "helper class name")) return false;
     auto helper = static_cast<jclass>(env->CallObjectMethod(loader, load, name));
     if (!checked(env, helper, "screen helper class")) return false;
-    JNINativeMethod natives[] = {
-        {const_cast<char*>("hook"),
-         const_cast<char*>(
-             "(Ljava/lang/reflect/Method;Ljava/lang/Object;Ljava/lang/reflect/Method;)Ljava/lang/reflect/Method;"),
-         reinterpret_cast<void*>(hook)},
-        {const_cast<char*>("deoptimize"), const_cast<char*>("(Ljava/lang/reflect/Method;)Z"),
-         reinterpret_cast<void*>(deoptimize)}};
-    int overrideCount = overrides::installJavaHooks(env, loader, load, natives);
+    int overrideCount = overrides::installJavaHooks(env, loader, load, robian::art::hookNatives());
     if (!settings().screen.fields && !frameIntervalNs() && !host::wantsDisplayInfo()) return overrideCount > 0;
-    JNINativeMethod display[] = {
-        {const_cast<char*>("reportDisplay"), const_cast<char*>("(IIF)V"), reinterpret_cast<void*>(reportDisplay)}};
-    if (!checked(
-            env,
-            env->RegisterNatives(helper, natives, 2) == JNI_OK && env->RegisterNatives(helper, display, 1) == JNI_OK,
-            "screen native bridge"))
-        return false;
+    if (!checked(env, robian::art::registerScreenNatives(env, helper), "screen native bridge")) return false;
     jmethodID install = env->GetStaticMethodID(helper, "install", "(IIFIJ)I");
     if (!checked(env, install, "screen installer")) return false;
     const auto& s = settings().screen;
