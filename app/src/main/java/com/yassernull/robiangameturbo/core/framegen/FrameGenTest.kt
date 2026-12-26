@@ -19,12 +19,13 @@ data class FrameGenTestSettings(
     val hardwareMotion: Boolean = false,
     val force: Boolean = false,
     val ahead: Boolean = false,
-    val capPosition: Int = 0,
+    // Max generated fps, saved as the setting is: "0", a number or "max".
+    val cap: String = "0",
     val blending: Boolean = false,
     val shutter: Int = FrameBlending.DEFAULT_SHUTTER,
     val scene: Int = TEST_SCENE_BLACK_HOLE,
 ) {
-    fun configText(capValue: String): String = buildString {
+    fun configText(): String = buildString {
         appendLine("VIRTUAL_FPS_OVERLAY=true")
         appendLine("VIRTUAL_FRAMEGEN_X2=$enabled")
         appendLine("VIRTUAL_FRAMEGEN_LEVEL=$level")
@@ -32,15 +33,15 @@ data class FrameGenTestSettings(
         appendLine("VIRTUAL_FRAMEGEN_HW_MOTION=$hardwareMotion")
         appendLine("VIRTUAL_FRAMEGEN_FORCE=$force")
         appendLine("VIRTUAL_FRAMEGEN_AHEAD=$ahead")
-        appendLine("VIRTUAL_FRAMEGEN_MAX_FPS=$capValue")
+        appendLine("VIRTUAL_FRAMEGEN_MAX_FPS=$cap")
         appendLine("VIRTUAL_FRAME_BLENDING=$blending")
         appendLine("VIRTUAL_FRAME_BLENDING_SHUTTER=$shutter")
     }
 }
 
 object FrameGenTest {
-    fun apply(settings: FrameGenTestSettings, capValue: String) {
-        NativeCore.applyVirtualConfig(settings.configText(capValue))
+    fun apply(settings: FrameGenTestSettings) {
+        NativeCore.applyVirtualConfig(settings.configText())
         NativeCore.setVirtualTestScene(settings.scene)
         NativeCore.setVirtualTestLoad(if (settings.fps >= TEST_FPS_MAX) 0 else settings.fps, settings.cpuLoad)
     }

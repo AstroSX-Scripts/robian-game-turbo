@@ -77,7 +77,6 @@ import com.yassernull.robiangameturbo.core.framegen.FrameGenBenchmark
 import com.yassernull.robiangameturbo.core.framegen.FrameGenTest
 import com.yassernull.robiangameturbo.core.framegen.FrameGenTestSettings
 import com.yassernull.robiangameturbo.ui.components.appDialog
-import com.yassernull.robiangameturbo.ui.components.capValue
 import com.yassernull.robiangameturbo.ui.components.frameGenTestPanel
 import com.yassernull.robiangameturbo.ui.components.screenPadding
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
@@ -168,11 +167,11 @@ private fun frameGenTestScreen(onBack: () -> Unit) {
     fun change(next: FrameGenTestSettings) {
         val restart = next.enabled != settings.enabled
         settings = next
-        FrameGenTest.apply(next, capValue(next.capPosition))
+        FrameGenTest.apply(next)
         if (restart) surface.restart()
     }
 
-    LaunchedEffect(Unit) { FrameGenTest.apply(settings, capValue(settings.capPosition)) }
+    LaunchedEffect(Unit) { FrameGenTest.apply(settings) }
     LaunchedEffect(Unit) {
         while (true) {
             val stats = NativeCore.getVirtualTestStats()

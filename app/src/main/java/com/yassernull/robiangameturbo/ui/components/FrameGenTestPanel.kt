@@ -136,21 +136,7 @@ fun frameGenTestPanel(
                     onChange(settings.copy(blending = !settings.blending))
                 }
             }
-            var cap by remember(settings.capPosition) { mutableFloatStateOf(settings.capPosition.toFloat()) }
-            val capPosition = cap.roundToInt()
-            testSlider(
-                title = stringResource(R.string.frame_generation_max_fps),
-                value = when {
-                    capPosition <= 0 -> stringResource(R.string.frame_generation_max_fps_default)
-                    capPosition >= CAP_MAX_POSITION -> stringResource(R.string.frame_generation_max_fps_unlimited)
-                    else -> capValue(capPosition)
-                },
-                position = cap,
-                range = 0f..CAP_MAX_POSITION.toFloat(),
-                steps = CAP_MAX_POSITION - 1,
-                onValue = { cap = it },
-                onDone = { onChange(settings.copy(capPosition = cap.roundToInt())) },
-            )
+            frameGenCapSlider(settings.cap) { onChange(settings.copy(cap = it)) }
             if (settings.blending) {
                 var shutter by remember(settings.shutter) { mutableFloatStateOf(settings.shutter.toFloat()) }
                 testSlider(

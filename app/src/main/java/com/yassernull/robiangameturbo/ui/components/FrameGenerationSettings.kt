@@ -25,10 +25,9 @@ import kotlin.math.roundToInt
 private const val VIRTUAL_MAX_LEVEL = 16
 
 // Max generated fps: the most frames a second, real and generated together.
-// Slider positions: 0 = Default (120), 1..22 = 30..240 in steps of 10, 23 = Max
-// (no cap). Saved as "0", the number, or "max".
+// Saved as "0" (Default, 120), a number from 30 or "max" (no cap).
 private const val CAP_KEY = "VIRTUAL_FRAMEGEN_MAX_FPS"
-internal const val CAP_MAX_POSITION = 23
+private const val CAP_MIN = 30
 
 // Frame generation mode, applied live by the running game (FrameGen
 // setMode): saved as one of these values, absent = quality. Every mode keeps
@@ -55,17 +54,29 @@ private val MODES = listOf(
     "gamefirst" to R.string.frame_generation_mode_game_first,
 )
 
-private fun capPosition(saved: String?): Int {
-    if (saved.equals("max", ignoreCase = true)) return CAP_MAX_POSITION
-    val fps = saved?.toIntOrNull() ?: return 0
-    if (fps <= 0) return 0
-    return ((fps.coerceIn(30, 240) - 30 + 5) / 10 + 1).coerceIn(1, CAP_MAX_POSITION - 1)
+internal fun capRate(saved: String?): FrameRate = when {
+    saved.equals("max", ignoreCase = true) -> FrameRate.Max
+    else -> saved?.toIntOrNull()?.takeIf { it > 0 }?.let { FrameRate.Fixed(it.coerceIn(CAP_MIN, MAX_FRAME_RATE)) } ?: FrameRate.Default
 }
 
-internal fun capValue(position: Int): String = when {
-    position <= 0 -> "0"
-    position >= CAP_MAX_POSITION -> "max"
-    else -> (30 + (position - 1) * 10).toString()
+internal fun capValue(rate: FrameRate): String = when (rate) {
+    FrameRate.Default -> "0"
+    FrameRate.Max -> "max"
+    is FrameRate.Fixed -> rate.fps.toString()
+}
+
+/** The max generated fps slider, here and on the frame generation test. */
+@Composable
+internal fun frameGenCapSlider(saved: String?, enabled: Boolean = true, onChange: (String) -> Unit) {
+    frameRateSlider(
+        title = stringResource(R.string.frame_generation_max_fps),
+        rate = capRate(saved),
+        unit = R.string.unit_fps,
+        maxLabel = R.string.frame_generation_max_fps_unlimited,
+        minFps = CAP_MIN,
+        defaultLabel = R.string.frame_generation_max_fps_default,
+        enabled = enabled,
+    ) { onChange(capValue(it)) }
 }
 
 @Composable
@@ -138,31 +149,7 @@ fun frameGenerationSettings(
             steps = VIRTUAL_MAX_LEVEL - 2,
             enabled = enabled,
         )
-        var capSlider by remember(values[CAP_KEY]) { mutableFloatStateOf(capPosition(values[CAP_KEY]).toFloat()) }
-        val position = capSlider.roundToInt()
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.frame_generation_max_fps),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                when {
-                    position <= 0 -> stringResource(R.string.frame_generation_max_fps_default)
-                    position >= CAP_MAX_POSITION -> stringResource(R.string.frame_generation_max_fps_unlimited)
-                    else -> capValue(position)
-                },
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-        Slider(
-            value = capSlider,
-            onValueChange = { capSlider = it.roundToInt().toFloat() },
-            onValueChangeFinished = { onSettingChange(CAP_KEY, capValue(capSlider.roundToInt())) },
-            valueRange = 0f..CAP_MAX_POSITION.toFloat(),
-            steps = CAP_MAX_POSITION - 1,
-            enabled = enabled,
-        )
+        frameGenCapSlider(values[CAP_KEY], enabled) { onSettingChange(CAP_KEY, it) }
         settingNote(
             stringResource(R.string.frame_generation_max_fps_note),
         )

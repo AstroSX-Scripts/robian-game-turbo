@@ -38,7 +38,8 @@ internal sealed interface FrameRate {
 /**
  * A frame rate or refresh rate setting: Default and Max (labeled [maxLabel],
  * such as Unlimited) as two buttons, Default chosen when nothing is saved, and
- * a slider for a number from [minFps] to [MAX_FRAME_RATE]. Moving the slider
+ * a slider for a number from [minFps] to [MAX_FRAME_RATE]. [defaultLabel] can
+ * say what Default means, such as Default (120). Moving the slider
  * chooses its number; a button puts the slider back at its end. [unit] shows a
  * number, as "%1$d Hz" or "%1$d fps".
  */
@@ -49,6 +50,7 @@ internal fun frameRateSlider(
     unit: Int,
     maxLabel: Int,
     minFps: Int = 1,
+    defaultLabel: Int = R.string.frame_rate_default,
     enabled: Boolean = true,
     onChange: (FrameRate) -> Unit,
 ) {
@@ -76,7 +78,7 @@ internal fun frameRateSlider(
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
                 when (val now = shown) {
-                    FrameRate.Default -> stringResource(R.string.frame_rate_default)
+                    FrameRate.Default -> stringResource(defaultLabel)
                     FrameRate.Max -> stringResource(maxLabel)
                     is FrameRate.Fixed -> stringResource(unit, now.fps)
                 },
@@ -89,7 +91,7 @@ internal fun frameRateSlider(
                 selected = shown == FrameRate.Default,
                 onClick = { choose(FrameRate.Default) },
                 enabled = enabled,
-                label = { Text(stringResource(R.string.frame_rate_default)) },
+                label = { Text(stringResource(defaultLabel)) },
             )
             FilterChip(
                 selected = shown == FrameRate.Max,

@@ -179,7 +179,7 @@ These open-source frame generators were compared for use on Android:
      taken in a second to 33 and from 194 ms of delay to 62. The log says
      `Keep up:` at every change.
    - Output cap ("Max generated fps", `VIRTUAL_FRAMEGEN_MAX_FPS`): real and
-     generated frames together stay within it, 120 by default, 30 to 240,
+     generated frames together stay within it, 120 by default, 30 to 244,
      or no cap (`max`). The game's own rate is never limited; in-between
      frames fill what is left. A game at 60 fps under 120 gets x2, at 32 fps
      x3, at 120 fps or more none, and the analysis is then skipped. The phase
