@@ -58,7 +58,7 @@ import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.dialogs.appIcon
 import com.yassernull.robiangameturbo.ui.dialogs.appPicker
-import com.yassernull.robiangameturbo.ui.dialogs.loadApps
+import com.yassernull.robiangameturbo.ui.dialogs.rememberInstalledApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +91,8 @@ internal fun mainContent(
     var appSearch by remember { mutableStateOf("") }
     // System apps stay out of the app picker unless turned on in its menu.
     var showSystemApps by remember { mutableStateOf(false) }
-    val apps = remember { loadApps(context) }
+    val installedApps = rememberInstalledApps()
+    val apps = installedApps.orEmpty()
     val gpuConfigOptions = remember { loadGpuConfigOptions(context) }
     val activeApp = apps.firstOrNull { it.packageName == activePackage && it.packageName in selected }
     var gpuName by remember(activePackage) {
@@ -202,6 +203,8 @@ internal fun mainContent(
     var settingsWithoutGame by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showGameSettings) { showGameSettings = false }
 
+    // On a cold start the list loads behind the splash screen; until then there is nothing to show.
+    if (installedApps == null) return
     // The home screen and the game settings fade into each other.
     AnimatedContent(
         targetState = showGameSettings,

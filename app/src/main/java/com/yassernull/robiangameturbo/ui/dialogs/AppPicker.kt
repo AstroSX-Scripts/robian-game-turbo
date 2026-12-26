@@ -74,7 +74,25 @@ import kotlinx.coroutines.withContext
 
 internal data class InstalledApp(val packageName: String, val label: String, val icon: Drawable, val system: Boolean)
 
-internal fun loadApps(context: Context): List<InstalledApp> {
+// The last list loaded, kept while the process lives, so a screen built again
+// (after a language change, say) shows the games at once.
+@Volatile private var lastApps: List<InstalledApp>? = null
+
+/**
+ * The installed apps: the last list at once where there is one, then a fresh
+ * one loaded off the main thread. Null until the first list is loaded. Reading
+ * every app and its icon takes long enough to freeze the screen on the main thread.
+ */
+@Composable
+internal fun rememberInstalledApps(): List<InstalledApp>? {
+    val context = LocalContext.current.applicationContext
+    val apps by produceState(lastApps) {
+        value = withContext(Dispatchers.IO) { loadApps(context) }.also { lastApps = it }
+    }
+    return apps
+}
+
+private fun loadApps(context: Context): List<InstalledApp> {
     @Suppress("DEPRECATION")
     return context.packageManager.getInstalledApplications(0)
         .map { info ->
