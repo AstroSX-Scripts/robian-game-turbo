@@ -5,7 +5,7 @@
 namespace zygisk {
 struct Api;
 }
-namespace rtx {
+namespace game_module {
 // What the module itself needs from a profile. Everything the shared graphics
 // engine reads (GPU identity, VIRTUAL_* effects, frame caps) travels as the raw
 // profile text, see profileText().
@@ -28,4 +28,4 @@ void publishFps(int nativeFps, int generatedFps, int displayedFps, int frameTent
 // in the app). `apply` is called from a background thread.
 void watchLiveProfile(void (*apply)(const std::string& text));
 void settingsCompanion(int socket);
-}  // namespace rtx
+}  // namespace game_module

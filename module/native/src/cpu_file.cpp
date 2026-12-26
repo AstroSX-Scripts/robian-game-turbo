@@ -14,7 +14,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace rtx::cpu {
+namespace game_module::cpu {
 namespace {
 using Open = int (*)(const char*, int, ...);
 using OpenAt = int (*)(int, const char*, int, ...);
@@ -237,4 +237,4 @@ void registerHooks() {
     addHook(hook("libc.so", "__openat_2", openAt2, originalOpenAt2));
     addHook(hook("libc.so", "fopen", openStream, originalFopen));
 }
-}  // namespace rtx::cpu
+}  // namespace game_module::cpu

@@ -5,7 +5,7 @@
 #include <cstring>
 #include <utility>
 
-namespace rtx::overrides {
+namespace game_module::overrides {
 namespace {
 Config current;
 std::string_view trim(std::string_view text) {
@@ -120,4 +120,4 @@ const Rule* find(Kind kind, const char* name) {
 size_t count(Kind kind) {
     return size_t(std::count_if(current.begin(), current.end(), [&](const Rule& rule) { return rule.kind == kind; }));
 }
-}  // namespace rtx::overrides
+}  // namespace game_module::overrides

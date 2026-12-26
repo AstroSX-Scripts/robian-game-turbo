@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace rtx {
+namespace game_module {
 namespace {
 std::string trim(const std::string& value) {
     auto first = value.find_first_not_of(" \t\r\n");
@@ -131,4 +131,4 @@ void parseProperties(const std::string& content, Settings& s, overrides::Config*
                         key.c_str());
     }
 }
-}  // namespace rtx
+}  // namespace game_module

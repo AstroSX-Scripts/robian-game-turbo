@@ -4,7 +4,7 @@
 #include "engine/engine.h"
 #include <string>
 
-namespace rtx::host {
+namespace game_module::host {
 bool wantsDisplayInfo() { return profileText().find("VIRTUAL_FRAMEGEN_X2=true") != std::string::npos; }
 void reportDisplay(int width, int height, float maxRefreshRate) {
     robian::engine::setWindowSize(width, height);
@@ -28,4 +28,4 @@ void startEngine() {
     MODULE_INFO("[Engine] target=%s resolution=%dx%d screenHz=%.2f profileBytes=%zu", ENGINE_TARGET_NAME,
                 resolution ? int(config.width) : 0, resolution ? int(config.height) : 0, rate, profile.size());
 }
-}  // namespace rtx::host
+}  // namespace game_module::host

@@ -5,7 +5,7 @@
 #include <cstring>
 #include <sys/system_properties.h>
 
-namespace rtx::overrides {
+namespace game_module::overrides {
 namespace {
 using Callback = void (*)(void*, const char*, const char*, uint32_t);
 using ReadCallback = void (*)(const prop_info*, Callback, void*);
@@ -82,4 +82,4 @@ void registerPropertyHooks() {
     addHook(hook("libc.so", "__system_property_read", read, originalRead));
     addHook(hook("libc.so", "__system_property_read_callback", readCallback, originalReadCallback));
 }
-}  // namespace rtx::overrides
+}  // namespace game_module::overrides

@@ -2,7 +2,7 @@
 #include "config.h"
 #include "../log.h"
 
-namespace rtx::overrides {
+namespace game_module::overrides {
 namespace {
 jboolean setStaticString(JNIEnv* env, jclass, jclass type, jstring name, jstring value) {
     const char* fieldName = env->GetStringUTFChars(name, nullptr);
@@ -112,4 +112,4 @@ int installJavaHooks(JNIEnv* env, jobject loader, jmethodID load, const JNINativ
     env->PopLocalFrame(nullptr);
     return result;
 }
-}  // namespace rtx::overrides
+}  // namespace game_module::overrides

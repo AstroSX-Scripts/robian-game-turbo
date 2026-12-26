@@ -11,7 +11,7 @@
 #include <lsplant.hpp>
 #include <cstring>
 
-namespace rtx::screen {
+namespace game_module::screen {
 namespace {
 ElfSymbols art;
 jobject retainedLoader = nullptr;
@@ -140,4 +140,4 @@ bool installJavaHooks(JNIEnv* env) {
     env->PopLocalFrame(nullptr);
     return result;
 }
-}  // namespace rtx::screen
+}  // namespace game_module::screen

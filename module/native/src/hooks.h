@@ -2,7 +2,7 @@
 #include <atomic>
 #include <cstddef>
 
-namespace rtx {
+namespace game_module {
 template <class Fn>
 class Original {
 public:
@@ -38,4 +38,4 @@ void initializeDobby();
 size_t installHooks();
 void* findSymbol(const char* library, const char* symbol);
 void* findOriginalSymbol(const char* library, const char* symbol);
-}  // namespace rtx
+}  // namespace game_module

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <sstream>
 
-namespace rtx::screen {
+namespace game_module::screen {
 namespace {
 bool number(const std::string& text, uint32_t maximum, uint32_t& out) {
     if (text.empty()) return false;
@@ -72,4 +72,4 @@ bool parseProperty(const std::string& key, const std::string& value, Config& out
         MODULE_WARN("[ScreenConfig] invalid %s; keeping previous value or device default", key.c_str());
     return true;
 }
-}  // namespace rtx::screen
+}  // namespace game_module::screen

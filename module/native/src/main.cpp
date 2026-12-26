@@ -15,7 +15,7 @@
 // Zygisk host for the shared graphics engine. The engine installs its own
 // EGL/Vulkan hooks; this class only reads the profile and starts it, next to the
 // module's host services (system properties, cpuinfo, Java display hooks).
-class RtxModule : public zygisk::ModuleBase {
+class GameModule : public zygisk::ModuleBase {
 public:
     void onLoad(zygisk::Api* api, JNIEnv* env) override {
         api_ = api;
@@ -35,28 +35,28 @@ public:
         std::string package = read(args->app_data_dir);
         while (!package.empty() && package.back() == '/') package.pop_back();
         if (!package.empty()) package = package.substr(package.find_last_of('/') + 1);
-        if (!rtx::validPackage(package)) {
+        if (!game_module::validPackage(package)) {
             package = read(args->nice_name);
             package = package.substr(0, package.find(':'));
         }
-        target_ = rtx::loadSettings(api_, package.c_str(), uint32_t(args->uid));
-        if (target_) MODULE_INFO("[Zygisk] preAppSpecialize target=%s", rtx::packageName());
+        target_ = game_module::loadSettings(api_, package.c_str(), uint32_t(args->uid));
+        if (target_) MODULE_INFO("[Zygisk] preAppSpecialize target=%s", game_module::packageName());
         if (!target_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
     }
     void postAppSpecialize(const zygisk::AppSpecializeArgs*) override {
         if (!target_) return;
-        MODULE_INFO("[Zygisk] postAppSpecialize target=%s", rtx::packageName());
-        rtx::initializeDobby();
-        rtx::overrides::registerPropertyHooks();
-        rtx::cpu::registerHooks();
-        rtx::installHooks();
+        MODULE_INFO("[Zygisk] postAppSpecialize target=%s", game_module::packageName());
+        game_module::initializeDobby();
+        game_module::overrides::registerPropertyHooks();
+        game_module::cpu::registerHooks();
+        game_module::installHooks();
         // android.os.Build was filled in zygote, before the property hooks.
-        (void)rtx::overrides::applyBuildFields(env_);
-        if (rtx::settings().screen.fields || rtx::frameIntervalNs() || !rtx::overrides::config().empty() ||
-            rtx::host::wantsDisplayInfo()) {
-            (void)rtx::screen::installJavaHooks(env_);
+        (void)game_module::overrides::applyBuildFields(env_);
+        if (game_module::settings().screen.fields || game_module::frameIntervalNs() ||
+            !game_module::overrides::config().empty() || game_module::host::wantsDisplayInfo()) {
+            (void)game_module::screen::installJavaHooks(env_);
         }
-        rtx::host::startEngine();
+        game_module::host::startEngine();
     }
     void preServerSpecialize(zygisk::ServerSpecializeArgs*) override {
         api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
@@ -67,5 +67,5 @@ private:
     JNIEnv* env_ = nullptr;
     bool target_ = false;
 };
-REGISTER_ZYGISK_MODULE(RtxModule)
-REGISTER_ZYGISK_COMPANION(rtx::settingsCompanion)
+REGISTER_ZYGISK_MODULE(GameModule)
+REGISTER_ZYGISK_COMPANION(game_module::settingsCompanion)

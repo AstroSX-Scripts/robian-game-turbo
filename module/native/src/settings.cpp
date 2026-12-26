@@ -27,7 +27,7 @@
 #include <utility>
 #include <unistd.h>
 
-namespace rtx {
+namespace game_module {
 namespace {
 constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 17;
 Settings current;
@@ -539,4 +539,4 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
                     overrides::count(overrides::Kind::Global), overrides::count(overrides::Kind::Secure));
     return current.enabled;
 }
-}  // namespace rtx
+}  // namespace game_module

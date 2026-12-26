@@ -3,6 +3,6 @@
 namespace zygisk {
 struct Api;
 }
-namespace rtx::screen {
+namespace game_module::screen {
 bool installJavaHooks(JNIEnv* env);
 }

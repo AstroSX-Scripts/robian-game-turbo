@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-namespace rtx::overrides {
+namespace game_module::overrides {
 enum class Kind : uint32_t { Property, System, Global, Secure };
 struct Rule {
     Kind kind;
@@ -21,4 +21,4 @@ const Config& config();
 const Rule* find(Kind kind, const char* name);
 size_t count(Kind kind);
 void registerPropertyHooks();
-}  // namespace rtx::overrides
+}  // namespace game_module::overrides

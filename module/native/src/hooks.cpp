@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace rtx {
+namespace game_module {
 namespace hook_detail {
 std::vector<HookSpec> specs;
 std::map<std::string, void*> libraries;
@@ -98,4 +98,4 @@ size_t installHooks() {
     MODULE_INFO("[Install] Hook setup finished: %zu/%zu exports active", count, specs.size());
     return count;
 }
-}  // namespace rtx
+}  // namespace game_module
