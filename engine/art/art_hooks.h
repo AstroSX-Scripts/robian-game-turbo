@@ -13,7 +13,7 @@ bool allowHiddenApi(JNIEnv* env);
 bool init(JNIEnv* env);
 // Registers ScreenHooks' natives: "hook" and "deoptimize", "reportDisplay", which hands
 // the real display to the engine, "nativeActivity", the kind of the game's
-// activity, "displayDensity", and "touchScale", "lowLatency" and
+// activity, "displayDensity", "mapsWindowTouches", and "touchScale", "lowLatency" and
 // "touchSensitivity", which JavaTouches reads.
 bool registerScreenNatives(JNIEnv* env, jclass screenHooks);
 // Gives OverrideHooks its natives and installs the Java side of the profile's

@@ -99,8 +99,13 @@ public class NativeCore {
     public static native void setVirtualWindowSize(int width, int height);
     /** Whether the game's activity is a NativeActivity (engine::setNativeActivity). */
     public static native void setVirtualNativeActivity(boolean value);
-    /** The density native code reads from the game's configuration; 0 = the display's own. */
-    public static native void setVirtualDisplayDensity(int dpi);
+    /**
+     * The density native code reads from the game's configuration; 0 = the display's own. follows:
+     * reduced as the resolution is, not chosen by the player.
+     */
+    public static native void setVirtualDisplayDensity(int dpi, boolean follows);
+    /** Whether the game maps its touches from window pixels itself (engine::mapsWindowTouches). */
+    public static native boolean mapsVirtualWindowTouches();
     /** 0 = off (system scaling), 1 = SGSR, 2 = SGSR quality, 3 = nearest. */
     public static native void setVirtualUpscaler(int mode);
     /**

@@ -133,7 +133,7 @@ public final class VirtualScreen {
         try {
             NativeCore.setVirtualNativeActivity(GameActivities.drawsIntoWindow(kind));
             ensureRealDisplay(activity);
-            NativeCore.setVirtualDisplayDensity(toldDensity());
+            NativeCore.setVirtualDisplayDensity(toldDensity(), density <= 0);
         } catch (UnsatisfiedLinkError notLoaded) {
             Log.w(DIAG, "The engine is not loaded; the window keeps its own size", notLoaded);
         }
@@ -165,11 +165,18 @@ public final class VirtualScreen {
 
     /**
      * The density the current activity is told, or 0 for the display's own: the chosen DPI, or
-     * without one {@link #followedDensity}. A launcher's interface is drawn in window pixels.
+     * without one {@link #followedDensity}. A launcher's interface is drawn in window pixels,
+     * and so are the controls of a game that maps its own touches.
      */
     private static int toldDensity() {
         if (density > 0) return density;
-        return loggedDisplayChoice && reducesDisplay() && !launcherDisplay ? followedDensity() : 0;
+        if (!loggedDisplayChoice || !reducesDisplay() || launcherDisplay) return 0;
+        try {
+            if (NativeCore.mapsVirtualWindowTouches()) return 0;
+        } catch (UnsatisfiedLinkError notLoaded) {
+            return 0;
+        }
+        return followedDensity();
     }
 
     /** The real display in the orientation of |like|. */

@@ -41,8 +41,18 @@ final class ScreenProfile {
         scale = (float) Math.max(width, height) / longerSide;
     }
 
-    private boolean follows() {
-        return dpi <= 0 && reduces() && densityFollows && realDpi > 0 && scale > 0 && scale < 1;
+    /**
+     * Whether the density is the display's, reduced. A game that maps its touches from window
+     * pixels keeps the display's own, as its controls are laid out in those.
+     */
+    boolean follows() {
+        return dpi <= 0
+                && reduces()
+                && densityFollows
+                && realDpi > 0
+                && scale > 0
+                && scale < 1
+                && !ScreenHooks.mapsWindowTouches();
     }
 
     /**
@@ -53,13 +63,21 @@ final class ScreenProfile {
         return dpi > 0 ? dpi : follows() ? Math.max(1, Math.round(realDpi * scale)) : 0;
     }
 
-    /** The physical DPI that goes with {@link #density}, which must not be 0. */
+    /**
+     * The physical DPI the game is told, or 0 for the display's own. A reduced display keeps the
+     * screen's size in inches, whatever its density: a game may size its interface by those.
+     */
     float xDpi() {
-        return dpi > 0 || realXDpi <= 0 ? density() : realXDpi * scale;
+        return physicalDpi(realXDpi);
     }
 
     float yDpi() {
-        return dpi > 0 || realYDpi <= 0 ? density() : realYDpi * scale;
+        return physicalDpi(realYDpi);
+    }
+
+    private float physicalDpi(float real) {
+        if (dpi > 0) return dpi;
+        return reduces() && real > 0 && scale > 0 && scale < 1 ? real * scale : 0;
     }
 
     boolean resolution() {

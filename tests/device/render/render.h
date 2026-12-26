@@ -38,6 +38,7 @@ struct Game {
     int samples = 0;            // MSAA it asks for
     bool screenPixels = false;  // sizes its viewport by the display, as some engines do
     bool byWindow = false;      // sizes its swapchain by the window alone, whatever its surface says
+    bool byArguments = false;   // sizes it by displayWidth and displayHeight, from its launch arguments
     int displayWidth = 0, displayHeight = 0;
     // Filled in by start().
     std::string gpu, vendor, version;

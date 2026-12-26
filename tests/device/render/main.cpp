@@ -22,15 +22,17 @@ using namespace render;
 namespace {
 constexpr int kWidth = 1280, kHeight = 720;
 
-const char* const kDraws[] = {"gles1",          "gles2",         "gles3.0",      "gles3.1", "gles3.2",
-                              "vulkan",         "vulkan-own",    "cpu",          "hwui",    "hwui-over",
-                              "gles3.0-window", "vulkan-window", "vulkan-turned"};
+const char* const kDraws[] = {
+    "gles1", "gles2", "gles3.0",   "gles3.1",        "gles3.2",       "vulkan",        "vulkan-own",
+    "cpu",   "hwui",  "hwui-over", "gles3.0-window", "vulkan-window", "vulkan-turned", "vulkan-arguments"};
 bool isGles(const std::string& draw) { return draw.rfind("gles", 0) == 0; }
 bool isVulkan(const std::string& draw) { return draw.rfind("vulkan", 0) == 0; }
 // A NativeActivity game that takes its size from its window; turned: made before the display rotates.
 bool byWindow(const std::string& draw) {
     return draw == "gles3.0-window" || draw == "vulkan-window" || draw == "vulkan-turned";
 }
+// A NativeActivity game that renders at the size in its launch arguments and maps its touches itself.
+bool byArguments(const std::string& draw) { return draw == "vulkan-arguments"; }
 bool isGpuGame(const std::string& draw) { return isGles(draw) || isVulkan(draw); }
 
 Color noRed(Color c) { return {0, c.g, c.b}; }
@@ -215,7 +217,7 @@ struct Run {
         engine::applyLaunchText(profile);
         engine::setDisplayMaxRefreshRate(float(feature->display));
         engine::setWindowSize(kWidth, kHeight);
-        engine::setNativeActivity(byWindow(draw) && !std::getenv("RENDER_TEST_FULL_WINDOW"));
+        engine::setNativeActivity((byWindow(draw) || byArguments(draw)) && !std::getenv("RENDER_TEST_FULL_WINDOW"));
         if (draw.rfind("hwui", 0) == 0) engine::setAndroidUiReduced(false);
         engine::setScreen(feature->width, feature->height, 0);
         engine::applyConfigText(profile);
@@ -279,7 +281,7 @@ struct Run {
         if (feature->width && isVulkan(draw)) {
             float touch[2] = {};
             robian::engine::touchScale(touch);
-            const float want = float(feature->width) / kWidth;
+            const float want = byArguments(draw) ? 1.f : float(feature->width) / kWidth;
             expect(std::abs(touch[0] - want) < .01f && std::abs(touch[1] - want) < .01f,
                    "touches scaled " + std::to_string(touch[0]) + " x " + std::to_string(touch[1]));
         }
@@ -319,7 +321,7 @@ std::unique_ptr<Game> make(const std::string& draw) {
     if (draw == "gles1") return glesGame(1, 1);
     if (draw == "gles2") return glesGame(2, 0);
     if (draw == "gles3.0-window") return glesGame(3, 0);
-    if (draw == "vulkan" || (isVulkan(draw) && byWindow(draw))) return vulkanGame(false);
+    if (draw == "vulkan" || byArguments(draw) || (isVulkan(draw) && byWindow(draw))) return vulkanGame(false);
     if (draw == "vulkan-own") return vulkanGame(true);
     if (draw == "cpu") return cpuGame();
     return glesGame(3, draw.back() - '0');
@@ -350,6 +352,18 @@ int runGame(const std::string& draw, const Feature& feature) {
             game->screenPixels = isGles(draw);
             game->displayWidth = ANativeWindow_getWidth(screen.window());
             game->displayHeight = ANativeWindow_getHeight(screen.window());
+        }
+        if (byArguments(draw)) {
+            // Its launcher saw the real display, and its controls are laid out in the window.
+            setenv("RENDER_TEST_ARGUMENTS",
+                   ("-width=" + std::to_string(kWidth) + " -height=" + std::to_string(kHeight)).c_str(), 1);
+            game->byArguments = true;
+            std::sscanf(std::getenv("RENDER_TEST_ARGUMENTS"), "-width=%d -height=%d", &game->displayWidth,
+                        &game->displayHeight);
+            const int width = ANativeWindow_getWidth(screen.window()),
+                      height = ANativeWindow_getHeight(screen.window());
+            run.expect(width == kWidth && height == kHeight,
+                       "its window says " + std::to_string(width) + "x" + std::to_string(height));
         }
         return game->start(screen.window());
     };

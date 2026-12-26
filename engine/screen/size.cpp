@@ -167,6 +167,13 @@ bool coversScreen(int width, int height) {
     if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
     return width * 100 >= realWidth * 85 && height * 100 >= realHeight * 85;
 }
+// Set when a game is given its resolution in its launch arguments (see
+// setEnvironment): it renders at that size, but takes its touches in window
+// pixels and maps them itself, as its touch controls are laid out (the GTA
+// port's touches landed in the top-left third when scaled). So its window keeps
+// answering with its own size and density: told the reduced ones, it laid out
+// its controls for a smaller window than its touches come from.
+std::atomic<bool> touchesInWindowPixels{false};
 std::atomic<bool> nativeActivity{false};
 static std::atomic<bool> loggedWindowSize{false};
 // A NativeActivity game may size its rendering by its window and nothing else:
@@ -174,7 +181,9 @@ static std::atomic<bool> loggedWindowSize{false};
 // its surface's extent and its display were reduced. Android's own renderer and
 // the frame generation presenter, which draw on the real window, get its size.
 static bool reducedWindowSize(ANativeWindow* window, int& width, int& height) {
-    if (!nativeActivity.load() || !window || onHwuiRenderThread() || framegen::onPresenterThread()) return false;
+    if (!nativeActivity.load() || touchesInWindowPixels.load() || !window || onHwuiRenderThread() ||
+        framegen::onPresenterThread())
+        return false;
     const int ownW = ownWidth(window), ownH = ownHeight(window);
     width = requestedWidth.load();
     height = requestedHeight.load();
@@ -195,19 +204,16 @@ int32_t gotWindowHeight(ANativeWindow* window) {
 }
 // A NativeActivity game scales its interface by its configuration's density.
 std::atomic<int> displayDensity{0};
+std::atomic<bool> densityFollowsSize{false};
 decltype(&AConfiguration_getDensity) configurationDensity = nullptr;
 int32_t gotConfigurationDensity(AConfiguration* configuration) {
     const int32_t own = configurationDensity(configuration);
     const int told = displayDensity.load();
+    if (densityFollowsSize.load() && touchesInWindowPixels.load()) return own;
     // Not a density: unset, any or none.
     if (told <= 0 || own <= 0 || own >= ACONFIGURATION_DENSITY_ANY) return own;
     return told;
 }
-// Set when a game is given its resolution in its launch arguments (see
-// setEnvironment): it renders at that size, but takes its touches in window
-// pixels and maps them itself, as its touch controls are laid out (the GTA
-// port's touches landed in the top-left third when scaled).
-static std::atomic<bool> touchesInWindowPixels{false};
 // The resolution in a game's launch arguments ("-width=2376 -height=1080"),
 // which RAGE (a GTA V port) renders at and sizes its swapchain by. Its
 // launcher puts them into an environment variable; one chosen while the

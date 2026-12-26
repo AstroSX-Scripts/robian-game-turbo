@@ -46,8 +46,12 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualNativeActivity(JNIEnv*, jc
 }
 
 JNIEXPORT void JNICALL
-Java_top_niunaijun_blackbox_core_NativeCore_setVirtualDisplayDensity(JNIEnv*, jclass, jint dpi) {
-    robian::engine::setDisplayDensity(dpi);
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualDisplayDensity(JNIEnv*, jclass, jint dpi, jboolean follows) {
+    robian::engine::setDisplayDensity(dpi, follows);
+}
+
+JNIEXPORT jboolean JNICALL Java_top_niunaijun_blackbox_core_NativeCore_mapsVirtualWindowTouches(JNIEnv*, jclass) {
+    return robian::engine::mapsWindowTouches() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL

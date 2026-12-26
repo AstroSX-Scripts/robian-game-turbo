@@ -23,13 +23,16 @@ final class ScreenMetrics {
             metrics.densityDpi = density;
             metrics.density = density / 160f;
             metrics.scaledDensity = metrics.density * fontScale;
-            metrics.xdpi = profile.xDpi();
-            metrics.ydpi = profile.yDpi();
             ScreenProfile.set(metrics, "noncompatDensityDpi", density);
             ScreenProfile.set(metrics, "noncompatDensity", metrics.density);
             ScreenProfile.set(metrics, "noncompatScaledDensity", metrics.scaledDensity);
-            ScreenProfile.set(metrics, "noncompatXdpi", metrics.xdpi);
-            ScreenProfile.set(metrics, "noncompatYdpi", metrics.ydpi);
+        }
+        float xDpi = profile.xDpi(), yDpi = profile.yDpi();
+        if (xDpi > 0 && yDpi > 0) {
+            metrics.xdpi = xDpi;
+            metrics.ydpi = yDpi;
+            ScreenProfile.set(metrics, "noncompatXdpi", xDpi);
+            ScreenProfile.set(metrics, "noncompatYdpi", yDpi);
         }
     }
 
@@ -59,10 +62,11 @@ final class ScreenMetrics {
                 ScreenProfile.set(result, field, large);
         }
         int density = profile.density();
-        if (density > 0) {
-            ScreenProfile.set(result, "logicalDensityDpi", density);
-            ScreenProfile.set(result, "physicalXDpi", profile.xDpi());
-            ScreenProfile.set(result, "physicalYDpi", profile.yDpi());
+        if (density > 0) ScreenProfile.set(result, "logicalDensityDpi", density);
+        float xDpi = profile.xDpi(), yDpi = profile.yDpi();
+        if (xDpi > 0 && yDpi > 0) {
+            ScreenProfile.set(result, "physicalXDpi", xDpi);
+            ScreenProfile.set(result, "physicalYDpi", yDpi);
         }
         return result;
     }

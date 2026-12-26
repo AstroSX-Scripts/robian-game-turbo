@@ -33,18 +33,20 @@ void* loaderCopy() {
     return android_dlopen_ext("libvulka7.so", RTLD_NOW | RTLD_LOCAL, &info);
 }
 
-#define INSTANCE_CALLS(X)                                                                                   \
-    X(EnumeratePhysicalDevices)                                                                             \
-    X(CreateDevice) X(GetDeviceProcAddr) X(CreateAndroidSurfaceKHR) X(DestroySurfaceKHR) X(DestroyInstance) \
+#define INSTANCE_CALLS(X)                                                                   \
+    X(EnumeratePhysicalDevices)                                                             \
+    X(CreateDevice)                                                                         \
+    X(GetDeviceProcAddr) X(CreateAndroidSurfaceKHR) X(DestroySurfaceKHR) X(DestroyInstance) \
         X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceSurfaceCapabilitiesKHR)
-#define DEVICE_CALLS(X)                                                                                                \
-    X(GetDeviceQueue)                                                                                                  \
-    X(CreateSwapchainKHR) X(DestroySwapchainKHR) X(GetSwapchainImagesKHR) X(AcquireNextImageKHR) X(QueuePresentKHR)    \
-        X(QueueSubmit) X(DeviceWaitIdle) X(DestroyDevice) X(CreateCommandPool) X(DestroyCommandPool)                   \
-            X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) X(DestroySemaphore) \
-                X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateRenderPass)                     \
-                    X(DestroyRenderPass) X(CreateImageView) X(DestroyImageView) X(CreateFramebuffer)                   \
-                        X(DestroyFramebuffer) X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdClearAttachments)
+#define DEVICE_CALLS(X)                                                                                         \
+    X(GetDeviceQueue)                                                                                           \
+    X(CreateSwapchainKHR)                                                                                       \
+    X(DestroySwapchainKHR) X(GetSwapchainImagesKHR) X(AcquireNextImageKHR) X(QueuePresentKHR) X(QueueSubmit)    \
+        X(DeviceWaitIdle) X(DestroyDevice) X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers) \
+            X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) X(DestroySemaphore) X(CreateFence)     \
+                X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateRenderPass) X(DestroyRenderPass)        \
+                    X(CreateImageView) X(DestroyImageView) X(CreateFramebuffer) X(DestroyFramebuffer)           \
+                        X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdClearAttachments)
 
 class VulkanGame final : public Game {
 public:
@@ -235,6 +237,7 @@ private:
             return fail("surface capabilities", result);
         extent_ = able.currentExtent;
         if (byWindow) extent_ = {uint32_t(ANativeWindow_getWidth(window_)), uint32_t(ANativeWindow_getHeight(window_))};
+        if (byArguments) extent_ = {uint32_t(displayWidth), uint32_t(displayHeight)};
         width = int(extent_.width);
         height = int(extent_.height);
         VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};

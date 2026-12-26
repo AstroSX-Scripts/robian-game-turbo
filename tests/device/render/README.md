@@ -18,6 +18,7 @@ tests/device/run.sh --suite=render --list
 | `vulkan`, `vulkan-own` | the system's loader; a second copy the game opens, as for a GPU driver of its own |
 | `gles3.0-window`, `vulkan-window` | a NativeActivity game that sizes itself by its window (`ANativeWindow_getWidth`) only |
 | `vulkan-turned` | the same, its surface made before the display rotates; the generator may show up to four frames at the old size meanwhile |
+| `vulkan-arguments` | a NativeActivity game that renders at the size in its launch arguments and maps its touches from the window itself (the GTA V port) |
 | `cpu` | no graphics API: pixels written into the window |
 | `hwui` | Android's own drawing: launchers, dialogs, 2D games |
 | `hwui-over` | the same over a running OpenGL ES game: menus and buttons |

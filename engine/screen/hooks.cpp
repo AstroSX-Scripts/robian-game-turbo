@@ -141,9 +141,12 @@ void setAndroidUiReduced(bool reduced) { androidUiReduced = reduced; }
 
 void setNativeActivity(bool value) { nativeActivity = value; }
 
-void setDisplayDensity(int dpi) {
+void setDisplayDensity(int dpi, bool follows) {
+    densityFollowsSize = follows;
     if (displayDensity.exchange(dpi) != dpi && dpi > 0) DIAG("Display density told to the game: %d dpi", dpi);
 }
+
+bool mapsWindowTouches() { return touchesInWindowPixels.load(); }
 
 long long presentedFrames() { return presentedFrameCount.load(std::memory_order_relaxed); }
 

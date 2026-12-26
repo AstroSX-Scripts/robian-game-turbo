@@ -197,6 +197,7 @@ int ownWidth(ANativeWindow* window);
 int ownHeight(ANativeWindow* window);
 extern std::atomic<bool> nativeActivity;
 extern std::atomic<int> displayDensity;
+extern std::atomic<bool> densityFollowsSize, touchesInWindowPixels;
 extern decltype(&AConfiguration_getDensity) configurationDensity;
 int32_t gotConfigurationDensity(AConfiguration* configuration);
 extern decltype(&ANativeWindow_getWidth) windowWidthOriginal;

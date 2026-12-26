@@ -40,7 +40,10 @@ public final class ScreenHooks {
     private static native void nativeActivity(boolean value);
 
     /** The density native code reads from the game's configuration; 0: the display's own. */
-    private static native void displayDensity(int dpi);
+    private static native void displayDensity(int dpi, boolean follows);
+
+    /** Whether the game maps its touches from window pixels itself (engine::mapsWindowTouches). */
+    static native boolean mapsWindowTouches();
 
     /** {x, y}: from window pixels to the size the game draws at (the engine's touch scale). */
     static native void touchScale(float[] out);
@@ -269,7 +272,7 @@ public final class ScreenHooks {
     /** The display this activity is told: reduced for a game engine, real for a Java app. */
     private static void chooseDisplay(Activity activity) {
         if (!profile.resolution()) {
-            displayDensity(profile.density());
+            displayDensity(profile.density(), profile.follows());
             return;
         }
         String kind = GameActivities.kind(activity);
@@ -299,7 +302,7 @@ public final class ScreenHooks {
         profile.densityFollows = game == null;
         // The density follows the real display's, which Android may not have been asked for yet.
         activity.getWindowManager().getDefaultDisplay().getRealMetrics(new DisplayMetrics());
-        displayDensity(profile.density());
+        displayDensity(profile.density(), profile.follows());
     }
 
     private static void resumed(Activity activity) {

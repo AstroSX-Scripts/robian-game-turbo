@@ -50,7 +50,8 @@ void touchScale(JNIEnv* env, jclass, jfloatArray out) {
     env->SetFloatArrayRegion(out, 0, 2, scale);
 }
 void nativeActivity(JNIEnv*, jclass, jboolean value) { engine::setNativeActivity(value); }
-void displayDensity(JNIEnv*, jclass, jint dpi) { engine::setDisplayDensity(dpi); }
+void displayDensity(JNIEnv*, jclass, jint dpi, jboolean follows) { engine::setDisplayDensity(dpi, follows); }
+jboolean mapsWindowTouches(JNIEnv*, jclass) { return engine::mapsWindowTouches() ? JNI_TRUE : JNI_FALSE; }
 jboolean lowLatency(JNIEnv*, jclass) { return engine::lowLatencyWanted() ? JNI_TRUE : JNI_FALSE; }
 jint touchSensitivity(JNIEnv*, jclass) { return engine::touchSensitivityWanted(); }
 jboolean setStaticString(JNIEnv* env, jclass, jclass type, jstring name, jstring value) {
@@ -76,7 +77,8 @@ const JNINativeMethod kHooks[] = {
     {"deoptimize", "(Ljava/lang/reflect/Method;)Z", reinterpret_cast<void*>(deoptimize)}};
 const JNINativeMethod kScreen[] = {{"reportDisplay", "(IIF)V", reinterpret_cast<void*>(reportDisplay)},
                                    {"nativeActivity", "(Z)V", reinterpret_cast<void*>(nativeActivity)},
-                                   {"displayDensity", "(I)V", reinterpret_cast<void*>(displayDensity)},
+                                   {"displayDensity", "(IZ)V", reinterpret_cast<void*>(displayDensity)},
+                                   {"mapsWindowTouches", "()Z", reinterpret_cast<void*>(mapsWindowTouches)},
                                    {"touchScale", "([F)V", reinterpret_cast<void*>(touchScale)},
                                    {"lowLatency", "()Z", reinterpret_cast<void*>(lowLatency)},
                                    {"touchSensitivity", "()I", reinterpret_cast<void*>(touchSensitivity)}};
