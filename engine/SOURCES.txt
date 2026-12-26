@@ -9,6 +9,7 @@ launch_settings.cpp
 gpu.cpp
 device/overrides.cpp
 device/properties.cpp
+device/cpuinfo.cpp
 private_vulkan.cpp
 effects/gles.cpp
 effects/gles_upscale.cpp

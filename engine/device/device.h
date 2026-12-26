@@ -10,4 +10,8 @@ namespace robian::device {
 void configure(const std::string& profile);
 // Hooks libc's property reads for the prop> overrides. Once.
 void hookProperties();
+// cpuinfo text in the kernel's layout, or empty when its processor records are unusable.
+std::string normalizedCpuInfo(const std::string& text);
+// Serves |content|, normalized, for /proc/cpuinfo through libc's open calls. Once.
+void serveCpuInfo(const std::string& content);
 }  // namespace robian::device
