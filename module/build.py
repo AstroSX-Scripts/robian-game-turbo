@@ -281,8 +281,6 @@ def build_zip(args):
 
     for p, _, fns in module_path.walk():
         for fn in fns:
-            if fn == 'mazoku':
-                continue
             fix_crlf(p / fn)
     expand_text_file(module_path / 'module.prop', {
         'moduleId': MODULE_ID,
