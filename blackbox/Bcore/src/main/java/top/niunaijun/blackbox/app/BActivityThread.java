@@ -485,14 +485,23 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
         GuestDiagnostics.event("NATIVE_INIT", nativeHooksOff ? "Starting without native hooks" : "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
-        // Both are native hooks, so they go with them.
-        String logPath = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.LOG_COPY) || GameSwitch.isOff(GameSwitch.LOGS)
-                ? null : GuestDiagnostics.logCapturePath();
+        // The log copies and the crash capture are native hooks, so they go with them.
+        final boolean logsOff = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.LOG_COPY)
+                || GameSwitch.isOff(packageName, getUserId(), GameSwitch.LOGS);
+        String logPath = logsOff ? null : GuestDiagnostics.logCapturePath();
         if (logPath != null) {
             try {
                 NativeCore.installVirtualLogTee(logPath);
             } catch (Throwable error) {
                 GuestDiagnostics.event("LOG_COPY_FAILED", "Unable to copy the process log", error);
+            }
+        }
+        // The game's own log, as in a patched game: once a start, from its main process.
+        if (!logsOff && packageName.equals(processName)) {
+            try {
+                NativeCore.startVirtualSessionLog(new File(GameSwitch.folder(packageName, getUserId()), "logs").getPath());
+            } catch (Throwable error) {
+                GuestDiagnostics.event("LOG_COPY_FAILED", "Unable to start the game's log", error);
             }
         }
         String capturePath = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.CRASH_CAPTURE) ? null : GuestDiagnostics.nativeCapturePath();

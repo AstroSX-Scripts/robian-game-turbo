@@ -1,4 +1,4 @@
-// Logs & debug of a patched game or a module game: the parts it can turn off and its saved logs
+// Logs & debug of one game, in every environment: the parts it can turn off and its saved logs
 package com.yassernull.robiangameturbo.ui.components
 
 import android.content.Context
@@ -56,12 +56,11 @@ private val gameParts = listOf(
 private const val SHARED_TEXT_BYTES = 256 * 1024
 
 /**
- * What a game can turn off, each from its next start, then, [withLogs], the logs
- * it recorded (engine::startSessionLog), each with Share. A virtual game keeps
- * its logs in the virtual environment's session logs instead.
+ * What a game can turn off, each from its next start, then the logs it recorded
+ * (engine::startSessionLog), each with Share.
  */
 @Composable
-internal fun gameDebugSettings(files: GameFiles, withLogs: Boolean = true) {
+internal fun gameDebugSettings(files: GameFiles) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var off by remember { mutableStateOf(emptySet<String>()) }
@@ -99,7 +98,6 @@ internal fun gameDebugSettings(files: GameFiles, withLogs: Boolean = true) {
             },
         )
     }
-    if (!withLogs) return
     Text(stringResource(R.string.section_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
     val saved = logs ?: return
     if (saved.isEmpty()) {

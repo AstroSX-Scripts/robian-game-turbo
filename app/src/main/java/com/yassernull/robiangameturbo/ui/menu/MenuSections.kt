@@ -215,15 +215,14 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
 @Composable
 internal fun logsSection(menu: MenuActions) {
     val files = menu.host.gameFiles
-    if (files != null && !menu.host.virtualMode) {
+    if (files != null) {
         gameDebugSettings(files)
-        return
+        if (!menu.host.virtualMode) return
     }
-    if (files != null) gameDebugSettings(files, withLogs = false)
     val repatchLog = stringResource(R.string.settings_repatch_log)
     val empty = stringResource(R.string.settings_repatch_log_empty)
     debugSettings { log -> menu.ask(MenuDialog(repatchLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
-    Text(stringResource(R.string.section_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+    Text(stringResource(R.string.settings_session_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
     sessionLogs()
 }
 

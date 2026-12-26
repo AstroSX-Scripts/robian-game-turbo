@@ -7,6 +7,7 @@
 #include "engine/device/device.h"
 #include "engine/device/overrides.h"
 #include "engine/engine.h"
+#include "engine/session_log.h"
 
 namespace {
 std::string text(JNIEnv* env, jstring value) {
@@ -83,6 +84,12 @@ Java_top_niunaijun_blackbox_core_NativeCore_virtualDeviceOverrides(JNIEnv* env, 
     if (result && !payload.empty())
         env->SetByteArrayRegion(result, 0, jsize(payload.size()), reinterpret_cast<const jbyte*>(payload.data()));
     return result;
+}
+
+JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_startVirtualSessionLog(JNIEnv* env, jclass, jstring folder) {
+    const std::string path = text(env, folder);
+    if (!path.empty()) robian::engine::startSessionLog(path);
 }
 
 JNIEXPORT void JNICALL

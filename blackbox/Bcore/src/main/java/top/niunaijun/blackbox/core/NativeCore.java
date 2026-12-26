@@ -84,6 +84,8 @@ public class NativeCore {
 
     /** Copies this process's log lines into the file, ahead of any system log quota. */
     public static native void installVirtualLogTee(String path);
+    /** Copies them into a new log in the folder too, the ten newest kept (engine::startSessionLog). */
+    public static native void startVirtualSessionLog(String folder);
 
     /** {scaleX, scaleY} from window pixels into the size the game draws at; {1, 1} when they match. */
     public static native float[] getVirtualTouchScale();
