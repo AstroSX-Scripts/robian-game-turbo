@@ -76,7 +76,6 @@ import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.files.GameFiles
 import com.yassernull.robiangameturbo.core.managers.DeviceStats
 import com.yassernull.robiangameturbo.ui.components.FrameStats
-import com.yassernull.robiangameturbo.ui.components.LocalShowSettingNotes
 import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
 import com.yassernull.robiangameturbo.ui.theme.menuTheme
 import kotlinx.coroutines.delay
@@ -149,7 +148,7 @@ internal fun gameMenu(host: GameMenuHost, style: MenuStyle, blurred: Boolean) {
         var notices by remember { mutableStateOf(0) }
         LaunchedEffect(dialog) { host.setTyping(dialog?.typing == true) }
 
-        CompositionLocalProvider(LocalContentColor provides colors.onSurface, LocalShowSettingNotes provides false) {
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
             Box(Modifier.fillMaxSize().clip(PANEL_SHAPE)) {
                 // The game is another window: the system blurs it. The glass bends this layer.
                 Box(
