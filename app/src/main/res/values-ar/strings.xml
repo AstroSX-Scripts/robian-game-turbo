@@ -297,8 +297,8 @@
     <string name="overlay_blur">البلور خلف العدادات</string>
     <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>
     <string name="patch_game">باتش للعبة</string>
-    <string name="patch_choose">اختر ملف اللعبة</string>
-    <string name="patch_sign">توقيع اللعبة</string>
+    <string name="patch_choose">اختيار (APK, APKS, APKM, XAPK)</string>
+    <string name="patch_sign">توقيع APK</string>
     <string name="patch_sign_on">بمفتاح يُنشأ على هذا الجوال. أندرويد لا يثبّت إلا الألعاب الموقّعة.</string>
     <string name="patch_sign_off">يُحفظ الملف فقط بدون توقيع. وقّعه بنفسك قبل تثبيته.</string>
     <string name="patch_step_copying">جارٍ نسخ الملف…</string>
