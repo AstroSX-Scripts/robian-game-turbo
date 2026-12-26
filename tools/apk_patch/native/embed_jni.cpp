@@ -1,9 +1,6 @@
 // JNI bridge from the menu and provider added to a patched game to the engine.
 #include <android/log.h>
 #include <jni.h>
-#include <cstdio>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include "engine/engine.h"
 
@@ -20,24 +17,15 @@ JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_start(JNIEnv* env, jclass, j
     if (!chars) return JNI_FALSE;
     const std::string file = chars;
     env->ReleaseStringUTFChars(path, chars);
-    std::ifstream input(file, std::ios::binary);
-    const std::string profile((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-
-    int gameWidth = 0, gameHeight = 0;
-    if (std::sscanf(engine::profileValue(profile, "SCREEN_RESOLUTION").c_str(), "%d%*[xX]%d", &gameWidth,
-                    &gameHeight) != 2)
-        gameWidth = gameHeight = 0;
-    engine::applyLaunchText(profile);
-    engine::setDisplayMaxRefreshRate(refreshRate);
-    engine::setWindowSize(width, height);
+    engine::Host host;
+    host.displayWidth = width;
+    host.displayHeight = height;
+    host.displayMaxRefreshRate = refreshRate;
     // A game's Java launcher was drawn at full size into the reduced buffer: one corner of it filled the screen.
-    engine::setAndroidUiReduced(false);
-    engine::setScreen(gameWidth, gameHeight, 0.f);
-    engine::applyConfigText(profile);
-    engine::setLiveConfigPath(file);  // hooks, and follows the menu's changes
-    __android_log_print(ANDROID_LOG_INFO, "RobianGameTurbo",
-                        "Engine started: display %dx%d %.0f Hz, game at %dx%d (0 = its own), profile %zu bytes", width,
-                        height, refreshRate, gameWidth, gameHeight, profile.size());
+    host.scalesAndroidUi = false;
+    engine::startFromFile(file, host);  // and follows the menu's changes
+    __android_log_print(ANDROID_LOG_INFO, "RobianGameTurbo", "Engine started: display %dx%d %.0f Hz", width, height,
+                        refreshRate);
     return JNI_TRUE;
 }
 
