@@ -10,7 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -230,7 +229,7 @@ internal fun mainContent(
         )
     } else {
         // Without a selected game the game settings are shown grayed and cannot be
-        // changed; the app's own under More stay available.
+        // changed; the links under More stay available.
         val settingsLocked = settingsWithoutGame || activeApp == null
         val shownApp = activeApp.takeUnless { settingsLocked }
         gameSettingsLayout(
@@ -339,8 +338,7 @@ internal fun mainContent(
                 }
             }
             if (settingsSection == GameSettingsSection.MORE) {
-                // The app's own, open without a game too.
-                settingsAction(Icons.Default.Settings, stringResource(R.string.menu_settings), onSettings)
+                // Open without a game too.
                 settingsAction(Icons.Default.PlayArrow, stringResource(R.string.menu_virtual_apps), onVirtualApps)
                 settingsAction(Icons.Default.Code, stringResource(R.string.menu_source_code)) { openUrl(context, R.string.url_source_code) }
                 settingsAction(Icons.Default.Favorite, stringResource(R.string.menu_donate)) { openUrl(context, R.string.url_donate) }
