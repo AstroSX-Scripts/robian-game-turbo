@@ -45,6 +45,7 @@ fun traceRulesSettings() {
     val parsed = remember(text) { TraceRules.parse(text) }
     val slots = remember(enabled) { Tracer.slots(context) }
     ListItem(
+        colors = clearListItem(),
         headlineContent = { Text(stringResource(R.string.settings_tracer)) },
         supportingContent = { Text(stringResource(R.string.settings_tracer_summary)) },
         leadingContent = { Icon(Icons.Default.BugReport, null) },
@@ -78,6 +79,7 @@ fun traceRulesSettings() {
                 Column(Modifier.padding(vertical = 6.dp)) {
                     if (result.errors.isEmpty()) {
                         ListItem(
+                            colors = clearListItem(),
                             headlineContent = {
                                 Text(
                                     if (result.rules.isEmpty()) {
@@ -93,6 +95,7 @@ fun traceRulesSettings() {
                     } else {
                         result.errors.forEach { error ->
                             ListItem(
+                                colors = clearListItem(),
                                 headlineContent = { Text(errorText(error), color = statusColor, style = MaterialTheme.typography.bodySmall) },
                                 leadingContent = { Icon(Icons.Default.ErrorOutline, null, tint = statusColor) },
                             )
@@ -106,6 +109,7 @@ fun traceRulesSettings() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             ListItem(
+                colors = clearListItem(),
                 headlineContent = {
                     Text(
                         slots?.let { stringResource(R.string.settings_trace_slots, it.first, it.second) }

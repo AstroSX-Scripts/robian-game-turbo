@@ -67,6 +67,7 @@ internal fun sessionLogs() {
         val startedAt = row.session.startedAt
         Column(Modifier.fillMaxWidth()) {
             ListItem(
+                colors = clearListItem(),
                 headlineContent = { Text(row.game) },
                 supportingContent = {
                     Text(DateUtils.formatDateTime(context, startedAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME))

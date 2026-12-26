@@ -43,6 +43,7 @@ internal fun debugSettings(showRepathLog: (String) -> Unit) {
     var logsEnabled by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(context)) }
     var partsOff by remember { mutableStateOf(HookSwitch.Part.entries.filter(HookSwitch::isOff).toSet()) }
     ListItem(
+        colors = clearListItem(),
         headlineContent = { Text(stringResource(R.string.settings_session_logs)) },
         supportingContent = { Text(stringResource(R.string.settings_session_logs_summary)) },
         trailingContent = {
@@ -53,6 +54,7 @@ internal fun debugSettings(showRepathLog: (String) -> Unit) {
         },
     )
     ListItem(
+        colors = clearListItem(),
         headlineContent = { Text(stringResource(R.string.settings_repath_log)) },
         supportingContent = { Text(stringResource(R.string.settings_repath_log_summary)) },
         leadingContent = { Icon(Icons.Default.FolderOpen, null) },
@@ -68,6 +70,7 @@ internal fun debugSettings(showRepathLog: (String) -> Unit) {
     )
     for ((part, title, summary) in injectionParts) {
         ListItem(
+            colors = clearListItem(),
             headlineContent = { Text(stringResource(title)) },
             supportingContent = { Text(stringResource(summary)) },
             trailingContent = {

@@ -81,6 +81,7 @@ internal fun gameDebugSettings(files: GameFiles) {
     )
     for ((name, title, summary) in gameParts) {
         ListItem(
+            colors = clearListItem(),
             headlineContent = { Text(stringResource(title)) },
             supportingContent = { Text(stringResource(summary)) },
             trailingContent = {
@@ -113,6 +114,7 @@ internal fun gameDebugSettings(files: GameFiles) {
     saved.forEach { log ->
         Column(Modifier.fillMaxWidth()) {
             ListItem(
+                colors = clearListItem(),
                 headlineContent = { Text(DateUtils.formatDateTime(context, log.startedAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)) },
                 supportingContent = { Text(Formatter.formatShortFileSize(context, log.bytes)) },
                 leadingContent = { Icon(Icons.Default.Description, contentDescription = null) },
