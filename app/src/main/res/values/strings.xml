@@ -57,6 +57,8 @@
     <string name="frame_generation_hw_motion_note">Experimental. Speeds up generation, on Adreno 7xx only.</string>
     <string name="frame_generation_force">Force generation</string>
     <string name="frame_generation_force_note">Generates the full level past the screen\'s refresh rate, even if the game slows down.</string>
+    <string name="frame_generation_scene">Scene capture</string>
+    <string name="frame_generation_scene_note">Experimental. Cleaner generated frames around the HUD, in some Vulkan games.</string>
     <string name="frame_generation_ahead">Guess the next frame</string>
     <string name="frame_generation_ahead_note">Experimental. Faster response, but a less clean picture in fast motion.</string>
     <string name="frame_generation_mode_note">Quality: the smoothest motion. Game first: fewer generated frames when the game slows down.</string>

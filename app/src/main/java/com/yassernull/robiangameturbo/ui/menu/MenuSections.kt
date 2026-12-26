@@ -29,6 +29,7 @@ import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
 import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
+import com.yassernull.robiangameturbo.ui.components.SCENE_KEY
 import com.yassernull.robiangameturbo.ui.components.blurLogSwitch
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.debugSettings
@@ -57,6 +58,7 @@ private val START_KEYS = GPU_KEYS + setOf(
     "ENABLED",
     "SCREEN_RESOLUTION", "SCREEN_FPS", "SCREEN_DPI", Msaa.KEY,
     TextureQuality.LOD_BIAS_KEY, TextureQuality.FILTERING_KEY, TextureQuality.ANISOTROPY_KEY,
+    SCENE_KEY,
 )
 
 /** Settings a running game does not pick up. */

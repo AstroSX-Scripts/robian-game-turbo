@@ -8,8 +8,9 @@ them is in `../framegen/README.md`, "The game's scene".
 
 ## Turning it on
 
-Off by default. Frame generation must be on, and the game restarted, with
-`VIRTUAL_FRAMEGEN_SCENE=true` in the game's profile.
+Off by default: Scene capture under frame generation, saved as
+`VIRTUAL_FRAMEGEN_SCENE=true` in the game's profile. Frame generation must be on,
+and the game restarted.
 
 `adb logcat -s SceneCapture FrameGen` then shows, with the generator's report
 (made-up numbers):

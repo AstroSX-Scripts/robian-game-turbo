@@ -40,6 +40,9 @@ private const val HW_MOTION_KEY = "VIRTUAL_FRAMEGEN_HW_MOTION"
 // Force generation (FrameGen setForceGeneration): "true" or absent.
 private const val FORCE_KEY = "VIRTUAL_FRAMEGEN_FORCE"
 
+// Scene capture (engine/scenecapture), read when the game starts: "true" or absent.
+internal const val SCENE_KEY = "VIRTUAL_FRAMEGEN_SCENE"
+
 // Guessing the next frame (FrameGen setGuessAhead): "true" or absent.
 private const val AHEAD_KEY = "VIRTUAL_FRAMEGEN_AHEAD"
 
@@ -132,6 +135,14 @@ fun frameGenerationSettings(
             enabled = enabled,
             onSettingChange = onSettingChange,
         )
+        frameGenerationToggle(
+            key = SCENE_KEY,
+            saved = values[SCENE_KEY],
+            title = R.string.frame_generation_scene,
+            note = R.string.frame_generation_scene_note,
+            enabled = enabled,
+            onSettingChange = onSettingChange,
+        )
         // Shown while dragging; saved when the finger lifts.
         var sliderLevel by remember(values[levelKey]) { mutableFloatStateOf(configuredLevel.toFloat()) }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -181,7 +192,7 @@ fun frameGenerationSettings(
     }
 }
 
-// A live on/off setting under frame generation, saved as "true" or "false".
+// An on/off setting under frame generation, saved as "true" or "false".
 @Composable
 private fun frameGenerationToggle(
     key: String,
