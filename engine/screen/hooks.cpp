@@ -306,6 +306,9 @@ void installVirtualPresentationHooks() {
     hook(android, "AMotionEvent_getHistoricalY", reinterpret_cast<void*>(gotHistoricalY), motionHistoricalY);
     hook(android, "AMotionEvent_getHistoricalRawX", reinterpret_cast<void*>(gotHistoricalRawX), motionHistoricalRawX);
     hook(android, "AMotionEvent_getHistoricalRawY", reinterpret_cast<void*>(gotHistoricalRawY), motionHistoricalRawY);
+    hook(android, "AMotionEvent_getAxisValue", reinterpret_cast<void*>(gotAxisValue), motionAxisValue);
+    hook(android, "AMotionEvent_getHistoricalAxisValue", reinterpret_cast<void*>(gotHistoricalAxisValue),
+         motionHistoricalAxisValue);
     setWindowFrameRate =
         android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
     void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);

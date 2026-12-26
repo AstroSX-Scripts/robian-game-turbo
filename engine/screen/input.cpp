@@ -12,7 +12,9 @@ static bool fromQueue(const AInputEvent* event) {
     return std::find(queueEvents.begin(), queueEvents.end(), event) != queueEvents.end();
 }
 static bool scalesQueueEvent(const AInputEvent* event) {
-    return (touchScaleX.load() != 1.f || touchScaleY.load() != 1.f) && event && fromQueue(event);
+    // A joystick's x and y are its stick, not a place in the window.
+    return (touchScaleX.load() != 1.f || touchScaleY.load() != 1.f) && event && fromQueue(event) &&
+           (AInputEvent_getSource(event) & AINPUT_SOURCE_CLASS_MASK) == AINPUT_SOURCE_CLASS_POINTER;
 }
 decltype(&AMotionEvent_getX) motionX = nullptr;
 decltype(&AMotionEvent_getY) motionY = nullptr;
@@ -36,6 +38,18 @@ float gotHistoricalX(const AInputEvent* e, size_t i, size_t h) { return scaledX(
 float gotHistoricalY(const AInputEvent* e, size_t i, size_t h) { return scaledY(e, motionHistoricalY(e, i, h)); }
 float gotHistoricalRawX(const AInputEvent* e, size_t i, size_t h) { return scaledX(e, motionHistoricalRawX(e, i, h)); }
 float gotHistoricalRawY(const AInputEvent* e, size_t i, size_t h) { return scaledY(e, motionHistoricalRawY(e, i, h)); }
+decltype(&AMotionEvent_getAxisValue) motionAxisValue = nullptr;
+decltype(&AMotionEvent_getHistoricalAxisValue) motionHistoricalAxisValue = nullptr;
+static float scaledAxis(const AInputEvent* event, int32_t axis, float value) {
+    if (axis == AMOTION_EVENT_AXIS_X) return scaledX(event, value);
+    return axis == AMOTION_EVENT_AXIS_Y ? scaledY(event, value) : value;
+}
+float gotAxisValue(const AInputEvent* e, int32_t axis, size_t i) {
+    return scaledAxis(e, axis, motionAxisValue(e, axis, i));
+}
+float gotHistoricalAxisValue(const AInputEvent* e, int32_t axis, size_t i, size_t h) {
+    return scaledAxis(e, axis, motionHistoricalAxisValue(e, axis, i, h));
+}
 decltype(&AInputQueue_finishEvent) inputQueueFinishEvent = nullptr;
 void finishedInputEvent(AInputQueue* queue, AInputEvent* event, int handled) {
     {
