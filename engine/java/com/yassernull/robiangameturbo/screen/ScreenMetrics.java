@@ -43,7 +43,7 @@ final class ScreenMetrics {
     Object displayInfo(Object original) throws ReflectiveOperationException {
         Object result =
                 original.getClass().getConstructor(original.getClass()).newInstance(original);
-        boolean rotated = (ScreenProfile.integer(original, "rotation", 0) & 1) != 0;
+        boolean rotated = profile.turned(original);
         if (profile.reduces()) {
             int[] size = profile.size(rotated);
             for (String field : new String[] {"appWidth", "logicalWidth"})

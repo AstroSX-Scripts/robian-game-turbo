@@ -386,7 +386,7 @@ public final class ScreenHooks {
                 switch (kind) {
                     case 0:
                         if (result != null && ((Integer) args[1]) == Display.DEFAULT_DISPLAY) {
-                            rotated = (ScreenProfile.integer(result, "rotation", 0) & 1) != 0;
+                            rotated = profile.turned(result);
                             observeDisplay(result);
                             Object copy = metrics.displayInfo(result);
                             if (modes != null) modes.apply(copy);

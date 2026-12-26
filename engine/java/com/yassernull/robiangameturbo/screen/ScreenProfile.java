@@ -75,6 +75,12 @@ final class ScreenProfile {
         return fps > 0 || resolution();
     }
 
+    /** Whether the display {@code info} tells lies the other way than the chosen resolution. */
+    boolean turned(Object info) throws IllegalAccessException {
+        return (integer(info, "logicalWidth", 0) > integer(info, "logicalHeight", 0))
+                != (width > height);
+    }
+
     int[] size(boolean rotated) {
         return rotated ? new int[] {height, width} : new int[] {width, height};
     }
