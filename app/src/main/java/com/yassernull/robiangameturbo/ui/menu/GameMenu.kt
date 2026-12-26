@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Memory
@@ -90,6 +91,7 @@ internal enum class MenuTab(val title: Int, val icon: ImageVector) {
     FILTERS(R.string.section_filters, Icons.Default.Palette),
     DEVICE(R.string.section_device, Icons.Default.Smartphone),
     INTERFACE(R.string.menu_interface, Icons.Default.Dashboard),
+    LOGS(R.string.settings_logs_debug, Icons.Default.BugReport),
     MORE(R.string.menu_more, Icons.Default.MoreHoriz),
 }
 
@@ -136,6 +138,9 @@ internal fun gameMenu(host: GameMenuHost, style: MenuStyle, blurred: Boolean) {
             MenuLook.BLUR -> colors.surface.copy(alpha = if (blurred) BLURRED_TINT_ALPHA else UNBLURRED_TINT_ALPHA)
             MenuLook.GLASS -> colors.surface.copy(alpha = if (blurred) GLASS_TINT_ALPHA else UNBLURRED_TINT_ALPHA)
         }
+        // A patched game's menu runs in the game, away from the app's logs and switches.
+        val tabs = MenuTab.entries.filter { it != MenuTab.LOGS || !host.patched }
+        val tab = style.tab.takeIf { it in tabs } ?: MenuTab.OVERVIEW
         val glass = backdrop.takeIf { style.look == MenuLook.GLASS }
         var dialog by remember { mutableStateOf<MenuDialog?>(null) }
         var notices by remember { mutableStateOf(0) }
@@ -156,19 +161,19 @@ internal fun gameMenu(host: GameMenuHost, style: MenuStyle, blurred: Boolean) {
                 val reading = LocalLayoutDirection.current
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(Modifier.fillMaxSize().padding(if (glass != null) 8.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(if (glass != null) 8.dp else 0.dp)) {
-                        sections(style, glass)
+                        sections(style, tab, tabs, glass)
                         CompositionLocalProvider(LocalLayoutDirection provides reading) {
                             Column(Modifier.weight(1f).fillMaxHeight().menuSurface(glass, 18)) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(stringResource(style.tab.title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                                    Text(stringResource(tab.title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                                     IconButton(onClick = host::close) {
                                         Icon(Icons.Default.Close, contentDescription = stringResource(R.string.menu_close))
                                     }
                                 }
-                                AnimatedContent(style.tab, Modifier.weight(1f), { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "section") { tab ->
+                                AnimatedContent(tab, Modifier.weight(1f), { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "section") { tab ->
                                     Column(
                                         Modifier.fillMaxSize().testTag("floating_panel_settings").verticalScroll(rememberScrollState())
                                             .padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
@@ -205,7 +210,7 @@ private fun Modifier.menuSurface(glass: Backdrop?, corner: Int): Modifier = if (
 }
 
 @Composable
-private fun sections(style: MenuStyle, glass: Backdrop?) {
+private fun sections(style: MenuStyle, open: MenuTab, tabs: List<MenuTab>, glass: Backdrop?) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.width(60.dp).fillMaxHeight()
@@ -214,8 +219,8 @@ private fun sections(style: MenuStyle, glass: Backdrop?) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        MenuTab.entries.forEach { tab ->
-            val selected = tab == style.tab
+        tabs.forEach { tab ->
+            val selected = tab == open
             val back by animateColorAsState(if (selected) colors.secondaryContainer else Color.Transparent, label = "section back")
             val front by animateColorAsState(if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant, label = "section icon")
             Box(
@@ -313,6 +318,7 @@ private fun ColumnScope.menuSection(tab: MenuTab, menu: MenuActions) {
         MenuTab.FILTERS -> filterProfilesSettings(menu.host.values, menu::save, menu::askText)
         MenuTab.DEVICE -> deviceSection(menu)
         MenuTab.INTERFACE -> interfaceSection(menu)
+        MenuTab.LOGS -> logsSection(menu)
         MenuTab.MORE -> moreSection(menu)
     }
 }

@@ -3,6 +3,8 @@ package com.yassernull.robiangameturbo.ui.menu
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -15,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.graphics.Msaa
 import com.yassernull.robiangameturbo.core.graphics.TextureQuality
@@ -27,6 +30,7 @@ import com.yassernull.robiangameturbo.data.models.loadScreenOptions
 import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
+import com.yassernull.robiangameturbo.ui.components.debugSettings
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
 import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
@@ -37,6 +41,7 @@ import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
 import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
+import com.yassernull.robiangameturbo.ui.components.sessionLogs
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
 import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
@@ -202,6 +207,16 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
         onCustomOptionClick = { menu.askText(title, value.takeUnless { it in presets }.custom()) { menu.save(key, it.ifBlank { "Default" }) } },
         onSelect = { menu.save(key, if (it == "Default" && presets.isEmpty()) "" else it) },
     )
+}
+
+/** The switches of Logs & debug in App settings, then the saved session logs. */
+@Composable
+internal fun logsSection(menu: MenuActions) {
+    val repatchLog = stringResource(R.string.settings_repatch_log)
+    val empty = stringResource(R.string.settings_repatch_log_empty)
+    debugSettings { log -> menu.ask(MenuDialog(repatchLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
+    Text(stringResource(R.string.section_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+    sessionLogs()
 }
 
 @Composable
