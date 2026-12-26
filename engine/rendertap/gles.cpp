@@ -32,7 +32,10 @@ void* original(int index, int slot) { return gOriginals[index][slot]; }
 #include "generated/gles_calls.inc"
 static_assert(kCount <= kMaxPerApi, "raise kMaxPerApi");
 
-template <class F> F driver(int index) { return reinterpret_cast<F>(anyOriginal(glesTable(), index)); }
+template <class F>
+F driver(int index) {
+    return reinterpret_cast<F>(anyOriginal(glesTable(), index));
+}
 
 struct Image {  // a texture's level 0 or a renderbuffer
     int width = 0, height = 0, samples = 0;
@@ -88,20 +91,30 @@ std::vector<Pass> gPasses;
 
 const char* shaderTypeName(unsigned type) {
     switch (type) {
-        case GL_VERTEX_SHADER: return "vertex";
-        case GL_FRAGMENT_SHADER: return "fragment";
-        case GL_COMPUTE_SHADER: return "compute";
-        default: return "other";
+        case GL_VERTEX_SHADER:
+            return "vertex";
+        case GL_FRAGMENT_SHADER:
+            return "fragment";
+        case GL_COMPUTE_SHADER:
+            return "compute";
+        default:
+            return "other";
     }
 }
 const char* attachmentName(unsigned point, char* buffer, size_t size) {
     switch (point) {
-        case GL_DEPTH_ATTACHMENT: return "DEPTH";
-        case GL_STENCIL_ATTACHMENT: return "STENCIL";
-        case GL_DEPTH_STENCIL_ATTACHMENT: return "DEPTH_STENCIL";
-        case GL_DEPTH: return "DEPTH";
-        case GL_STENCIL: return "STENCIL";
-        case GL_COLOR: return "COLOR";
+        case GL_DEPTH_ATTACHMENT:
+            return "DEPTH";
+        case GL_STENCIL_ATTACHMENT:
+            return "STENCIL";
+        case GL_DEPTH_STENCIL_ATTACHMENT:
+            return "DEPTH_STENCIL";
+        case GL_DEPTH:
+            return "DEPTH";
+        case GL_STENCIL:
+            return "STENCIL";
+        case GL_COLOR:
+            return "COLOR";
         default:
             if (point >= GL_COLOR_ATTACHMENT0 && point < GL_COLOR_ATTACHMENT0 + 32) {
                 std::snprintf(buffer, size, "COLOR%u", point - GL_COLOR_ATTACHMENT0);
@@ -133,7 +146,8 @@ std::string describeFramebuffer(unsigned id) {
     for (const auto& [point, attachment] : found->second.attachments) {
         char name[16];
         text += std::string(" ") + attachmentName(point, name, sizeof(name)) + "=" +
-                (attachment.renderbuffer ? "rb " : "tex ") + std::to_string(attachment.id) + " " + describe(imageOf(attachment));
+                (attachment.renderbuffer ? "rb " : "tex ") + std::to_string(attachment.id) + " " +
+                describe(imageOf(attachment));
     }
     return text;
 }
@@ -158,7 +172,8 @@ void draw(long long vertices) {
     ++pass.draws;
     if (gDepthTest) ++pass.depthTestedDraws;
     pass.vertices += vertices;
-    if (std::find(pass.programs.begin(), pass.programs.end(), gProgram) == pass.programs.end() && pass.programs.size() < 16)
+    if (std::find(pass.programs.begin(), pass.programs.end(), gProgram) == pass.programs.end() &&
+        pass.programs.size() < 16)
         pass.programs.push_back(gProgram);
 }
 unsigned boundTexture(unsigned target) {
@@ -170,8 +185,10 @@ void attach(unsigned target, unsigned point, bool renderbuffer, unsigned id) {
     std::lock_guard<std::mutex> lock(gMutex);
     const unsigned fbo = framebufferFor(target);
     auto& attachments = gFramebuffers[fbo].attachments;
-    if (id == 0) attachments.erase(point);
-    else attachments[point] = {renderbuffer, id};
+    if (id == 0)
+        attachments.erase(point);
+    else
+        attachments[point] = {renderbuffer, id};
     emitf("fbo: %s", describeFramebuffer(fbo).c_str());
 }
 
@@ -207,9 +224,10 @@ void uniform(int location, int components, int count, const float* values, bool 
     }
     if (!capturing() && !first) return;
     char prefix[200];
-    std::snprintf(prefix, sizeof(prefix), "uniform prog %u loc %d %s %s%d x%d%s%s", gProgram, location, name.c_str(),
-                  matrix ? "mat" : "vec", components, count, transpose ? " transposed" : "",
-                  matrix && components == 4 && values && looksLikeProjection(values, transpose) ? " (projection?)" : "");
+    std::snprintf(
+        prefix, sizeof(prefix), "uniform prog %u loc %d %s %s%d x%d%s%s", gProgram, location, name.c_str(),
+        matrix ? "mat" : "vec", components, count, transpose ? " transposed" : "",
+        matrix && components == 4 && values && looksLikeProjection(values, transpose) ? " (projection?)" : "");
     emitFloats(prefix, values, matrix ? components * components * count : components * count);
 }
 void bufferData(unsigned target, long long offset, long long size, const void* data) {
@@ -233,8 +251,10 @@ void before_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* st
     std::string source;
     for (GLsizei i = 0; string && i < count && source.size() < 65536; ++i) {
         if (!string[i]) continue;
-        if (length && length[i] >= 0) source.append(string[i], size_t(length[i]));
-        else source.append(string[i]);
+        if (length && length[i] >= 0)
+            source.append(string[i], size_t(length[i]));
+        else
+            source.append(string[i]);
     }
     unsigned type = 0;
     {
@@ -261,12 +281,14 @@ void after_glCreateProgram(GLuint result) {
 }
 void after_glLinkProgram(GLuint program) {
     auto getProgram = driver<void (*)(GLuint, GLenum, GLint*)>(k_glGetProgramiv);
-    auto getUniform = driver<void (*)(GLuint, GLuint, GLsizei, GLsizei*, GLint*, GLenum*, GLchar*)>(k_glGetActiveUniform);
+    auto getUniform =
+        driver<void (*)(GLuint, GLuint, GLsizei, GLsizei*, GLint*, GLenum*, GLchar*)>(k_glGetActiveUniform);
     auto location = driver<GLint (*)(GLuint, const GLchar*)>(k_glGetUniformLocation);
     auto attached = driver<void (*)(GLuint, GLsizei, GLsizei*, GLuint*)>(k_glGetAttachedShaders);
     auto blockName = driver<void (*)(GLuint, GLuint, GLsizei, GLsizei*, GLchar*)>(k_glGetActiveUniformBlockName);
     auto blockInfo = driver<void (*)(GLuint, GLuint, GLenum, GLint*)>(k_glGetActiveUniformBlockiv);
-    auto getAttribute = driver<void (*)(GLuint, GLuint, GLsizei, GLsizei*, GLint*, GLenum*, GLchar*)>(k_glGetActiveAttrib);
+    auto getAttribute =
+        driver<void (*)(GLuint, GLuint, GLsizei, GLsizei*, GLint*, GLenum*, GLchar*)>(k_glGetActiveAttrib);
     if (!getProgram || !getUniform || !location) return;
     GLint linked = 0, uniforms = 0, blocks = 0, attributes = 0;
     getProgram(program, GL_LINK_STATUS, &linked);
@@ -278,8 +300,8 @@ void after_glLinkProgram(GLuint program) {
     if (attached) attached(program, 8, &shaderCount, shaders);
     std::string list;
     for (GLsizei i = 0; i < shaderCount; ++i) list += " " + std::to_string(shaders[i]);
-    emitf("program %u linked=%d shaders%s, %d uniforms, %d uniform blocks, %d attributes", program, linked, list.c_str(),
-          uniforms, blocks, attributes);
+    emitf("program %u linked=%d shaders%s, %d uniforms, %d uniform blocks, %d attributes", program, linked,
+          list.c_str(), uniforms, blocks, attributes);
     Program info;
     for (GLint i = 0; i < uniforms && i < 512; ++i) {
         char name[128] = {};
@@ -344,25 +366,30 @@ void before_glTexStorage2D(GLenum target, GLsizei, GLenum internalformat, GLsize
     gTextures[texture] = {width, height, 0, internalformat};
     if (glIsDepthFormat(internalformat)) emitf("depth texture %u %s", texture, describe(&gTextures[texture]).c_str());
 }
-void before_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint,
-                         GLenum, GLenum, const void*) {
+void before_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint, GLenum,
+                         GLenum, const void*) {
     if (level != 0 || target != GL_TEXTURE_2D) return;
     std::lock_guard<std::mutex> lock(gMutex);
     const unsigned texture = boundTexture(target);
     gTextures[texture] = {width, height, 0, unsigned(internalformat)};
-    if (glIsDepthFormat(unsigned(internalformat))) emitf("depth texture %u %s", texture, describe(&gTextures[texture]).c_str());
+    if (glIsDepthFormat(unsigned(internalformat)))
+        emitf("depth texture %u %s", texture, describe(&gTextures[texture]).c_str());
 }
 void before_glRenderbufferStorage(GLenum, GLenum internalformat, GLsizei width, GLsizei height) {
     std::lock_guard<std::mutex> lock(gMutex);
     gRenderbuffers[gRenderbuffer] = {width, height, 0, internalformat};
-    if (glIsDepthFormat(internalformat)) emitf("depth renderbuffer %u %s", gRenderbuffer, describe(&gRenderbuffers[gRenderbuffer]).c_str());
+    if (glIsDepthFormat(internalformat))
+        emitf("depth renderbuffer %u %s", gRenderbuffer, describe(&gRenderbuffers[gRenderbuffer]).c_str());
 }
-void before_glRenderbufferStorageMultisample(GLenum, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height) {
+void before_glRenderbufferStorageMultisample(GLenum, GLsizei samples, GLenum internalformat, GLsizei width,
+                                             GLsizei height) {
     std::lock_guard<std::mutex> lock(gMutex);
     gRenderbuffers[gRenderbuffer] = {width, height, samples, internalformat};
-    if (glIsDepthFormat(internalformat)) emitf("depth renderbuffer %u %s", gRenderbuffer, describe(&gRenderbuffers[gRenderbuffer]).c_str());
+    if (glIsDepthFormat(internalformat))
+        emitf("depth renderbuffer %u %s", gRenderbuffer, describe(&gRenderbuffers[gRenderbuffer]).c_str());
 }
-void before_glRenderbufferStorageMultisampleEXT(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height) {
+void before_glRenderbufferStorageMultisampleEXT(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width,
+                                                GLsizei height) {
     before_glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
 }
 void before_glEnable(GLenum cap) {
@@ -403,7 +430,9 @@ void before_glDiscardFramebufferEXT(GLenum target, GLsizei count, const GLenum* 
 }
 void before_glDrawArrays(GLenum, GLint, GLsizei count) { draw(count); }
 void before_glDrawElements(GLenum, GLsizei count, GLenum, const void*) { draw(count); }
-void before_glDrawArraysInstanced(GLenum, GLint, GLsizei count, GLsizei instances) { draw((long long)count * instances); }
+void before_glDrawArraysInstanced(GLenum, GLint, GLsizei count, GLsizei instances) {
+    draw((long long)count * instances);
+}
 void before_glDrawElementsInstanced(GLenum, GLsizei count, GLenum, const void*, GLsizei instances) {
     draw((long long)count * instances);
 }
@@ -411,19 +440,31 @@ void before_glDrawRangeElements(GLenum, GLuint, GLuint, GLsizei count, GLenum, c
 void before_glDrawArraysIndirect(GLenum, const void*) { draw(0); }
 void before_glDrawElementsIndirect(GLenum, GLenum, const void*) { draw(0); }
 void before_glDrawElementsBaseVertex(GLenum, GLsizei count, GLenum, const void*, GLint) { draw(count); }
-void before_glDrawRangeElementsBaseVertex(GLenum, GLuint, GLuint, GLsizei count, GLenum, const void*, GLint) { draw(count); }
+void before_glDrawRangeElementsBaseVertex(GLenum, GLuint, GLuint, GLsizei count, GLenum, const void*, GLint) {
+    draw(count);
+}
 void before_glDrawElementsInstancedBaseVertex(GLenum, GLsizei count, GLenum, const void*, GLsizei instances, GLint) {
     draw((long long)count * instances);
 }
 void before_glDrawElementsBaseVertexEXT(GLenum, GLsizei count, GLenum, const void*, GLint) { draw(count); }
-void before_glDrawArraysInstancedEXT(GLenum, GLint, GLsizei count, GLsizei instances) { draw((long long)count * instances); }
+void before_glDrawArraysInstancedEXT(GLenum, GLint, GLsizei count, GLsizei instances) {
+    draw((long long)count * instances);
+}
 void before_glDrawElementsInstancedEXT(GLenum, GLsizei count, GLenum, const void*, GLsizei instances) {
     draw((long long)count * instances);
 }
-void before_glUniform1fv(GLint location, GLsizei count, const GLfloat* value) { uniform(location, 1, count, value, false, false); }
-void before_glUniform2fv(GLint location, GLsizei count, const GLfloat* value) { uniform(location, 2, count, value, false, false); }
-void before_glUniform3fv(GLint location, GLsizei count, const GLfloat* value) { uniform(location, 3, count, value, false, false); }
-void before_glUniform4fv(GLint location, GLsizei count, const GLfloat* value) { uniform(location, 4, count, value, false, false); }
+void before_glUniform1fv(GLint location, GLsizei count, const GLfloat* value) {
+    uniform(location, 1, count, value, false, false);
+}
+void before_glUniform2fv(GLint location, GLsizei count, const GLfloat* value) {
+    uniform(location, 2, count, value, false, false);
+}
+void before_glUniform3fv(GLint location, GLsizei count, const GLfloat* value) {
+    uniform(location, 3, count, value, false, false);
+}
+void before_glUniform4fv(GLint location, GLsizei count, const GLfloat* value) {
+    uniform(location, 4, count, value, false, false);
+}
 void before_glUniform1f(GLint location, GLfloat v0) { uniform(location, 1, 1, &v0, false, false); }
 void before_glUniform2f(GLint location, GLfloat v0, GLfloat v1) {
     const float v[2] = {v0, v1};
@@ -468,7 +509,9 @@ void before_glBindBufferRange(GLenum target, GLuint index, GLuint buffer, GLintp
     if (target == GL_UNIFORM_BUFFER && capturing())
         emitf("ubo binding %u = buffer %u offset %lld size %lld", index, buffer, (long long)offset, (long long)size);
 }
-void before_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum) { bufferData(target, 0, size, data); }
+void before_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum) {
+    bufferData(target, 0, size, data);
+}
 void before_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
     bufferData(target, offset, size, data);
 }
@@ -497,7 +540,8 @@ void before_glUnmapBuffer(GLenum target) {
         if (!gUniformBuffers.count(buffer) || !capturing() || mapping.length <= 0) return;
     }
     char prefix[112];
-    std::snprintf(prefix, sizeof(prefix), "ubo buffer %u mapped offset %lld size %lld floats", buffer, mapping.offset, mapping.length);
+    std::snprintf(prefix, sizeof(prefix), "ubo buffer %u mapped offset %lld size %lld floats", buffer, mapping.offset,
+                  mapping.length);
     emitFloats(prefix, static_cast<const float*>(mapping.pointer), int(std::min<long long>(mapping.length / 4, 256)));
 }
 void before_glUnmapBufferOES(GLenum target) { before_glUnmapBuffer(target); }
@@ -541,12 +585,13 @@ void glesFrameEnd(bool report) {
         // test after a pass that had depth.
         const char* role = depth && pass.depthTestedDraws ? " [3D scene?]"
                            : sawDepth && pass.framebuffer == 0 && pass.depthTestedDraws == 0 && pass.draws ? " [HUD?]"
-                                                                                                         : "";
+                                                                                                           : "";
         sawDepth = sawDepth || (depth && pass.depthTestedDraws);
-        emitf("  pass %zu: %s | viewport %d,%d %dx%d | draws %d (depth test %d) vertices %lld | clear 0x%x | programs%s%s%s%s",
-              i, target.c_str(), pass.viewport[0], pass.viewport[1], pass.viewport[2], pass.viewport[3], pass.draws,
-              pass.depthTestedDraws, pass.vertices, pass.clearMask, programs.c_str(),
-              invalidated.empty() ? "" : " | invalidate", invalidated.c_str(), role);
+        emitf(
+            "  pass %zu: %s | viewport %d,%d %dx%d | draws %d (depth test %d) vertices %lld | clear 0x%x | programs%s%s%s%s",
+            i, target.c_str(), pass.viewport[0], pass.viewport[1], pass.viewport[2], pass.viewport[3], pass.draws,
+            pass.depthTestedDraws, pass.vertices, pass.clearMask, programs.c_str(),
+            invalidated.empty() ? "" : " | invalidate", invalidated.c_str(), role);
     }
 }
 

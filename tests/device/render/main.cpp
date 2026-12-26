@@ -21,7 +21,8 @@ using namespace render;
 namespace {
 constexpr int kWidth = 1280, kHeight = 720;
 
-const char* const kDraws[] = {"gles1", "gles2", "gles3.0", "gles3.1", "gles3.2", "vulkan", "vulkan-own", "cpu", "hwui", "hwui-over"};
+const char* const kDraws[] = {"gles1",  "gles2",      "gles3.0", "gles3.1", "gles3.2",
+                              "vulkan", "vulkan-own", "cpu",     "hwui",    "hwui-over"};
 bool isGles(const std::string& draw) { return draw.rfind("gles", 0) == 0; }
 bool isVulkan(const std::string& draw) { return draw.rfind("vulkan", 0) == 0; }
 bool isGpuGame(const std::string& draw) { return isGles(draw) || isVulkan(draw); }
@@ -41,10 +42,10 @@ struct Feature {
     int samples = 0;            // MSAA the game asks for
     int most = 0;               // MSAA it may get
     bool screenPixels = false;
-    bool reopen = false;        // the surface goes and comes back, as in the background
+    bool reopen = false;  // the surface goes and comes back, as in the background
     bool counter = false;
-    int display = 120;          // Hz
-    bool fast = false;          // draws as fast as it can
+    int display = 120;  // Hz
+    bool fast = false;  // draws as fast as it can
     Color (*expected)(Color) = nullptr;
 };
 
@@ -52,7 +53,10 @@ const std::vector<Feature>& features() {
     static const std::string x2 = "VIRTUAL_FRAMEGEN_X2=true,VIRTUAL_FRAMEGEN_FORCE=true,VIRTUAL_FRAMEGEN_LEVEL=";
     static const std::vector<Feature> all = [] {
         std::vector<Feature> f;
-        auto add = [&](const char* name, std::string profile) -> Feature& { f.push_back({name, std::move(profile)}); return f.back(); };
+        auto add = [&](const char* name, std::string profile) -> Feature& {
+            f.push_back({name, std::move(profile)});
+            return f.back();
+        };
         auto small = [&](const char* name, std::string profile) -> Feature& {
             Feature& feature = add(name, std::move(profile));
             feature.width = 640;
@@ -67,7 +71,10 @@ const std::vector<Feature>& features() {
         small("upscale-sgsr", "VIRTUAL_UPSCALER=SGSR").fullSize = true;
         small("upscale-sgsr-hq", "VIRTUAL_UPSCALER=SGSR Quality").fullSize = true;
         small("upscale-nearest", "VIRTUAL_UPSCALER=Nearest").fullSize = true;
-        { Feature& u = small("upscale-screen-px", "VIRTUAL_UPSCALER=SGSR"); u.fullSize = u.screenPixels = true; }
+        {
+            Feature& u = small("upscale-screen-px", "VIRTUAL_UPSCALER=SGSR");
+            u.fullSize = u.screenPixels = true;
+        }
         add("display-rate", "SCREEN_FPS=60");
         add("game-fps", "GAME_FPS=30").cap = 30;
         add("unlock-fps", "VIRTUAL_UNLOCK_FPS=true");
@@ -77,27 +84,61 @@ const std::vector<Feature>& features() {
         add("generator-game-first", x2 + "2,VIRTUAL_FRAMEGEN_MODE=gamefirst").generated = true;
         add("generator-half-scale", x2 + "2,VIRTUAL_FRAMEGEN_SCALE=50").generated = true;
         add("generator-hw-motion", x2 + "2,VIRTUAL_FRAMEGEN_HW_MOTION=true").generated = true;
-        { Feature& g = add("generator-ahead", x2 + "4,VIRTUAL_FRAMEGEN_AHEAD=true"); g.generated = g.guessed = true; }
-        { Feature& g = add("generator-ahead-still", x2 + "4,VIRTUAL_FRAMEGEN_AHEAD=true"); g.generated = g.unguessed = true; }
-        { Feature& g = add("generator-reopen", x2 + "2"); g.generated = g.reopen = true; }
+        {
+            Feature& g = add("generator-ahead", x2 + "4,VIRTUAL_FRAMEGEN_AHEAD=true");
+            g.generated = g.guessed = true;
+        }
+        {
+            Feature& g = add("generator-ahead-still", x2 + "4,VIRTUAL_FRAMEGEN_AHEAD=true");
+            g.generated = g.unguessed = true;
+        }
+        {
+            Feature& g = add("generator-reopen", x2 + "2");
+            g.generated = g.reopen = true;
+        }
         small("generator-resolution", x2 + "2").generated = true;
-        { Feature& g = small("generator-upscale", x2 + "2,VIRTUAL_UPSCALER=SGSR"); g.generated = g.fullSize = true; }
+        {
+            Feature& g = small("generator-upscale", x2 + "2,VIRTUAL_UPSCALER=SGSR");
+            g.generated = g.fullSize = true;
+        }
         // Merges the frames a slower display would drop.
-        { Feature& b = add("frame-blending", "VIRTUAL_FRAME_BLENDING=true"); b.soft = b.fast = true; b.display = 30; }
-        add("motion-blur", "VIRTUAL_MOTION_BLUR=true,VIRTUAL_MOTION_BLUR_STRENGTH=8,VIRTUAL_MOTION_BLUR_EXPOSURE_MS=50").soft = true;
+        {
+            Feature& b = add("frame-blending", "VIRTUAL_FRAME_BLENDING=true");
+            b.soft = b.fast = true;
+            b.display = 30;
+        }
+        add("motion-blur", "VIRTUAL_MOTION_BLUR=true,VIRTUAL_MOTION_BLUR_STRENGTH=8,VIRTUAL_MOTION_BLUR_EXPOSURE_MS=50")
+            .soft = true;
         add("fxaa", "VIRTUAL_ANTI_ALIASING=FXAA,VIRTUAL_FXAA_STRENGTH=100,VIRTUAL_FXAA_PRECISION=100").soft = true;
         add("smaa", "VIRTUAL_ANTI_ALIASING=SMAA,VIRTUAL_SMAA_QUALITY=Ultra").soft = true;
         add("colors", "FILTER_RED=0").expected = noRed;
-        { Feature& c = add("generator-colors", x2 + "2,FILTER_RED=0"); c.generated = true; c.expected = noRed; }
-        { Feature& m = add("msaa-game", ""); m.samples = m.most = 4; }
-        { Feature& m = add("msaa-off", "VIRTUAL_MSAA=1x"); m.samples = 4; m.most = 1; }
+        {
+            Feature& c = add("generator-colors", x2 + "2,FILTER_RED=0");
+            c.generated = true;
+            c.expected = noRed;
+        }
+        {
+            Feature& m = add("msaa-game", "");
+            m.samples = m.most = 4;
+        }
+        {
+            Feature& m = add("msaa-off", "VIRTUAL_MSAA=1x");
+            m.samples = 4;
+            m.most = 1;
+        }
         add("texture-lod", "VIRTUAL_LOD_BIAS=4");
         add("texture-fast", "VIRTUAL_TEXTURE_FILTERING=Performance,VIRTUAL_ANISOTROPY=16");
         add("gpu-name", "GPU_NAME=Test GPU 900,GPU_VENDOR=Test Vendor");
         add("counter", "VIRTUAL_FPS_OVERLAY=true").counter = true;
-        { Feature& e = small("everything", x2 + "2,VIRTUAL_UPSCALER=SGSR,VIRTUAL_ANTI_ALIASING=FXAA,VIRTUAL_FRAME_BLENDING=true,VIRTUAL_LOW_LATENCY=true,"
-                             "FILTER_RED=0,VIRTUAL_LOD_BIAS=4,GPU_NAME=Test GPU 900,VIRTUAL_FPS_OVERLAY=true");
-          e.generated = e.fullSize = e.counter = true; e.expected = noRed; }
+        {
+            Feature& e = small(
+                "everything",
+                x2 +
+                    "2,VIRTUAL_UPSCALER=SGSR,VIRTUAL_ANTI_ALIASING=FXAA,VIRTUAL_FRAME_BLENDING=true,VIRTUAL_LOW_LATENCY=true,"
+                    "FILTER_RED=0,VIRTUAL_LOD_BIAS=4,GPU_NAME=Test GPU 900,VIRTUAL_FPS_OVERLAY=true");
+            e.generated = e.fullSize = e.counter = true;
+            e.expected = noRed;
+        }
         return f;
     }();
     return all;
@@ -121,7 +162,11 @@ const char* unsupported(const std::string& draw, const Feature& feature) {
     return nullptr;
 }
 
-double seconds() { timespec t{}; clock_gettime(CLOCK_MONOTONIC, &t); return double(t.tv_sec) + t.tv_nsec / 1e9; }
+double seconds() {
+    timespec t{};
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return double(t.tv_sec) + t.tv_nsec / 1e9;
+}
 
 // The report once no more frames arrive.
 Screen::Report settled(Screen& screen) {
@@ -148,7 +193,9 @@ struct Run {
     double started = 0, spent = 0;
     int drawn = 0;
 
-    void expect(bool good, const std::string& what) { if (!good) bad.push_back(what); }
+    void expect(bool good, const std::string& what) {
+        if (!good) bad.push_back(what);
+    }
 
     // As the virtual environment and a patched game start the engine.
     void startEngine() {
@@ -179,55 +226,71 @@ struct Run {
     void check(const Screen::Report& shown, const Game* game) {
         // The UI over a game: whole, all its frames, at its own pace, whatever the game has on.
         if (draw == "hwui-over") {
-            expect(shown.frames >= drawn - 6, "frames lost: " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown");
+            expect(shown.frames >= drawn - 6,
+                   "frames lost: " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown");
             expect(!shown.wrong, "the UI's picture: " + shown.first);
             expect(shown.soft < 40, "an effect of the game's is on the UI");
-            if (feature->cap) expect(drawn / spent > feature->cap * 1.15, "the game's cap held the UI at " + std::to_string(int(drawn / spent)) + " fps");
+            if (feature->cap)
+                expect(drawn / spent > feature->cap * 1.15,
+                       "the game's cap held the UI at " + std::to_string(int(drawn / spent)) + " fps");
             return;
         }
         const bool applies = !unsupported(draw, *feature);
         expect(shown.frames > 0, "nothing reached the display");
-        if (shown.wrong) bad.push_back(std::to_string(shown.wrong) + " of " + std::to_string(shown.frames) + " frames wrong: " + shown.first);
+        if (shown.wrong)
+            bad.push_back(std::to_string(shown.wrong) + " of " + std::to_string(shown.frames) +
+                          " frames wrong: " + shown.first);
         const bool generatesMore = applies && feature->generated;
         if (generatesMore)
-            expect(shown.frames > drawn * 1.3, "no generated frames: " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown");
+            expect(shown.frames > drawn * 1.3, "no generated frames: " + std::to_string(drawn) + " drawn, " +
+                                                   std::to_string(shown.frames) + " shown");
         else if (!feature->fast)
-            expect(shown.frames >= drawn - 6, "frames lost: " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown");
+            expect(shown.frames >= drawn - 6,
+                   "frames lost: " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown");
         if (applies && feature->cap) {
             const double rate = drawn / spent;
             char text[60];
             std::snprintf(text, sizeof text, "%.1f fps under a cap of %d", rate, feature->cap);
             expect(rate < feature->cap * 1.1 && rate > feature->cap * .7, text);
         }
-        if (applies && feature->soft) expect(shown.soft > 40, "no edge was blended (" + std::to_string(shown.soft) + " pixels)");
+        if (applies && feature->soft)
+            expect(shown.soft > 40, "no edge was blended (" + std::to_string(shown.soft) + " pixels)");
         const bool reduced = applies && feature->width && isGpuGame(draw);
         // An OpenGL ES 1 context cannot run the upscaler; the generator can, in its own.
         const bool full = !reduced || (feature->fullSize && (draw != "gles1" || feature->generated));
         const int wantWidth = full ? kWidth : feature->width, wantHeight = full ? kHeight : feature->height;
         expect(shown.width == wantWidth && shown.height == wantHeight,
-               "shown at " + std::to_string(shown.width) + "x" + std::to_string(shown.height) + " instead of " + std::to_string(wantWidth) + "x" + std::to_string(wantHeight));
+               "shown at " + std::to_string(shown.width) + "x" + std::to_string(shown.height) + " instead of " +
+                   std::to_string(wantWidth) + "x" + std::to_string(wantHeight));
         if (!game) return;
-        if (reduced) expect(game->width == feature->width && game->height == feature->height,
-                            "the game was told " + std::to_string(game->width) + "x" + std::to_string(game->height));
+        if (reduced)
+            expect(game->width == feature->width && game->height == feature->height,
+                   "the game was told " + std::to_string(game->width) + "x" + std::to_string(game->height));
         if (applies && feature->samples)
-            expect(feature->most == 1 ? game->gotSamples <= 1 : game->gotSamples == feature->most, "MSAA " + std::to_string(game->gotSamples) + "x");
-        if (applies && feature->profile.find("GPU_NAME=") != std::string::npos) expect(game->gpu == "Test GPU 900", "GPU name is " + game->gpu);
+            expect(feature->most == 1 ? game->gotSamples <= 1 : game->gotSamples == feature->most,
+                   "MSAA " + std::to_string(game->gotSamples) + "x");
+        if (applies && feature->profile.find("GPU_NAME=") != std::string::npos)
+            expect(game->gpu == "Test GPU 900", "GPU name is " + game->gpu);
         if (applies && isGles(draw) && draw != "gles1") {
             const bool coarse = feature->profile.find("LOD_BIAS=4") != std::string::npos;
-            expect((shown.patch.g > 128) == coarse, "texture level: " + std::to_string(shown.patch.g) + " for LOD bias " + (coarse ? "4" : "0"));
+            expect((shown.patch.g > 128) == coarse,
+                   "texture level: " + std::to_string(shown.patch.g) + " for LOD bias " + (coarse ? "4" : "0"));
         }
     }
 
     int finish(const Screen::Report& shown, const std::string& gpu) {
         std::string note;
-        if (const char* why = unsupported(draw, *feature)) note = std::string("[ SKIP ] ") + why + "; the picture is " + (bad.empty() ? "untouched" : "WRONG");
+        if (const char* why = unsupported(draw, *feature))
+            note = std::string("[ SKIP ] ") + why + "; the picture is " + (bad.empty() ? "untouched" : "WRONG");
         if (!bad.empty()) {
             note = "[ FAIL ] ";
             for (size_t i = 0; i < bad.size(); ++i) note += (i ? "; " : "") + bad[i];
         } else if (note.empty()) {
-            note = "[  OK  ] " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown at " + std::to_string(shown.width) + "x" + std::to_string(shown.height);
+            note = "[  OK  ] " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown at " +
+                   std::to_string(shown.width) + "x" + std::to_string(shown.height);
         }
-        std::printf("%-12s %-22s %s%s\n", draw.c_str(), feature->name, note.c_str(), gpu.empty() ? "" : ("  [" + gpu + "]").c_str());
+        std::printf("%-12s %-22s %s%s\n", draw.c_str(), feature->name, note.c_str(),
+                    gpu.empty() ? "" : ("  [" + gpu + "]").c_str());
         std::fflush(stdout);
         std::remove(profilePath.c_str());
         std::remove((profilePath + ".fps." + std::to_string(getpid())).c_str());
@@ -245,7 +308,8 @@ std::unique_ptr<Game> make(const std::string& draw) {
 }
 
 const Feature* named(const std::string& name) {
-    for (const Feature& feature : features()) if (name == feature.name) return &feature;
+    for (const Feature& feature : features())
+        if (name == feature.name) return &feature;
     return nullptr;
 }
 
@@ -285,7 +349,8 @@ int runGame(const std::string& draw, const Feature& feature) {
     if (feature.counter && !unsupported(draw, feature)) {
         const int counted = run.counted();
         const double rate = run.drawn / run.spent;
-        run.expect(counted > rate * .7 && counted < rate * 1.3, "the counter says " + std::to_string(counted) + " fps for " + std::to_string(int(rate)));
+        run.expect(counted > rate * .7 && counted < rate * 1.3,
+                   "the counter says " + std::to_string(counted) + " fps for " + std::to_string(int(rate)));
     }
     const Screen::Report shown = settled(screen);
     run.check(shown, game.get());
@@ -319,12 +384,16 @@ int runGame(const std::string& draw, const Feature& feature) {
 
 // Each case in a process of its own: the hooks are the process's, and a crash is one case's.
 int runAll(const char* self, const std::string& only, int jobs) {
-    struct Case { std::string draw, feature; };
+    struct Case {
+        std::string draw, feature;
+    };
     std::vector<Case> cases;
-    for (const char* draw : kDraws) for (const Feature& feature : features()) {
-        const std::string name = std::string(draw) + "/" + feature.name;
-        if (std::string(draw).rfind("hwui", 0) && (only.empty() || name.find(only) != std::string::npos)) cases.push_back({draw, feature.name});
-    }
+    for (const char* draw : kDraws)
+        for (const Feature& feature : features()) {
+            const std::string name = std::string(draw) + "/" + feature.name;
+            if (std::string(draw).rfind("hwui", 0) && (only.empty() || name.find(only) != std::string::npos))
+                cases.push_back({draw, feature.name});
+        }
     std::map<pid_t, size_t> running;
     std::vector<std::string> failed;
     for (size_t next = 0; next < cases.size() || !running.empty();) {
@@ -341,7 +410,9 @@ int runAll(const char* self, const std::string& only, int jobs) {
         const pid_t done = wait(&status);
         const Case& finished = cases[running[done]];
         running.erase(done);
-        if (WIFSIGNALED(status)) std::printf("%-12s %-22s [ FAIL ] killed by signal %d (%s)\n", finished.draw.c_str(), finished.feature.c_str(), WTERMSIG(status), strsignal(WTERMSIG(status)));
+        if (WIFSIGNALED(status))
+            std::printf("%-12s %-22s [ FAIL ] killed by signal %d (%s)\n", finished.draw.c_str(),
+                        finished.feature.c_str(), WTERMSIG(status), strsignal(WTERMSIG(status)));
         if (status) failed.push_back(finished.draw + "/" + finished.feature);
     }
     std::printf("%zu cases, %zu failed\n", cases.size(), failed.size());
@@ -398,7 +469,8 @@ JNIEXPORT jobject JNICALL Java_RenderTest_start(JNIEnv* env, jclass, jstring nam
 }
 JNIEXPORT jfloatArray JNICALL Java_RenderTest_scene(JNIEnv* env, jclass, jint frame) {
     std::vector<float> flat;
-    for (const Rect& r : scene(frame)) flat.insert(flat.end(), {r.x0, r.y0, r.x1, r.y1, float(r.color.r), float(r.color.g), float(r.color.b)});
+    for (const Rect& r : scene(frame))
+        flat.insert(flat.end(), {r.x0, r.y0, r.x1, r.y1, float(r.color.r), float(r.color.g), float(r.color.b)});
     jfloatArray out = env->NewFloatArray(jsize(flat.size()));
     env->SetFloatArrayRegion(out, 0, jsize(flat.size()), flat.data());
     return out;
@@ -415,9 +487,13 @@ JNIEXPORT jint JNICALL Java_RenderTest_finish(JNIEnv*, jclass, jint drawn, jdoub
         hwuiRun->expect(below->error.empty(), "the game stopped: " + below->error);
         hwuiRun->expect(under.frames > 0 && !under.wrong, "the game's picture under the UI: " + under.first);
         if (hwuiRun->feature->generated)
-            hwuiRun->expect(under.frames > below->drawn * 1.3, "no generated frames under the UI: " + std::to_string(below->drawn) + " drawn, " + std::to_string(under.frames) + " shown");
+            hwuiRun->expect(under.frames > below->drawn * 1.3,
+                            "no generated frames under the UI: " + std::to_string(below->drawn) + " drawn, " +
+                                std::to_string(under.frames) + " shown");
         if (hwuiRun->feature->counter)
-            hwuiRun->expect(counted > rate * .7 && counted < rate * 1.3, "the counter says " + std::to_string(counted) + " fps for a game at " + std::to_string(int(rate)));
+            hwuiRun->expect(
+                counted > rate * .7 && counted < rate * 1.3,
+                "the counter says " + std::to_string(counted) + " fps for a game at " + std::to_string(int(rate)));
     }
     const Screen::Report shown = settled(*hwuiScreen);
     hwuiRun->check(shown, nullptr);
@@ -439,10 +515,13 @@ int renderTests(int count, char** arguments) {
     std::string only;
     int jobs = 4;
     for (int i = 1; i < count; ++i) {
-        if (!std::strncmp(arguments[i], "--only=", 7)) only = arguments[i] + 7;
-        else if (!std::strncmp(arguments[i], "--jobs=", 7)) jobs = std::max(1, std::atoi(arguments[i] + 7));
+        if (!std::strncmp(arguments[i], "--only=", 7))
+            only = arguments[i] + 7;
+        else if (!std::strncmp(arguments[i], "--jobs=", 7))
+            jobs = std::max(1, std::atoi(arguments[i] + 7));
         else if (!std::strcmp(arguments[i], "--list")) {
-            for (const char* draw : kDraws) for (const Feature& feature : features()) std::printf("%s/%s\n", draw, feature.name);
+            for (const char* draw : kDraws)
+                for (const Feature& feature : features()) std::printf("%s/%s\n", draw, feature.name);
             return 0;
         } else {
             std::fprintf(stderr, "usage: %s [--only=text] [--jobs=4] [--list]\n", arguments[0]);

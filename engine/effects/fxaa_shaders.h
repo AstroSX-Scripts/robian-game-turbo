@@ -121,4 +121,4 @@ void main() { color = fxaa(uv); }
 #endif
 )GLSL";
 
-}
+}  // namespace virtual_blur

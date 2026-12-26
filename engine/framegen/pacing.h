@@ -117,15 +117,15 @@ struct GameFirst {
         int phases;  // phases to draw for this real frame (1 while probing)
     };
 
-    int step = 0;              // 0 = full quality; higher = cheaper
-    int probeLeft = 0;         // real frames of the probe still to run
-    int sinceProbe = 0;        // real frames since the last probe ended
-    double baseline = 0.0;     // the game's own frame period, 0 = not measured
+    int step = 0;           // 0 = full quality; higher = cheaper
+    int probeLeft = 0;      // real frames of the probe still to run
+    int sinceProbe = 0;     // real frames since the last probe ended
+    double baseline = 0.0;  // the game's own frame period, 0 = not measured
     double probeSum = 0.0;
     int probeCount = 0;
     double windowSum = 0.0;
     int windowCount = 0;
-    int good = 0;              // checks in a row within kRoom
+    int good = 0;  // checks in a row within kRoom
     int raiseChecks = kRaiseChecks;
     bool justRaised = false;
     int calm = 0;
@@ -465,7 +465,7 @@ struct Playout {
     // two ahead all of them; 120 Hz shows all of them at three.
     static constexpr int64_t kSlowRefreshNs = 10000000LL;
     static int aheadRefreshes(int64_t refreshNs) { return refreshNs < kSlowRefreshNs ? kAheadRefreshes : 2; }
-    static constexpr int kLeadRefreshes = 2;  // least time from taking a pair in to its first refresh
+    static constexpr int kLeadRefreshes = 2;            // least time from taking a pair in to its first refresh
     static constexpr int64_t kMaxPairNs = 250000000LL;  // longer: a pause, start over
     static constexpr int kLateFirsts = 3;               // late first frames, of the last 32, that raise startNs
     static constexpr int kCalm = 300;
@@ -522,10 +522,13 @@ struct Playout {
         std::copy(needed, needed + count, sorted);
         int64_t* wanted = sorted + (count - 1) * 85 / 100;
         std::nth_element(sorted, wanted, sorted + count);
-        if (pairs == 1 || shownNs == 0) delayNs = *wanted;
-        else delayNs += std::clamp(*wanted - delayNs, -refreshNs / 4, refreshNs);
+        if (pairs == 1 || shownNs == 0)
+            delayNs = *wanted;
+        else
+            delayNs += std::clamp(*wanted - delayNs, -refreshNs / 4, refreshNs);
         int64_t real = refreshAfter(stampNs + delayNs, gridNs, refreshNs);
-        const int64_t first = shownNs > 0 && real - shownNs <= kMaxPairNs ? std::max(earliest, shownNs + refreshNs) : earliest;
+        const int64_t first =
+            shownNs > 0 && real - shownNs <= kMaxPairNs ? std::max(earliest, shownNs + refreshNs) : earliest;
         real = std::max(real, first);
         shownNs = real;
         return {real, int((real - first + refreshNs / 2) / refreshNs) + 1};
@@ -604,9 +607,9 @@ struct Lead {
     // rate that allows it (kCapSlack).
     static constexpr double kMost = 0.55;
     static constexpr double kHysteresis = 0.06;  // of a refresh
-    int most = 0;       // what the game's rate allows
-    int refreshes = 0;  // of the last pair
-    int before = 0;     // of the pair before it
+    int most = 0;                                // what the game's rate allows
+    int refreshes = 0;                           // of the last pair
+    int before = 0;                              // of the pair before it
 
     // For a pair over |spread| refreshes; one of them is the real frame's.
     // |moves|: see CameraMotion.
@@ -626,7 +629,10 @@ struct Slots {
     int skipped = 0;  // frames of the even spacing that fell to the pair before
 
     Slots(int spread, int shown, const Lead& lead, int64_t refreshNs, int64_t pairNs)
-        : spread(spread), shown(shown), ahead(lead.refreshes), beat(pairNs > 0 ? float(double(refreshNs) / double(pairNs)) : 0.f),
+        : spread(spread),
+          shown(shown),
+          ahead(lead.refreshes),
+          beat(pairNs > 0 ? float(double(refreshNs) / double(pairNs)) : 0.f),
           start(std::min(1.f, float(lead.before) * beat)) {
         while (even(skipped + 1) <= ahead) ++skipped;
     }
@@ -711,7 +717,7 @@ struct RealOnly {
 // of the pairs late, up to eight in a row: over 32 pairs that looked like a CPU
 // too slow for it.
 struct CpuSearch {
-    static constexpr double kMost = 0.3, kWeight = 1.0 / 128;  // late pairs, as a share of all
+    static constexpr double kMost = 0.3, kWeight = 1.0 / 128;         // late pairs, as a share of all
     static constexpr int kRest = 300, kMaxRest = 4800, kCalm = 2000;  // pairs
     double late = 0.0;
     int resting = 0, rest = kRest, calm = 0;

@@ -1,5 +1,6 @@
 #pragma once
-// Constants and EGL helpers shared by the presenter thread of frame generation (Session, in presenter.cpp and the files next to it).
+// Constants and EGL helpers shared by the presenter thread of frame generation (Session, in presenter.cpp and the files
+// next to it).
 #include "internal.h"
 #include "switches.h"
 #include "pacing.h"
@@ -19,9 +20,9 @@
 
 namespace framegen {
 namespace presenter_util {
-constexpr int32_t kFormatPrivate = 0x22;                        // AIMAGE_FORMAT_PRIVATE
-constexpr uint64_t kUsageSampled = 1ULL << 8;                   // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
-constexpr uint64_t kUsageColorOutput = 1ULL << 9;               // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
+constexpr int32_t kFormatPrivate = 0x22;           // AIMAGE_FORMAT_PRIVATE
+constexpr uint64_t kUsageSampled = 1ULL << 8;      // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
+constexpr uint64_t kUsageColorOutput = 1ULL << 9;  // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
 // The presenter holds up to kInFlight frames whose rendering may still be
 // running on the GPU and takes them in order as each finishes. The reader
 // keeps two images, as before: with four, the screen turned green with
@@ -37,7 +38,10 @@ constexpr int64_t kIdleWaitNs = 100000000LL;
 constexpr auto kStartWait = std::chrono::seconds(3);
 bool hasExtension(const char* list, const char* name);
 
-template<class T> T proc(const char* name) { return reinterpret_cast<T>(eglGetProcAddress(name)); }
+template <class T>
+T proc(const char* name) {
+    return reinterpret_cast<T>(eglGetProcAddress(name));
+}
 }  // namespace presenter_util
 using namespace presenter_util;
 }  // namespace framegen

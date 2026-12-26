@@ -8,23 +8,28 @@
 #include <sstream>
 #include <vector>
 
-static bool parse_action(const std::string &text, Action *action) {
-    if (text == "log") *action = Action::Log;
-    else if (text == "dump") *action = Action::Dump;
-    else if (text == "snapshot") *action = Action::Snapshot;
-    else if (text == "count") *action = Action::Count;
-    else return false;
+static bool parse_action(const std::string& text, Action* action) {
+    if (text == "log")
+        *action = Action::Log;
+    else if (text == "dump")
+        *action = Action::Dump;
+    else if (text == "snapshot")
+        *action = Action::Snapshot;
+    else if (text == "count")
+        *action = Action::Count;
+    else
+        return false;
     return true;
 }
 
-static bool parse_number(const std::string &text, uint64_t *value) {
+static bool parse_number(const std::string& text, uint64_t* value) {
     if (text.empty()) return false;
-    char *end = nullptr;
+    char* end = nullptr;
     *value = strtoull(text.c_str(), &end, 0);
     return *end == '\0';
 }
 
-static bool parse_signed(const std::string &text, int64_t *value) {
+static bool parse_signed(const std::string& text, int64_t* value) {
     if (text.empty()) return false;
     bool negative = text[0] == '-';
     uint64_t magnitude;
@@ -33,7 +38,7 @@ static bool parse_signed(const std::string &text, int64_t *value) {
     return true;
 }
 
-bool parse_rule(const std::string &line, Rule *rule) {
+bool parse_rule(const std::string& line, Rule* rule) {
     std::istringstream input(line);
     std::vector<std::string> fields;
     for (std::string field; input >> field;) fields.push_back(field);
@@ -42,8 +47,10 @@ bool parse_rule(const std::string &line, Rule *rule) {
     uint64_t number;
     auto read_common = [&](size_t index) {
         uint64_t access, length, cap;
-        if (!parse_number(fields[index], &access) || (access != ACCESS_WRITE && access != ACCESS_READ_WRITE)) return false;
-        if (!parse_number(fields[index + 1], &length) || (length != 1 && length != 2 && length != 4 && length != 8)) return false;
+        if (!parse_number(fields[index], &access) || (access != ACCESS_WRITE && access != ACCESS_READ_WRITE))
+            return false;
+        if (!parse_number(fields[index + 1], &length) || (length != 1 && length != 2 && length != 4 && length != 8))
+            return false;
         if (!parse_action(fields[index + 2], &parsed.action)) return false;
         if (!parse_number(fields[index + 3], &cap) || cap == 0) return false;
         parsed.access = static_cast<int>(access);
@@ -55,7 +62,8 @@ bool parse_rule(const std::string &line, Rule *rule) {
     parsed.id = static_cast<int>(number);
     if (fields[0] == "B" && fields.size() == 6) {
         parsed.kind = RuleKind::Break;
-        if (!parse_action(fields[4], &parsed.action) || !parse_number(fields[5], &parsed.cap) || parsed.cap == 0) return false;
+        if (!parse_action(fields[4], &parsed.action) || !parse_number(fields[5], &parsed.cap) || parsed.cap == 0)
+            return false;
     } else if (fields[0] == "W" && fields.size() == 10) {
         parsed.kind = RuleKind::Watch;
         uint64_t deref;
@@ -78,19 +86,25 @@ bool parse_rule(const std::string &line, Rule *rule) {
     return true;
 }
 
-std::string location_text(const Rule &rule) {
+std::string location_text(const Rule& rule) {
     char text[512];
-    if (rule.module.empty()) snprintf(text, sizeof(text), "0x%" PRIx64, rule.offset);
-    else snprintf(text, sizeof(text), "%s+0x%" PRIx64, rule.module.c_str(), rule.offset);
+    if (rule.module.empty())
+        snprintf(text, sizeof(text), "0x%" PRIx64, rule.offset);
+    else
+        snprintf(text, sizeof(text), "%s+0x%" PRIx64, rule.module.c_str(), rule.offset);
     return text;
 }
 
-const char *action_name(Action action) {
+const char* action_name(Action action) {
     switch (action) {
-        case Action::Log: return "log";
-        case Action::Dump: return "dump";
-        case Action::Snapshot: return "snapshot";
-        case Action::Count: return "count";
+        case Action::Log:
+            return "log";
+        case Action::Dump:
+            return "dump";
+        case Action::Snapshot:
+            return "snapshot";
+        case Action::Count:
+            return "count";
     }
     return "log";
 }

@@ -8,20 +8,20 @@
 // in ../FrameGen and shares nothing with this module.
 namespace virtual_blur {
 struct Settings {
-    float strength=4.f,exposureMs=16.667f;
+    float strength = 4.f, exposureMs = 16.667f;
     ColorFilter color;
-    int scale=1,timeoutMs=150,memoryMb=128;
-    bool debug=false,log=false;
+    int scale = 1, timeoutMs = 150, memoryMb = 128;
+    bool debug = false, log = false;
     // Post-process anti-aliasing (VIRTUAL_ANTI_ALIASING): an AntiAliasing value.
-    int antiAliasing=0;
+    int antiAliasing = 0;
     // FXAA: strength is the sub-pixel amount, precision sets the edge
     // thresholds and the edge-end search; both 0..1.
-    float fxaaStrength=0.75f,fxaaPrecision=0.5f;
+    float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
     // SMAA preset: 0 low, 1 medium, 2 high, 3 ultra.
-    int smaaQuality=2;
+    int smaaQuality = 2;
     // Frame blending (VIRTUAL_FRAME_BLENDING): the shutter as a share of one
     // display refresh, 0 (off) to 1. displayHz is the refresh it blends to.
-    float frameBlend=0.f,displayHz=0.f;
+    float frameBlend = 0.f, displayHz = 0.f;
 };
 Settings settings();
 bool enabled();
@@ -92,6 +92,7 @@ public:
     explicit VulkanMarks(VkQueue queue) : queue_(queue) {}
     bool mark();
     int wait(int age, int64_t timeoutNs);
+
 private:
     VkQueue queue_;
 };
@@ -100,14 +101,13 @@ void* routeVulkan(const char* name, void* resolved);
 // keeps rendering info->imageExtent into their top-left corner; present then
 // scales the corner over the image. *upscaled says whether that was set up:
 // otherwise the swapchain has the game's own extent.
-VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
-                        const VkAllocationCallbacks* allocator, VkSwapchainKHR* out,
-                        PFN_vkCreateSwapchainKHR original, VkExtent2D upscaleTo = {0, 0},
-                        bool* upscaled = nullptr);
+VkResult createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator,
+                         VkSwapchainKHR* out, PFN_vkCreateSwapchainKHR original, VkExtent2D upscaleTo = {0, 0},
+                         bool* upscaled = nullptr);
 // upscaleMode applies to upscaled swapchains: Off and Nearest blit the corner
 // (bilinear, as the compositor would, or nearest), the SGSR modes run SGSR.
 // |outputEffects|: motion blur, frame blending and color correction apply. Off
 // for a swapchain that frame generation presents from: they apply to its output.
 VkResult present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR original,
                  int upscaleMode = UpscaleOff, bool outputEffects = true);
-}
+}  // namespace virtual_blur

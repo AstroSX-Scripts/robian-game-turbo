@@ -1,5 +1,6 @@
 #pragma once
-// Tuning constants and GLES helpers shared by the GPU side of frame generation (Gpu, in interpolator.cpp and the files next to it).
+// Tuning constants and GLES helpers shared by the GPU side of frame generation (Gpu, in interpolator.cpp and the files
+// next to it).
 #include "internal.h"
 #include "scene_shaders.h"
 #include "shaders.h"
@@ -14,8 +15,8 @@
 
 namespace framegen {
 namespace gpu_util {
-constexpr float kLambda = 4.f;            // SAD penalty per pixel of distance to the prediction
-constexpr float kCell = 16.f;             // L0 block (8 half-resolution pixels) in full-resolution pixels
+constexpr float kLambda = 4.f;                  // SAD penalty per pixel of distance to the prediction
+constexpr float kCell = 16.f;                   // L0 block (8 half-resolution pixels) in full-resolution pixels
 constexpr float kConfidenceScale = 1.f / 32.f;  // mean absolute difference at which confidence reaches 0
 // A block whose best match still differs by more than this (0..255 luma) found
 // no counterpart; when most blocks are like that in both directions the frames
@@ -33,7 +34,7 @@ constexpr float kSceneCutFraction = 0.65f;
 // condition, kLostFraction of the blocks without a match.
 constexpr float kLostFraction = 0.3f;
 constexpr float kConfirmed = 0.42f;
-constexpr float kFilledCost = 32.f;       // occlusion-filled blocks: zero splat confidence
+constexpr float kFilledCost = 32.f;  // occlusion-filled blocks: zero splat confidence
 // The motion decision runs per block of this many source pixels square (1/16
 // of the pixels); the final pass refines motion edges per pixel.
 constexpr float kBlock = 4.f;

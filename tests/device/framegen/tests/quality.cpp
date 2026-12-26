@@ -76,8 +76,10 @@ std::string slug(const std::string& name) {
     std::string words, s;
     for (char c : name) words += c == '+' ? std::string(" and ") : std::string(1, c);
     for (char c : words) {
-        if (std::isalnum(static_cast<unsigned char>(c))) s += char(std::tolower(static_cast<unsigned char>(c)));
-        else if (!s.empty() && s.back() != '_') s += '_';
+        if (std::isalnum(static_cast<unsigned char>(c)))
+            s += char(std::tolower(static_cast<unsigned char>(c)));
+        else if (!s.empty() && s.back() != '_')
+            s += '_';
     }
     while (!s.empty() && s.back() == '_') s.pop_back();
     return s;
@@ -113,8 +115,8 @@ void sceneTest(Context& ctx, const std::string& name, bool hardwareMotion) {
             // A cut is held: the nearer real frame, not a cross-fade.
             const double q = psnr(nearest, out, W, H, run.flip);
             ctx.info("t=%.2f nearest real frame %.2f dB", t, q);
-            FG_CHECK(q >= kExact, "scene cut at t=%.2f: not held (%.2f dB from the nearer real frame, want >= %.0f)",
-                     t, q, kExact);
+            FG_CHECK(q >= kExact, "scene cut at t=%.2f: not held (%.2f dB from the nearer real frame, want >= %.0f)", t,
+                     q, kExact);
             sum += q;
             continue;
         }
@@ -142,8 +144,9 @@ void sceneTest(Context& ctx, const std::string& name, bool hardwareMotion) {
     if (scene.cut) return;
 
     const double nearest = sumNearest / (phases - 1), blended = sumBlend / (phases - 1);
-    ctx.info("mean %.2f dB (blend %.2f, nearest %.2f)%s", mean, blended, nearest,
-             objectPhases ? (", objects " + std::to_string(sumObject / objectPhases).substr(0, 5) + " dB").c_str() : "");
+    ctx.info(
+        "mean %.2f dB (blend %.2f, nearest %.2f)%s", mean, blended, nearest,
+        objectPhases ? (", objects " + std::to_string(sumObject / objectPhases).substr(0, 5) + " dB").c_str() : "");
     if (objectPhases) ctx.metric(key + "_objects", sumObject / objectPhases, "dB", false);
 
     if (name == "still") {
@@ -184,7 +187,8 @@ const bool registered = [] {
 
 }  // namespace
 
-FG_TEST(quality, phase_sweep, "every phase from 1/16 to 15/16 beats or matches the nearest real frame, both ways alike") {
+FG_TEST(quality, phase_sweep,
+        "every phase from 1/16 to 15/16 beats or matches the nearest real frame, both ways alike") {
     Env& env = ctx.gl();
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     const Scene scene = qualityScenes(W, H)[0];  // pan + object + HUD
@@ -206,12 +210,13 @@ FG_TEST(quality, phase_sweep, "every phase from 1/16 to 15/16 beats or matches t
     }
     for (int p = 1; p < 8; ++p)
         FG_CHECK(std::fabs(scores[size_t(p)] - scores[size_t(16 - p)]) <= 3.0,
-                 "t=%d/16 and t=%d/16 differ by %.2f dB: motion is not split evenly between the two frames", p,
-                 16 - p, std::fabs(scores[size_t(p)] - scores[size_t(16 - p)]));
+                 "t=%d/16 and t=%d/16 differ by %.2f dB: motion is not split evenly between the two frames", p, 16 - p,
+                 std::fabs(scores[size_t(p)] - scores[size_t(16 - p)]));
     ctx.metric("worst_psnr", worst, "dB", false);
 }
 
-FG_TEST(quality, repeated_pair, "the same pair gives the same in-between frame every time once the camera model of a pair before is there") {
+FG_TEST(quality, repeated_pair,
+        "the same pair gives the same in-between frame every time once the camera model of a pair before is there") {
     Env& env = ctx.gl();
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     const Scene scene = qualityScenes(W, H)[1];  // fast pan
@@ -277,15 +282,18 @@ FG_TEST(quality, guess_ahead, "pictures guessed past the newest frame beat showi
             const Image out = phase(engine, run, 1.f + ahead);
             if (scene.cut || scene.name == "still") {
                 const double q = psnr(run.f1, out, W, H, run.flip);
-                FG_CHECK(q >= kExact, "\"%s\": %.2f dB from the newest frame, which nothing goes on from", scene.name.c_str(), q);
+                FG_CHECK(q >= kExact, "\"%s\": %.2f dB from the newest frame, which nothing goes on from",
+                         scene.name.c_str(), q);
                 continue;
             }
             const Image truth = render(scene, 1.f + ahead, W, H);
             const double q = psnr(truth, out, W, H, run.flip), n = psnr(truth, run.f1, W, H, false);
-            FG_CHECK(q >= n - 0.5, "\"%s\" %.2f ahead: %.2f dB, below the newest frame (%.2f dB)", scene.name.c_str(), ahead, q, n);
+            FG_CHECK(q >= n - 0.5, "\"%s\" %.2f ahead: %.2f dB, below the newest frame (%.2f dB)", scene.name.c_str(),
+                     ahead, q, n);
             if (scene.hud) {
                 const double kept = psnr(truth, out, W, H, run.flip, &hud);
-                FG_CHECK(kept >= kExact, "\"%s\" %.2f ahead: the static HUD moved, %.2f dB", scene.name.c_str(), ahead, kept);
+                FG_CHECK(kept >= kExact, "\"%s\" %.2f ahead: the static HUD moved, %.2f dB", scene.name.c_str(), ahead,
+                         kept);
             }
             if (ahead < 0.5f) continue;
             guessed += q;
@@ -354,8 +362,12 @@ FG_TEST(quality, camera_stands, "the share of the picture that stands still tell
         if (scene.cut || scene.flatBackground || scene.name.rfind("random", 0) == 0) continue;
         const float still = share(render(scene, 0.f, W, H), render(scene, 1.f, W, H));
         ctx.info("%-26s %3.0f%% stands still", scene.name.c_str(), 100 * still);
-        if (moves) FG_CHECK(still < framegen::CameraMotion::kMoves, "\"%s\" counts as a still camera: %.2f", scene.name.c_str(), still);
-        else FG_CHECK(still > framegen::CameraMotion::kStands, "\"%s\" counts as a moving camera: %.2f", scene.name.c_str(), still);
+        if (moves)
+            FG_CHECK(still < framegen::CameraMotion::kMoves, "\"%s\" counts as a still camera: %.2f",
+                     scene.name.c_str(), still);
+        else
+            FG_CHECK(still > framegen::CameraMotion::kStands, "\"%s\" counts as a moving camera: %.2f",
+                     scene.name.c_str(), still);
         ++(moves ? moving : standing);
     }
     FG_CHECK(moving >= 10 && standing >= 3, "%d scenes with a moving camera and %d with a still one", moving, standing);
@@ -393,7 +405,8 @@ FG_TEST(quality, sources_agree, "an AHardwareBuffer frame and a GL texture frame
 
 float fromHalf(uint16_t half) {
     const int exponent = half >> 10 & 31, mantissa = half & 1023;
-    const float size = exponent == 0 ? std::ldexp(float(mantissa), -24) : std::ldexp(float(mantissa | 1024), exponent - 25);
+    const float size =
+        exponent == 0 ? std::ldexp(float(mantissa), -24) : std::ldexp(float(mantissa | 1024), exponent - 25);
     return half & 0x8000 ? -size : size;
 }
 
@@ -408,7 +421,8 @@ FG_TEST(quality, cpu_motion, "the CPU's search finds how far a picture has moved
         };
         const int cx = x >> 2, cy = y >> 2;
         const float fx = float(x & 3) / 4.f, fy = float(y & 3) / 4.f;
-        return uint8_t((corner(cx, cy) * (1 - fx) + corner(cx + 1, cy) * fx) * (1 - fy) + (corner(cx, cy + 1) * (1 - fx) + corner(cx + 1, cy + 1) * fx) * fy);
+        return uint8_t((corner(cx, cy) * (1 - fx) + corner(cx + 1, cy) * fx) * (1 - fy) +
+                       (corner(cx, cy + 1) * (1 - fx) + corner(cx + 1, cy + 1) * fx) * fy);
     };
     framegen::Crew crew(1);
     for (const auto& size : {std::pair<int, int>{960, 544}, {1189, 541}, {270, 142}, {66, 90}}) {
@@ -434,16 +448,22 @@ FG_TEST(quality, cpu_motion, "the CPU's search finds how far a picture has moved
                     // Blocks that are whole in both pictures, whichever way.
                     const int left = bx * 8 - std::abs(dx), top = by * 8 - std::abs(dy);
                     if (left < 0 || top < 0 || bx * 8 + 8 + std::abs(dx) > W || by * 8 + 8 + std::abs(dy) > H) continue;
-                    const uint16_t *f = &found.forward[size_t(by * across + bx) * 4], *b = &found.backward[size_t(by * across + bx) * 4];
-                    right += std::fabs(fromHalf(f[0]) - float(dx)) <= 0.125f && std::fabs(fromHalf(f[1]) - float(dy)) <= 0.125f &&
-                             std::fabs(fromHalf(b[0]) + float(dx)) <= 0.125f && std::fabs(fromHalf(b[1]) + float(dy)) <= 0.125f;
+                    const uint16_t *f = &found.forward[size_t(by * across + bx) * 4],
+                                   *b = &found.backward[size_t(by * across + bx) * 4];
+                    right += std::fabs(fromHalf(f[0]) - float(dx)) <= 0.125f &&
+                             std::fabs(fromHalf(f[1]) - float(dy)) <= 0.125f &&
+                             std::fabs(fromHalf(b[0]) + float(dx)) <= 0.125f &&
+                             std::fabs(fromHalf(b[1]) + float(dy)) <= 0.125f;
                     ++all;
                 }
             }
-            FG_CHECK(all > 0 && right >= all * 97 / 100, "%dx%d moved by %d, %d: %d of %d blocks found it", W, H, dx, dy, right, all);
+            FG_CHECK(all > 0 && right >= all * 97 / 100, "%dx%d moved by %d, %d: %d of %d blocks found it", W, H, dx,
+                     dy, right, all);
             // What comes in at the edges of a tiny picture changes its brightness.
-            FG_CHECK(found.stats[0] == 0.f && (!found.faded || W < 64), "%dx%d moved by %d, %d: taken for a cut or a fade", W, H, dx, dy);
-            FG_CHECK((found.standing > 0.9f) == (dx == 0 && dy == 0), "%dx%d moved by %d, %d: %.2f of it stands still", W, H, dx, dy, found.standing);
+            FG_CHECK(found.stats[0] == 0.f && (!found.faded || W < 64),
+                     "%dx%d moved by %d, %d: taken for a cut or a fade", W, H, dx, dy);
+            FG_CHECK((found.standing > 0.9f) == (dx == 0 && dy == 0), "%dx%d moved by %d, %d: %.2f of it stands still",
+                     W, H, dx, dy, found.standing);
         }
     }
 }
@@ -455,7 +475,8 @@ FG_TEST(quality, cpu_search, "in-between frames from the CPU's search are as goo
     searchOnCpu(true);
     double sum[2] = {};
     int count = 0;
-    for (const char* name : {"pan+object+HUD", "fast pan", "two objects crossing", "turn 6 deg/frame", "turn 15 + edge object", "random shapes 20", "zoom in", "still"}) {
+    for (const char* name : {"pan+object+HUD", "fast pan", "two objects crossing", "turn 6 deg/frame",
+                             "turn 15 + edge object", "random shapes 20", "zoom in", "still"}) {
         Scene scene;
         for (const Scene& s : qualityScenes(W, H))
             if (s.name == name) scene = s;
@@ -474,7 +495,8 @@ FG_TEST(quality, cpu_search, "in-between frames from the CPU's search are as goo
         FG_CHECK(q[1] >= q[0] - 1.0, "\"%s\": %.2f dB, %.2f from the GPU's search", name, q[1], q[0]);
         ++count;
     }
-    FG_CHECK(sum[1] >= sum[0] - 0.2 * count, "%.2f dB on average, %.2f from the GPU's search", sum[1] / count, sum[0] / count);
+    FG_CHECK(sum[1] >= sum[0] - 0.2 * count, "%.2f dB on average, %.2f from the GPU's search", sum[1] / count,
+             sum[0] / count);
 }
 
 FG_TEST(quality, search_changes, "pairs the CPU and the GPU search in turn come out as in a stream of one kind") {
@@ -505,7 +527,9 @@ FG_TEST(quality, search_changes, "pairs the CPU and the GPU search in turn come 
                 q[k++] = std::max(psnr(truth, out, W, H, true), psnr(truth, out, W, H, false));
             }
             if (i == 0) continue;
-            FG_CHECK(q[0] >= std::min(q[1], q[2]) - 0.5, "\"%s\", pair %zu (%c): %.2f dB, %.2f all on the CPU, %.2f all on the GPU", name, i, stream[i - 1], q[0], q[1], q[2]);
+            FG_CHECK(q[0] >= std::min(q[1], q[2]) - 0.5,
+                     "\"%s\", pair %zu (%c): %.2f dB, %.2f all on the CPU, %.2f all on the GPU", name, i, stream[i - 1],
+                     q[0], q[1], q[2]);
         }
     }
 }
@@ -566,14 +590,16 @@ FG_TEST(quality, search_ahead, "a pair searched while the one before it is shown
             // that of the next pair, and outlasts this one.
             if (i == kLate) {
                 ahead.gpu.dropSearch();
-                for (int ms = 0; ms < 1000 && !ahead.gpu.wantsPack(); ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                for (int ms = 0; ms < 1000 && !ahead.gpu.wantsPack(); ++ms)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 ahead.gpu.pack();
                 ahead.gpu.startSearch();
                 FG_CHECK(!ahead.gpu.searched(), "pair %d has the motion of the next", i);
                 ahead.gpu.dropSearch();
                 continue;
             }
-            if (i == kLate + 1) FG_CHECK(!ahead.gpu.wantsPack(), "the search for pair %d was lost with the pair before", i);
+            if (i == kLate + 1)
+                FG_CHECK(!ahead.gpu.wantsPack(), "the search for pair %d was lost with the pair before", i);
             if (i == kDropped) ahead.gpu.dropSearch();
             ahead.gpu.analyze();
             if (i + 1 < kFrames) {
@@ -586,14 +612,18 @@ FG_TEST(quality, search_ahead, "a pair searched while the one before it is shown
             // The GPU stands in for a search that was dropped.
             if (i == kDropped) {
                 const Image truth = picture(float(i) - 0.5f);
-                const auto score = [&](const Image& picture) { return std::max(psnr(truth, picture, W, H, true), psnr(truth, picture, W, H, false)); };
-                FG_CHECK(score(out) >= score(wanted) - 1.0, "\"%s\", dropped: %.2f dB, %.2f all on the GPU", name, score(out), score(wanted));
+                const auto score = [&](const Image& picture) {
+                    return std::max(psnr(truth, picture, W, H, true), psnr(truth, picture, W, H, false));
+                };
+                FG_CHECK(score(out) >= score(wanted) - 1.0, "\"%s\", dropped: %.2f dB, %.2f all on the GPU", name,
+                         score(out), score(wanted));
             } else {
                 FG_CHECK(q >= kExact, "\"%s\", pair %d: %.2f dB from the same pair searched in turn", name, i, q);
             }
             ahead.gpu.drawCurrent(W, H);
             const Image real = env.read(W, H);
-            FG_CHECK(std::max(psnr(frames[i], real, W, H, true), psnr(frames[i], real, W, H, false)) >= kExact, "\"%s\", frame %d is not the one on show", name, i);
+            FG_CHECK(std::max(psnr(frames[i], real, W, H, true), psnr(frames[i], real, W, H, false)) >= kExact,
+                     "\"%s\", frame %d is not the one on show", name, i);
         }
     }
 }

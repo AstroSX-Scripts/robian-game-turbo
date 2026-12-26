@@ -48,22 +48,26 @@ FG_TEST(stability, long_run, "x2 for --long real frames: drift, spikes, memory a
 
     // Drift: the last window against the first.
     const double drift = medians.front() > 0 ? medians.back() / medians.front() : 1.0;
-    const bool throttled = std::any_of(readings.begin(), readings.end(), [](const GpuReading& r) { return r.throttled(); });
+    const bool throttled =
+        std::any_of(readings.begin(), readings.end(), [](const GpuReading& r) { return r.throttled(); });
     const bool clockDropped = readings.front().clockHz > 0 && readings.back().clockHz > 0 &&
                               readings.back().clockHz < readings.front().clockHz * 0.9;
     ctx.info("last window %.0f%% of the first", 100.0 * drift);
     ctx.metric("drift_pct", 100.0 * (drift - 1.0), "%", true);
     if (drift > 1.25) {
         if (throttled || clockDropped) {
-            ctx.warn("frames got %.0f%% slower while the GPU was throttled (clock %ld -> %ld MHz): heat, not the "
-                     "code",
-                     100.0 * (drift - 1.0), readings.front().clockHz / 1000000, readings.back().clockHz / 1000000);
+            ctx.warn(
+                "frames got %.0f%% slower while the GPU was throttled (clock %ld -> %ld MHz): heat, not the "
+                "code",
+                100.0 * (drift - 1.0), readings.front().clockHz / 1000000, readings.back().clockHz / 1000000);
         } else if (!readings.back().any()) {
-            ctx.warn("frames got %.0f%% slower; the GPU clock is not readable without root, so throttling cannot be "
-                     "ruled out (run as root)",
-                     100.0 * (drift - 1.0));
+            ctx.warn(
+                "frames got %.0f%% slower; the GPU clock is not readable without root, so throttling cannot be "
+                "ruled out (run as root)",
+                100.0 * (drift - 1.0));
         } else {
-            FG_CHECK(false, "frames got %.0f%% slower over the run with the GPU clock unchanged", 100.0 * (drift - 1.0));
+            FG_CHECK(false, "frames got %.0f%% slower over the run with the GPU clock unchanged",
+                     100.0 * (drift - 1.0));
         }
     }
 
@@ -111,8 +115,7 @@ FG_TEST(stability, size_changes, "the game's resolution changing back and forth:
     Env& env = ctx.gl();
     Pipeline big(env), small(env);
     std::string error;
-    FG_REQUIRE(big.init(ctx.options.perfWidth, ctx.options.perfHeight, ctx.options.source, error), "%s",
-               error.c_str());
+    FG_REQUIRE(big.init(ctx.options.perfWidth, ctx.options.perfHeight, ctx.options.source, error), "%s", error.c_str());
     FG_REQUIRE(small.init(ctx.options.perfWidth / 2, ctx.options.perfHeight / 2, ctx.options.source, error), "%s",
                error.c_str());
     framegen::Gpu& gpu = big.gpu();

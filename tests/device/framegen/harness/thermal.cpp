@@ -92,7 +92,7 @@ std::string describe(const GpuReading& r) {
 
 std::vector<std::string> gpuSources() {
     std::vector<std::string> out;
-    const char* files[] = {"gpuclk", "max_gpuclk", "gpu_available_frequencies", "gpu_busy_percentage",
+    const char* files[] = {"gpuclk",           "max_gpuclk",      "gpu_available_frequencies", "gpu_busy_percentage",
                            "thermal_pwrlevel", "devfreq/cur_freq"};
     for (const char* f : files) {
         const std::string path = std::string(kKgsl) + f;

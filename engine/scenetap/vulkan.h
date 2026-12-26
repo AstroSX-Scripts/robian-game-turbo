@@ -16,9 +16,10 @@ void installVulkan(void* (*chain)(const char* name, void* original));
 
 // Creates the device with the extensions the capture needs, or as the game
 // asked when they are missing or refused.
-using CreateDevice = VkResult (*)(PFN_vkCreateDevice, VkPhysicalDevice, const VkDeviceCreateInfo*, const VkAllocationCallbacks*, VkDevice*);
-VkResult createDevice(CreateDevice next, PFN_vkCreateDevice original, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
-                      const VkAllocationCallbacks* allocator, VkDevice* out);
+using CreateDevice = VkResult (*)(PFN_vkCreateDevice, VkPhysicalDevice, const VkDeviceCreateInfo*,
+                                  const VkAllocationCallbacks*, VkDevice*);
+VkResult createDevice(CreateDevice next, PFN_vkCreateDevice original, VkPhysicalDevice physical,
+                      const VkDeviceCreateInfo* info, const VkAllocationCallbacks* allocator, VkDevice* out);
 void destroyDevice(VkDevice device);
 void destroySwapchain(VkSwapchainKHR swapchain);
 // The hooks, for installVulkan (install.cpp).

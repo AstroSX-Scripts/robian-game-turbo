@@ -15,24 +15,45 @@ namespace {
 std::string unescape(const std::string& value) {
     std::string out;
     for (size_t i = 0; i < value.size(); ++i) {
-        if (value[i] != '\\' || i + 1 == value.size()) { out += value[i]; continue; }
+        if (value[i] != '\\' || i + 1 == value.size()) {
+            out += value[i];
+            continue;
+        }
         const char next = value[++i];
         switch (next) {
-            case 't': out += '\t'; break;
-            case 'n': out += '\n'; break;
-            case 'r': out += '\r'; break;
-            case 'f': out += '\f'; break;
+            case 't':
+                out += '\t';
+                break;
+            case 'n':
+                out += '\n';
+                break;
+            case 'r':
+                out += '\r';
+                break;
+            case 'f':
+                out += '\f';
+                break;
             case 'u':
                 if (i + 4 < value.size()) {
                     const unsigned long code = std::strtoul(value.substr(i + 1, 4).c_str(), nullptr, 16);
-                    if (code < 0x80) out += char(code);
-                    else if (code < 0x800) { out += char(0xC0 | (code >> 6)); out += char(0x80 | (code & 0x3F)); }
-                    else { out += char(0xE0 | (code >> 12)); out += char(0x80 | ((code >> 6) & 0x3F)); out += char(0x80 | (code & 0x3F)); }
+                    if (code < 0x80)
+                        out += char(code);
+                    else if (code < 0x800) {
+                        out += char(0xC0 | (code >> 6));
+                        out += char(0x80 | (code & 0x3F));
+                    } else {
+                        out += char(0xE0 | (code >> 12));
+                        out += char(0x80 | ((code >> 6) & 0x3F));
+                        out += char(0x80 | (code & 0x3F));
+                    }
                     i += 4;
                     break;
                 }
-                out += next; break;
-            default: out += next; break;
+                out += next;
+                break;
+            default:
+                out += next;
+                break;
         }
     }
     return out;
@@ -68,8 +89,9 @@ std::string profileValue(const std::string& profile, const std::string& key) {
 // MSAA and texture quality are parsed as the app parses them (core/Msaa.kt,
 // core/TextureQuality.kt).
 void applyLaunchText(const std::string& profile) {
-    static constexpr const char* kGpuKeys[] = {"GPU_NAME", "GPU_VENDOR", "GPU_TYPE", "VENDOR_ID", "DEVICE_ID",
-        "OPENGL_ES_VERSION", "VULKAN_VERSION", "GLSL_VERSION", "EGL_VERSION", "DRIVER_VERSION", "DRIVER_NAME", "DRIVER_INFO"};
+    static constexpr const char* kGpuKeys[] = {"GPU_NAME",    "GPU_VENDOR",        "GPU_TYPE",       "VENDOR_ID",
+                                               "DEVICE_ID",   "OPENGL_ES_VERSION", "VULKAN_VERSION", "GLSL_VERSION",
+                                               "EGL_VERSION", "DRIVER_VERSION",    "DRIVER_NAME",    "DRIVER_INFO"};
     std::vector<std::pair<std::string, std::string>> gpu;
     int samples = 0, filtering = 0, anisotropy = 0;
     float bias = 0.f;
@@ -77,8 +99,10 @@ void applyLaunchText(const std::string& profile) {
         for (const char* wanted : kGpuKeys)
             if (key == wanted) gpu.emplace_back(key, raw);
         const std::string value = trimmed(raw);
-        if (key == "VIRTUAL_MSAA") samples = value == "1x" ? 1 : value == "2x" ? 2 : value == "4x" ? 4 : 0;
-        else if (key == "VIRTUAL_TEXTURE_FILTERING") filtering = value == "Balanced" ? 1 : value == "Performance" ? 2 : 0;
+        if (key == "VIRTUAL_MSAA")
+            samples = value == "1x" ? 1 : value == "2x" ? 2 : value == "4x" ? 4 : 0;
+        else if (key == "VIRTUAL_TEXTURE_FILTERING")
+            filtering = value == "Balanced" ? 1 : value == "Performance" ? 2 : 0;
         else if (key == "VIRTUAL_ANISOTROPY") {
             char* end = nullptr;
             const long level = std::strtol(value.c_str(), &end, 10);
@@ -87,7 +111,8 @@ void applyLaunchText(const std::string& profile) {
         } else if (key == "VIRTUAL_LOD_BIAS") {
             char* end = nullptr;
             const float parsed = std::strtof(value.c_str(), &end);
-            bias = end != value.c_str() && *end == 0 && std::isfinite(parsed) ? std::fmax(-4.f, std::fmin(4.f, parsed)) : 0.f;
+            bias = end != value.c_str() && *end == 0 && std::isfinite(parsed) ? std::fmax(-4.f, std::fmin(4.f, parsed))
+                                                                              : 0.f;
         }
     }
     setGpuConfig(gpu);

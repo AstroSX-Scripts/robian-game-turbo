@@ -29,7 +29,8 @@ std::atomic<void (*)()> gGenerated{nullptr};
 thread_local bool gPresenterThread = false;
 std::atomic<int> gLiveSessions{0};
 
-template<class T> void bind(void* library, const char* name, T& target) {
+template <class T>
+void bind(void* library, const char* name, T& target) {
     target = library ? reinterpret_cast<T>(dlsym(library, name)) : nullptr;
 }
 
@@ -51,10 +52,11 @@ Ndk load() {
     bind(window, "AHardwareBuffer_release", api.bufferRelease);
     bind(android, "ANativeWindow_setFrameRate", api.setFrameRate);
     if (!api.setFrameRate) bind(window, "ANativeWindow_setFrameRate", api.setFrameRate);
-    api.ok = api.readerNew && api.readerDelete && api.readerWindow && api.readerListener &&
-             api.acquireNext && api.imageDelete && api.imageBuffer && api.imageTimestamp &&
-             api.bufferDescribe && api.bufferAcquire && api.bufferRelease;
-    if (!api.ok) FRAMEGEN_LOG(ANDROID_LOG_WARN, "AImageReader/AHardwareBuffer APIs unavailable (Android 8.0+ required)");
+    api.ok = api.readerNew && api.readerDelete && api.readerWindow && api.readerListener && api.acquireNext &&
+             api.imageDelete && api.imageBuffer && api.imageTimestamp && api.bufferDescribe && api.bufferAcquire &&
+             api.bufferRelease;
+    if (!api.ok)
+        FRAMEGEN_LOG(ANDROID_LOG_WARN, "AImageReader/AHardwareBuffer APIs unavailable (Android 8.0+ required)");
     return api;
 }
 
@@ -66,11 +68,16 @@ const Ndk& ndk() {
 }
 
 Pacing pacing() {
-    return {gMultiplier.load(std::memory_order_relaxed), gDisplayHz.load(std::memory_order_relaxed),
-            gSourceCapNs.load(std::memory_order_relaxed), gOutputCapFps.load(std::memory_order_relaxed),
-            gMode.load(std::memory_order_relaxed), gHardwareMotion.load(std::memory_order_relaxed),
-            gForce.load(std::memory_order_relaxed), gAhead.load(std::memory_order_relaxed),
-            gScale.load(std::memory_order_relaxed), gShutter.load(std::memory_order_relaxed),
+    return {gMultiplier.load(std::memory_order_relaxed),
+            gDisplayHz.load(std::memory_order_relaxed),
+            gSourceCapNs.load(std::memory_order_relaxed),
+            gOutputCapFps.load(std::memory_order_relaxed),
+            gMode.load(std::memory_order_relaxed),
+            gHardwareMotion.load(std::memory_order_relaxed),
+            gForce.load(std::memory_order_relaxed),
+            gAhead.load(std::memory_order_relaxed),
+            gScale.load(std::memory_order_relaxed),
+            gShutter.load(std::memory_order_relaxed),
             colorFilter()};
 }
 
@@ -105,8 +112,7 @@ int64_t nowNs() {
 void configure(int multiplier) {
     // A saved level above the highest runs at the highest.
     const int value = multiplier >= 1 ? std::min(multiplier, kMaxMultiplier) : 1;
-    if (gMultiplier.exchange(value) != value)
-        FRAMEGEN_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);
+    if (gMultiplier.exchange(value) != value) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);
 }
 
 int multiplier() { return gMultiplier.load(std::memory_order_relaxed); }
@@ -119,8 +125,10 @@ void setPacing(float displayHz, int64_t sourceCapNs) {
 void setOutputCap(float fps) {
     const float value = fps > 0.f && fps <= 1000.f ? fps : 0.f;
     if (gOutputCapFps.exchange(value) != value) {
-        if (value > 0.f) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output cap %.0f fps (real + generated)", value);
-        else FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output cap off");
+        if (value > 0.f)
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output cap %.0f fps (real + generated)", value);
+        else
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output cap off");
     }
 }
 
@@ -131,7 +139,8 @@ void setMode(int mode) {
 }
 
 void setHardwareMotion(bool on) {
-    if (gHardwareMotion.exchange(on) != on) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Hardware motion search %s", on ? "on" : "off");
+    if (gHardwareMotion.exchange(on) != on)
+        FRAMEGEN_LOG(ANDROID_LOG_INFO, "Hardware motion search %s", on ? "on" : "off");
 }
 
 void setForceGeneration(bool on) {

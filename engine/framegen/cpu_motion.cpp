@@ -17,7 +17,9 @@ namespace cpu_util {
 int differenceBetween(const uint8_t* own, int ownStride, const uint8_t* at, int stride, int x, int y) {
     const uint8x8_t x1 = vdup_n_u8(uint8_t(x)), x0 = vdup_n_u8(uint8_t(kSub - x));
     const uint8x8_t y1 = vdup_n_u8(uint8_t(y)), y0 = vdup_n_u8(uint8_t(kSub - y));
-    const auto line = [&](const uint8_t* p) { return vrshrn_n_u16(vmlal_u8(vmull_u8(vld1_u8(p), x0), vld1_u8(p + 1), x1), 5); };
+    const auto line = [&](const uint8_t* p) {
+        return vrshrn_n_u16(vmlal_u8(vmull_u8(vld1_u8(p), x0), vld1_u8(p + 1), x1), 5);
+    };
     uint8x8_t above = line(at);
     uint16x8_t sum = vdupq_n_u16(0);
     for (int row = 0; row < 8; ++row) {
@@ -71,7 +73,8 @@ void CpuMotion::Field::extend() {
     }
     for (int y = 1; y <= kBorder; ++y) {
         std::memcpy(row(-y) - kBorder, row(0) - kBorder, size_t(width + 2 * kBorder) * sizeof(Vector));
-        std::memcpy(row(height - 1 + y) - kBorder, row(height - 1) - kBorder, size_t(width + 2 * kBorder) * sizeof(Vector));
+        std::memcpy(row(height - 1 + y) - kBorder, row(height - 1) - kBorder,
+                    size_t(width + 2 * kBorder) * sizeof(Vector));
     }
 }
 
@@ -121,7 +124,8 @@ void CpuMotion::take(int index, const uint8_t* luma, int stride, Crew& crew) {
     constexpr int kRows = 64;
     crew.run(groups(plane.height, kRows), [&](int part) {
         const int from = part * kRows, to = std::min(plane.height, from + kRows);
-        for (int y = from; y < to; ++y) std::memcpy(plane.row(y), luma + size_t(y) * size_t(stride), size_t(plane.width));
+        for (int y = from; y < to; ++y)
+            std::memcpy(plane.row(y), luma + size_t(y) * size_t(stride), size_t(plane.width));
         plane.padSides(from, to);
         if (levels_ > 1) downsample(frame, 1, from / 2, std::min(height_[1], to / 2));
     });
@@ -220,19 +224,24 @@ void CpuMotion::cameraRow(bool forward, int level, int row, Vector* out) const {
     const float(*m)[4] = result_.camera + (forward ? 0 : 3);
     const float s = 0.5f * float(fullWidth_), cy = 0.5f * float(fullHeight_), pixel = float(2 << level);
     const float py = ((float(row * 8) + 4.f) * pixel - cy) / s;
-    const float32x4_t rest[3] = {vdupq_n_f32(m[0][1] * py + m[0][2]), vdupq_n_f32(m[1][1] * py + m[1][2]), vdupq_n_f32(m[2][1] * py + m[2][2])};
+    const float32x4_t rest[3] = {vdupq_n_f32(m[0][1] * py + m[0][2]), vdupq_n_f32(m[1][1] * py + m[1][2]),
+                                 vdupq_n_f32(m[2][1] * py + m[2][2])};
     // In level pixels, clear of what 16 bits hold.
     const float32x4_t scale = vdupq_n_f32(s / pixel), limit = vdupq_n_f32(4000.f), lowest = vdupq_n_f32(0.05f);
     const float first[4] = {0.f, 1.f, 2.f, 3.f};
     float32x4_t index = vld1q_f32(first);
     for (int x = 0; x < width; x += 4, index = vaddq_f32(index, vdupq_n_f32(4.f))) {
-        const float32x4_t px = vsubq_f32(vdivq_f32(vmulq_n_f32(vmlaq_n_f32(vdupq_n_f32(4.f), index, 8.f), pixel), vdupq_n_f32(s)), vdupq_n_f32(1.f));
-        const float32x4_t qx = vmlaq_n_f32(rest[0], px, m[0][0]), qy = vmlaq_n_f32(rest[1], px, m[1][0]), qz = vmlaq_n_f32(rest[2], px, m[2][0]);
+        const float32x4_t px = vsubq_f32(
+            vdivq_f32(vmulq_n_f32(vmlaq_n_f32(vdupq_n_f32(4.f), index, 8.f), pixel), vdupq_n_f32(s)), vdupq_n_f32(1.f));
+        const float32x4_t qx = vmlaq_n_f32(rest[0], px, m[0][0]), qy = vmlaq_n_f32(rest[1], px, m[1][0]),
+                          qz = vmlaq_n_f32(rest[2], px, m[2][0]);
         const uint32x4_t ahead = vcgtq_f32(qz, lowest);
-        const float32x4_t vx = vmulq_f32(vsubq_f32(vdivq_f32(qx, qz), px), scale), vy = vmulq_f32(vsubq_f32(vdivq_f32(qy, qz), vdupq_n_f32(py)), scale);
+        const float32x4_t vx = vmulq_f32(vsubq_f32(vdivq_f32(qx, qz), px), scale),
+                          vy = vmulq_f32(vsubq_f32(vdivq_f32(qy, qz), vdupq_n_f32(py)), scale);
         const auto whole = [&](float32x4_t v) {
             const float32x4_t bounded = vminq_f32(vmaxq_f32(v, vnegq_f32(limit)), limit);
-            return vmovn_s32(vandq_s32(vcvtmq_s32_f32(vaddq_f32(bounded, vdupq_n_f32(0.5f))), vreinterpretq_s32_u32(ahead)));
+            return vmovn_s32(
+                vandq_s32(vcvtmq_s32_f32(vaddq_f32(bounded, vdupq_n_f32(0.5f))), vreinterpretq_s32_u32(ahead)));
         };
         int16x4x2_t v{{whole(vx), whole(vy)}};
         if (x + 4 <= width) {
@@ -283,7 +292,9 @@ void CpuMotion::searchTop(bool forward, int level) {
             const int ownSum = int(vaddlvq_u16(ownSums));
             const auto placeX = [&](int x) { return std::clamp(x0 + x, -8, target.width); };
             const auto placeY = [&](int y) { return std::clamp(y0 + y, -8, target.height); };
-            const auto cost = [&](int x, int y) { return difference(own, target.row(placeY(y)) + placeX(x), target.stride); };
+            const auto cost = [&](int x, int y) {
+                return difference(own, target.row(placeY(y)) + placeX(x), target.stride);
+            };
             Vector center{0, 0};
             int bestCost = cost(0, 0);
             if (bitsOf(&camera[size_t(bx)]) != 0) {
@@ -333,14 +344,17 @@ void CpuMotion::refine(bool forward, int level, int fromRow, int toRow) {
     for (int by = fromRow; by < toRow; ++by) {
         cameraRow(forward, level, by, camera.data());
         const int py = by / 2, sy = (by & 1) * 2 - 1;
-        const auto cells = [&](int y) { return reinterpret_cast<const uint32_t*>(above.row(std::clamp(y, -Field::kBorder, above.height + 1))); };
-        const uint32_t *line[5] = {cells(py - 2), cells(py - 1), cells(py), cells(py + 1), cells(py + 2)};
+        const auto cells = [&](int y) {
+            return reinterpret_cast<const uint32_t*>(above.row(std::clamp(y, -Field::kBorder, above.height + 1)));
+        };
+        const uint32_t* line[5] = {cells(py - 2), cells(py - 1), cells(py), cells(py + 1), cells(py + 2)};
         // Zero where all that a block takes from the level above is one motion.
         for (int x = 0; x < above.width; ++x) {
             const uint32_t own = line[2][x];
             uint32_t other = (line[0][x] ^ own) | (line[4][x] ^ own) | (line[2][x - 2] ^ own) | (line[2][x + 2] ^ own) |
                              (line[2][x - 1] ^ own) | (line[2][x + 1] ^ own);
-            for (int row = 1; row <= 3; row += 2) other |= (line[row][x - 1] ^ own) | (line[row][x] ^ own) | (line[row][x + 1] ^ own);
+            for (int row = 1; row <= 3; row += 2)
+                other |= (line[row][x - 1] ^ own) | (line[row][x] ^ own) | (line[row][x + 1] ^ own);
             alike[size_t(x)] = other;
         }
         Vector* motions = out.row(by);
@@ -349,7 +363,8 @@ void CpuMotion::refine(bool forward, int level, int fromRow, int toRow) {
             const int px = bx / 2, sx = (bx & 1) * 2 - 1;
             const Block own = load(source.row(by * 8) + bx * 8, source.stride);
             const uint8_t* base = target.row(by * 8) + bx * 8;
-            const int lowX = -8 - bx * 8, highX = target.width - bx * 8, lowY = -8 - by * 8, highY = target.height - by * 8;
+            const int lowX = -8 - bx * 8, highX = target.width - bx * 8, lowY = -8 - by * 8,
+                      highY = target.height - by * 8;
             const auto cost = [&](int x, int y) {
                 return difference(own, base + std::clamp(y, lowY, highY) * stride + std::clamp(x, lowX, highX), stride);
             };
@@ -361,7 +376,9 @@ void CpuMotion::refine(bool forward, int level, int fromRow, int toRow) {
             const Vector prediction = twice(2, px);
             Vector best = prediction;
             int bestCost = cost(best.x, best.y), bestScore = bestCost;
-            const auto penaltyOf = [&](int x, int y) { return kLambda * (std::abs(x - prediction.x) + std::abs(y - prediction.y)); };
+            const auto penaltyOf = [&](int x, int y) {
+                return kLambda * (std::abs(x - prediction.x) + std::abs(y - prediction.y));
+            };
             const auto consider = [&](Vector v) {
                 const int penalty = penaltyOf(v.x, v.y);
                 if (penalty >= bestScore || bitsOf(&v) == bitsOf(&best) || penalty == 0) return;
@@ -417,7 +434,8 @@ void CpuMotion::refine(bool forward, int level, int fromRow, int toRow) {
                 const int bend = before - 2 * bestCost + after;
                 return bend > 0 ? std::clamp((before - after) * (kSub / 2) / bend, -kSub / 2, kSub / 2) : 0;
             };
-            motions[bx] = {int16_t(best.x * kSub + between(around[0], around[1])), int16_t(best.y * kSub + between(around[2], around[3]))};
+            motions[bx] = {int16_t(best.x * kSub + between(around[0], around[1])),
+                           int16_t(best.y * kSub + between(around[2], around[3]))};
         }
     }
 }
@@ -430,9 +448,11 @@ void CpuMotion::median(bool forward, int fromRow, int toRow) {
     const Plane& source = (forward ? first() : second()).level[0];
     const Plane& target = (forward ? second() : first()).level[0];
     const auto matchCost = [&](int bx, int by, Vector v) {
-        const int x = std::clamp(bx * 8 * kSub + v.x, -9 * kSub, target.width * kSub), y = std::clamp(by * 8 * kSub + v.y, -9 * kSub, target.height * kSub);
-        return float(differenceBetween(source.row(by * 8) + bx * 8, source.stride, target.row(y >> 5) + (x >> 5), target.stride, x & (kSub - 1),
-                                       y & (kSub - 1))) / 64.f;
+        const int x = std::clamp(bx * 8 * kSub + v.x, -9 * kSub, target.width * kSub),
+                  y = std::clamp(by * 8 * kSub + v.y, -9 * kSub, target.height * kSub);
+        return float(differenceBetween(source.row(by * 8) + bx * 8, source.stride, target.row(y >> 5) + (x >> 5),
+                                       target.stride, x & (kSub - 1), y & (kSub - 1))) /
+               64.f;
     };
     for (int by = fromRow; by < toRow; ++by) {
         std::memcpy(out.cost(by), in.cost(by), size_t(in.width) * sizeof(uint16_t));
@@ -450,7 +470,8 @@ void CpuMotion::median(bool forward, int fromRow, int toRow) {
             for (int i = 0; i < 9; ++i) {
                 for (int j = i + 1; j < 9; ++j) {
                     // Halved, so the sum of eight stays within 16 bits.
-                    const uint16x8_t apart = vhaddq_u16(vreinterpretq_u16_s16(vabdq_s16(x[i], x[j])), vreinterpretq_u16_s16(vabdq_s16(y[i], y[j])));
+                    const uint16x8_t apart = vhaddq_u16(vreinterpretq_u16_s16(vabdq_s16(x[i], x[j])),
+                                                        vreinterpretq_u16_s16(vabdq_s16(y[i], y[j])));
                     sums[i] = vqaddq_u16(sums[i], apart);
                     sums[j] = vqaddq_u16(sums[j], apart);
                 }
@@ -469,7 +490,8 @@ void CpuMotion::median(bool forward, int fromRow, int toRow) {
             const int16x8x2_t both{{bestX, bestY}};
             vst2q_s16(&chosen[0].x, both);
             const uint16x8_t apart = vreinterpretq_u16_s16(vaddq_s16(vabdq_s16(bestX, x[4]), vabdq_s16(bestY, y[4])));
-            uint64_t apartBits = vget_lane_u64(vreinterpret_u64_u8(vmovn_u16(vcgtq_u16(apart, vdupq_n_u16(kSub / 2)))), 0);
+            uint64_t apartBits =
+                vget_lane_u64(vreinterpret_u64_u8(vmovn_u16(vcgtq_u16(apart, vdupq_n_u16(kSub / 2)))), 0);
             for (; apartBits; apartBits &= ~(0xffull << (__builtin_ctzll(apartBits) & ~7))) {
                 const int i = __builtin_ctzll(apartBits) >> 3;
                 if (i >= count) break;
@@ -477,7 +499,8 @@ void CpuMotion::median(bool forward, int fromRow, int toRow) {
                 const int dx = chosen[i].x - own.x, dy = chosen[i].y - own.y;
                 if (dx * dx + dy * dy <= kSub * kSub / 4) continue;
                 const float ownCost = matchCost(bx + i, by, own);
-                if (ownCost <= kKeepCost && matchCost(bx + i, by, chosen[i]) > ownCost * kKeepRatio + kKeepMargin) chosen[i] = own;
+                if (ownCost <= kKeepCost && matchCost(bx + i, by, chosen[i]) > ownCost * kKeepRatio + kKeepMargin)
+                    chosen[i] = own;
             }
             std::memcpy(to + bx, chosen, size_t(count) * sizeof(Vector));
         }
@@ -534,8 +557,10 @@ const CpuMotion::Result& CpuMotion::analyze(int before, int after, bool follows,
     });
     for (int level = shared; level >= 0; --level) {
         bothWays(gridHeight_[level], 4, [&](bool forward, int from, int to) {
-            if (level == 0) refine<true>(forward, level, from, to);
-            else refine<false>(forward, level, from, to);
+            if (level == 0)
+                refine<true>(forward, level, from, to);
+            else
+                refine<false>(forward, level, from, to);
         });
         for (auto& field : field_) field[level].extend();
     }

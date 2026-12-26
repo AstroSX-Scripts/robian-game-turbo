@@ -47,15 +47,18 @@ void Gpu::prepareScene() {
     scene_.color = computeProgram("", buffer.c_str(), shaders::kSceneColor, "scene-color");
     scene_.depth = computeProgram("", buffer.c_str(), shaders::kSceneDepth, "scene-depth");
     scene_.hud = computeProgram("", "", shaders::kSceneHud, "scene-hud");
-    scene_.luma = graphics(shaders::kVertex, (std::string("#version 300 es\n") + define + shaders::kLuma).c_str(), "scene-luma");
+    scene_.luma =
+        graphics(shaders::kVertex, (std::string("#version 300 es\n") + define + shaders::kLuma).c_str(), "scene-luma");
     scene_.decide = computeProgram(define, motion.c_str(), shaders::kDecide, "scene-decide");
-    scene_.pick = computeProgram((std::string(define) + shaders::kPickFlags).c_str(), motion.c_str(), shaders::kPick, "scene-pick");
+    scene_.pick = computeProgram((std::string(define) + shaders::kPickFlags).c_str(), motion.c_str(), shaders::kPick,
+                                 "scene-pick");
     const std::string vertex =
         std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n") + shaders::kComposeVertex;
-    const std::string fragment =
-        windowFragment(std::string("#define CAMERA_VARYINGS 1\n") + define + shaders::kCameraFunctions + shaders::kCompose);
+    const std::string fragment = windowFragment(std::string("#define CAMERA_VARYINGS 1\n") + define +
+                                                shaders::kCameraFunctions + shaders::kCompose);
     scene_.compose = graphics(vertex.c_str(), fragment.c_str(), "scene-compose");
-    scene_.ok = scene_.check && scene_.color && scene_.depth && scene_.hud && scene_.luma && scene_.decide && scene_.pick && scene_.compose;
+    scene_.ok = scene_.check && scene_.color && scene_.depth && scene_.hud && scene_.luma && scene_.decide &&
+                scene_.pick && scene_.compose;
     if (!scene_.ok) {
         releaseScenePrograms();
         scene_.tried = true;
@@ -65,20 +68,26 @@ void Gpu::prepareScene() {
     samplers(scene_.check, {"uShown", "uLast"});
     samplers(scene_.hud, {"uPrev", "uCur", "uPrevScene", "uCurScene"});
     samplers(scene_.luma, {"uSource", "uFade", "uSceneColor", "uScene"});
-    samplers(scene_.decide, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles", "uCamera", "uPrevDepth", "uCurDepth", "uScene"});
-    samplers(scene_.pick, {"uPrevLuma", "uCurLuma", "uTiles", "uBlocks", "", "", "", "uCamera", "uPrevDepth", "uCurDepth", "uScene"});
-    samplers(scene_.compose, {"uPrev", "uCur", "uPicks", "uStats", "uPrevScene", "uCurScene", "uHud", "uCamera", "uScene"});
+    samplers(scene_.decide, {"uPrevLuma", "uCurLuma", "uFieldF", "uFieldB", "uFlowF", "uFlowB", "uTiles", "uCamera",
+                             "uPrevDepth", "uCurDepth", "uScene"});
+    samplers(scene_.pick, {"uPrevLuma", "uCurLuma", "uTiles", "uBlocks", "", "", "", "uCamera", "uPrevDepth",
+                           "uCurDepth", "uScene"});
+    samplers(scene_.compose,
+             {"uPrev", "uCur", "uPicks", "uStats", "uPrevScene", "uCurScene", "uHud", "uCamera", "uScene"});
 }
 
 void Gpu::releaseScenePrograms() {
-    for (GLuint* program : {&scene_.check, &scene_.color, &scene_.depth, &scene_.hud, &scene_.luma, &scene_.decide, &scene_.pick, &scene_.compose})
+    for (GLuint* program : {&scene_.check, &scene_.color, &scene_.depth, &scene_.hud, &scene_.luma, &scene_.decide,
+                            &scene_.pick, &scene_.compose})
         deleteProgram(*program);
     scene_ = {};
 }
 
 bool Gpu::ingestScene(const SceneFrame& scene) {
     prepareScene();
-    if (!scene_.ok || !sizeInterpolates_ || newest() < 0 || !scene.buffer || scene.width != width_ || scene.height != height_) return false;
+    if (!scene_.ok || !sizeInterpolates_ || newest() < 0 || !scene.buffer || scene.width != width_ ||
+        scene.height != height_)
+        return false;
     Frame& frame = frames_[newest()];
     if (!frame.sceneColor) {
         drainErrors();

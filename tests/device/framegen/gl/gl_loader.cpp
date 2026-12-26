@@ -81,13 +81,12 @@ bool load(Libraries& libraries, std::string& error) {
     }
     eglGetProcAddress = reinterpret_cast<decltype(eglGetProcAddress)>(dlsym(egl, "eglGetProcAddress"));
     std::string missing;
-#define FGTEST_EGL(name)                                                                  \
-    if (!name) name = reinterpret_cast<decltype(name)>(dlsym(egl, #name));                \
+#define FGTEST_EGL(name)                                                   \
+    if (!name) name = reinterpret_cast<decltype(name)>(dlsym(egl, #name)); \
     if (!name) missing += " " #name;
-#define FGTEST_GLES(name)                                                                 \
-    if (!name) name = reinterpret_cast<decltype(name)>(dlsym(gles, #name));               \
-    if (!name && eglGetProcAddress)                                                       \
-        name = reinterpret_cast<decltype(name)>(eglGetProcAddress(#name));                \
+#define FGTEST_GLES(name)                                                                              \
+    if (!name) name = reinterpret_cast<decltype(name)>(dlsym(gles, #name));                            \
+    if (!name && eglGetProcAddress) name = reinterpret_cast<decltype(name)>(eglGetProcAddress(#name)); \
     if (!name) missing += " " #name;
 #include "loader_functions.inc"
 #undef FGTEST_EGL

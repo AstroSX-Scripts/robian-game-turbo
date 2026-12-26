@@ -2,7 +2,7 @@
 #include <cassert>
 #include <cstdio>
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
     assert(argc == 2);
     ElfSymbols valid;
     assert(valid.load(argv[1], 0x100000));
@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
     header.e_ident[EI_DATA] = ELFDATA2LSB;
     header.e_shentsize = sizeof(ElfW(Shdr));
     header.e_shnum = 1;
-    header.e_shoff = 0xffffffff; // outside the image: must be rejected
+    header.e_shoff = 0xffffffff;  // outside the image: must be rejected
     assert(write(fd, &header, sizeof(header)) == sizeof(header));
     close(fd);
     ElfSymbols truncated;

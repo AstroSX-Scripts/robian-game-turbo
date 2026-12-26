@@ -18,21 +18,21 @@ namespace fgtest {
 class Env;
 
 struct Options {
-    std::vector<std::string> only;   // run tests whose full name contains one of these
-    std::vector<std::string> skip;   // and none of these
-    std::vector<std::string> groups; // only these groups
+    std::vector<std::string> only;    // run tests whose full name contains one of these
+    std::vector<std::string> skip;    // and none of these
+    std::vector<std::string> groups;  // only these groups
     bool list = false;
     int perfWidth = 0, perfHeight = 0;  // size of the timing runs
     int qualityWidth = 960, qualityHeight = 544;
-    int frames = 120;                   // real frames per timing run
-    int longFrames = 1800;              // real frames of the long run
-    double maxDropPercent = 2.0;        // allowed share of real frames over budget
-    int failHz = 120;                   // display rate whose budget fails a timing test
-    bool perfFail = true;               // false: timing budgets only report
-    std::string save, baseline;         // metric files
-    double tolerance = 10.0;            // % slower than the baseline that fails
-    std::string source;                 // "ahb" or "gltex" frame sources ("" = default)
-    std::string search;                 // who searches for motion, "cpu" or "gpu" ("" = as in a game)
+    int frames = 120;             // real frames per timing run
+    int longFrames = 1800;        // real frames of the long run
+    double maxDropPercent = 2.0;  // allowed share of real frames over budget
+    int failHz = 120;             // display rate whose budget fails a timing test
+    bool perfFail = true;         // false: timing budgets only report
+    std::string save, baseline;   // metric files
+    double tolerance = 10.0;      // % slower than the baseline that fails
+    std::string source;           // "ahb" or "gltex" frame sources ("" = default)
+    std::string search;           // who searches for motion, "cpu" or "gpu" ("" = as in a game)
 };
 
 struct Metric {
@@ -97,22 +97,22 @@ int run(int argc, char** argv);
 #define FG_TEST_JOIN2(a, b) a##b
 #define FG_TEST_JOIN(a, b) FG_TEST_JOIN2(a, b)
 // FG_TEST(group, name, "what it checks") { ... uses ctx ... }
-#define FG_TEST(group, name, summary)                                                              \
-    static void FG_TEST_JOIN(fgtest_, FG_TEST_JOIN(group, FG_TEST_JOIN(_, name)))(fgtest::Context&); \
+#define FG_TEST(group, name, summary)                                                                           \
+    static void FG_TEST_JOIN(fgtest_, FG_TEST_JOIN(group, FG_TEST_JOIN(_, name)))(fgtest::Context&);            \
     static const fgtest::Registrar FG_TEST_JOIN(fgtest_registrar_, FG_TEST_JOIN(group, FG_TEST_JOIN(_, name)))( \
-        #group, #name, summary, FG_TEST_JOIN(fgtest_, FG_TEST_JOIN(group, FG_TEST_JOIN(_, name))));  \
+        #group, #name, summary, FG_TEST_JOIN(fgtest_, FG_TEST_JOIN(group, FG_TEST_JOIN(_, name))));             \
     static void FG_TEST_JOIN(fgtest_, FG_TEST_JOIN(group, FG_TEST_JOIN(_, name)))(fgtest::Context & ctx)
 
 // Records a failure and goes on with the test.
-#define FG_CHECK(condition, ...)                                                    \
-    do {                                                                            \
-        if (!(condition)) ctx.fail(__FILE__, __LINE__, __VA_ARGS__);                \
+#define FG_CHECK(condition, ...)                                     \
+    do {                                                             \
+        if (!(condition)) ctx.fail(__FILE__, __LINE__, __VA_ARGS__); \
     } while (0)
 // Records a failure and ends the test.
-#define FG_REQUIRE(condition, ...)                                                  \
-    do {                                                                            \
-        if (!(condition)) {                                                         \
-            ctx.fail(__FILE__, __LINE__, __VA_ARGS__);                              \
-            ctx.stop();                                                             \
-        }                                                                           \
+#define FG_REQUIRE(condition, ...)                     \
+    do {                                               \
+        if (!(condition)) {                            \
+            ctx.fail(__FILE__, __LINE__, __VA_ARGS__); \
+            ctx.stop();                                \
+        }                                              \
     } while (0)

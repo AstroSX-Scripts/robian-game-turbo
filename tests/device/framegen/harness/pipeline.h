@@ -18,10 +18,10 @@ const char* stageName(int stage);
 
 struct FrameTimes {
     double stage[kStages] = {};
-    double total = 0;      // all four stages (GPU ms)
-    double firstPhase = 0; // ingest + analyze + first in-between frame
-    double worstPhase = 0; // slowest single in-between frame
-    double wall = 0;       // CPU wall time of the frame, glFinish included
+    double total = 0;       // all four stages (GPU ms)
+    double firstPhase = 0;  // ingest + analyze + first in-between frame
+    double worstPhase = 0;  // slowest single in-between frame
+    double wall = 0;        // CPU wall time of the frame, glFinish included
     bool generated = false;
 };
 

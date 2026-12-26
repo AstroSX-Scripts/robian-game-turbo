@@ -5,9 +5,9 @@
 
 namespace rtx::cpu {
 inline constexpr size_t maxContentBytes = 256 * 1024;
-bool readContent(uint32_t user, std::string &content);
+bool readContent(uint32_t user, std::string& content);
 // Reads a cpuinfo snapshot from an explicit path (the app's per-package file).
-bool readPath(const std::string &path, std::string &content);
+bool readPath(const std::string& path, std::string& content);
 void setContent(std::string content, bool ready = false);
 void registerHooks();
-}
+}  // namespace rtx::cpu

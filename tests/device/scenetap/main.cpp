@@ -23,13 +23,15 @@ int64_t nowNs() {
 }
 void* lockBuffer(AHardwareBuffer* buffer) {
     static void* library = dlopen("libnativewindow.so", RTLD_NOW);
-    static const auto lock = reinterpret_cast<int (*)(AHardwareBuffer*, uint64_t, int32_t, const void*, void**)>(dlsym(library, "AHardwareBuffer_lock"));
+    static const auto lock = reinterpret_cast<int (*)(AHardwareBuffer*, uint64_t, int32_t, const void*, void**)>(
+        dlsym(library, "AHardwareBuffer_lock"));
     void* data = nullptr;
     return lock && lock(buffer, 2, -1, nullptr, &data) == 0 ? data : nullptr;
 }
 void unlockBuffer(AHardwareBuffer* buffer) {
     static void* library = dlopen("libnativewindow.so", RTLD_NOW);
-    static const auto unlock = reinterpret_cast<int (*)(AHardwareBuffer*, int32_t*)>(dlsym(library, "AHardwareBuffer_unlock"));
+    static const auto unlock =
+        reinterpret_cast<int (*)(AHardwareBuffer*, int32_t*)>(dlsym(library, "AHardwareBuffer_unlock"));
     if (unlock) unlock(buffer, nullptr);
 }
 
@@ -58,7 +60,8 @@ std::string compare(const tap::Frame& frame, int index) {
                 std::memcpy(&bits, &bytes[frame.depthOffset + pixel * 4], 4);
                 depth = float(bits & 0xFFFFFFu) / 16777215.f;
                 step = 1e-6f;
-            } else std::memcpy(&depth, &bytes[frame.depthOffset + pixel * 4], 4);
+            } else
+                std::memcpy(&depth, &bytes[frame.depthOffset + pixel * 4], 4);
             uint32_t color;
             std::memcpy(&color, &bytes[frame.colorOffset + pixel * 4], 4);
             worst = std::max(worst, std::fabs(depth - want.depth));
@@ -67,7 +70,8 @@ std::string compare(const tap::Frame& frame, int index) {
         }
     if (!wrongDepth && !wrongColor) return {};
     char text[160];
-    std::snprintf(text, sizeof(text), "frame %d: %d pixels of wrong depth (worst %.5f), %d of wrong colour", index, wrongDepth, worst, wrongColor);
+    std::snprintf(text, sizeof(text), "frame %d: %d pixels of wrong depth (worst %.5f), %d of wrong colour", index,
+                  wrongDepth, worst, wrongColor);
     return text;
 }
 
@@ -87,7 +91,8 @@ bool context(std::string& why) {
     const EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLConfig config;
     EGLint count = 0;
-    const EGLint attributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE};
+    const EGLint attributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+                                 EGL_NONE};
     const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_NONE};
     const EGLint size[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
     if (!eglInitialize(display, nullptr, nullptr) || !eglBindAPI(EGL_OPENGL_ES_API) ||
@@ -154,12 +159,15 @@ bool readByGles(VkFormat format, std::string& why) {
     }
     const float samples = 64.f * 36.f;
     char text[200];
-    std::snprintf(text, sizeof(text), "%.1f%% as shown (HUD aside %.1f%%), %.1f%% of the previous frame; depth to %.4f (%.4f), sky %.1f%% (%.1f%%)",
-                  100.f * own.same, 100.f * float(outside) / samples, 100.f * other.same, own.highest, highest, 100.f * own.cleared,
-                  100.f * float(sky) / samples);
+    std::snprintf(
+        text, sizeof(text),
+        "%.1f%% as shown (HUD aside %.1f%%), %.1f%% of the previous frame; depth to %.4f (%.4f), sky %.1f%% (%.1f%%)",
+        100.f * own.same, 100.f * float(outside) / samples, 100.f * other.same, own.highest, highest,
+        100.f * own.cleared, 100.f * float(sky) / samples);
     why = text;
-    return std::fabs(own.same - float(outside) / samples) < 0.001f && other.same < own.same - 0.005f && own.lowest == 0 &&
-           std::fabs(own.highest - highest) < 1e-4f && std::fabs(own.cleared - float(sky) / samples) < 0.001f;
+    return std::fabs(own.same - float(outside) / samples) < 0.001f && other.same < own.same - 0.005f &&
+           own.lowest == 0 && std::fabs(own.highest - highest) < 1e-4f &&
+           std::fabs(own.cleared - float(sky) / samples) < 0.001f;
 }
 
 struct Check {
@@ -201,9 +209,12 @@ int main(int argc, char** argv) {
     std::string only;
     bool list = false;
     for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--list")) list = true;
-        else if (!std::strncmp(argv[i], "--only=", 7)) only = argv[i] + 7;
-        else if (!std::strncmp(argv[i], "--save=", 7)) continue;  // run.sh gives it to every suite
+        if (!std::strcmp(argv[i], "--list"))
+            list = true;
+        else if (!std::strncmp(argv[i], "--only=", 7))
+            only = argv[i] + 7;
+        else if (!std::strncmp(argv[i], "--save=", 7))
+            continue;  // run.sh gives it to every suite
         else if (!std::strcmp(argv[i], "--help")) {
             std::printf("scenetap_device_test [--list] [--only=part]\n");
             return 0;
@@ -212,34 +223,39 @@ int main(int argc, char** argv) {
     tap::configure(true);
 
     const std::vector<Check> checks = {
-        {"scenetap.depth_d32s8", [](std::string& why) { return captures(1320, 600, VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
-        {"scenetap.depth_d24s8", [](std::string& why) { return captures(1280, 720, VK_FORMAT_D24_UNORM_S8_UINT, why); }},
+        {"scenetap.depth_d32s8",
+         [](std::string& why) { return captures(1320, 600, VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
+        {"scenetap.depth_d24s8",
+         [](std::string& why) { return captures(1280, 720, VK_FORMAT_D24_UNORM_S8_UINT, why); }},
         {"scenetap.depth_d16_odd_size", [](std::string& why) { return captures(1067, 601, VK_FORMAT_D16_UNORM, why); }},
-        {"scenetap.which_side_is_far", [](std::string& why) {
-            for (const float farthest : {0.f, 1.f}) {
-                Game game;
-                if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
-                game.farthest = farthest;
-                tap::Frame frame;
-                for (int i = 0; i < 3; ++i) {
-                    if (!game.frame(i, Game::Whole, why)) return false;
-                    const int64_t queued = nowNs();
-                    game.finish(i);
-                    if (!tap::acquire(queued, frame)) continue;
-                    tap::release(frame);
-                    if (frame.farthest != farthest) {
-                        why = "cleared to " + std::to_string(farthest) + ", reported " + std::to_string(frame.farthest);
-                        return false;
-                    }
-                }
-                if (!frame.buffer) {
-                    why = "no capture";
-                    return false;
-                }
-            }
-            return true;
-        }},
-        {"scenetap.frames_in_flight", [](std::string& why) {
+        {"scenetap.which_side_is_far",
+         [](std::string& why) {
+             for (const float farthest : {0.f, 1.f}) {
+                 Game game;
+                 if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
+                 game.farthest = farthest;
+                 tap::Frame frame;
+                 for (int i = 0; i < 3; ++i) {
+                     if (!game.frame(i, Game::Whole, why)) return false;
+                     const int64_t queued = nowNs();
+                     game.finish(i);
+                     if (!tap::acquire(queued, frame)) continue;
+                     tap::release(frame);
+                     if (frame.farthest != farthest) {
+                         why =
+                             "cleared to " + std::to_string(farthest) + ", reported " + std::to_string(frame.farthest);
+                         return false;
+                     }
+                 }
+                 if (!frame.buffer) {
+                     why = "no capture";
+                     return false;
+                 }
+             }
+             return true;
+         }},
+        {"scenetap.frames_in_flight",
+         [](std::string& why) {
              // Frames are taken two late, as the presenter does; one in four is never taken.
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
@@ -265,7 +281,8 @@ int main(int argc, char** argv) {
              why = std::to_string(matched) + " frames matched to their own capture";
              return matched == 28;
          }},
-        {"scenetap.menu_frames_have_none", [](std::string& why) {
+        {"scenetap.menu_frames_have_none",
+         [](std::string& why) {
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
              for (int i = 0; i < 9; ++i) {
@@ -286,7 +303,8 @@ int main(int argc, char** argv) {
         {"scenetap.gles_reads_d32", [](std::string& why) { return readByGles(VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
         {"scenetap.gles_reads_d24", [](std::string& why) { return readByGles(VK_FORMAT_D24_UNORM_S8_UINT, why); }},
         {"scenetap.gles_reads_d16", [](std::string& why) { return readByGles(VK_FORMAT_D16_UNORM, why); }},
-        {"scenetap.split_frames_have_none", [](std::string& why) {
+        {"scenetap.split_frames_have_none",
+         [](std::string& why) {
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
              ask();
@@ -297,7 +315,8 @@ int main(int argc, char** argv) {
              why = std::to_string(stats.captured) + " captured, " + std::to_string(stats.apart) + " reported apart";
              return stats.captured == 5 && stats.apart == 3;
          }},
-        {"scenetap.no_buffer_lost", [](std::string& why) {
+        {"scenetap.no_buffer_lost",
+         [](std::string& why) {
              // New swapchains with a frame recorded and never shown, or cut short.
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
@@ -313,10 +332,12 @@ int main(int argc, char** argv) {
              for (int i = 0; i < 4; ++i)
                  if (!game.frame(i, Game::Whole, why)) return false;
              const tap::Stats stats = tap::takeStats();
-             why = std::to_string(stats.captured) + " of 4 captured after 24 new swapchains, " + std::to_string(stats.noSlot) + " without a buffer, " + std::to_string(stats.apart) + " apart";
+             why = std::to_string(stats.captured) + " of 4 captured after 24 new swapchains, " +
+                   std::to_string(stats.noSlot) + " without a buffer, " + std::to_string(stats.apart) + " apart";
              return stats.captured == 3 && stats.noSlot == 0;
          }},
-        {"scenetap.stops_without_reader", [](std::string& why) {
+        {"scenetap.stops_without_reader",
+         [](std::string& why) {
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
              ask();
@@ -324,10 +345,12 @@ int main(int argc, char** argv) {
              for (int i = 0; i < 60; ++i)
                  if (!game.frame(i, Game::Whole, why)) return false;
              const tap::Stats stats = tap::takeStats();
-             why = std::to_string(stats.captured) + " of " + std::to_string(stats.presented) + " captured, " + std::to_string(stats.noSlot) + " without a buffer";
+             why = std::to_string(stats.captured) + " of " + std::to_string(stats.presented) + " captured, " +
+                   std::to_string(stats.noSlot) + " without a buffer";
              return stats.presented == 60 && stats.captured > 20 && stats.captured < 40 && stats.noSlot == 0;
          }},
-        {"scenetap.game_picture_unchanged", [](std::string& why) {
+        {"scenetap.game_picture_unchanged",
+         [](std::string& why) {
              std::vector<uint32_t> pictures[2];
              for (int tapped = 0; tapped < 2; ++tapped) {
                  Game game;
@@ -348,10 +371,12 @@ int main(int argc, char** argv) {
                  const Rect under = at(scene, i % 1320, i / 1320, 0, kSky);
                  if (pictures[1][size_t(i)] != at(hud, i % 1320, i / 1320, 0, under.rgba).rgba) ++wrong;
              }
-             why = std::to_string(wrong) + " wrong pixels" + (pictures[0] == pictures[1] ? "" : ", differs from the game without the capture");
+             why = std::to_string(wrong) + " wrong pixels" +
+                   (pictures[0] == pictures[1] ? "" : ", differs from the game without the capture");
              return wrong == 0 && pictures[0] == pictures[1];
          }},
-        {"scenetap.gpu_cost", [](std::string& why) {
+        {"scenetap.gpu_cost",
+         [](std::string& why) {
              char text[200] = {};
              bool fine = true;
              for (const auto& size : {std::pair<int, int>{1320, 600}, {2400, 1080}}) {
@@ -374,8 +399,9 @@ int main(int argc, char** argv) {
                      std::nth_element(times.begin(), times.begin() + 40, times.end());
                      ms[tapped] = times[40];
                  }
-                 std::snprintf(text + std::strlen(text), sizeof(text) - std::strlen(text), "%s%dx%d: %.2f ms more (%.2f against %.2f)", *text ? "; " : "",
-                               size.first, size.second, ms[1] - ms[0], ms[1], ms[0]);
+                 std::snprintf(text + std::strlen(text), sizeof(text) - std::strlen(text),
+                               "%s%dx%d: %.2f ms more (%.2f against %.2f)", *text ? "; " : "", size.first, size.second,
+                               ms[1] - ms[0], ms[1], ms[0]);
                  fine = fine && ms[1] - ms[0] < 3.0;
              }
              why = text;

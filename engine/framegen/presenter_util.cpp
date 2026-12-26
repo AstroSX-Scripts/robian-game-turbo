@@ -1,4 +1,5 @@
-// Constants and EGL helpers shared by the presenter thread of frame generation (Session, in presenter.cpp and the files next to it).
+// Constants and EGL helpers shared by the presenter thread of frame generation (Session, in presenter.cpp and the files
+// next to it).
 #include "presenter_util.h"
 
 namespace framegen::presenter_util {

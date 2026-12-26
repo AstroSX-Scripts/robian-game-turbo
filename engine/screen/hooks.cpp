@@ -62,11 +62,11 @@ int64_t nowNs() {
 
 void* virtualScreenProc(const char* name, void* resolved) {
     if (!resolved || !name || !installed) return resolved;
-#define RESOLVE(symbol, original, replacement) \
-    if (std::strcmp(name, symbol) == 0) { \
+#define RESOLVE(symbol, original, replacement)                                     \
+    if (std::strcmp(name, symbol) == 0) {                                          \
         /* Extension entry points may only exist through the driver's resolver. */ \
-        if (!original) original = reinterpret_cast<decltype(original)>(resolved); \
-        return reinterpret_cast<void*>(replacement); \
+        if (!original) original = reinterpret_cast<decltype(original)>(resolved);  \
+        return reinterpret_cast<void*>(replacement);                               \
     }
     RESOLVE("eglCreateWindowSurface", createEgl, createdEgl);
     RESOLVE("eglCreatePlatformWindowSurface", createPlatform, createdPlatform);
@@ -149,7 +149,8 @@ void touchScale(float out[2]) {
 bool lowLatencyWanted() { return lowLatency.load(); }
 
 void setUpscaler(int mode) {
-    upscalerMode = mode > virtual_blur::UpscaleOff && mode <= virtual_blur::UpscaleNearest ? mode : int(virtual_blur::UpscaleOff);
+    upscalerMode =
+        mode > virtual_blur::UpscaleOff && mode <= virtual_blur::UpscaleNearest ? mode : int(virtual_blur::UpscaleOff);
 }
 
 void applyConfigText(const std::string& text) {
@@ -214,12 +215,19 @@ void installVirtualRasterHooks() {
         // The redirect counts as the window.
         raster.getInteger = [](GLenum name, GLint* data) {
             rawInteger(name, data);
-            if (name == GL_FRAMEBUFFER_BINDING && redirectFramebuffer && GLuint(*data) == redirectFramebuffer) *data = 0;
+            if (name == GL_FRAMEBUFFER_BINDING && redirectFramebuffer && GLuint(*data) == redirectFramebuffer)
+                *data = 0;
         };
         raster.size = rasterSize;
-        raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (viewportGl) viewportGl(x, y, w, h); };
-        raster.scissorOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) { if (scissorGl) scissorGl(x, y, w, h); };
-        raster.bindOriginal = [](GLenum target, GLuint name) { if (bindGl) bindGl(target, name); };
+        raster.viewportOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) {
+            if (viewportGl) viewportGl(x, y, w, h);
+        };
+        raster.scissorOriginal = [](GLint x, GLint y, GLsizei w, GLsizei h) {
+            if (scissorGl) scissorGl(x, y, w, h);
+        };
+        raster.bindOriginal = [](GLenum target, GLuint name) {
+            if (bindGl) bindGl(target, name);
+        };
         hook(gl, "glViewport", reinterpret_cast<void*>(viewport), viewportGl);
         hook(gl, "glScissor", reinterpret_cast<void*>(scissor), scissorGl);
         hook(gl, "glBindFramebuffer", reinterpret_cast<void*>(bindFramebuffer), bindGl);
@@ -248,11 +256,15 @@ void installVirtualRasterHooks() {
         hook(gl3, "glDrawBuffers", reinterpret_cast<void*>(drawBuffers<&drawBuffersGl3>), drawBuffersGl3);
         hook(gl, "glReadBuffer", reinterpret_cast<void*>(readBuffer<&readBufferGl>), readBufferGl);
         hook(gl3, "glReadBuffer", reinterpret_cast<void*>(readBuffer<&readBufferGl3>), readBufferGl3);
-        hook(gl, "glInvalidateFramebuffer", reinterpret_cast<void*>(invalidateFramebuffer<&invalidateGl>), invalidateGl);
-        hook(gl3, "glInvalidateFramebuffer", reinterpret_cast<void*>(invalidateFramebuffer<&invalidateGl3>), invalidateGl3);
+        hook(gl, "glInvalidateFramebuffer", reinterpret_cast<void*>(invalidateFramebuffer<&invalidateGl>),
+             invalidateGl);
+        hook(gl3, "glInvalidateFramebuffer", reinterpret_cast<void*>(invalidateFramebuffer<&invalidateGl3>),
+             invalidateGl3);
         hook(gl, "glDiscardFramebufferEXT", reinterpret_cast<void*>(invalidateFramebuffer<&discardGl>), discardGl);
-        hook(gl, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl>), attachmentGl);
-        hook(gl3, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl3>), attachmentGl3);
+        hook(gl, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl>),
+             attachmentGl);
+        hook(gl3, "glGetFramebufferAttachmentParameteriv", reinterpret_cast<void*>(attachmentParameter<&attachmentGl3>),
+             attachmentGl3);
         void* libc = dlopen("libc.so", RTLD_NOW | RTLD_NOLOAD);
         hook(libc, "setenv", reinterpret_cast<void*>(setEnvironment), setenvOriginal);
         __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Raster hooks enabled resolution=%dx%d",
@@ -262,13 +274,14 @@ void installVirtualRasterHooks() {
 
 void installVirtualPresentationHooks() {
     initializeVirtualShortHooks();
-    if(installed)return;
+    if (installed) return;
     installed = true;
     // One engine per process. A game that bundles its own copy of the engine
     // would hook the same functions twice and redirect every surface twice.
     // The marker is process-wide (shared by every copy of this code).
     if (getenv("ROBIAN_ENGINE_HOOKED")) {
-        __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "Presentation hooks already installed by another engine copy; skipping");
+        __android_log_print(ANDROID_LOG_WARN, "VirtualRender",
+                            "Presentation hooks already installed by another engine copy; skipping");
         return;
     }
     setenv("ROBIAN_ENGINE_HOOKED", "1", 1);
@@ -287,20 +300,21 @@ void installVirtualPresentationHooks() {
     hook(android, "AMotionEvent_getHistoricalY", reinterpret_cast<void*>(gotHistoricalY), motionHistoricalY);
     hook(android, "AMotionEvent_getHistoricalRawX", reinterpret_cast<void*>(gotHistoricalRawX), motionHistoricalRawX);
     hook(android, "AMotionEvent_getHistoricalRawY", reinterpret_cast<void*>(gotHistoricalRawY), motionHistoricalRawY);
-    setWindowFrameRate = android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
+    setWindowFrameRate =
+        android ? reinterpret_cast<SetWindowFrameRate>(dlsym(android, "ANativeWindow_setFrameRate")) : nullptr;
     void* egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
     queryStringEgl = reinterpret_cast<decltype(queryStringEgl)>(dlsym(egl, "eglQueryString"));
     surfaceAttribEgl = reinterpret_cast<decltype(surfaceAttribEgl)>(dlsym(egl, "eglSurfaceAttrib"));
     auto getProcAddress = reinterpret_cast<decltype(&eglGetProcAddress)>(dlsym(egl, "eglGetProcAddress"));
     if (getProcAddress) {
-        getNextFrameIdAndroid = reinterpret_cast<PFNEGLGETNEXTFRAMEIDANDROIDPROC>(
-            getProcAddress("eglGetNextFrameIdANDROID"));
-        getFrameTimestampsAndroid = reinterpret_cast<PFNEGLGETFRAMETIMESTAMPSANDROIDPROC>(
-            getProcAddress("eglGetFrameTimestampsANDROID"));
+        getNextFrameIdAndroid =
+            reinterpret_cast<PFNEGLGETNEXTFRAMEIDANDROIDPROC>(getProcAddress("eglGetNextFrameIdANDROID"));
+        getFrameTimestampsAndroid =
+            reinterpret_cast<PFNEGLGETFRAMETIMESTAMPSANDROIDPROC>(getProcAddress("eglGetFrameTimestampsANDROID"));
         getFrameTimestampSupportedAndroid = reinterpret_cast<PFNEGLGETFRAMETIMESTAMPSUPPORTEDANDROIDPROC>(
             getProcAddress("eglGetFrameTimestampSupportedANDROID"));
-        presentationTimeAndroid = reinterpret_cast<PFNEGLPRESENTATIONTIMEANDROIDPROC>(
-            getProcAddress("eglPresentationTimeANDROID"));
+        presentationTimeAndroid =
+            reinterpret_cast<PFNEGLPRESENTATIONTIMEANDROIDPROC>(getProcAddress("eglPresentationTimeANDROID"));
     }
     hook(egl, "eglCreateWindowSurface", reinterpret_cast<void*>(createdEgl), createEgl);
     hook(egl, "eglCreatePlatformWindowSurface", reinterpret_cast<void*>(createdPlatform), createPlatform);
@@ -312,8 +326,10 @@ void installVirtualPresentationHooks() {
     hook(egl, "eglQuerySurface", reinterpret_cast<void*>(queriedEgl), queryEgl);
     hook(egl, "eglSwapBuffers", reinterpret_cast<void*>(swappedEgl), swapEgl);
     hook(egl, "eglSwapBuffersWithDamageKHR", reinterpret_cast<void*>(damagedKhr), swapDamageKhr);
-    if (dlsym(egl, "eglSwapBuffersWithDamageEXT") == dlsym(egl, "eglSwapBuffersWithDamageKHR")) swapDamageExt = swapDamageKhr;
-    else hook(egl, "eglSwapBuffersWithDamageEXT", reinterpret_cast<void*>(damagedExt), swapDamageExt);
+    if (dlsym(egl, "eglSwapBuffersWithDamageEXT") == dlsym(egl, "eglSwapBuffersWithDamageKHR"))
+        swapDamageExt = swapDamageKhr;
+    else
+        hook(egl, "eglSwapBuffersWithDamageEXT", reinterpret_cast<void*>(damagedExt), swapDamageExt);
     if (requestedWidth.load() > 0) installVirtualRasterHooks();
     void* vk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     hook(vk, "vkCreateAndroidSurfaceKHR", reinterpret_cast<void*>(createdVk), createVk);
@@ -338,6 +354,7 @@ void installVirtualPresentationHooks() {
     });
     swapchainVk = reinterpret_cast<decltype(swapchainVk)>(
         robian::render_tap::engineOriginal("vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainVk)));
-    __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d", requestedWidth.load(), requestedHeight.load());
+    __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d",
+                        requestedWidth.load(), requestedHeight.load());
     DIAG("Hooks ready resolution=%dx%d engine so far=%s", requestedWidth.load(), requestedHeight.load(), engineName());
 }

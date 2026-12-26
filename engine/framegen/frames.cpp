@@ -40,8 +40,11 @@ int Session::acquireAll() {
 void Session::takeQueued() { framesSkipped_ += uint64_t(acquireAll()); }
 
 void Session::rest(int64_t untilNs) {
-    const auto rendering = std::find_if(inflight_.begin(), inflight_.end(), [](const InFlight& frame) { return frame.readyNs == 0; });
-    pollfd waits[3] = {{wakeFd_, POLLIN, 0}, {rendering != inflight_.end() ? rendering->fence : -1, POLLIN, 0}, {packedFence_, POLLIN, 0}};
+    const auto rendering =
+        std::find_if(inflight_.begin(), inflight_.end(), [](const InFlight& frame) { return frame.readyNs == 0; });
+    pollfd waits[3] = {{wakeFd_, POLLIN, 0},
+                       {rendering != inflight_.end() ? rendering->fence : -1, POLLIN, 0},
+                       {packedFence_, POLLIN, 0}};
     const int64_t start = nowNs(), left = std::max<int64_t>(untilNs - start, 0);
     const timespec most{time_t(left / 1000000000), long(left % 1000000000)};
     const int events = ppoll(waits, 3, &most, nullptr);
@@ -108,15 +111,21 @@ void Session::takeScene(int64_t stamp) {
     // Once per report: it waits for the GPU. A capture that belongs to the
     // frame before looks more like that one.
     robian::scene_tap::Probe probe, before;
-    if (sceneLookedAt_ != reportAt_ && fits && gpu_.beforeNewestColor() && sceneReader_.probe(scene, gpu_.newestColor(), probe) &&
+    if (sceneLookedAt_ != reportAt_ && fits && gpu_.beforeNewestColor() &&
+        sceneReader_.probe(scene, gpu_.newestColor(), probe) &&
         sceneReader_.probe(scene, gpu_.beforeNewestColor(), before)) {
         sceneLookedAt_ = reportAt_;
         char text[200];
-        std::snprintf(text, sizeof(text), "%dx%d, %.0f%% of it as shown (%.0f%% as the frame before), depth %.5f to %.5f, cleared to %.0f, sky or empty %.0f%%",
-                      scene.width, scene.height, 100.f * probe.same, 100.f * before.same, probe.lowest, probe.highest, scene.farthest, 100.f * probe.cleared);
+        std::snprintf(
+            text, sizeof(text),
+            "%dx%d, %.0f%% of it as shown (%.0f%% as the frame before), depth %.5f to %.5f, cleared to %.0f, sky or empty %.0f%%",
+            scene.width, scene.height, 100.f * probe.same, 100.f * before.same, probe.lowest, probe.highest,
+            scene.farthest, 100.f * probe.cleared);
         sceneText_ = text;
     }
-    EGLSyncKHR sync = clientWaitSync_ && createSync_ && destroySync_ ? createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr) : EGL_NO_SYNC_KHR;
+    EGLSyncKHR sync = clientWaitSync_ && createSync_ && destroySync_
+                          ? createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr)
+                          : EGL_NO_SYNC_KHR;
     if (sync == EGL_NO_SYNC_KHR) {
         glFinish();
         robian::scene_tap::release(scene);

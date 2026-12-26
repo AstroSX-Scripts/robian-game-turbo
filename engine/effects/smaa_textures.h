@@ -10,4 +10,4 @@ extern const unsigned char* const smaaAreaTexture;
 // R8, 64 x 16.
 constexpr int smaaSearchWidth = 64, smaaSearchHeight = 16;
 extern const unsigned char* const smaaSearchTexture;
-}
+}  // namespace virtual_blur

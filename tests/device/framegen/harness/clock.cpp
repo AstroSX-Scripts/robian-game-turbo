@@ -49,8 +49,9 @@ void GpuClock::end() {
 
 bool GpuClock::finish(std::vector<double>& stageMs, double& wallMs) {
     glFinish();
-    wallMs = started_ ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStart_).count()
-                      : 0.0;
+    wallMs = started_
+                 ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStart_).count()
+                 : 0.0;
     stageMs.assign(size_t(stages_), 0.0);
     bool valid = true;
     if (gpu_) {
@@ -59,8 +60,10 @@ bool GpuClock::finish(std::vector<double>& stageMs, double& wallMs) {
             for (int spin = 0; spin < 1000 && !available; ++spin)
                 glGetQueryObjectuiv(query, GL_QUERY_RESULT_AVAILABLE, &available);
             GLuint64 ns = 0;
-            if (available) env_.queryResult64(query, GL_QUERY_RESULT, &ns);
-            else valid = false;
+            if (available)
+                env_.queryResult64(query, GL_QUERY_RESULT, &ns);
+            else
+                valid = false;
             stageMs[size_t(stage)] += double(ns) / 1e6;
         }
         GLint disjoint = 0;

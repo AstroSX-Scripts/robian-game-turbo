@@ -33,14 +33,18 @@ void* loaderCopy() {
     return android_dlopen_ext("libvulka7.so", RTLD_NOW | RTLD_LOCAL, &info);
 }
 
-#define INSTANCE_CALLS(X) X(EnumeratePhysicalDevices) X(CreateDevice) X(GetDeviceProcAddr) X(CreateAndroidSurfaceKHR) \
-    X(DestroySurfaceKHR) X(DestroyInstance) X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceSurfaceCapabilitiesKHR)
-#define DEVICE_CALLS(X) X(GetDeviceQueue) X(CreateSwapchainKHR) X(DestroySwapchainKHR) X(GetSwapchainImagesKHR) \
-    X(AcquireNextImageKHR) X(QueuePresentKHR) X(QueueSubmit) X(DeviceWaitIdle) X(DestroyDevice) X(CreateCommandPool) \
-    X(DestroyCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) \
-    X(DestroySemaphore) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateRenderPass) \
-    X(DestroyRenderPass) X(CreateImageView) X(DestroyImageView) X(CreateFramebuffer) X(DestroyFramebuffer) \
-    X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdClearAttachments)
+#define INSTANCE_CALLS(X)                                                                                   \
+    X(EnumeratePhysicalDevices)                                                                             \
+    X(CreateDevice) X(GetDeviceProcAddr) X(CreateAndroidSurfaceKHR) X(DestroySurfaceKHR) X(DestroyInstance) \
+        X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceSurfaceCapabilitiesKHR)
+#define DEVICE_CALLS(X)                                                                                                \
+    X(GetDeviceQueue)                                                                                                  \
+    X(CreateSwapchainKHR) X(DestroySwapchainKHR) X(GetSwapchainImagesKHR) X(AcquireNextImageKHR) X(QueuePresentKHR)    \
+        X(QueueSubmit) X(DeviceWaitIdle) X(DestroyDevice) X(CreateCommandPool) X(DestroyCommandPool)                   \
+            X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) X(DestroySemaphore) \
+                X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateRenderPass)                     \
+                    X(DestroyRenderPass) X(CreateImageView) X(DestroyImageView) X(CreateFramebuffer)                   \
+                        X(DestroyFramebuffer) X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdClearAttachments)
 
 class VulkanGame final : public Game {
 public:
@@ -59,7 +63,8 @@ public:
         instance.enabledExtensionCount = 2;
         instance.ppEnabledExtensionNames = instanceExtensions;
         if (VkResult result = create(&instance, nullptr, &instance_)) return fail("vkCreateInstance", result);
-#define LOAD(name) if (!(name = reinterpret_cast<PFN_vk##name>(resolve(instance_, "vk" #name)))) return fail("no vk" #name, 0);
+#define LOAD(name) \
+    if (!(name = reinterpret_cast<PFN_vk##name>(resolve(instance_, "vk" #name)))) return fail("no vk" #name, 0);
         INSTANCE_CALLS(LOAD)
 #undef LOAD
         uint32_t count = 1;
@@ -68,7 +73,8 @@ public:
         VkPhysicalDeviceProperties properties{};
         GetPhysicalDeviceProperties(physical_, &properties);
         gpu = properties.deviceName;
-        version = std::to_string(VK_VERSION_MAJOR(properties.apiVersion)) + "." + std::to_string(VK_VERSION_MINOR(properties.apiVersion));
+        version = std::to_string(VK_VERSION_MAJOR(properties.apiVersion)) + "." +
+                  std::to_string(VK_VERSION_MINOR(properties.apiVersion));
         const float priority = 1;
         VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
         queue.queueCount = 1;
@@ -79,14 +85,17 @@ public:
         device.pQueueCreateInfos = &queue;
         device.enabledExtensionCount = 1;
         device.ppEnabledExtensionNames = &swapchainExtension;
-        if (VkResult result = CreateDevice(physical_, &device, nullptr, &device_)) return fail("vkCreateDevice", result);
-#define LOAD(name) if (!(name = reinterpret_cast<PFN_vk##name>(GetDeviceProcAddr(device_, "vk" #name)))) return fail("no vk" #name, 0);
+        if (VkResult result = CreateDevice(physical_, &device, nullptr, &device_))
+            return fail("vkCreateDevice", result);
+#define LOAD(name) \
+    if (!(name = reinterpret_cast<PFN_vk##name>(GetDeviceProcAddr(device_, "vk" #name)))) return fail("no vk" #name, 0);
         DEVICE_CALLS(LOAD)
 #undef LOAD
         GetDeviceQueue(device_, 0, 0, &queue_);
         VkAndroidSurfaceCreateInfoKHR surface{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
         surface.window = window;
-        if (VkResult result = CreateAndroidSurfaceKHR(instance_, &surface, nullptr, &surface_)) return fail("vkCreateAndroidSurfaceKHR", result);
+        if (VkResult result = CreateAndroidSurfaceKHR(instance_, &surface, nullptr, &surface_))
+            return fail("vkCreateAndroidSurfaceKHR", result);
         VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         CreateCommandPool(device_, &pool, nullptr, &pool_);
@@ -108,8 +117,13 @@ public:
         VkSubpassDescription subpass{};
         subpass.colorAttachmentCount = 1;
         subpass.pColorAttachments = &reference;
-        VkSubpassDependency before{VK_SUBPASS_EXTERNAL, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                   0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0};
+        VkSubpassDependency before{VK_SUBPASS_EXTERNAL,
+                                   0,
+                                   VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                   VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                   0,
+                                   VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                                   0};
         VkRenderPassCreateInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
         pass.attachmentCount = 1;
         pass.pAttachments = &attachment;
@@ -117,7 +131,8 @@ public:
         pass.pSubpasses = &subpass;
         pass.dependencyCount = 1;
         pass.pDependencies = &before;
-        if (VkResult result = CreateRenderPass(device_, &pass, nullptr, &pass_)) return fail("vkCreateRenderPass", result);
+        if (VkResult result = CreateRenderPass(device_, &pass, nullptr, &pass_))
+            return fail("vkCreateRenderPass", result);
         return openSwapchain();
     }
 
@@ -137,7 +152,9 @@ public:
         pass.pClearValues = &black;
         CmdBeginRenderPass(commands_, &pass, VK_SUBPASS_CONTENTS_INLINE);
         for (const Rect& rect : scene(frame)) {
-            VkClearAttachment color{VK_IMAGE_ASPECT_COLOR_BIT, 0, {{{rect.color.r / 255.f, rect.color.g / 255.f, rect.color.b / 255.f, 1.f}}}};
+            VkClearAttachment color{VK_IMAGE_ASPECT_COLOR_BIT,
+                                    0,
+                                    {{{rect.color.r / 255.f, rect.color.g / 255.f, rect.color.b / 255.f, 1.f}}}};
             const int x0 = int(rect.x0 * extent_.width + .5f), x1 = int(rect.x1 * extent_.width + .5f);
             const int y0 = int(rect.y0 * extent_.height + .5f), y1 = int(rect.y1 * extent_.height + .5f);
             if (x1 <= x0 || y1 <= y0) continue;
@@ -165,7 +182,8 @@ public:
         present.pSwapchains = &swapchain_;
         present.pImageIndices = &index;
         result = QueuePresentKHR(queue_, &present);
-        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) return ++reopened_ < 5 ? openSwapchain() : true;
+        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
+            return ++reopened_ < 5 ? openSwapchain() : true;
         return result == VK_SUCCESS || fail("vkQueuePresentKHR", result);
     }
 
@@ -186,7 +204,11 @@ public:
     }
 
 private:
-    struct Target { VkImageView view; VkFramebuffer framebuffer; VkSemaphore drawn; };
+    struct Target {
+        VkImageView view;
+        VkFramebuffer framebuffer;
+        VkSemaphore drawn;
+    };
 
     bool fail(const char* what, int code) {
         if (error.empty()) error = std::string(what) + " (" + std::to_string(code) + ")";
@@ -204,7 +226,8 @@ private:
         DeviceWaitIdle(device_);
         closeTargets();
         VkSurfaceCapabilitiesKHR able{};
-        if (VkResult result = GetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &able)) return fail("surface capabilities", result);
+        if (VkResult result = GetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &able))
+            return fail("surface capabilities", result);
         extent_ = able.currentExtent;
         width = int(extent_.width);
         height = int(extent_.height);
@@ -216,7 +239,9 @@ private:
         info.imageArrayLayers = 1;
         info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-        info.compositeAlpha = (able.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+        info.compositeAlpha = (able.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
+                                  ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+                                  : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
         info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
         info.oldSwapchain = swapchain_;
         VkSwapchainKHR next = VK_NULL_HANDLE;
@@ -235,7 +260,8 @@ private:
             view.viewType = VK_IMAGE_VIEW_TYPE_2D;
             view.format = VK_FORMAT_R8G8B8A8_UNORM;
             view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-            if (VkResult bad = CreateImageView(device_, &view, nullptr, &target.view)) return fail("vkCreateImageView", bad);
+            if (VkResult bad = CreateImageView(device_, &view, nullptr, &target.view))
+                return fail("vkCreateImageView", bad);
             VkFramebufferCreateInfo framebuffer{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
             framebuffer.renderPass = pass_;
             framebuffer.attachmentCount = 1;
@@ -243,7 +269,8 @@ private:
             framebuffer.width = extent_.width;
             framebuffer.height = extent_.height;
             framebuffer.layers = 1;
-            if (VkResult bad = CreateFramebuffer(device_, &framebuffer, nullptr, &target.framebuffer)) return fail("vkCreateFramebuffer", bad);
+            if (VkResult bad = CreateFramebuffer(device_, &framebuffer, nullptr, &target.framebuffer))
+                return fail("vkCreateFramebuffer", bad);
             VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
             CreateSemaphore(device_, &semaphore, nullptr, &target.drawn);
             targets_.push_back(target);

@@ -83,7 +83,7 @@ int gImageCount = 0;
 std::mutex gCommandsMutex;
 std::unordered_map<VkCommandBuffer, std::unique_ptr<Commands>> gCommands;  // never erased: threads keep pointers
 
-std::atomic<unsigned> gEpoch{0};   // odd while recording
+std::atomic<unsigned> gEpoch{0};  // odd while recording
 std::atomic<bool> gLastFrame{false};
 int gFramesLeft = 0;
 
@@ -95,36 +95,55 @@ std::deque<std::string> gLines;
 
 const char* name(VkAttachmentLoadOp op) {
     switch (op) {
-        case VK_ATTACHMENT_LOAD_OP_LOAD: return "load";
-        case VK_ATTACHMENT_LOAD_OP_CLEAR: return "clear";
-        case VK_ATTACHMENT_LOAD_OP_DONT_CARE: return "dont_care";
-        default: return "none";
+        case VK_ATTACHMENT_LOAD_OP_LOAD:
+            return "load";
+        case VK_ATTACHMENT_LOAD_OP_CLEAR:
+            return "clear";
+        case VK_ATTACHMENT_LOAD_OP_DONT_CARE:
+            return "dont_care";
+        default:
+            return "none";
     }
 }
 const char* name(VkAttachmentStoreOp op) {
     switch (op) {
-        case VK_ATTACHMENT_STORE_OP_STORE: return "store";
-        case VK_ATTACHMENT_STORE_OP_DONT_CARE: return "dont_care";
-        default: return "none";
+        case VK_ATTACHMENT_STORE_OP_STORE:
+            return "store";
+        case VK_ATTACHMENT_STORE_OP_DONT_CARE:
+            return "dont_care";
+        default:
+            return "none";
     }
 }
 const char* name(VkImageLayout layout, char* buffer, size_t size) {
     switch (layout) {
-        case VK_IMAGE_LAYOUT_UNDEFINED: return "undefined";
-        case VK_IMAGE_LAYOUT_GENERAL: return "general";
-        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL: case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL: return "attachment";
-        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL: case VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL: return "read_only";
-        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: return "shader_read";
-        case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: return "transfer_src";
-        case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: return "transfer_dst";
-        default: std::snprintf(buffer, size, "layout_%d", int(layout)); return buffer;
+        case VK_IMAGE_LAYOUT_UNDEFINED:
+            return "undefined";
+        case VK_IMAGE_LAYOUT_GENERAL:
+            return "general";
+        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+        case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+            return "attachment";
+        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL:
+        case VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL:
+            return "read_only";
+        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+            return "shader_read";
+        case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+            return "transfer_src";
+        case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+            return "transfer_dst";
+        default:
+            std::snprintf(buffer, size, "layout_%d", int(layout));
+            return buffer;
     }
 }
 bool hasStencil(VkFormat format) {
-    return format == VK_FORMAT_D16_UNORM_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT || format == VK_FORMAT_D32_SFLOAT_S8_UINT;
+    return format == VK_FORMAT_D16_UNORM_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT ||
+           format == VK_FORMAT_D32_SFLOAT_S8_UINT;
 }
-Attachment attachmentOf(VkFormat format, VkSampleCountFlagBits samples, VkAttachmentLoadOp load, VkAttachmentStoreOp store,
-                        VkAttachmentLoadOp stencilLoad, VkAttachmentStoreOp stencilStore) {
+Attachment attachmentOf(VkFormat format, VkSampleCountFlagBits samples, VkAttachmentLoadOp load,
+                        VkAttachmentStoreOp store, VkAttachmentLoadOp stencilLoad, VkAttachmentStoreOp stencilStore) {
     Attachment a;
     a.format = format;
     a.samples = uint32_t(samples);
@@ -144,10 +163,12 @@ std::string imageText(VkImage image) {
     int length = std::snprintf(text, sizeof(text), "i%d %ux%u format %d", i.number, i.width, i.height, int(i.format));
     if (i.samples > 1) length += std::snprintf(text + length, sizeof(text) - length, " x%u", i.samples);
     if (isDepth(i.format))
-        std::snprintf(text + length, sizeof(text) - length, " DEPTH%s%s%s", i.usage & VK_IMAGE_USAGE_SAMPLED_BIT ? " sampled" : "",
+        std::snprintf(text + length, sizeof(text) - length, " DEPTH%s%s%s",
+                      i.usage & VK_IMAGE_USAGE_SAMPLED_BIT ? " sampled" : "",
                       i.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT ? " copyable" : "",
                       i.usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT ? " transient" : "");
-    else if (i.screen) std::snprintf(text + length, sizeof(text) - length, " SCREEN");
+    else if (i.screen)
+        std::snprintf(text + length, sizeof(text) - length, " SCREEN");
     return text;
 }
 std::string textOf(VkImageView view) {
@@ -232,8 +253,10 @@ void append(VkCommandBuffer buffer, unsigned epoch, int pass, int depth) {
                 if (pass >= 0) gFrameEvents[pass].count += (long long)event.secondaries.size();
                 break;
             case Event::Dispatch:
-                if (!gFrameEvents.empty() && gFrameEvents.back().kind == Event::Dispatch) gFrameEvents.back().count += event.count;
-                else gFrameEvents.push_back(event);
+                if (!gFrameEvents.empty() && gFrameEvents.back().kind == Event::Dispatch)
+                    gFrameEvents.back().count += event.count;
+                else
+                    gFrameEvents.push_back(event);
                 break;
             default:
                 gFrameEvents.push_back(event);
@@ -250,13 +273,15 @@ std::string lineOf(const Event& event) {
     }
     if (event.kind == Event::Note) return event.text;
     const Draws& d = event.draws;
-    int length = std::snprintf(text, sizeof(text), "%s draws %lld verts %lld", event.kind == Event::Pass ? "pass" : "draws outside a known pass",
-                               d.draws, d.vertices);
+    int length = std::snprintf(text, sizeof(text), "%s draws %lld verts %lld",
+                               event.kind == Event::Pass ? "pass" : "draws outside a known pass", d.draws, d.vertices);
     if (d.tested)
-        length += std::snprintf(text + length, sizeof(text) - length, " depth test %lld write %lld compare 0x%x", d.tested, d.written, d.compares);
+        length += std::snprintf(text + length, sizeof(text) - length, " depth test %lld write %lld compare 0x%x",
+                                d.tested, d.written, d.compares);
     if (d.bounded) length += std::snprintf(text + length, sizeof(text) - length, " bounds %lld", d.bounded);
     if (d.viewportWidth > 0)
-        length += std::snprintf(text + length, sizeof(text) - length, " viewport %.0fx%.0f", d.viewportWidth, d.viewportHeight);
+        length += std::snprintf(text + length, sizeof(text) - length, " viewport %.0fx%.0f", d.viewportWidth,
+                                d.viewportHeight);
     if (event.count) std::snprintf(text + length, sizeof(text) - length, " secondaries %lld", event.count);
     return text + event.text;
 }
@@ -266,8 +291,9 @@ void finish(long long frame) {
     int passes = 0;
     for (const Event& event : gFrameEvents) passes += event.kind == Event::Pass;
     char text[192];
-    std::snprintf(text, sizeof(text), "=== map begin f%lld: %d render passes, %zu command buffers submitted, %d recorded before the map", frame,
-                  passes, gSubmitted.size(), gUnknownBuffers);
+    std::snprintf(text, sizeof(text),
+                  "=== map begin f%lld: %d render passes, %zu command buffers submitted, %d recorded before the map",
+                  frame, passes, gSubmitted.size(), gUnknownBuffers);
     gLines.push_back(text);
     size_t written = 0;
     for (const Event& event : gFrameEvents) {
@@ -289,19 +315,27 @@ void finish(long long frame) {
 
 bool isDepth(VkFormat format) {
     switch (format) {
-        case VK_FORMAT_D16_UNORM: case VK_FORMAT_X8_D24_UNORM_PACK32: case VK_FORMAT_D32_SFLOAT:
-        case VK_FORMAT_D16_UNORM_S8_UINT: case VK_FORMAT_D24_UNORM_S8_UINT: case VK_FORMAT_D32_SFLOAT_S8_UINT: return true;
-        default: return false;
+        case VK_FORMAT_D16_UNORM:
+        case VK_FORMAT_X8_D24_UNORM_PACK32:
+        case VK_FORMAT_D32_SFLOAT:
+        case VK_FORMAT_D16_UNORM_S8_UINT:
+        case VK_FORMAT_D24_UNORM_S8_UINT:
+        case VK_FORMAT_D32_SFLOAT_S8_UINT:
+            return true;
+        default:
+            return false;
     }
 }
 
 void image(VkImage image, const VkImageCreateInfo& info) {
     std::lock_guard<std::mutex> lock(gObjects);
-    gImages[image] = {++gImageCount, info.format, info.extent.width, info.extent.height, uint32_t(info.samples), info.usage, false};
+    gImages[image] = {++gImageCount, info.format, info.extent.width, info.extent.height, uint32_t(info.samples),
+                      info.usage,    false};
 }
 void swapchain(VkSwapchainKHR swapchain, const VkSwapchainCreateInfoKHR& info) {
     std::lock_guard<std::mutex> lock(gObjects);
-    gSwapchains[swapchain] = {0, info.imageFormat, info.imageExtent.width, info.imageExtent.height, 1, info.imageUsage, true};
+    gSwapchains[swapchain] = {
+        0, info.imageFormat, info.imageExtent.width, info.imageExtent.height, 1, info.imageUsage, true};
 }
 void swapchainImages(VkSwapchainKHR swapchain, uint32_t count, const VkImage* images) {
     std::lock_guard<std::mutex> lock(gObjects);
@@ -324,7 +358,8 @@ void renderPass(VkRenderPass pass, const VkRenderPassCreateInfo& info) {
     out.subpasses = info.subpassCount;
     for (uint32_t i = 0; i < info.attachmentCount; ++i) {
         const auto& a = info.pAttachments[i];
-        out.attachments.push_back(attachmentOf(a.format, a.samples, a.loadOp, a.storeOp, a.stencilLoadOp, a.stencilStoreOp));
+        out.attachments.push_back(
+            attachmentOf(a.format, a.samples, a.loadOp, a.storeOp, a.stencilLoadOp, a.stencilStoreOp));
     }
     std::lock_guard<std::mutex> lock(gObjects);
     gPasses[pass] = std::move(out);
@@ -334,7 +369,8 @@ void renderPass(VkRenderPass pass, const VkRenderPassCreateInfo2& info) {
     out.subpasses = info.subpassCount;
     for (uint32_t i = 0; i < info.attachmentCount; ++i) {
         const auto& a = info.pAttachments[i];
-        out.attachments.push_back(attachmentOf(a.format, a.samples, a.loadOp, a.storeOp, a.stencilLoadOp, a.stencilStoreOp));
+        out.attachments.push_back(
+            attachmentOf(a.format, a.samples, a.loadOp, a.storeOp, a.stencilLoadOp, a.stencilStoreOp));
     }
     std::lock_guard<std::mutex> lock(gObjects);
     gPasses[pass] = std::move(out);
@@ -373,8 +409,8 @@ std::string renderPassText(VkRenderPass pass, bool* depth) {
     for (size_t i = 0; i < found->second.attachments.size(); ++i) {
         const Attachment& a = found->second.attachments[i];
         if (depth && isDepth(a.format)) *depth = true;
-        text += " [" + std::to_string(i) + " format " + std::to_string(int(a.format)) + (isDepth(a.format) ? " DEPTH x" : " x") +
-                std::to_string(a.samples) + " " + opsText(a, nullptr) + "]";
+        text += " [" + std::to_string(i) + " format " + std::to_string(int(a.format)) +
+                (isDepth(a.format) ? " DEPTH x" : " x") + std::to_string(a.samples) + " " + opsText(a, nullptr) + "]";
     }
     return text;
 }
@@ -404,12 +440,15 @@ void beginPass(VkCommandBuffer buffer, const VkRenderPassBeginInfo& info) {
             views.assign(imageless->pAttachments, imageless->pAttachments + imageless->attachmentCount);
         }
         auto pass = gPasses.find(info.renderPass);
-        if (pass == gPasses.end()) text += " | attachments?";
+        if (pass == gPasses.end())
+            text += " | attachments?";
         else {
             if (pass->second.subpasses > 1) text += " subpasses " + std::to_string(pass->second.subpasses);
             for (size_t i = 0; i < pass->second.attachments.size(); ++i) {
-                const VkClearValue* clear = info.pClearValues && i < info.clearValueCount ? &info.pClearValues[i] : nullptr;
-                text += " | " + (i < views.size() ? textOf(views[i]) : std::string("view?")) + " " + opsText(pass->second.attachments[i], clear);
+                const VkClearValue* clear =
+                    info.pClearValues && i < info.clearValueCount ? &info.pClearValues[i] : nullptr;
+                text += " | " + (i < views.size() ? textOf(views[i]) : std::string("view?")) + " " +
+                        opsText(pass->second.attachments[i], clear);
             }
         }
     }
@@ -425,11 +464,12 @@ void beginRendering(VkCommandBuffer buffer, const VkRenderingInfo& info) {
         std::lock_guard<std::mutex> lock(gObjects);
         auto add = [&](const VkRenderingAttachmentInfo* a, bool depth) {
             if (!a || a->imageView == VK_NULL_HANDLE) return;
-            Attachment ops = attachmentOf(depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED, VK_SAMPLE_COUNT_1_BIT, a->loadOp, a->storeOp,
-                                          a->loadOp, a->storeOp);
+            Attachment ops = attachmentOf(depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED, VK_SAMPLE_COUNT_1_BIT,
+                                          a->loadOp, a->storeOp, a->loadOp, a->storeOp);
             text += " | " + textOf(a->imageView) + " " + opsText(ops, &a->clearValue);
         };
-        for (uint32_t i = 0; info.pColorAttachments && i < info.colorAttachmentCount; ++i) add(&info.pColorAttachments[i], false);
+        for (uint32_t i = 0; info.pColorAttachments && i < info.colorAttachmentCount; ++i)
+            add(&info.pColorAttachments[i], false);
         add(info.pDepthAttachment, true);
     }
     startPass(*commands, std::move(text));

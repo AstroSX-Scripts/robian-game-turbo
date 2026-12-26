@@ -95,9 +95,7 @@ public:
         external_ = externalFor(env_, image_);
         return glGetError() == GL_NO_ERROR || (error = "GL error while importing the EGLImage", false);
     }
-    void upload(const std::vector<unsigned char>& rgba) override {
-        staging_.copyTo(framebuffer_, rgba, width, height);
-    }
+    void upload(const std::vector<unsigned char>& rgba) override { staging_.copyTo(framebuffer_, rgba, width, height); }
     GLuint framebuffer() const override { return framebuffer_; }
     GLuint external() const override { return external_; }
 
@@ -136,9 +134,9 @@ const BufferApi& bufferApi() {
     return api;
 }
 
-constexpr uint32_t kFormatRgba8 = 1;                 // AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM
-constexpr uint64_t kUsageSampled = 1ull << 8;        // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
-constexpr uint64_t kUsageColorOutput = 1ull << 9;    // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
+constexpr uint32_t kFormatRgba8 = 1;               // AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM
+constexpr uint64_t kUsageSampled = 1ull << 8;      // AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE
+constexpr uint64_t kUsageColorOutput = 1ull << 9;  // AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
 
 // A GPU-only AHardwareBuffer, like the buffers a game queues to the reader.
 // It has no CPU access, as a game's buffers have none.
@@ -188,9 +186,7 @@ public:
         }
         return glGetError() == GL_NO_ERROR || (error = "GL error while importing the AHardwareBuffer", false);
     }
-    void upload(const std::vector<unsigned char>& rgba) override {
-        staging_.copyTo(framebuffer_, rgba, width, height);
-    }
+    void upload(const std::vector<unsigned char>& rgba) override { staging_.copyTo(framebuffer_, rgba, width, height); }
     GLuint framebuffer() const override { return framebuffer_; }
     GLuint external() const override { return external_; }
 

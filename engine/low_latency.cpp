@@ -7,7 +7,8 @@ namespace {
 
 struct Sync {
     PFNEGLCREATESYNCKHRPROC create = reinterpret_cast<PFNEGLCREATESYNCKHRPROC>(eglGetProcAddress("eglCreateSyncKHR"));
-    PFNEGLDESTROYSYNCKHRPROC destroy = reinterpret_cast<PFNEGLDESTROYSYNCKHRPROC>(eglGetProcAddress("eglDestroySyncKHR"));
+    PFNEGLDESTROYSYNCKHRPROC destroy =
+        reinterpret_cast<PFNEGLDESTROYSYNCKHRPROC>(eglGetProcAddress("eglDestroySyncKHR"));
     PFNEGLCLIENTWAITSYNCKHRPROC wait =
         reinterpret_cast<PFNEGLCLIENTWAITSYNCKHRPROC>(eglGetProcAddress("eglClientWaitSyncKHR"));
     bool ok() const { return create && destroy && wait; }
@@ -21,7 +22,8 @@ const Sync& sync() {
 }  // namespace
 
 GlesMarks::~GlesMarks() {
-    for (void* mark : marks_) if (mark) sync().destroy(display_, mark);
+    for (void* mark : marks_)
+        if (mark) sync().destroy(display_, mark);
 }
 
 bool GlesMarks::mark() {

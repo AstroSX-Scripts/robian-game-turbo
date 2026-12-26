@@ -54,8 +54,10 @@ bool Pipeline::frame(const GpuSceneParams& scene, int index, int multiplier, Fra
         // Each in-between frame is timed alone, to find the slowest.
         for (int k = 1; k < multiplier && k <= kMaxMultiplier; ++k) {
             clock_.begin(kStages + k - 1);
-            if (crossFade) gpu_.drawMix(float(k) / float(multiplier), width_, height_);
-            else gpu_.drawPhase(float(k) / float(multiplier), width_, height_);
+            if (crossFade)
+                gpu_.drawMix(float(k) / float(multiplier), width_, height_);
+            else
+                gpu_.drawPhase(float(k) / float(multiplier), width_, height_);
             clock_.end();
         }
     }

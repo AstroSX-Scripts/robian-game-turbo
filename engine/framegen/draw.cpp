@@ -95,7 +95,8 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
     int composeWidth = std::max(1, (outputWidth * percent + 50) / 100);
     int composeHeight = std::max(1, (outputHeight * percent + 50) / 100);
     bool scaled = composeWidth != outputWidth || composeHeight != outputHeight;
-    if (!scaled) freeCompose();
+    if (!scaled)
+        freeCompose();
     else if (composeWidth != composeWidth_ || composeHeight != composeHeight_ || !composeFbo_) {
         freeCompose();
         drainErrors();
@@ -105,7 +106,7 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
             composeWidth_ = composeWidth;
             composeHeight_ = composeHeight;
             FRAMEGEN_LOG(ANDROID_LOG_INFO, "In-between frames composed at %dx%d for a %dx%d window", composeWidth,
-                     composeHeight, outputWidth, outputHeight);
+                         composeHeight, outputWidth, outputHeight);
         } else {
             freeCompose();
         }
@@ -115,8 +116,10 @@ void Gpu::drawPhase(float t, int outputWidth, int outputHeight) {
         composeWidth = outputWidth;
         composeHeight = outputHeight;
     }
-    if (scaled) bindTarget(composeFbo_, composeWidth, composeHeight);
-    else bindWindow(outputWidth, outputHeight);
+    if (scaled)
+        bindTarget(composeFbo_, composeWidth, composeHeight);
+    else
+        bindWindow(outputWidth, outputHeight);
     glUseProgram(compose);
     bindCamera(compose);
     if (withScene) {

@@ -59,8 +59,9 @@ void install() {
         hookTable(eglTable(), egl, 1, result);
         hookTable(glesTable(), gles, 2, result);
         hookTable(vulkanTable(), vulkan, 1, result);
-        emitf("installed: %d functions wrapped, %d left to the engine's hooks, %d not exported (reached through proc-address routing), %d failed",
-              result.hooked, result.engine, result.missing, result.failed);
+        emitf(
+            "installed: %d functions wrapped, %d left to the engine's hooks, %d not exported (reached through proc-address routing), %d failed",
+            result.hooked, result.engine, result.missing, result.failed);
         if (!result.engineNames.empty()) emitf("engine hooks:%s", result.engineNames.c_str());
     });
 }

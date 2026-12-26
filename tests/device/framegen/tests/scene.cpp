@@ -41,8 +41,10 @@ void glass(Image& image, float s, int width, int height) {
     stripes(image, s, width, height);
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x) {
-            if (x > width - 300 && x < width - 40 && y > 40 && y < 160) mixPixel(image, width, x, y, 0.5f, 0.05f, 0.05f, 0.1f);
-            if (x > width - 280 && x < width - 120 && y > 60 && y < 140 && (x / 4 + y / 12) % 3 == 0) mixPixel(image, width, x, y, 0.9f, 1, 1, 1);
+            if (x > width - 300 && x < width - 40 && y > 40 && y < 160)
+                mixPixel(image, width, x, y, 0.5f, 0.05f, 0.05f, 0.1f);
+            if (x > width - 280 && x < width - 120 && y > 60 && y < 140 && (x / 4 + y / 12) % 3 == 0)
+                mixPixel(image, width, x, y, 0.9f, 1, 1, 1);
             for (const int cx : {140, width - 140}) {
                 const float r = std::hypot(float(x - cx), float(y - (height - 130)));
                 if (r < 80.f) mixPixel(image, width, x, y, r > 72.f ? 0.7f : 0.25f, 1, 1, 1);
@@ -82,28 +84,57 @@ std::vector<Case> cases(int W, int H) {
         all.push_back({scene.name, scene, hud ? Hud(stripes) : Hud()});
     }
     const float sx = W / 960.f, sy = H / 544.f;
-    auto obj = [&](float x, float y, float w, float h, float vx, float vy, int seed) { return Obj{x * sx, y * sy, w, h, vx, vy, seed}; };
+    auto obj = [&](float x, float y, float w, float h, float vx, float vy, int seed) {
+        return Obj{x * sx, y * sy, w, h, vx, vy, seed};
+    };
     Scene a;
     // Layers that pass each other as their distances say.
-    a = {};  a.name = "parallax";  a.bvx = 4;
-    a.objects = {obj(80, 150, 200, 260, -14, 0, 11), obj(560, 180, 220, 240, -14, 0, 17), obj(330, 90, 60, 400, -34, 0, 23), obj(800, 60, 70, 440, -34, 0, 29)};
+    a = {};
+    a.name = "parallax";
+    a.bvx = 4;
+    a.objects = {obj(80, 150, 200, 260, -14, 0, 11), obj(560, 180, 220, 240, -14, 0, 17),
+                 obj(330, 90, 60, 400, -34, 0, 23), obj(800, 60, 70, 440, -34, 0, 29)};
     all.push_back({a.name, a, glass});
-    a = {};  a.name = "poles";  a.bvx = 6;
-    for (int i = 0; i < 6; ++i) a.objects.push_back(obj(90.f + 160.f * i, 40, 12, 420, -48, 0, i % 2 ? 31 + i : -(1 + i)));
+    a = {};
+    a.name = "poles";
+    a.bvx = 6;
+    for (int i = 0; i < 6; ++i)
+        a.objects.push_back(obj(90.f + 160.f * i, 40, 12, 420, -48, 0, i % 2 ? 31 + i : -(1 + i)));
     all.push_back({a.name, a, Hud()});
     // The player's car stands still in the picture while the road goes by.
-    a = {};  a.name = "car on a moving road";  a.bvx = 30;  a.bvy = 6;  a.objects = {obj(380, 260, 200, 150, 1, 0, 11)};
+    a = {};
+    a.name = "car on a moving road";
+    a.bvx = 30;
+    a.bvy = 6;
+    a.objects = {obj(380, 260, 200, 150, 1, 0, 11)};
     all.push_back({a.name, a, glass});
-    a = {};  a.name = "crossing behind";  a.bvx = 8;
+    a = {};
+    a.name = "crossing behind";
+    a.bvx = 8;
     a.objects = {obj(150, 200, 160, 140, 52, 0, 21), obj(400, 150, 180, 240, -8, 0, 11)};
     all.push_back({a.name, a, stripes});
-    a = {};  a.name = "pan under glass";  a.bvx = 24;  a.bvy = 5;  a.objects = {obj(300, 220, 180, 130, 44, -7, 11)};
+    a = {};
+    a.name = "pan under glass";
+    a.bvx = 24;
+    a.bvy = 5;
+    a.objects = {obj(300, 220, 180, 130, 44, -7, 11)};
     all.push_back({a.name, a, glass});
-    a = {};  a.name = "turn under glass";  a.yaw = 6;  a.pitch = 1;  a.objects = {obj(400, 260, 170, 130, 2, 0, 11)};
+    a = {};
+    a.name = "turn under glass";
+    a.yaw = 6;
+    a.pitch = 1;
+    a.objects = {obj(400, 260, 170, 130, 2, 0, 11)};
     all.push_back({a.name, a, glass});
-    a = {};  a.name = "pan under a turning map";  a.bvx = 24;  a.bvy = 5;  a.objects = {obj(420, 220, 180, 130, 44, -7, 11)};
+    a = {};
+    a.name = "pan under a turning map";
+    a.bvx = 24;
+    a.bvy = 5;
+    a.objects = {obj(420, 220, 180, 130, 44, -7, 11)};
     all.push_back({a.name, a, map});
-    a = {};  a.name = "pan during a fade";  a.bvx = 14;  a.objects = {obj(300, 220, 180, 130, 30, -7, 11)};
+    a = {};
+    a.name = "pan during a fade";
+    a.bvx = 14;
+    a.objects = {obj(300, 220, 180, 130, 30, -7, 11)};
     all.push_back({a.name, a, fade});
     return all;
 }
@@ -119,7 +150,8 @@ std::vector<float> depthOf(const Scene& scene, float s, int W, int H) {
                 const Obj& o = scene.objects[i];
                 const float ox = o.x + o.vx * s, oy = o.y + o.vy * s;
                 if (px >= ox && px < ox + o.w && py >= oy && py < oy + o.h)
-                    d = 0.002f * std::pow(1.6f, float(std::min(i, size_t(8)))) * (1.f + 0.1f * (px - ox) / o.w) * (1.f + 0.02f * s);
+                    d = 0.002f * std::pow(1.6f, float(std::min(i, size_t(8)))) * (1.f + 0.1f * (px - ox) / o.w) *
+                        (1.f + 0.02f * s);
             }
             depth[size_t(y) * size_t(W) + size_t(x)] = d;
         }
@@ -161,7 +193,8 @@ Pictures draw(const Case& c, float s, int W, int H) {
 }
 
 // The in-between frames at 1/4, 1/2 and 3/4. |with|: which frames get a scene.
-std::vector<Image> generate(Context& ctx, const Case& c, const Pictures (&pair)[2], const bool (&with)[2], int W, int H, bool* flip) {
+std::vector<Image> generate(Context& ctx, const Case& c, const Pictures (&pair)[2], const bool (&with)[2], int W, int H,
+                            bool* flip) {
     Env& env = ctx.gl();
     framegen::Gpu gpu;
     std::string error;
@@ -173,7 +206,8 @@ std::vector<Image> generate(Context& ctx, const Case& c, const Pictures (&pair)[
         FG_REQUIRE(gpu.ingest(source->external(), W, H), "ingest failed");
         if (!with[i]) continue;
         Buffer buffer;
-        FG_REQUIRE(gpu.ingestScene(buffer.fill(pair[i].scene, depthOf(c.scene, float(i), W, H), W, H)), "ingestScene failed");
+        FG_REQUIRE(gpu.ingestScene(buffer.fill(pair[i].scene, depthOf(c.scene, float(i), W, H), W, H)),
+                   "ingestScene failed");
     }
     gpu.drawCurrent(W, H);
     const Image real = env.read(W, H);
@@ -227,9 +261,12 @@ void run(Context& ctx, const std::string& name) {
 const bool registered = [] {
     for (const Case& c : cases(960, 544)) {
         std::string id;
-        for (char ch : c.name) id += std::isalnum(static_cast<unsigned char>(ch)) ? char(std::tolower(static_cast<unsigned char>(ch))) : '_';
+        for (char ch : c.name)
+            id +=
+                std::isalnum(static_cast<unsigned char>(ch)) ? char(std::tolower(static_cast<unsigned char>(ch))) : '_';
         const std::string name = c.name;
-        add("scene", id, "\"" + name + "\" with the game's depth and HUD-free picture", [name](Context& ctx) { run(ctx, name); });
+        add("scene", id, "\"" + name + "\" with the game's depth and HUD-free picture",
+            [name](Context& ctx) { run(ctx, name); });
     }
     return true;
 }();
@@ -254,7 +291,8 @@ FG_TEST(scene, half_a_pair, "a pair with one scene missing comes out as without 
 // Frames in a row as a game gives them: captures come and go, one shows
 // another picture, some have no known far side. Every pair must come out as in
 // a stream where all frames have a capture, or none has.
-FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong captures come out as in a whole stream") {
+FG_TEST(scene, captures_come_and_go,
+        "pairs of a stream with missing and wrong captures come out as in a whole stream") {
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     Env& env = ctx.gl();
     FG_REQUIRE(env.ensureSurface(W, H), "no surface");
@@ -277,7 +315,8 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
         Image other;
         if (kind == 'x') other.assign(frames[i].scene.size(), 90);
         Buffer buffer;
-        framegen::SceneFrame scene = buffer.fill(kind == 'x' ? other : frames[i].scene, depthOf(c.scene, float(i), W, H), W, H);
+        framegen::SceneFrame scene =
+            buffer.fill(kind == 'x' ? other : frames[i].scene, depthOf(c.scene, float(i), W, H), W, H);
         scene.depthKnown = kind != 'd';
         FG_REQUIRE(gpu.ingestScene(scene), "ingestScene failed");
     };
@@ -325,7 +364,8 @@ FG_TEST(scene, captures_come_and_go, "pairs of a stream with missing and wrong c
             // The camera model of a pair starts from the last pair's.
             (usable ? none : all).analyze();
             ctx.info("%c%c fades %d: %6.2f dB, %6.2f in the whole stream", stream[i - 1], stream[i], fades, q[0], q[1]);
-            FG_CHECK(q[0] >= q[1] - 0.5, "pair %zu (%c%c), fades %d: %.2f dB, %.2f in the whole stream", i, stream[i - 1], stream[i], fades, q[0], q[1]);
+            FG_CHECK(q[0] >= q[1] - 0.5, "pair %zu (%c%c), fades %d: %.2f dB, %.2f in the whole stream", i,
+                     stream[i - 1], stream[i], fades, q[0], q[1]);
         }
         for (framegen::Gpu* gpu : {&running, &all, &none}) gpu->release();
     }
@@ -361,13 +401,18 @@ FG_TEST(scene, formats, "every depth and picture format the capture may have rea
                         const uint32_t step = uint32_t(std::lround(depth[p] * 65535.f));
                         const uint32_t value = reversed ? step : 65535u - step;
                         const float f = float(value) / 65535.f;
-                        if (depthFormat == 0) std::memcpy(&words[p], &f, 4);
-                        else if (depthFormat == 1) words[p] = 0x5A000000u | uint32_t(std::lround(double(value) / 65535.0 * 16777215.0));
-                        else words[p / 2] |= value << (16 * (p & 1));
+                        if (depthFormat == 0)
+                            std::memcpy(&words[p], &f, 4);
+                        else if (depthFormat == 1)
+                            words[p] = 0x5A000000u | uint32_t(std::lround(double(value) / 65535.0 * 16777215.0));
+                        else
+                            words[p / 2] |= value << (16 * (p & 1));
                         const unsigned char* rgba = &pair[i].scene[p * 4];
                         const uint32_t r = rgba[0], g = rgba[1], b = rgba[2];
                         auto ten = [](uint32_t v) { return uint32_t(std::lround(v * 1023.0 / 255.0)); };
-                        words[pixels + p] = colorFormat == 0 ? r | g << 8 | b << 16 : colorFormat == 1 ? b | g << 8 | r << 16 : ten(r) | ten(g) << 10 | ten(b) << 20;
+                        words[pixels + p] = colorFormat == 0   ? r | g << 8 | b << 16
+                                            : colorFormat == 1 ? b | g << 8 | r << 16
+                                                               : ten(r) | ten(g) << 10 | ten(b) << 20;
                     }
                     GLuint name = 0;
                     glGenBuffers(1, &name);
@@ -390,7 +435,8 @@ FG_TEST(scene, formats, "every depth and picture format the capture may have rea
                 const Image out = env.read(W, H);
                 if (first.empty()) first = out;
                 const double q = psnr(first, out, W, H, false);
-                FG_CHECK(q >= 45.0, "depth format %d, picture format %d, %s: %.2f dB", depthFormat, colorFormat, reversed ? "reversed" : "not reversed", q);
+                FG_CHECK(q >= 45.0, "depth format %d, picture format %d, %s: %.2f dB", depthFormat, colorFormat,
+                         reversed ? "reversed" : "not reversed", q);
             }
     gpu.release();
 }

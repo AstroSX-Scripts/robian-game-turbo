@@ -8,4 +8,4 @@ void startEngine();
 void reportDisplay(int width, int height, float maxRefreshRate);
 // Whether the profile needs the real display (Frame Generation paces to it).
 bool wantsDisplayInfo();
-}
+}  // namespace rtx::host

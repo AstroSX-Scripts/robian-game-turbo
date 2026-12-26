@@ -21,4 +21,4 @@ void deviceDestroyed(VkDevice device);
 void* routeVulkan(const char* name, void* resolved);
 // Replaces the original behind each Vulkan hook with |chain|'s wrapper of it.
 void chainVulkan(void* (*chain)(const char* name, void* original));
-}
+}  // namespace virtual_msaa

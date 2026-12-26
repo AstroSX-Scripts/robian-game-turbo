@@ -93,7 +93,10 @@ struct Player {
         glBindVertexArray(vao);
         glViewport(0, 0, kW, kH);
         glUseProgram(program);
-        struct Waiting { GLsync sync; int64_t input; };
+        struct Waiting {
+            GLsync sync;
+            int64_t input;
+        };
         std::vector<Waiting> waiting;
         auto finish = [&](bool all) {
             while (!waiting.empty()) {
@@ -200,8 +203,10 @@ FG_TEST(latency, hold, "input to finished frame, and the frame rate, with and wi
             pipeline.gpu().ingest(sources[seen % 2]->external(), kW, kH);
             pipeline.gpu().analyze();
             for (int n = 1; n <= 5; ++n) {
-                if (n < 5) pipeline.gpu().drawPhase(float(n) / 5, kW, kH);
-                else pipeline.gpu().drawCurrent(kW, kH);
+                if (n < 5)
+                    pipeline.gpu().drawPhase(float(n) / 5, kW, kH);
+                else
+                    pipeline.gpu().drawCurrent(kW, kH);
                 glFlush();
             }
             last = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -230,10 +235,17 @@ FG_TEST(latency, hold, "input to finished frame, and the frame rate, with and wi
         std::sort(all.begin(), all.end());
         delay = all.empty() ? 0 : all[all.size() / 2];
     };
-    struct Case { const char* name; double cpuMs, jitter; bool generator; double most; bool blocks = false; };
-    for (const Case& c : {Case{"CPU 8 ms", 8, 0.3, false, 0.75}, Case{"CPU 8 ms, generator", 8, 0.3, true, 0.75},
-                          Case{"hand-over waits", 8, 0.3, false, 0.92, true},
-                          Case{"CPU 20 ms, uneven", 20, 0.5, true, 0.75}, Case{"CPU 60 ms (its limit)", 60, 0.1, false, 0}}) {
+    struct Case {
+        const char* name;
+        double cpuMs, jitter;
+        bool generator;
+        double most;
+        bool blocks = false;
+    };
+    for (const Case& c :
+         {Case{"CPU 8 ms", 8, 0.3, false, 0.75}, Case{"CPU 8 ms, generator", 8, 0.3, true, 0.75},
+          Case{"hand-over waits", 8, 0.3, false, 0.92, true}, Case{"CPU 20 ms, uneven", 20, 0.5, true, 0.75},
+          Case{"CPU 60 ms (its limit)", 60, 0.1, false, 0}}) {
         player.cpuMs = c.cpuMs;
         player.jitter = c.jitter;
         player.blocks = c.blocks;
@@ -254,9 +266,15 @@ FG_TEST(latency, hold, "input to finished frame, and the frame rate, with and wi
             margin = player.marginMs;
             held = player.heldMs;
         }
-        ctx.info("%-22s off %5.1f fps, %6.1f ms   on %5.1f fps, %6.1f ms   (%+.0f ms, %+.1f%% fps, late %.0f%%, margin %.0f ms, held %.1f ms)", c.name, fps[0], delay[0],
-                 fps[1], delay[1], delay[1] - delay[0], 100 * (fps[1] / fps[0] - 1), 100 * late, margin, held);
-        ctx.metric(std::string("hold_") + std::to_string(int(c.cpuMs)) + (c.generator ? "_gen_ms" : c.blocks ? "_wait_ms" : "_ms"), delay[1], "ms", true);
+        ctx.info(
+            "%-22s off %5.1f fps, %6.1f ms   on %5.1f fps, %6.1f ms   (%+.0f ms, %+.1f%% fps, late %.0f%%, margin %.0f ms, held %.1f ms)",
+            c.name, fps[0], delay[0], fps[1], delay[1], delay[1] - delay[0], 100 * (fps[1] / fps[0] - 1), 100 * late,
+            margin, held);
+        ctx.metric(std::string("hold_") + std::to_string(int(c.cpuMs)) +
+                       (c.generator ? "_gen_ms"
+                        : c.blocks  ? "_wait_ms"
+                                    : "_ms"),
+                   delay[1], "ms", true);
         if (c.most <= 0) {
             // Its frame rate moves with the phone's CPU clock: it must not be held at all.
             FG_CHECK(held < 1, "%s: held %.1f ms a frame", c.name, held);

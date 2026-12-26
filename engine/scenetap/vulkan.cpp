@@ -59,9 +59,10 @@ const Ndk& ndk() {
     return api;
 }
 
-#define SCENE_DEVICE_API(X) \
-    X(CreateBuffer) X(DestroyBuffer) X(AllocateMemory) X(FreeMemory) X(BindBufferMemory) X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) \
-    X(GetAndroidHardwareBufferPropertiesANDROID)
+#define SCENE_DEVICE_API(X)                                                                                            \
+    X(CreateBuffer)                                                                                                    \
+    X(DestroyBuffer) X(AllocateMemory) X(FreeMemory) X(BindBufferMemory) X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) \
+        X(GetAndroidHardwareBufferPropertiesANDROID)
 struct Device {
     VkDevice handle = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memory{};
@@ -74,7 +75,7 @@ struct Image {
     VkDevice device = VK_NULL_HANDLE;
     VkFormat format = VK_FORMAT_UNDEFINED;
     uint32_t width = 0, height = 0;
-    bool plain = false;  // one 2D layer and sample, may be copied from
+    bool plain = false;   // one 2D layer and sample, may be copied from
     float farthest = -1;  // what its depth was last cleared to
 };
 struct View {
@@ -133,22 +134,45 @@ bool gAnnounced = false, gFailed = false;
 
 bool depthOf(VkFormat format, Depth& out, size_t& bytes) {
     switch (format) {
-        case VK_FORMAT_D32_SFLOAT: case VK_FORMAT_D32_SFLOAT_S8_UINT: out = Depth::Float32; bytes = 4; return true;
-        case VK_FORMAT_X8_D24_UNORM_PACK32: case VK_FORMAT_D24_UNORM_S8_UINT: out = Depth::Unorm24; bytes = 4; return true;
-        case VK_FORMAT_D16_UNORM: case VK_FORMAT_D16_UNORM_S8_UINT: out = Depth::Unorm16; bytes = 2; return true;
-        default: return false;
+        case VK_FORMAT_D32_SFLOAT:
+        case VK_FORMAT_D32_SFLOAT_S8_UINT:
+            out = Depth::Float32;
+            bytes = 4;
+            return true;
+        case VK_FORMAT_X8_D24_UNORM_PACK32:
+        case VK_FORMAT_D24_UNORM_S8_UINT:
+            out = Depth::Unorm24;
+            bytes = 4;
+            return true;
+        case VK_FORMAT_D16_UNORM:
+        case VK_FORMAT_D16_UNORM_S8_UINT:
+            out = Depth::Unorm16;
+            bytes = 2;
+            return true;
+        default:
+            return false;
     }
 }
 bool colorOf(VkFormat format, Color& out) {
     switch (format) {
-        case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB: out = Color::Rgba8; return true;
-        case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_B8G8R8A8_SRGB: out = Color::Bgra8; return true;
-        case VK_FORMAT_A2B10G10R10_UNORM_PACK32: out = Color::Rgb10A2; return true;
-        default: return false;
+        case VK_FORMAT_R8G8B8A8_UNORM:
+        case VK_FORMAT_R8G8B8A8_SRGB:
+            out = Color::Rgba8;
+            return true;
+        case VK_FORMAT_B8G8R8A8_UNORM:
+        case VK_FORMAT_B8G8R8A8_SRGB:
+            out = Color::Bgra8;
+            return true;
+        case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+            out = Color::Rgb10A2;
+            return true;
+        default:
+            return false;
     }
 }
 bool hasStencil(VkFormat format) {
-    return format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT || format == VK_FORMAT_D16_UNORM_S8_UINT;
+    return format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT ||
+           format == VK_FORMAT_D16_UNORM_S8_UINT;
 }
 
 // ---- Slots (gMutex held) ----
@@ -194,7 +218,8 @@ bool allocate(Slot& slot, const std::shared_ptr<Device>& device, size_t bytes) {
     }
     VkAndroidHardwareBufferPropertiesANDROID properties{};
     properties.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID;
-    if (d.GetAndroidHardwareBufferPropertiesANDROID(d.handle, slot.frame.buffer, &properties) != VK_SUCCESS) return false;
+    if (d.GetAndroidHardwareBufferPropertiesANDROID(d.handle, slot.frame.buffer, &properties) != VK_SUCCESS)
+        return false;
 
     VkExternalMemoryBufferCreateInfo external{};
     external.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;
@@ -226,7 +251,10 @@ bool allocate(Slot& slot, const std::shared_ptr<Device>& device, size_t bytes) {
 // in use or memory is out.
 int takeSlot(const std::shared_ptr<Device>& device, size_t bytes) {
     for (auto it = gRetired.begin(); it != gRetired.end();) {
-        if (it->used + kRetireAfter > gCaptures) { ++it; continue; }
+        if (it->used + kRetireAfter > gCaptures) {
+            ++it;
+            continue;
+        }
         destroy(*it);
         it = gRetired.erase(it);
     }
@@ -271,11 +299,13 @@ int takeSlot(const std::shared_ptr<Device>& device, size_t bytes) {
 
 // ---- The copy ----
 
-VkImageMemoryBarrier imageBarrier(VkImage image, VkImageAspectFlags aspect, const View& view, VkImageLayout from, VkImageLayout to, bool before) {
+VkImageMemoryBarrier imageBarrier(VkImage image, VkImageAspectFlags aspect, const View& view, VkImageLayout from,
+                                  VkImageLayout to, bool before) {
     VkImageMemoryBarrier barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
     barrier.srcAccessMask = before ? VK_ACCESS_MEMORY_WRITE_BIT : 0;
-    barrier.dstAccessMask = before ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    barrier.dstAccessMask =
+        before ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     barrier.oldLayout = from;
     barrier.newLayout = to;
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -309,7 +339,8 @@ int capture(VkCommandBuffer commands, const Pass& pass, const View& colorView, c
     slot.frame.farthest = depth.farthest;
 
     const Device& d = *device->second;
-    const VkImageAspectFlags depthAspects = VK_IMAGE_ASPECT_DEPTH_BIT | (hasStencil(depth.format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
+    const VkImageAspectFlags depthAspects =
+        VK_IMAGE_ASPECT_DEPTH_BIT | (hasStencil(depth.format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
     const VkImageLayout source = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     const VkImageMemoryBarrier before[] = {
         imageBarrier(colorView.image, VK_IMAGE_ASPECT_COLOR_BIT, colorView, pass.color.layout, source, true),
@@ -321,7 +352,8 @@ int capture(VkCommandBuffer commands, const Pass& pass, const View& colorView, c
     target.srcQueueFamilyIndex = target.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     target.buffer = slot.buffer;
     target.size = VK_WHOLE_SIZE;
-    d.CmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &target, 2, before);
+    d.CmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1,
+                         &target, 2, before);
 
     VkBufferImageCopy region{};
     region.imageExtent = {color.width, color.height, 1};
@@ -336,11 +368,12 @@ int capture(VkCommandBuffer commands, const Pass& pass, const View& colorView, c
     const VkImageMemoryBarrier after[] = {
         imageBarrier(colorView.image, VK_IMAGE_ASPECT_COLOR_BIT, colorView, source, pass.color.layout, false),
         imageBarrier(depthView.image, depthAspects, depthView, source, pass.depth.layout, false)};
-    d.CmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 1, &target, 2, after);
+    d.CmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 1,
+                         &target, 2, after);
     if (!gAnnounced) {
         gAnnounced = true;
-        SCENE_LOG(ANDROID_LOG_INFO, "Capturing %ux%u: depth format %d, picture format %d", color.width, color.height, int(depth.format),
-                  int(color.format));
+        SCENE_LOG(ANDROID_LOG_INFO, "Capturing %ux%u: depth format %d, picture format %d", color.width, color.height,
+                  int(depth.format), int(color.format));
     }
     return index;
 }
@@ -413,25 +446,42 @@ void copied(VkCommandBuffer commands, VkImage from, VkImage to) {
 
 // ---- Hooks: slot 0 behind an export hook, slot 1 behind a proc address ----
 
-enum Function { kCreateImage, kCreateView, kCreatePass, kCreateFramebuffer, kSwapchainImages, kBeginPass, kCopyImage, kBlitImage, kClearDepth, kFunctions };
+enum Function {
+    kCreateImage,
+    kCreateView,
+    kCreatePass,
+    kCreateFramebuffer,
+    kSwapchainImages,
+    kBeginPass,
+    kCopyImage,
+    kBlitImage,
+    kClearDepth,
+    kFunctions
+};
 void* gOriginals[kFunctions][2];
 void* gTargets[kFunctions];
-template <class F> F original(Function function, int slot) { return reinterpret_cast<F>(gOriginals[function][slot]); }
+template <class F>
+F original(Function function, int slot) {
+    return reinterpret_cast<F>(gOriginals[function][slot]);
+}
 
 template <int S>
-VkResult createImage(VkDevice device, const VkImageCreateInfo* info, const VkAllocationCallbacks* allocator, VkImage* out) {
+VkResult createImage(VkDevice device, const VkImageCreateInfo* info, const VkAllocationCallbacks* allocator,
+                     VkImage* out) {
     const VkResult result = original<PFN_vkCreateImage>(kCreateImage, S)(device, info, allocator, out);
     if (result == VK_SUCCESS && info && out) {
         std::lock_guard<std::mutex> lock(gMutex);
         dropFinal(*out);  // the handle of an image that is gone
         gImages[*out] = {device, info->format, info->extent.width, info->extent.height,
                          info->imageType == VK_IMAGE_TYPE_2D && info->samples == VK_SAMPLE_COUNT_1_BIT &&
-                             (info->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) && !(info->flags & VK_IMAGE_CREATE_PROTECTED_BIT)};
+                             (info->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
+                             !(info->flags & VK_IMAGE_CREATE_PROTECTED_BIT)};
     }
     return result;
 }
 template <int S>
-VkResult createView(VkDevice device, const VkImageViewCreateInfo* info, const VkAllocationCallbacks* allocator, VkImageView* out) {
+VkResult createView(VkDevice device, const VkImageViewCreateInfo* info, const VkAllocationCallbacks* allocator,
+                    VkImageView* out) {
     const VkResult result = original<PFN_vkCreateImageView>(kCreateView, S)(device, info, allocator, out);
     if (result == VK_SUCCESS && info && out) {
         std::lock_guard<std::mutex> lock(gMutex);
@@ -440,15 +490,18 @@ VkResult createView(VkDevice device, const VkImageViewCreateInfo* info, const Vk
     return result;
 }
 template <int S>
-VkResult createPass(VkDevice device, const VkRenderPassCreateInfo* info, const VkAllocationCallbacks* allocator, VkRenderPass* out) {
+VkResult createPass(VkDevice device, const VkRenderPassCreateInfo* info, const VkAllocationCallbacks* allocator,
+                    VkRenderPass* out) {
     const VkResult result = original<PFN_vkCreateRenderPass>(kCreatePass, S)(device, info, allocator, out);
     if (result != VK_SUCCESS || !info || !out) return result;
     Pass pass;
     auto attachment = [&](const VkAttachmentReference* reference, Attachment& to) {
         if (!reference || reference->attachment >= info->attachmentCount) return;
         const VkAttachmentDescription& description = info->pAttachments[reference->attachment];
-        to = {reference->attachment, description.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD && description.initialLayout != VK_IMAGE_LAYOUT_UNDEFINED,
-              description.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR, description.initialLayout};
+        to = {
+            reference->attachment,
+            description.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD && description.initialLayout != VK_IMAGE_LAYOUT_UNDEFINED,
+            description.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR, description.initialLayout};
     };
     if (info->subpassCount > 0) {
         const VkSubpassDescription& first = info->pSubpasses[0];
@@ -460,7 +513,8 @@ VkResult createPass(VkDevice device, const VkRenderPassCreateInfo* info, const V
     return result;
 }
 template <int S>
-VkResult createFramebuffer(VkDevice device, const VkFramebufferCreateInfo* info, const VkAllocationCallbacks* allocator, VkFramebuffer* out) {
+VkResult createFramebuffer(VkDevice device, const VkFramebufferCreateInfo* info, const VkAllocationCallbacks* allocator,
+                           VkFramebuffer* out) {
     const VkResult result = original<PFN_vkCreateFramebuffer>(kCreateFramebuffer, S)(device, info, allocator, out);
     if (result != VK_SUCCESS || !info || !out) return result;
     std::vector<VkImageView> views;
@@ -472,7 +526,8 @@ VkResult createFramebuffer(VkDevice device, const VkFramebufferCreateInfo* info,
 }
 template <int S>
 VkResult swapchainImages(VkDevice device, VkSwapchainKHR swapchain, uint32_t* count, VkImage* images) {
-    const VkResult result = original<PFN_vkGetSwapchainImagesKHR>(kSwapchainImages, S)(device, swapchain, count, images);
+    const VkResult result =
+        original<PFN_vkGetSwapchainImagesKHR>(kSwapchainImages, S)(device, swapchain, count, images);
     if ((result != VK_SUCCESS && result != VK_INCOMPLETE) || !count || !images || tInternal > 0) return result;
     std::lock_guard<std::mutex> lock(gMutex);
     auto& known = gSwapchains[swapchain];
@@ -482,26 +537,27 @@ VkResult swapchainImages(VkDevice device, VkSwapchainKHR swapchain, uint32_t* co
     for (VkImage image : known) gScreens[image] = -1;
     return result;
 }
-template <int S> void beginPass(VkCommandBuffer commands, const VkRenderPassBeginInfo* begin, VkSubpassContents contents) {
+template <int S>
+void beginPass(VkCommandBuffer commands, const VkRenderPassBeginInfo* begin, VkSubpassContents contents) {
     beginning(commands, begin);
     original<PFN_vkCmdBeginRenderPass>(kBeginPass, S)(commands, begin, contents);
 }
 template <int S>
-void copyImage(VkCommandBuffer commands, VkImage from, VkImageLayout fromLayout, VkImage to, VkImageLayout toLayout, uint32_t count,
-               const VkImageCopy* regions) {
+void copyImage(VkCommandBuffer commands, VkImage from, VkImageLayout fromLayout, VkImage to, VkImageLayout toLayout,
+               uint32_t count, const VkImageCopy* regions) {
     copied(commands, from, to);
     original<PFN_vkCmdCopyImage>(kCopyImage, S)(commands, from, fromLayout, to, toLayout, count, regions);
 }
 template <int S>
-void blitImage(VkCommandBuffer commands, VkImage from, VkImageLayout fromLayout, VkImage to, VkImageLayout toLayout, uint32_t count,
-               const VkImageBlit* regions, VkFilter filter) {
+void blitImage(VkCommandBuffer commands, VkImage from, VkImageLayout fromLayout, VkImage to, VkImageLayout toLayout,
+               uint32_t count, const VkImageBlit* regions, VkFilter filter) {
     copied(commands, from, to);
     original<PFN_vkCmdBlitImage>(kBlitImage, S)(commands, from, fromLayout, to, toLayout, count, regions, filter);
 }
 
 template <int S>
-void clearDepth(VkCommandBuffer commands, VkImage image, VkImageLayout layout, const VkClearDepthStencilValue* value, uint32_t count,
-                const VkImageSubresourceRange* ranges) {
+void clearDepth(VkCommandBuffer commands, VkImage image, VkImageLayout layout, const VkClearDepthStencilValue* value,
+                uint32_t count, const VkImageSubresourceRange* ranges) {
     if (tInternal == 0 && value) {
         std::lock_guard<std::mutex> lock(gMutex);
         depthCleared(image, value->depth);
@@ -513,7 +569,10 @@ struct Entry {
     const char* name;
     void* wrapper[2];
 };
-#define SCENE_ENTRY(name, function) {name, {reinterpret_cast<void*>(&function<0>), reinterpret_cast<void*>(&function<1>)}}
+#define SCENE_ENTRY(name, function)                                                            \
+    {                                                                                          \
+        name, { reinterpret_cast<void*>(&function<0>), reinterpret_cast<void*>(&function<1>) } \
+    }
 const Entry kEntries[kFunctions] = {
     SCENE_ENTRY("vkCreateImage", createImage),
     SCENE_ENTRY("vkCreateImageView", createView),
@@ -532,13 +591,18 @@ int indexOf(const char* name) {
     return -1;
 }
 bool ours(int index, void* function) {
-    return function == kEntries[index].wrapper[0] || function == kEntries[index].wrapper[1] || (function && function == gTargets[index]);
+    return function == kEntries[index].wrapper[0] || function == kEntries[index].wrapper[1] ||
+           (function && function == gTargets[index]);
 }
 
-const char* const kExtensions[] = {
-    VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME,
-    VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME, VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
-    VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME, VK_KHR_BIND_MEMORY_2_EXTENSION_NAME, VK_KHR_MAINTENANCE1_EXTENSION_NAME};
+const char* const kExtensions[] = {VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME,
+                                   VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME,
+                                   VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+                                   VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,
+                                   VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
+                                   VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
+                                   VK_KHR_BIND_MEMORY_2_EXTENSION_NAME,
+                                   VK_KHR_MAINTENANCE1_EXTENSION_NAME};
 
 }  // namespace
 
@@ -561,13 +625,15 @@ void* behind(const char* name, void* original) {
     return kEntries[index].wrapper[0];
 }
 
-VkResult createDevice(CreateDevice next, PFN_vkCreateDevice original, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
-                      const VkAllocationCallbacks* allocator, VkDevice* out) {
+VkResult createDevice(CreateDevice next, PFN_vkCreateDevice original, VkPhysicalDevice physical,
+                      const VkDeviceCreateInfo* info, const VkAllocationCallbacks* allocator, VkDevice* out) {
     if (!enabled() || !info || !out || !ndk().ok) return next(original, physical, info, allocator, out);
     void* library = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     auto symbol = [&](const char* name) { return library ? dlsym(library, name) : nullptr; };
-    const auto enumerate = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(symbol("vkEnumerateDeviceExtensionProperties"));
-    const auto memory = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(symbol("vkGetPhysicalDeviceMemoryProperties"));
+    const auto enumerate =
+        reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(symbol("vkEnumerateDeviceExtensionProperties"));
+    const auto memory =
+        reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(symbol("vkGetPhysicalDeviceMemoryProperties"));
     const auto deviceProc = reinterpret_cast<PFN_vkGetDeviceProcAddr>(symbol("vkGetDeviceProcAddr"));
     std::vector<VkExtensionProperties> offered;
     uint32_t count = 0;
@@ -576,12 +642,16 @@ VkResult createDevice(CreateDevice next, PFN_vkCreateDevice original, VkPhysical
         enumerate(physical, nullptr, &count, offered.data());
         offered.resize(count);
     }
-    std::vector<const char*> names(info->ppEnabledExtensionNames, info->ppEnabledExtensionNames + info->enabledExtensionCount);
+    std::vector<const char*> names(info->ppEnabledExtensionNames,
+                                   info->ppEnabledExtensionNames + info->enabledExtensionCount);
     bool buffers = false;
     for (const char* wanted : kExtensions) {
-        const bool has = std::any_of(offered.begin(), offered.end(), [&](const auto& e) { return !std::strcmp(e.extensionName, wanted); });
+        const bool has = std::any_of(offered.begin(), offered.end(),
+                                     [&](const auto& e) { return !std::strcmp(e.extensionName, wanted); });
         if (has && wanted == kExtensions[0]) buffers = true;
-        if (has && std::none_of(names.begin(), names.end(), [&](const char* name) { return !std::strcmp(name, wanted); })) names.push_back(wanted);
+        if (has &&
+            std::none_of(names.begin(), names.end(), [&](const char* name) { return !std::strcmp(name, wanted); }))
+            names.push_back(wanted);
     }
     if (!buffers) {
         SCENE_LOG(ANDROID_LOG_WARN, "The driver cannot share buffers; the scene is not captured");
@@ -599,7 +669,7 @@ VkResult createDevice(CreateDevice next, PFN_vkCreateDevice original, VkPhysical
     device->handle = *out;
     memory(physical, &device->memory);
     bool ok = true;
-#define SCENE_LOAD(name) \
+#define SCENE_LOAD(name)                                                         \
     device->name = reinterpret_cast<PFN_vk##name>(deviceProc(*out, "vk" #name)); \
     ok = ok && device->name;
     SCENE_DEVICE_API(SCENE_LOAD)
@@ -621,7 +691,8 @@ void destroyDevice(VkDevice handle) {
         if (here(slot)) destroy(slot);
     for (Slot& slot : gRetired)
         if (here(slot)) destroy(slot);
-    gRetired.erase(std::remove_if(gRetired.begin(), gRetired.end(), [](const Slot& slot) { return !slot.device; }), gRetired.end());
+    gRetired.erase(std::remove_if(gRetired.begin(), gRetired.end(), [](const Slot& slot) { return !slot.device; }),
+                   gRetired.end());
     gPresented.clear();
     gFinals.clear();
     gScreens.clear();
@@ -646,8 +717,10 @@ void presenting(const VkPresentInfoKHR& info, int64_t nowNs) {
         if (swapchain == gSwapchains.end() || info.pImageIndices[i] >= swapchain->second.size()) continue;
         auto screen = gScreens.find(swapchain->second[info.pImageIndices[i]]);
         if (screen == gScreens.end()) continue;
-        if (slot < 0) slot = screen->second;
-        else freeSlot(screen->second);
+        if (slot < 0)
+            slot = screen->second;
+        else
+            freeSlot(screen->second);
         screen->second = -1;
     }
     ++gPresents;

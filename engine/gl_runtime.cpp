@@ -27,8 +27,9 @@ bool loadGraphicsLibraries() {
     if (!gles) gles = dlopen("libGLESv2.so", RTLD_NOW);
     void* android = dlopen("libandroid.so", RTLD_NOW);
     if (!egl || !gles || !android) {
-        __android_log_print(ANDROID_LOG_ERROR, "VirtualRender", "Graphics libraries unavailable: EGL=%p GLES=%p android=%p (%s)",
-                            egl, gles, android, dlerror());
+        __android_log_print(ANDROID_LOG_ERROR, "VirtualRender",
+                            "Graphics libraries unavailable: EGL=%p GLES=%p android=%p (%s)", egl, gles, android,
+                            dlerror());
         state = -1;
         return false;
     }
@@ -42,20 +43,20 @@ bool loadGraphicsLibraries() {
     gl::eglGetProcAddress = reinterpret_cast<decltype(gl::eglGetProcAddress)>(dlsym(egl, "eglGetProcAddress"));
     bool essential = gl::eglGetProcAddress != nullptr;
     int missing = 0;
-#define ENGINE_GL_FUNCTION(name)                                                               \
-    if (!gl::name) gl::name = reinterpret_cast<decltype(gl::name)>(resolve(#name));          \
-    if (!gl::name) {                                                                         \
-        ++missing;                                                                           \
+#define ENGINE_GL_FUNCTION(name)                                                                     \
+    if (!gl::name) gl::name = reinterpret_cast<decltype(gl::name)>(resolve(#name));                  \
+    if (!gl::name) {                                                                                 \
+        ++missing;                                                                                   \
         __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "GL function %s unavailable", #name); \
-        if (std::strncmp(#name, "egl", 3) == 0) essential = false;                           \
+        if (std::strncmp(#name, "egl", 3) == 0) essential = false;                                   \
     }
 #include "gl_functions.inc"
 #undef ENGINE_GL_FUNCTION
-#define ENGINE_ANDROID_FUNCTION(name)                                                           \
-    gl::name = reinterpret_cast<decltype(gl::name)>(dlsym(android, #name));                  \
-    if (!gl::name) {                                                                         \
-        ++missing;                                                                           \
-        essential = false;                                                                   \
+#define ENGINE_ANDROID_FUNCTION(name)                                                                        \
+    gl::name = reinterpret_cast<decltype(gl::name)>(dlsym(android, #name));                                  \
+    if (!gl::name) {                                                                                         \
+        ++missing;                                                                                           \
+        essential = false;                                                                                   \
         __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "libandroid function %s unavailable", #name); \
     }
 #include "android_functions.inc"

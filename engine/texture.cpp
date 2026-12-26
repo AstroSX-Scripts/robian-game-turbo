@@ -31,7 +31,7 @@ enum Filtering { Quality = 0, Balanced = 1, Performance = 2 };
 // Set once, before the guest's code runs.
 float lodBias = 0.f;
 int filtering = Quality;
-int anisotropy = 0; // 0 keeps the game's
+int anisotropy = 0;  // 0 keeps the game's
 std::atomic_bool active{false};
 
 // The anisotropy to force: 1 turns it off, 0 keeps the game's.
@@ -82,8 +82,8 @@ const Caps* currentCaps() {
             glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maximum);
             caps.maxAnisotropy = std::isfinite(maximum) && maximum >= 1.f ? maximum : 1.f;
         }
-        TEXTURE_LOG(ANDROID_LOG_INFO, "GLES context %p es3=%d anisotropic=%d max=%.0f",
-                    context, int(caps.es3), int(caps.anisotropic), caps.maxAnisotropy);
+        TEXTURE_LOG(ANDROID_LOG_INFO, "GLES context %p es3=%d anisotropic=%d max=%.0f", context, int(caps.es3),
+                    int(caps.anisotropic), caps.maxAnisotropy);
     }
     return &caps;
 }
@@ -103,15 +103,15 @@ GLint minificationFilter(GLint filter) {
     if (filter == GL_NEAREST_MIPMAP_LINEAR) return GL_NEAREST_MIPMAP_NEAREST;
     return filter;
 }
-template <bool Sampler> void setFloat(GLuint object, GLenum name, GLfloat value) {
+template <bool Sampler>
+void setFloat(GLuint object, GLenum name, GLfloat value) {
     if (auto set = Sampler ? rawSamplerF : rawTexF) set(object, name, value);
 }
-float clampedAnisotropy(int forced, const Caps& context) {
-    return std::min(float(forced), context.maxAnisotropy);
-}
+float clampedAnisotropy(int forced, const Caps& context) { return std::min(float(forced), context.maxAnisotropy); }
 
 // After the game picks a mipmapped filter: the minimum LOD and the anisotropy.
-template <bool Sampler> void mipmapsChosen(GLuint object, const Caps& context) {
+template <bool Sampler>
+void mipmapsChosen(GLuint object, const Caps& context) {
     if (lodBias > 0.f && context.es3) {
         GLfloat current = 0.f;
         if (auto get = Sampler ? rawGetSamplerF : rawGetTexF) get(object, GL_TEXTURE_MIN_LOD, &current);
@@ -125,9 +125,12 @@ template <bool Sampler> void mipmapsChosen(GLuint object, const Caps& context) {
 // One parameter call; pass(value) makes the game's call with a value.
 template <bool Sampler, typename T, typename Pass>
 void apply(GLuint object, GLenum name, T value, Pass pass) {
-    const Caps* context = active.load(std::memory_order_relaxed) && (Sampler || ordinaryTarget(object))
-                          ? currentCaps() : nullptr;
-    if (!context) { pass(value); return; }
+    const Caps* context =
+        active.load(std::memory_order_relaxed) && (Sampler || ordinaryTarget(object)) ? currentCaps() : nullptr;
+    if (!context) {
+        pass(value);
+        return;
+    }
     switch (name) {
         case GL_TEXTURE_MIN_FILTER: {
             GLint filter = GLint(value);
@@ -158,27 +161,37 @@ bool handled(GLenum name) {
     return name == GL_TEXTURE_MIN_FILTER || name == GL_TEXTURE_MIN_LOD || name == GL_TEXTURE_MAX_ANISOTROPY_EXT;
 }
 
-template <bool Sampler, SetI* Original> void setI(GLuint object, GLenum name, GLint value) {
+template <bool Sampler, SetI* Original>
+void setI(GLuint object, GLenum name, GLint value) {
     apply<Sampler>(object, name, value, [&](GLint changed) { (*Original)(object, name, changed); });
 }
-template <bool Sampler, SetF* Original> void setF(GLuint object, GLenum name, GLfloat value) {
+template <bool Sampler, SetF* Original>
+void setF(GLuint object, GLenum name, GLfloat value) {
     apply<Sampler>(object, name, value, [&](GLfloat changed) { (*Original)(object, name, changed); });
 }
-template <bool Sampler, SetIv* Original> void setIv(GLuint object, GLenum name, const GLint* values) {
-    if (!values || !handled(name)) { (*Original)(object, name, values); return; }
+template <bool Sampler, SetIv* Original>
+void setIv(GLuint object, GLenum name, const GLint* values) {
+    if (!values || !handled(name)) {
+        (*Original)(object, name, values);
+        return;
+    }
     apply<Sampler>(object, name, values[0], [&](GLint changed) { (*Original)(object, name, &changed); });
 }
-template <bool Sampler, SetFv* Original> void setFv(GLuint object, GLenum name, const GLfloat* values) {
-    if (!values || !handled(name)) { (*Original)(object, name, values); return; }
+template <bool Sampler, SetFv* Original>
+void setFv(GLuint object, GLenum name, const GLfloat* values) {
+    if (!values || !handled(name)) {
+        (*Original)(object, name, values);
+        return;
+    }
     apply<Sampler>(object, name, values[0], [&](GLfloat changed) { (*Original)(object, name, &changed); });
 }
 
 // ---- Vulkan ----
 
 struct DeviceLimits {
-    float maxBias = 2.f; // the least a device may report
+    float maxBias = 2.f;  // the least a device may report
     float maxAnisotropy = 1.f;
-    bool anisotropy = false; // samplerAnisotropy is enabled
+    bool anisotropy = false;  // samplerAnisotropy is enabled
 };
 std::mutex devicesMutex;
 std::unordered_map<VkDevice, DeviceLimits> devices;
@@ -194,8 +207,8 @@ bool hasYcbcrConversion(const void* next) {
     return false;
 }
 
-VkResult createdSampler(VkDevice device, const VkSamplerCreateInfo* info,
-                        const VkAllocationCallbacks* allocator, VkSampler* out) {
+VkResult createdSampler(VkDevice device, const VkSamplerCreateInfo* info, const VkAllocationCallbacks* allocator,
+                        VkSampler* out) {
     // Only mipmapped samplers of normalized coordinates, without YCbCr conversion.
     if (!active.load(std::memory_order_relaxed) || !info || info->sType != VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO ||
         info->unnormalizedCoordinates || !(info->maxLod > 0.f) || hasYcbcrConversion(info->pNext))
@@ -205,7 +218,10 @@ VkResult createdSampler(VkDevice device, const VkSamplerCreateInfo* info,
     {
         std::lock_guard<std::mutex> lock(devicesMutex);
         auto found = devices.find(device);
-        if (found != devices.end()) { limits = found->second; known = true; }
+        if (found != devices.end()) {
+            limits = found->second;
+            known = true;
+        }
     }
     VkSamplerCreateInfo tuned = *info;
     if (lodBias != 0.f && std::isfinite(info->mipLodBias) && limits.maxBias > 0.f)
@@ -225,9 +241,11 @@ VkResult createdSampler(VkDevice device, const VkSamplerCreateInfo* info,
     if (result != VK_SUCCESS) result = createSamplerVk(device, info, allocator, out);
     unsigned count = ++samplersLogged;
     if (count <= 8 || count % 500 == 0)
-        TEXTURE_LOG(ANDROID_LOG_INFO, "Vulkan sampler #%u bias %.2f->%.2f mip %d->%d anisotropy %d/%.0f->%d/%.0f result=%d",
-                    count, info->mipLodBias, tuned.mipLodBias, int(info->mipmapMode), int(tuned.mipmapMode),
-                    int(info->anisotropyEnable), info->maxAnisotropy, int(tuned.anisotropyEnable), tuned.maxAnisotropy, int(result));
+        TEXTURE_LOG(ANDROID_LOG_INFO,
+                    "Vulkan sampler #%u bias %.2f->%.2f mip %d->%d anisotropy %d/%.0f->%d/%.0f result=%d", count,
+                    info->mipLodBias, tuned.mipLodBias, int(info->mipmapMode), int(tuned.mipmapMode),
+                    int(info->anisotropyEnable), info->maxAnisotropy, int(tuned.anisotropyEnable), tuned.maxAnisotropy,
+                    int(result));
     return result;
 }
 
@@ -252,9 +270,9 @@ void install() {
         rawGetSamplerF = reinterpret_cast<GetFv>(symbol("glGetSamplerParameterfv"));
         void* texF = symbol("glTexParameterf");
         void* samplerF = symbol("glSamplerParameterf");
-#define HOOK_GL(name, sampler, kind, original2, original3) \
-        hook(gl2, name, reinterpret_cast<void*>(&kind<sampler, &original2>), original2); \
-        hook(gl3, name, reinterpret_cast<void*>(&kind<sampler, &original3>), original3, symbol(name));
+#define HOOK_GL(name, sampler, kind, original2, original3)                           \
+    hook(gl2, name, reinterpret_cast<void*>(&kind<sampler, &original2>), original2); \
+    hook(gl3, name, reinterpret_cast<void*>(&kind<sampler, &original3>), original3, symbol(name));
         HOOK_GL("glTexParameteri", false, setI, texI2, texI3)
         HOOK_GL("glTexParameterf", false, setF, texF2, texF3)
         HOOK_GL("glTexParameteriv", false, setIv, texIv2, texIv3)
@@ -269,20 +287,21 @@ void install() {
 
         void* vulkan = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
         if (vulkan) {
-            physicalFeatures = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(dlsym(vulkan, "vkGetPhysicalDeviceFeatures"));
-            physicalProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(dlsym(vulkan, "vkGetPhysicalDeviceProperties"));
+            physicalFeatures =
+                reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(dlsym(vulkan, "vkGetPhysicalDeviceFeatures"));
+            physicalProperties =
+                reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(dlsym(vulkan, "vkGetPhysicalDeviceProperties"));
             hook(vulkan, "vkCreateSampler", reinterpret_cast<void*>(createdSampler), createSamplerVk);
         }
         active = true;
-        TEXTURE_LOG(ANDROID_LOG_INFO, "Texture quality lodBias=%.1f filtering=%d anisotropy=%d",
-                    lodBias, filtering, anisotropy);
+        TEXTURE_LOG(ANDROID_LOG_INFO, "Texture quality lodBias=%.1f filtering=%d anisotropy=%d", lodBias, filtering,
+                    anisotropy);
     });
 }
-}
+}  // namespace
 
-VkResult createDevice(PFN_vkCreateDevice original, VkPhysicalDevice physical,
-                      const VkDeviceCreateInfo* info, const VkAllocationCallbacks* allocator,
-                      VkDevice* out) {
+VkResult createDevice(PFN_vkCreateDevice original, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
+                      const VkAllocationCallbacks* allocator, VkDevice* out) {
     if (!active.load(std::memory_order_relaxed) || !info || !out || !physical)
         return original(physical, info, allocator, out);
     DeviceLimits limits;
@@ -290,7 +309,8 @@ VkResult createDevice(PFN_vkCreateDevice original, VkPhysicalDevice physical,
         VkPhysicalDeviceProperties properties{};
         physicalProperties(physical, &properties);
         limits.maxBias = std::isfinite(properties.limits.maxSamplerLodBias) ? properties.limits.maxSamplerLodBias : 0.f;
-        limits.maxAnisotropy = std::isfinite(properties.limits.maxSamplerAnisotropy) ? properties.limits.maxSamplerAnisotropy : 1.f;
+        limits.maxAnisotropy =
+            std::isfinite(properties.limits.maxSamplerAnisotropy) ? properties.limits.maxSamplerAnisotropy : 1.f;
     }
     VkPhysicalDeviceFeatures supported{};
     if (physicalFeatures) physicalFeatures(physical, &supported);
@@ -303,7 +323,8 @@ VkResult createDevice(PFN_vkCreateDevice original, VkPhysicalDevice physical,
             break;
         }
     const VkPhysicalDeviceFeatures* enabled = info->pEnabledFeatures ? info->pEnabledFeatures
-                                              : chained ? &chained->features : nullptr;
+                                              : chained              ? &chained->features
+                                                                     : nullptr;
     limits.anisotropy = enabled && enabled->samplerAnisotropy;
     VkResult result = VK_ERROR_INITIALIZATION_FAILED;
     bool enabling = false;
@@ -327,10 +348,13 @@ VkResult createDevice(PFN_vkCreateDevice original, VkPhysicalDevice physical,
             result = original(physical, &copy, allocator, out);
             if (result != VK_SUCCESS) enabling = false;
         }
-        TEXTURE_LOG(ANDROID_LOG_INFO, "vkCreateDevice: samplerAnisotropy enabled=%d result=%d", int(enabling), int(result));
+        TEXTURE_LOG(ANDROID_LOG_INFO, "vkCreateDevice: samplerAnisotropy enabled=%d result=%d", int(enabling),
+                    int(result));
     }
-    if (!enabling) result = original(physical, info, allocator, out);
-    else limits.anisotropy = true;
+    if (!enabling)
+        result = original(physical, info, allocator, out);
+    else
+        limits.anisotropy = true;
     if (result == VK_SUCCESS && *out) {
         std::lock_guard<std::mutex> lock(devicesMutex);
         devices[*out] = limits;
@@ -345,10 +369,10 @@ void deviceDestroyed(VkDevice device) {
 
 void* route(const char* name, void* resolved) {
     if (!active.load(std::memory_order_relaxed) || !name || !resolved) return nullptr;
-#define ROUTE(symbol, original, replacement) \
-    if (std::strcmp(name, symbol) == 0) { \
+#define ROUTE(symbol, original, replacement)                                      \
+    if (std::strcmp(name, symbol) == 0) {                                         \
         if (!original) original = reinterpret_cast<decltype(original)>(resolved); \
-        return reinterpret_cast<void*>(replacement); \
+        return reinterpret_cast<void*>(replacement);                              \
     }
     ROUTE("glTexParameteri", texI2, (&setI<false, &texI2>))
     ROUTE("glTexParameterf", texF2, (&setF<false, &texF2>))
@@ -362,14 +386,16 @@ void* route(const char* name, void* resolved) {
 #undef ROUTE
     return nullptr;
 }
-}
+}  // namespace virtual_texture
 
 void robian::engine::setTextureSettings(float bias, int filter, int maxAnisotropy) {
     using namespace virtual_texture;
     lodBias = std::isfinite(bias) && std::fabs(bias) <= 4.f ? bias : 0.f;
     filtering = filter >= Quality && filter <= Performance ? int(filter) : int(Quality);
-    anisotropy = maxAnisotropy == 1 || maxAnisotropy == 2 || maxAnisotropy == 4 ||
-                 maxAnisotropy == 8 || maxAnisotropy == 16 ? int(maxAnisotropy) : 0;
+    anisotropy =
+        maxAnisotropy == 1 || maxAnisotropy == 2 || maxAnisotropy == 4 || maxAnisotropy == 8 || maxAnisotropy == 16
+            ? int(maxAnisotropy)
+            : 0;
     if (lodBias == 0.f && filtering == Quality && anisotropy == 0) return;
     install();
 }

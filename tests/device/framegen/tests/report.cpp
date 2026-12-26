@@ -48,8 +48,8 @@ FG_TEST(report, baseline, "this run against a saved run of the same phone (--bas
         const double percent = before != 0 ? 100.0 * change / std::fabs(before) : (change > 0 ? 100.0 : 0.0);
         if (change > minimum && percent > ctx.options.tolerance) {
             ++worse;
-            FG_CHECK(false, "%s: %.3f %s, was %.3f (%+.1f%%, allowed %.0f%%)", name.c_str(), now, unit.c_str(),
-                     before, lower ? percent : -percent, ctx.options.tolerance);
+            FG_CHECK(false, "%s: %.3f %s, was %.3f (%+.1f%%, allowed %.0f%%)", name.c_str(), now, unit.c_str(), before,
+                     lower ? percent : -percent, ctx.options.tolerance);
         } else if (-change > minimum && -percent > ctx.options.tolerance) {
             ++better;
             ctx.info("%s: %.3f %s, was %.3f (better)", name.c_str(), now, unit.c_str(), before);

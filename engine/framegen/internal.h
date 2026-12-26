@@ -65,13 +65,13 @@ struct Pacing {
     int multiplier;
     float displayHz;
     int64_t sourceCapNs;
-    float outputCapFps;  // real + generated frames a second, 0 = no cap
-    int mode;            // Mode in pacing.h
-    bool hardwareMotion; // setHardwareMotion
-    bool force;          // setForceGeneration
-    bool ahead;          // setGuessAhead
-    int scale = 100;     // setGeneratedScale
-    float shutter = 0.f; // setFrameBlending
+    float outputCapFps;               // real + generated frames a second, 0 = no cap
+    int mode;                         // Mode in pacing.h
+    bool hardwareMotion;              // setHardwareMotion
+    bool force;                       // setForceGeneration
+    bool ahead;                       // setGuessAhead
+    int scale = 100;                  // setGeneratedScale
+    float shutter = 0.f;              // setFrameBlending
     virtual_blur::ColorFilter color;  // setColorCorrection
 };
 Pacing pacing();
@@ -132,7 +132,7 @@ public:
     // The pair on show needs none any more. One already running for the pair
     // after it goes on.
     void dropSearch();
-    double searchMs() const { return motion_ ? motion_->milliseconds() : 0.0; }  // right after analyze()
+    double searchMs() const { return motion_ ? motion_->milliseconds() : 0.0; }     // right after analyze()
     void onSearched(std::function<void()> call) { onSearched_ = std::move(call); }  // called on another thread
 
     // The motion between the previous and current frame, once a pair: what the
@@ -434,7 +434,7 @@ private:
     bool timestamps_ = false;
     struct Presented {
         EGLuint64KHR id;
-        int64_t target;     // refresh it was queued for, 0 = none
+        int64_t target;  // refresh it was queued for, 0 = none
         int64_t refreshNs;
         bool first;
     };
@@ -480,27 +480,27 @@ private:
     // the mode is chosen.
     GameFirst gameFirst_;
     int lastMode_ = -1;
-    uint64_t framesProbed_ = 0;  // real frames that paused generation to measure the game's own rate
+    uint64_t framesProbed_ = 0;      // real frames that paused generation to measure the game's own rate
     std::deque<InFlight> inflight_;  // taken in, oldest first, rendering maybe unfinished
     // The frame after the current pair, copied (Gpu::prepare).
     struct Next {
         bool taken = false;
         int64_t stamp = 0, readyNs = 0;
     } next_;
-    int packedFence_ = -1;  // signals when the CPU can read what Gpu::pack() asked for
+    int packedFence_ = -1;      // signals when the CPU can read what Gpu::pack() asked for
     bool searchAhead_ = false;  // the last pair got in-between frames made from its motion
     CpuSearch cpuSearch_;
     int64_t reportAt_ = 0;
     GpuTimer timer_;
     // Presenter wall time per real frame: busy in total, blocked in swaps.
     int64_t busyNs_ = 0, swapNs_ = 0, fenceNs_ = 0;
-    int64_t waitedNs_ = 0;  // of the current real frame, for its refreshes
-    Stat readyStat_;  // ms from a game frame's present to its end on the GPU, where that was seen
+    int64_t waitedNs_ = 0;                // of the current real frame, for its refreshes
+    Stat readyStat_;                      // ms from a game frame's present to its end on the GPU, where that was seen
     Stat busyStat_, swapStat_, gapStat_;  // ms: one frame processed, one swap, between two frames processed
     // CPU ms per real frame: the buffer import, the pacing decision, GL
     // commands issued for the engine's passes, the output effect per present.
     Stat importStat_, planStat_, submitStat_, effectStat_;
-    Stat searchStat_;  // ms of one search on the CPU
+    Stat searchStat_;                                   // ms of one search on the CPU
     uint64_t pairsSearched_ = 0, pairsUnsearched_ = 0;  // on the CPU: in time, and not
     int64_t submitNs_ = 0;
     int64_t lastProcessStartNs_ = 0;
@@ -516,7 +516,7 @@ private:
     int64_t sceneLookedAt_ = 0;
     robian::scene_tap::GlReader sceneReader_;
     std::string sceneText_;
-    uint64_t phaseHistogram_[17] = {};  // real frames by phases shown (index 16 = more)
+    uint64_t phaseHistogram_[17] = {};                   // real frames by phases shown (index 16 = more)
     uint64_t framesBudgetCut_ = 0, framesGuardCut_ = 0;  // real frames with fewer phases than the cap allowed
     // Game side, written by the game's thread.
     std::atomic<int64_t> gameAcquireNs_{0}, gamePresentNs_{0}, gameFrames_{0}, gameLastNs_{0}, gameIntervalNs_{0};

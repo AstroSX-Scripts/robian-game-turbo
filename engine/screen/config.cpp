@@ -30,20 +30,30 @@ robian::engine::FpsPublisher fpsPublisher = nullptr;
 void publishFpsIfDue() {
     if (!fpsOverlayEnabled.load() || (liveConfigPath.empty() && !fpsPublisher)) return;
     int64_t now = nowNs(), last = lastFpsPublishNs.load();
-    if (!last) { lastFpsPublishNs.compare_exchange_strong(last, now); return; }
+    if (!last) {
+        lastFpsPublishNs.compare_exchange_strong(last, now);
+        return;
+    }
     if (now - last < 1000000000LL || !lastFpsPublishNs.compare_exchange_strong(last, now)) return;
     double seconds = double(now - last) / 1000000000.0;
     const uint64_t nativeCount = nativePresents.exchange(0);
     int native = int(std::lround(nativeCount / seconds));
     const int frameTenths = nativeCount > 0 ? int(std::lround(seconds * 10000.0 / double(nativeCount))) : 0;
     int extra = int(std::lround(generatedPresents.exchange(0) / seconds));
-    const int displayed = displayedMetricSources.load() > 0
-        ? int(std::lround(displayedPresents.exchange(0) / seconds)) : -1;
+    const int displayed =
+        displayedMetricSources.load() > 0 ? int(std::lround(displayedPresents.exchange(0) / seconds)) : -1;
     if (displayed < 0) displayedPresents = 0;
-    if (fpsPublisher) { fpsPublisher(native, extra, displayed, frameTenths); return; }
+    if (fpsPublisher) {
+        fpsPublisher(native, extra, displayed, frameTenths);
+        return;
+    }
     std::string path = liveConfigPath + ".fps." + std::to_string(getpid());
     std::string temporary = path + ".tmp";
-    { std::ofstream output(temporary, std::ios::trunc); if (!output) return; output << native << ' ' << extra << ' ' << frameTenths << ' ' << displayed << '\n'; }
+    {
+        std::ofstream output(temporary, std::ios::trunc);
+        if (!output) return;
+        output << native << ' ' << extra << ' ' << frameTenths << ' ' << displayed << '\n';
+    }
     std::rename(temporary.c_str(), path.c_str());
 }
 // Frames the game presented, for the diagnostics' frame watchdog.
@@ -103,7 +113,11 @@ static int* filterSetting(virtual_blur::ColorFilterValues& filters, const std::s
     return nullptr;
 }
 void applyConfig(std::istream& input) {
-    std::string line; int upscaler = virtual_blur::UpscaleOff; float fps = 0.f, screenHz = 0.f; bool maxFps = false, blur = false, frameGen = false, showFps = false, reportFps = false, unlockFps = false; int frameGenLevel = 2;
+    std::string line;
+    int upscaler = virtual_blur::UpscaleOff;
+    float fps = 0.f, screenHz = 0.f;
+    bool maxFps = false, blur = false, frameGen = false, showFps = false, reportFps = false, unlockFps = false;
+    int frameGenLevel = 2;
     // Real + generated frames a second: 0 (or absent) = the default 120,
     // "max" = no cap.
     float frameGenCap = 120.f;
@@ -113,12 +127,15 @@ void applyConfig(std::istream& input) {
     int frameGenScale = 100;
     auto options = virtual_blur::settings();
     virtual_blur::ColorFilterValues filters;
-    int antiAliasing = virtual_blur::AntiAliasOff; int smaaQuality = 2;
+    int antiAliasing = virtual_blur::AntiAliasOff;
+    int smaaQuality = 2;
     float fxaaStrength = 0.75f, fxaaPrecision = 0.5f;
-    bool frameBlend = false; float frameBlendShutter = 1.f;
+    bool frameBlend = false;
+    float frameBlendShutter = 1.f;
     bool holdGame = false;
     while (std::getline(input, line)) {
-        auto split = line.find('='); if (split == std::string::npos) continue;
+        auto split = line.find('=');
+        if (split == std::string::npos) continue;
         auto key = line.substr(0, split), value = line.substr(split + 1);
         if (key == "SCREEN_FPS" || key == "GAME_FPS") {
             char* end = nullptr;
@@ -127,43 +144,59 @@ void applyConfig(std::istream& input) {
             if (key == "SCREEN_FPS") {
                 screenHz = rate;
                 maxFps = value == "Max" || value == "max";
-            } else fps = rate;
-        }
-        else if (key == "VIRTUAL_MOTION_BLUR") blur = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_X2") frameGen = value == "true";
+            } else
+                fps = rate;
+        } else if (key == "VIRTUAL_MOTION_BLUR")
+            blur = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_X2")
+            frameGen = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_LEVEL") {
             int level = std::atoi(value.c_str());
             frameGenLevel = level >= 1 ? std::min(level, framegen::kMaxMultiplier) : 2;
-        }
-        else if (key == "VIRTUAL_FRAMEGEN_MODE")
+        } else if (key == "VIRTUAL_FRAMEGEN_MODE")
             frameGenMode = value == "gamefirst" ? 1 : 0;
-        else if (key == "VIRTUAL_FRAMEGEN_HW_MOTION") hardwareMotion = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_FORCE") forceGeneration = value == "true";
-        else if (key == "VIRTUAL_FRAMEGEN_AHEAD") guessAhead = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_HW_MOTION")
+            hardwareMotion = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_FORCE")
+            forceGeneration = value == "true";
+        else if (key == "VIRTUAL_FRAMEGEN_AHEAD")
+            guessAhead = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_SCALE") {
             const int percent = std::atoi(value.c_str());
             frameGenScale = percent > 0 ? percent : 100;
-        }
-        else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
-            if (value == "max" || value == "Max") frameGenCap = 0.f;
+        } else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
+            if (value == "max" || value == "Max")
+                frameGenCap = 0.f;
             else {
                 const int cap = std::atoi(value.c_str());
                 frameGenCap = cap > 0 ? float(std::clamp(cap, 30, 1000)) : 120.f;
             }
-        }
-        else if (key == "VIRTUAL_FPS_OVERLAY") showFps = value == "true";
-        else if (key == "VIRTUAL_FPS_REPORT") reportFps = value == "true";
-        else if (key == "VIRTUAL_UPSCALER") upscaler = parseUpscalerMode(value);
-        else if (key == "VIRTUAL_LOW_LATENCY") holdGame = value == "true";
-        else if (key == "VIRTUAL_UNLOCK_FPS") unlockFps = value == "true";
-        else if (key == "VIRTUAL_MOTION_BLUR_DEBUG") options.debug = value == "true";
-        else if (key == "VIRTUAL_MOTION_BLUR_LOG") options.log = value == "true";
-        else if (key == "VIRTUAL_MOTION_BLUR_STRENGTH") options.strength = std::clamp(std::strtof(value.c_str(), nullptr), 0.f, 8.f);
-        else if (key == "VIRTUAL_MOTION_BLUR_EXPOSURE_MS") options.exposureMs = std::clamp(std::strtof(value.c_str(), nullptr), 1.f, 50.f);
-        else if (key == "VIRTUAL_MOTION_BLUR_HISTORY_SCALE") options.scale = std::clamp(std::atoi(value.c_str()), 1, 4);
-        else if (key == "VIRTUAL_MOTION_BLUR_TIMEOUT_MS") options.timeoutMs = std::clamp(std::atoi(value.c_str()), 16, 250);
-        else if (key == "VIRTUAL_MOTION_BLUR_MEMORY_MB") options.memoryMb = std::clamp(std::atoi(value.c_str()), 8, 128);
-        else if (int* filter = filterSetting(filters, key)) *filter = std::atoi(value.c_str());
+        } else if (key == "VIRTUAL_FPS_OVERLAY")
+            showFps = value == "true";
+        else if (key == "VIRTUAL_FPS_REPORT")
+            reportFps = value == "true";
+        else if (key == "VIRTUAL_UPSCALER")
+            upscaler = parseUpscalerMode(value);
+        else if (key == "VIRTUAL_LOW_LATENCY")
+            holdGame = value == "true";
+        else if (key == "VIRTUAL_UNLOCK_FPS")
+            unlockFps = value == "true";
+        else if (key == "VIRTUAL_MOTION_BLUR_DEBUG")
+            options.debug = value == "true";
+        else if (key == "VIRTUAL_MOTION_BLUR_LOG")
+            options.log = value == "true";
+        else if (key == "VIRTUAL_MOTION_BLUR_STRENGTH")
+            options.strength = std::clamp(std::strtof(value.c_str(), nullptr), 0.f, 8.f);
+        else if (key == "VIRTUAL_MOTION_BLUR_EXPOSURE_MS")
+            options.exposureMs = std::clamp(std::strtof(value.c_str(), nullptr), 1.f, 50.f);
+        else if (key == "VIRTUAL_MOTION_BLUR_HISTORY_SCALE")
+            options.scale = std::clamp(std::atoi(value.c_str()), 1, 4);
+        else if (key == "VIRTUAL_MOTION_BLUR_TIMEOUT_MS")
+            options.timeoutMs = std::clamp(std::atoi(value.c_str()), 16, 250);
+        else if (key == "VIRTUAL_MOTION_BLUR_MEMORY_MB")
+            options.memoryMb = std::clamp(std::atoi(value.c_str()), 8, 128);
+        else if (int* filter = filterSetting(filters, key))
+            *filter = std::atoi(value.c_str());
         else if (key == "FILTER_HSL") {
             // The 18 bands, comma separated.
             const char* at = value.c_str();
@@ -172,21 +205,27 @@ void applyConfig(std::istream& input) {
                 filters.bands[i] = int(std::strtol(at, &end, 10));
                 at = *end == ',' ? end + 1 : end;
             }
-        }
-        else if (key == "VIRTUAL_ANTI_ALIASING")
-            antiAliasing = value == "FXAA" ? virtual_blur::AntiAliasFxaa : value == "SMAA" ? virtual_blur::AntiAliasSmaa : virtual_blur::AntiAliasOff;
+        } else if (key == "VIRTUAL_ANTI_ALIASING")
+            antiAliasing = value == "FXAA"   ? virtual_blur::AntiAliasFxaa
+                           : value == "SMAA" ? virtual_blur::AntiAliasSmaa
+                                             : virtual_blur::AntiAliasOff;
         else if (key == "VIRTUAL_SMAA_QUALITY")
             smaaQuality = value == "Low" ? 0 : value == "Medium" ? 1 : value == "Ultra" ? 3 : 2;
-        else if (key == "VIRTUAL_FXAA_STRENGTH") fxaaStrength = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
-        else if (key == "VIRTUAL_FXAA_PRECISION") fxaaPrecision = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
-        else if (key == "VIRTUAL_FRAME_BLENDING") frameBlend = value == "true";
+        else if (key == "VIRTUAL_FXAA_STRENGTH")
+            fxaaStrength = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
+        else if (key == "VIRTUAL_FXAA_PRECISION")
+            fxaaPrecision = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.f, 1.f);
+        else if (key == "VIRTUAL_FRAME_BLENDING")
+            frameBlend = value == "true";
         else if (key == "VIRTUAL_FRAME_BLENDING_SHUTTER")
             frameBlendShutter = std::clamp(std::strtof(value.c_str(), nullptr) / 100.f, 0.1f, 1.f);
     }
     // Absent keys mean the defaults, not the last values seen.
     options.color = virtual_blur::colorFilter(filters);
     options.antiAliasing = antiAliasing;
-    options.fxaaStrength = fxaaStrength; options.fxaaPrecision = fxaaPrecision; options.smaaQuality = smaaQuality;
+    options.fxaaStrength = fxaaStrength;
+    options.fxaaPrecision = fxaaPrecision;
+    options.smaaQuality = smaaQuality;
     interval = int64_t(virtual_blur::frameRatePeriod(fps));
     configuredDisplayRate = screenHz;
     // Frame blending merges frames down to the rate the display shows.
@@ -199,10 +238,14 @@ void applyConfig(std::istream& input) {
     // The app's menu sets the second one while it is open, to show the figures itself.
     showFps = showFps || reportFps;
     if (!showFps && fpsOverlayEnabled.exchange(false)) {
-        nativePresents = 0; generatedPresents = 0; displayedPresents = 0;
+        nativePresents = 0;
+        generatedPresents = 0;
+        displayedPresents = 0;
         lastFpsPublishNs = 0;
     } else if (showFps && !fpsOverlayEnabled.exchange(true)) {
-        nativePresents = 0; generatedPresents = 0; displayedPresents = 0;
+        nativePresents = 0;
+        generatedPresents = 0;
+        displayedPresents = 0;
         lastFpsPublishNs = 0;
     }
     if (virtual_blur::enabled() != blur) virtual_blur::configure(blur);
@@ -219,8 +262,8 @@ void applyConfig(std::istream& input) {
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
-        previous.memoryMb != options.memoryMb || previous.debug != options.debug ||
-        previous.log != options.log || previous.color != options.color || previous.antiAliasing != options.antiAliasing ||
+        previous.memoryMb != options.memoryMb || previous.debug != options.debug || previous.log != options.log ||
+        previous.color != options.color || previous.antiAliasing != options.antiAliasing ||
         previous.fxaaStrength != options.fxaaStrength || previous.fxaaPrecision != options.fxaaPrecision ||
         previous.smaaQuality != options.smaaQuality || previous.frameBlend != options.frameBlend ||
         previous.displayHz != options.displayHz)

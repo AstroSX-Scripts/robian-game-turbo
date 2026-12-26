@@ -7,15 +7,15 @@
 
 static int failures = 0;
 
-#define CHECK(condition)                                                     \
-    do {                                                                     \
-        if (!(condition)) {                                                  \
+#define CHECK(condition)                                                                  \
+    do {                                                                                  \
+        if (!(condition)) {                                                               \
             fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
-            failures++;                                                      \
-        }                                                                    \
+            failures++;                                                                   \
+        }                                                                                 \
     } while (0)
 
-static const char *MAPS =
+static const char* MAPS =
     "5f0000000-5f0010000 r--p 00000000 00:00 0 [anon:img]\n"
     "5f0010000-5f1000000 r-xp 00000000 00:00 0 [anon:img]\n"
     "7a00000000-7a00040000 r--p 00000000 fd:05 123 /apex/com.android.runtime/lib64/bionic/libc.so\n"
@@ -50,7 +50,8 @@ static void test_resolve() {
     CHECK(resolve_location(maps, "img", 0xda92ac, &address) && address == 0x5f0da92acull);
     CHECK(resolve_location(maps, "jit-cache", 0x10, &address) && address == 0x7a00200010ull);
     CHECK(resolve_location(maps, "libgame.so", 0x10123, &address) && address == 0x7a00510123ull);
-    CHECK(resolve_location(maps, "/apex/com.android.runtime/lib64/bionic/libc.so", 4, &address) && address == 0x7a00000004ull);
+    CHECK(resolve_location(maps, "/apex/com.android.runtime/lib64/bionic/libc.so", 4, &address) &&
+          address == 0x7a00000004ull);
     CHECK(resolve_location(maps, "", 0x1234, &address) && address == 0x1234);
     CHECK(!resolve_location(maps, "libmissing.so", 0, &address));
     CHECK(!resolve_location(maps, "libc", 0, &address));

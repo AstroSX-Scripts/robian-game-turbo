@@ -10,8 +10,8 @@
 namespace engine = robian::engine;
 
 extern "C" {
-JNIEXPORT jboolean JNICALL
-Java_robian_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint height, jfloat refreshRate) {
+JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint height,
+                                                          jfloat refreshRate) {
     if (!engine::loadGraphicsLibraries()) {
         __android_log_print(ANDROID_LOG_ERROR, "RobianGameTurbo", "EGL and GLES are not available; nothing is hooked");
         return JNI_FALSE;
@@ -24,7 +24,8 @@ Java_robian_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, ji
     const std::string profile((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
 
     int gameWidth = 0, gameHeight = 0;
-    if (std::sscanf(engine::profileValue(profile, "SCREEN_RESOLUTION").c_str(), "%d%*[xX]%d", &gameWidth, &gameHeight) != 2)
+    if (std::sscanf(engine::profileValue(profile, "SCREEN_RESOLUTION").c_str(), "%d%*[xX]%d", &gameWidth,
+                    &gameHeight) != 2)
         gameWidth = gameHeight = 0;
     engine::applyLaunchText(profile);
     engine::setDisplayMaxRefreshRate(refreshRate);
@@ -34,20 +35,19 @@ Java_robian_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, ji
     engine::setScreen(gameWidth, gameHeight, 0.f);
     engine::applyConfigText(profile);
     engine::setLiveConfigPath(file);  // hooks, and follows the menu's changes
-    __android_log_print(ANDROID_LOG_INFO, "RobianGameTurbo", "Engine started: display %dx%d %.0f Hz, game at %dx%d (0 = its own), profile %zu bytes",
-                        width, height, refreshRate, gameWidth, gameHeight, profile.size());
+    __android_log_print(ANDROID_LOG_INFO, "RobianGameTurbo",
+                        "Engine started: display %dx%d %.0f Hz, game at %dx%d (0 = its own), profile %zu bytes", width,
+                        height, refreshRate, gameWidth, gameHeight, profile.size());
     return JNI_TRUE;
 }
 
-JNIEXPORT void JNICALL
-Java_robian_embed_Engine_touchScale(JNIEnv* env, jclass, jfloatArray out) {
+JNIEXPORT void JNICALL Java_robian_embed_Engine_touchScale(JNIEnv* env, jclass, jfloatArray out) {
     float scale[2];
     engine::touchScale(scale);
     env->SetFloatArrayRegion(out, 0, 2, scale);
 }
 
-JNIEXPORT jboolean JNICALL
-Java_robian_embed_Engine_lowLatency(JNIEnv*, jclass) {
+JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_lowLatency(JNIEnv*, jclass) {
     return engine::lowLatencyWanted() ? JNI_TRUE : JNI_FALSE;
 }
 }

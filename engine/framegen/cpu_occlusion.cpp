@@ -40,20 +40,30 @@ void CpuMotion::fillOccluded(bool forward, int fromRow, int toRow) {
                 wantY = forward ? result_.stats[2] : -result_.stats[2];
             }
             const float limit = 1000.f;
-            const int16x8_t x = vdupq_n_s16(int16_t(std::clamp(wantX, -limit, limit) * kSub)), y = vdupq_n_s16(int16_t(std::clamp(wantY, -limit, limit) * kSub));
+            const int16x8_t x = vdupq_n_s16(int16_t(std::clamp(wantX, -limit, limit) * kSub)),
+                            y = vdupq_n_s16(int16_t(std::clamp(wantY, -limit, limit) * kSub));
             uint32_t closest = ~0u;
             for (int row = -2; row <= 2; ++row) {
                 static constexpr uint16_t kFive[8] = {0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0};
-                const uint16x8_t good = vandq_u16(vreinterpretq_u16_s16(vmovl_s8(vld1_s8(reinterpret_cast<const int8_t*>(in.mark(by + row) + bx - 2)))), vld1q_u16(kFive));
+                const uint16x8_t good =
+                    vandq_u16(vreinterpretq_u16_s16(
+                                  vmovl_s8(vld1_s8(reinterpret_cast<const int8_t*>(in.mark(by + row) + bx - 2)))),
+                              vld1q_u16(kFive));
                 if (vmaxvq_u16(good) == 0) continue;
                 const Vector* near = in.row(by + row) + bx - 2;
                 const int16x8x2_t v = vld2q_s16(&near->x);
                 const int16x8_t dx = vqsubq_s16(v.val[0], x), dy = vqsubq_s16(v.val[1], y);
                 uint32_t apart[8];
-                vst1q_u32(apart, vorrq_u32(vreinterpretq_u32_s32(vmlal_s16(vmull_s16(vget_low_s16(dx), vget_low_s16(dx)), vget_low_s16(dy), vget_low_s16(dy))),
-                                           vreinterpretq_u32_s32(vmovl_s16(vreinterpret_s16_u16(vmvn_u16(vget_low_u16(good)))))));
-                vst1q_u32(apart + 4, vorrq_u32(vreinterpretq_u32_s32(vmlal_s16(vmull_s16(vget_high_s16(dx), vget_high_s16(dx)), vget_high_s16(dy), vget_high_s16(dy))),
-                                               vreinterpretq_u32_s32(vmovl_s16(vreinterpret_s16_u16(vmvn_u16(vget_high_u16(good)))))));
+                vst1q_u32(
+                    apart,
+                    vorrq_u32(vreinterpretq_u32_s32(vmlal_s16(vmull_s16(vget_low_s16(dx), vget_low_s16(dx)),
+                                                              vget_low_s16(dy), vget_low_s16(dy))),
+                              vreinterpretq_u32_s32(vmovl_s16(vreinterpret_s16_u16(vmvn_u16(vget_low_u16(good)))))));
+                vst1q_u32(
+                    apart + 4,
+                    vorrq_u32(vreinterpretq_u32_s32(vmlal_s16(vmull_s16(vget_high_s16(dx), vget_high_s16(dx)),
+                                                              vget_high_s16(dy), vget_high_s16(dy))),
+                              vreinterpretq_u32_s32(vmovl_s16(vreinterpret_s16_u16(vmvn_u16(vget_high_u16(good)))))));
                 for (int i = 0; i < 5; ++i) {
                     if (apart[i] < closest) {
                         closest = apart[i];
@@ -66,7 +76,8 @@ void CpuMotion::fillOccluded(bool forward, int fromRow, int toRow) {
             } else if (haveCamera) {
                 const float margin = length(cameraX, cameraY) + 8.f;
                 if (cx < margin || cy < margin || cx > float(fullWidth_) - margin || cy > float(fullHeight_) - margin) {
-                    motions[size_t(bx)] = {int16_t(std::clamp(wantX, -limit, limit) * kSub), int16_t(std::clamp(wantY, -limit, limit) * kSub)};
+                    motions[size_t(bx)] = {int16_t(std::clamp(wantX, -limit, limit) * kSub),
+                                           int16_t(std::clamp(wantY, -limit, limit) * kSub)};
                     costs[size_t(bx)] = std::max<uint16_t>(costs[size_t(bx)], kFilledCost * 64);
                 }
             }
@@ -75,8 +86,9 @@ void CpuMotion::fillOccluded(bool forward, int fromRow, int toRow) {
         for (int bx = 0; bx < in.width; bx += 4) {
             const int16x4x2_t v = vld2_s16(&motions[size_t(bx)].x);
             const auto half = [](float32x4_t value) { return vreinterpret_u16_f16(vcvt_f16_f32(value)); };
-            const uint16x4x4_t texels{{half(vcvtq_n_f32_s32(vmovl_s16(v.val[0]), 5)), half(vcvtq_n_f32_s32(vmovl_s16(v.val[1]), 5)),
-                                       half(vcvtq_n_f32_u32(vmovl_u16(vld1_u16(&costs[size_t(bx)])), 6)), vdup_n_u16(0x3c00)}};
+            const uint16x4x4_t texels{
+                {half(vcvtq_n_f32_s32(vmovl_s16(v.val[0]), 5)), half(vcvtq_n_f32_s32(vmovl_s16(v.val[1]), 5)),
+                 half(vcvtq_n_f32_u32(vmovl_u16(vld1_u16(&costs[size_t(bx)])), 6)), vdup_n_u16(0x3c00)}};
             uint16_t four[16];
             vst4_u16(four, texels);
             std::memcpy(to + bx * 4, four, size_t(std::min(4, in.width - bx)) * 8);
@@ -98,8 +110,10 @@ void CpuMotion::standingTiles(int fromRow, int toRow, int& detailed, int& stood)
             uint8x16_t moved = vdupq_n_u8(0), edges = moved, detail = moved;
             uint8x16_t p = vld1q_u8(a), q = vld1q_u8(b);
             for (int y = 0; y < 8; ++y) {
-                const uint8x16_t belowP = y < 7 ? vld1q_u8(a + (y + 1) * before.stride) : p, belowQ = y < 7 ? vld1q_u8(b + (y + 1) * after.stride) : q;
-                const uint8x16_t rightP = vandq_u8(vabdq_u8(p, vextq_u8(p, p, 1)), inside), rightQ = vandq_u8(vabdq_u8(q, vextq_u8(q, q, 1)), inside);
+                const uint8x16_t belowP = y < 7 ? vld1q_u8(a + (y + 1) * before.stride) : p,
+                                 belowQ = y < 7 ? vld1q_u8(b + (y + 1) * after.stride) : q;
+                const uint8x16_t rightP = vandq_u8(vabdq_u8(p, vextq_u8(p, p, 1)), inside),
+                                 rightQ = vandq_u8(vabdq_u8(q, vextq_u8(q, q, 1)), inside);
                 const uint8x16_t downP = vabdq_u8(p, belowP), downQ = vabdq_u8(q, belowQ);
                 const uint8x16_t apart = veorq_u8(p, q);
                 moved = vorrq_u8(moved, apart);
@@ -121,7 +135,8 @@ void CpuMotion::standingTiles(int fromRow, int toRow, int& detailed, int& stood)
                     uint32x4_t squareP = vdupq_n_u32(0), squareQ = squareP, product = squareP;
                     uint16x8_t sumP = vdupq_n_u16(0), sumQ = sumP;
                     for (int y = 0; y < 8; ++y) {
-                        const uint8x8_t v = vld1_u8(a + y * before.stride + i * 8), w = vld1_u8(b + y * after.stride + i * 8);
+                        const uint8x8_t v = vld1_u8(a + y * before.stride + i * 8),
+                                        w = vld1_u8(b + y * after.stride + i * 8);
                         sumP = vaddw_u8(sumP, v);
                         sumQ = vaddw_u8(sumQ, w);
                         squareP = vpadalq_u16(squareP, vmull_u8(v, v));
@@ -134,7 +149,8 @@ void CpuMotion::standingTiles(int fromRow, int toRow, int& detailed, int& stood)
                     const float covariance = float(vaddvq_u32(product)) / 64.f - meanP * meanQ;
                     if (covariance >= 0.f) {
                         // What is left of the new luma after the best contrast and brightness.
-                        const float rest = std::max(varianceQ - covariance * covariance / std::max(varianceP, 0.01f), 0.f);
+                        const float rest =
+                            std::max(varianceQ - covariance * covariance / std::max(varianceP, 0.01f), 0.f);
                         if (rest < 0.49f * cost * cost && rest <= 0.3f * varianceQ + 4.f) still = 2.f;
                     }
                 }

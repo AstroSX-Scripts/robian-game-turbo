@@ -7,8 +7,7 @@
 
 namespace framegen {
 
-Session::Session(ANativeWindow* window, int width, int height)
-    : window_(window), width_(width), height_(height) {
+Session::Session(ANativeWindow* window, int width, int height) : window_(window), width_(width), height_(height) {
     ANativeWindow_acquire(window_);
 }
 
@@ -18,16 +17,15 @@ void Session::setOutputScale(const OutputScale& scale) {
     outputScale_ = valid ? uint64_t(scale.mode) | uint64_t(scale.width) << 8 | uint64_t(scale.height) << 24 : 0;
 }
 
-Session::~Session() {
-    stop();
-}
+Session::~Session() { stop(); }
 
 bool Session::start() {
     const Ndk& api = ndk();
     wakeFd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (wakeFd_ < 0) return false;
-    if (api.readerNew(width_, height_, kFormatPrivate, kUsageSampled | kUsageColorOutput,
-                      kReaderImages, &reader_) != 0 || !reader_) {
+    if (api.readerNew(width_, height_, kFormatPrivate, kUsageSampled | kUsageColorOutput, kReaderImages, &reader_) !=
+            0 ||
+        !reader_) {
         reader_ = nullptr;
         FRAMEGEN_LOG(ANDROID_LOG_WARN, "AImageReader %dx%d unavailable", width_, height_);
         return false;
@@ -126,8 +124,8 @@ void Session::run() {
         return;
     }
     FRAMEGEN_LOG(ANDROID_LOG_INFO, "Presenter ready: GLES %s, interpolation %s, fences %s, timed present %s",
-             compute_ ? "3.1" : "3.0", gpu_.interpolationAvailable() ? "on" : "off",
-             nativeFence_ ? "native" : "cpu", presentationTime_ ? "on" : "off");
+                 compute_ ? "3.1" : "3.0", gpu_.interpolationAvailable() ? "on" : "off",
+                 nativeFence_ ? "native" : "cpu", presentationTime_ ? "on" : "off");
     reportAt_ = nowNs() + 5000000000LL;
     while (!stopping_) {
         const int64_t start = nowNs();
@@ -156,46 +154,51 @@ void Session::run() {
         if (now >= reportAt_) {
             const double seconds = double(now - reportAt_ + 5000000000LL) / 1e9;
             const Pacing current = pacing();
-            FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                     "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s%s (keep up level %d, cap %s, none under the cap %.1f fps), "
-                     "display %.0f Hz",
-                     framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
-                     current.force ? " forced" : "",
-                     current.ahead ? (" guessing ahead in " + std::to_string(pairs_ ? 100 * pairsGuessed_ / pairs_ : 0) + "% of pairs").c_str() : "",
-                     keepUp_.level,
-                     current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
-                     framesCapped_ / seconds,
-                     displayRate_.limit(current.displayHz > 0.f ? current.displayHz : 60.f));
-            FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                     "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s, left out to catch up %.1f/s; "
-                     "%.1f ms behind the game, first frame %.1f ms after its pair, game frames drawn %.1f ms after their present",
-                     framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds, framesCaughtUp_ / seconds,
-                     double(playout_.delayNs - (pairs_ ? leadNs_ / int64_t(pairs_) : 0)) / 1e6, double(playout_.startNs) / 1e6, readyStat_.mean());
+            FRAMEGEN_LOG(
+                ANDROID_LOG_INFO,
+                "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s%s (keep up level %d, cap %s, none under the cap %.1f fps), "
+                "display %.0f Hz",
+                framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
+                current.force ? " forced" : "",
+                current.ahead
+                    ? (" guessing ahead in " + std::to_string(pairs_ ? 100 * pairsGuessed_ / pairs_ : 0) + "% of pairs")
+                          .c_str()
+                    : "",
+                keepUp_.level, current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
+                framesCapped_ / seconds, displayRate_.limit(current.displayHz > 0.f ? current.displayHz : 60.f));
+            FRAMEGEN_LOG(
+                ANDROID_LOG_INFO,
+                "playout: shown on their refresh %.1f/s, late %.1f/s, never shown %.1f/s, left out to catch up %.1f/s; "
+                "%.1f ms behind the game, first frame %.1f ms after its pair, game frames drawn %.1f ms after their present",
+                framesOnTime_ / seconds, framesLate_ / seconds, framesLost_ / seconds, framesCaughtUp_ / seconds,
+                double(playout_.delayNs - (pairs_ ? leadNs_ / int64_t(pairs_) : 0)) / 1e6,
+                double(playout_.startNs) / 1e6, readyStat_.mean());
             pairs_ = pairsGuessed_ = 0;
             leadNs_ = 0;
             readyStat_.clear();
             framesOnTime_ = framesLate_ = framesLost_ = framesCaughtUp_ = 0;
             const uint64_t queuedNow = queued_.load();
             const double presents = double(framesIn_ + framesGenerated_);
-            FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                     "rates: game queues %.1f fps, presenter takes %.1f fps, output %.1f fps, cross-fade %.0f%% of real frames, "
-                     "swap %.2f ms per present, presenter busy %.0f%%",
-                     double(queuedNow - lastQueued_) / seconds, framesIn_ / seconds, presents / seconds,
-                     framesIn_ > 0 ? 100.0 * double(framesCrossFaded_) / double(framesIn_) : 0.0,
-                     presents > 0 ? double(swapNs_) / 1e6 / presents : 0.0,
-                     100.0 * double(busyNs_) / (seconds * 1e9));
+            FRAMEGEN_LOG(
+                ANDROID_LOG_INFO,
+                "rates: game queues %.1f fps, presenter takes %.1f fps, output %.1f fps, cross-fade %.0f%% of real frames, "
+                "swap %.2f ms per present, presenter busy %.0f%%",
+                double(queuedNow - lastQueued_) / seconds, framesIn_ / seconds, presents / seconds,
+                framesIn_ > 0 ? 100.0 * double(framesCrossFaded_) / double(framesIn_) : 0.0,
+                presents > 0 ? double(swapNs_) / 1e6 / presents : 0.0, 100.0 * double(busyNs_) / (seconds * 1e9));
             const int64_t gapCount = gameGapCount_.exchange(0);
             const int64_t gapSum = gameGapSumNs_.exchange(0), gapMax = gameGapMaxNs_.exchange(0);
             const uint64_t queuedDelta = queuedNow - lastQueued_;
-            const uint64_t unseen = queuedDelta > framesIn_ + framesSkipped_ ? queuedDelta - framesIn_ - framesSkipped_ : 0;
+            const uint64_t unseen =
+                queuedDelta > framesIn_ + framesSkipped_ ? queuedDelta - framesIn_ - framesSkipped_ : 0;
             FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                     "deep: game gap mean %.2f max %.2f ms; frames replaced in the queue %.1f/s; presenter frame "
-                     "mean %.2f max %.2f ms, gap between frames mean %.2f max %.2f ms; swap mean %.2f max %.2f ms; "
-                     "phases cut by budget %.1f/s by Game first %.1f/s by cap %.1f/s",
-                     gapCount > 0 ? double(gapSum) / double(gapCount) / 1e6 : 0.0, double(gapMax) / 1e6,
-                     double(unseen) / seconds, busyStat_.mean(), busyStat_.max, gapStat_.mean(), gapStat_.max,
-                     swapStat_.mean(), swapStat_.max, framesBudgetCut_ / seconds, framesGuardCut_ / seconds,
-                     framesCapped_ / seconds);
+                         "deep: game gap mean %.2f max %.2f ms; frames replaced in the queue %.1f/s; presenter frame "
+                         "mean %.2f max %.2f ms, gap between frames mean %.2f max %.2f ms; swap mean %.2f max %.2f ms; "
+                         "phases cut by budget %.1f/s by Game first %.1f/s by cap %.1f/s",
+                         gapCount > 0 ? double(gapSum) / double(gapCount) / 1e6 : 0.0, double(gapMax) / 1e6,
+                         double(unseen) / seconds, busyStat_.mean(), busyStat_.max, gapStat_.mean(), gapStat_.max,
+                         swapStat_.mean(), swapStat_.max, framesBudgetCut_ / seconds, framesGuardCut_ / seconds,
+                         framesCapped_ / seconds);
             std::string histogram;
             for (int phases = 1; phases <= 16; ++phases) {
                 if (phaseHistogram_[phases] == 0) continue;
@@ -206,13 +209,14 @@ void Session::run() {
             }
             FRAMEGEN_LOG(ANDROID_LOG_INFO, "deep: phases shown per real frame:%s", histogram.c_str());
             FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                     "cpu ms mean/max: import %.3f/%.3f, pacing %.3f/%.3f, GL submit %.3f/%.3f per real frame, "
-                     "output effect %.3f/%.3f per present",
-                     importStat_.mean(), importStat_.max, planStat_.mean(), planStat_.max, submitStat_.mean(),
-                     submitStat_.max, effectStat_.mean(), effectStat_.max);
+                         "cpu ms mean/max: import %.3f/%.3f, pacing %.3f/%.3f, GL submit %.3f/%.3f per real frame, "
+                         "output effect %.3f/%.3f per present",
+                         importStat_.mean(), importStat_.max, planStat_.mean(), planStat_.max, submitStat_.mean(),
+                         submitStat_.max, effectStat_.mean(), effectStat_.max);
             if (pairsSearched_ + pairsUnsearched_ > 0)
-                FRAMEGEN_LOG(ANDROID_LOG_INFO, "motion searched on the CPU: %.1f pairs/s, %.1f/s not in time, %.1f ms each, %.1f at most",
-                         pairsSearched_ / seconds, pairsUnsearched_ / seconds, searchStat_.mean(), searchStat_.max);
+                FRAMEGEN_LOG(ANDROID_LOG_INFO,
+                             "motion searched on the CPU: %.1f pairs/s, %.1f/s not in time, %.1f ms each, %.1f at most",
+                             pairsSearched_ / seconds, pairsUnsearched_ / seconds, searchStat_.mean(), searchStat_.max);
             pairsSearched_ = pairsUnsearched_ = 0;
             searchStat_.clear();
             importStat_.clear();
@@ -231,29 +235,34 @@ void Session::run() {
             const int64_t gameFrames = gameFrames_.exchange(0);
             const double perGame = gameFrames > 0 ? 1e6 * double(gameFrames) : 0.0;
             const double perReal = framesIn_ > 0 ? 1e6 * double(framesIn_) : 0.0;
-            FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                     "timing ms: game frame %.1f, game waits acquire %.1f present %.1f; presenter busy %.1f "
-                     "(swaps %.1f, game frame done %.1f) per real frame; GPU ingest %.2f analyze %.2f per generated %.2f "
-                     "real blit %.2f",
-                     perGame > 0 ? double(gameIntervalNs_.exchange(0)) / perGame : 0.0,
-                     perGame > 0 ? double(gameAcquireNs_.exchange(0)) / perGame : 0.0,
-                     perGame > 0 ? double(gamePresentNs_.exchange(0)) / perGame : 0.0,
-                     perReal > 0 ? double(busyNs_) / perReal : 0.0, perReal > 0 ? double(swapNs_) / perReal : 0.0,
-                     perReal > 0 ? double(fenceNs_) / perReal : 0.0,
-                     gpu[GpuTimer::Ingest], gpu[GpuTimer::Analyze], gpu[GpuTimer::Phase], gpu[GpuTimer::Current]);
+            FRAMEGEN_LOG(
+                ANDROID_LOG_INFO,
+                "timing ms: game frame %.1f, game waits acquire %.1f present %.1f; presenter busy %.1f "
+                "(swaps %.1f, game frame done %.1f) per real frame; GPU ingest %.2f analyze %.2f per generated %.2f "
+                "real blit %.2f",
+                perGame > 0 ? double(gameIntervalNs_.exchange(0)) / perGame : 0.0,
+                perGame > 0 ? double(gameAcquireNs_.exchange(0)) / perGame : 0.0,
+                perGame > 0 ? double(gamePresentNs_.exchange(0)) / perGame : 0.0,
+                perReal > 0 ? double(busyNs_) / perReal : 0.0, perReal > 0 ? double(swapNs_) / perReal : 0.0,
+                perReal > 0 ? double(fenceNs_) / perReal : 0.0, gpu[GpuTimer::Ingest], gpu[GpuTimer::Analyze],
+                gpu[GpuTimer::Phase], gpu[GpuTimer::Current]);
             if (current.mode == kModeGameFirst && !current.force) {
                 const GameFirst::Plan level = GameFirst::planFor(gameFirst_.step, current.multiplier);
                 FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                         "mode Game first: baseline %.1f fps, now up to x%d, steps down %d up %d, "
-                         "real frames measuring %.1f/s",
-                         gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, level.phases,
-                         gameFirst_.stepsDown, gameFirst_.stepsUp, framesProbed_ / seconds);
+                             "mode Game first: baseline %.1f fps, now up to x%d, steps down %d up %d, "
+                             "real frames measuring %.1f/s",
+                             gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, level.phases,
+                             gameFirst_.stepsDown, gameFirst_.stepsUp, framesProbed_ / seconds);
             }
             if (robian::scene_tap::enabled()) {
                 const robian::scene_tap::Stats scenes = robian::scene_tap::takeStats();
-                FRAMEGEN_LOG(ANDROID_LOG_INFO, "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, used for %.1f, no buffer free %.1f/s, recorded apart %.1f/s; %s",
-                         double(scenes.captured) / seconds, double(scenes.presented) / seconds, double(scenesTaken_) / seconds,
-                         framesIn_ / seconds, double(scenesUsed_) / seconds, double(scenes.noSlot) / seconds, double(scenes.apart) / seconds, sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());
+                FRAMEGEN_LOG(
+                    ANDROID_LOG_INFO,
+                    "scene: captured %.1f of %.1f presents/s, matched to %.1f of %.1f frames/s, used for %.1f, no buffer free %.1f/s, recorded apart %.1f/s; %s",
+                    double(scenes.captured) / seconds, double(scenes.presented) / seconds,
+                    double(scenesTaken_) / seconds, framesIn_ / seconds, double(scenesUsed_) / seconds,
+                    double(scenes.noSlot) / seconds, double(scenes.apart) / seconds,
+                    sceneText_.empty() ? "nothing seen yet" : sceneText_.c_str());
                 scenesTaken_ = scenesUsed_ = 0;
                 sceneText_.clear();
             }

@@ -2,7 +2,9 @@
 #include <cstdint>
 #include <string>
 #include "screen/config.h"
-namespace zygisk { struct Api; }
+namespace zygisk {
+struct Api;
+}
 namespace rtx {
 // What the module itself needs from a profile. Everything the shared graphics
 // engine reads (GPU identity, VIRTUAL_* effects, frame caps) travels as the raw
@@ -14,16 +16,16 @@ struct Settings {
     int32_t gameFps = -1;
     screen::Config screen;
 };
-const Settings &settings();
+const Settings& settings();
 // The app's profile for this process, as written by the app (key=value lines).
-const std::string &profileText();
-bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid);
-const char *packageName();
+const std::string& profileText();
+bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid);
+const char* packageName();
 // Sends the engine's frame counters to the companion, which publishes them for
 // the app's floating counter. A no-op unless the profile asked for the counter.
 void publishFps(int nativeFps, int generatedFps, int displayedFps, int frameTenths);
 // Applies profile text the companion pushes while the game runs (settings changed
 // in the app). `apply` is called from a background thread.
-void watchLiveProfile(void (*apply)(const std::string &text));
+void watchLiveProfile(void (*apply)(const std::string& text));
 void settingsCompanion(int socket);
-}
+}  // namespace rtx

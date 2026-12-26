@@ -32,9 +32,13 @@ const Table& eglTable();
 const Table& vulkanTable();
 
 // Printed in hex: enums, bit fields, Vulkan flags.
-struct Hex { unsigned long long value; };
+struct Hex {
+    unsigned long long value;
+};
 // A C string (null prints as null), cut at 120 characters.
-struct Str { const char* value; };
+struct Str {
+    const char* value;
+};
 
 // Lines go to logcat, the file and the test sink. Capture lines count against
 // the capture budget; others always go out.
@@ -66,12 +70,14 @@ public:
     bool active() const { return active_; }
     bool logging() const { return logging_; }
 
-    template <class T> void arg(const char* name, const T& value) {
+    template <class T>
+    void arg(const char* name, const T& value) {
         separator();
         append("%s=", name);
         value_(value);
     }
-    template <class T> void ret(const T& value) {
+    template <class T>
+    void ret(const T& value) {
         append(") -> ");
         closed_ = true;
         value_(value);
@@ -85,13 +91,18 @@ private:
 
     void value_(const Hex& v) { append("0x%llx", v.value); }
     void value_(const Str& v) {
-        if (v.value) append("\"%.120s\"", v.value);
-        else append("null");
+        if (v.value)
+            append("\"%.120s\"", v.value);
+        else
+            append("null");
     }
-    template <class T> void value_(const T& v) {
+    template <class T>
+    void value_(const T& v) {
         if constexpr (std::is_pointer_v<T>) {
-            if constexpr (std::is_function_v<std::remove_pointer_t<T>>) append("%p", reinterpret_cast<const void*>(v));
-            else append("%p", static_cast<const void*>(v));
+            if constexpr (std::is_function_v<std::remove_pointer_t<T>>)
+                append("%p", reinterpret_cast<const void*>(v));
+            else
+                append("%p", static_cast<const void*>(v));
         } else if constexpr (std::is_enum_v<T>) {
             append("%lld", static_cast<long long>(v));
         } else if constexpr (std::is_floating_point_v<T>) {

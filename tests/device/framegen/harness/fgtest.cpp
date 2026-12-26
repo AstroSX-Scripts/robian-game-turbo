@@ -27,7 +27,8 @@ std::vector<Entry>& registry() {
 // Groups run in this order: the driver first, so every later test can rely
 // on a working context or skip with the driver's reason.
 int groupRank(const std::string& group) {
-    static const char* order[] = {"driver", "quality", "scene", "upscale", "perf", "contention", "latency", "pacing", "stability", "thermal", "report"};
+    static const char* order[] = {"driver",  "quality", "scene",     "upscale", "perf",  "contention",
+                                  "latency", "pacing",  "stability", "thermal", "report"};
     for (int i = 0; i < int(sizeof(order) / sizeof(order[0])); ++i)
         if (group == order[i]) return i;
     return 100;
@@ -154,9 +155,8 @@ bool selected(const Options& options, const Entry& entry) {
     if (!options.groups.empty() &&
         std::find(options.groups.begin(), options.groups.end(), entry.group) == options.groups.end())
         return false;
-    if (!options.only.empty() && std::none_of(options.only.begin(), options.only.end(), [&](const std::string& s) {
-            return full.find(s) != std::string::npos;
-        }))
+    if (!options.only.empty() && std::none_of(options.only.begin(), options.only.end(),
+                                              [&](const std::string& s) { return full.find(s) != std::string::npos; }))
         return false;
     return std::none_of(options.skip.begin(), options.skip.end(),
                         [&](const std::string& s) { return full.find(s) != std::string::npos; });

@@ -10,13 +10,21 @@
 
 namespace render {
 
-struct Color { int r, g, b; };
+struct Color {
+    int r, g, b;
+};
 // Quarters of the screen: top left, top right, bottom left, bottom right.
 constexpr Color kQuarters[4] = {{220, 40, 40}, {40, 200, 60}, {40, 80, 220}, {230, 230, 230}};
 
 // In 0..1 of the screen, y down. Drawn in order.
-struct Rect { float x0, y0, x1, y1; Color color; };
-struct Vertex { float x, y; float r, g, b; };
+struct Rect {
+    float x0, y0, x1, y1;
+    Color color;
+};
+struct Vertex {
+    float x, y;
+    float r, g, b;
+};
 // The quarters, a bar that moves over their middle and a stepped slope for anti-aliasing.
 std::vector<Rect> scene(int frame);
 // Stripes all over the scene() as well, clear of the spots Screen looks at. They
@@ -58,9 +66,9 @@ public:
 
     struct Report {
         int frames = 0, wrong = 0, width = 0, height = 0;
-        int soft = 0;           // most pixels in one frame that are no color of the scene: edges the engine blended
-        Color patch{};          // the textured square, where a game has one
-        std::string first;      // what was wrong with the first bad frame
+        int soft = 0;       // most pixels in one frame that are no color of the scene: edges the engine blended
+        Color patch{};      // the textured square, where a game has one
+        std::string first;  // what was wrong with the first bad frame
     };
     Report report();
     void look(void* reader);

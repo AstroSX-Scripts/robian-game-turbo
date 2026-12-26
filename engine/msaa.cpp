@@ -57,16 +57,25 @@ std::map<std::pair<EGLDisplay, EGLConfig>, EGLConfig> replacements;
 
 // Attributes a replacement must share. An attribute the driver does not know reads as 0.
 constexpr EGLint sameAttributes[] = {
-    EGL_COLOR_BUFFER_TYPE, EGL_RED_SIZE, EGL_GREEN_SIZE, EGL_BLUE_SIZE, EGL_ALPHA_SIZE,
-    EGL_LUMINANCE_SIZE, EGL_DEPTH_SIZE, EGL_STENCIL_SIZE, EGL_NATIVE_VISUAL_ID,
-    EGL_CONFORMANT, 0x3142 /* EGL_RECORDABLE_ANDROID */, 0x3147 /* EGL_FRAMEBUFFER_TARGET_ANDROID */,
+    EGL_COLOR_BUFFER_TYPE,
+    EGL_RED_SIZE,
+    EGL_GREEN_SIZE,
+    EGL_BLUE_SIZE,
+    EGL_ALPHA_SIZE,
+    EGL_LUMINANCE_SIZE,
+    EGL_DEPTH_SIZE,
+    EGL_STENCIL_SIZE,
+    EGL_NATIVE_VISUAL_ID,
+    EGL_CONFORMANT,
+    0x3142 /* EGL_RECORDABLE_ANDROID */,
+    0x3147 /* EGL_FRAMEBUFFER_TARGET_ANDROID */,
     0x3339 /* EGL_COLOR_COMPONENT_TYPE_EXT */,
 };
 EGLint attribute(EGLDisplay display, EGLConfig config, EGLint name) {
     EGLint value = 0;
     if (!getConfigAttrib(display, config, name, &value)) {
         value = 0;
-        if (getError) getError(); // an unknown attribute; leave no error behind
+        if (getError) getError();  // an unknown attribute; leave no error behind
     }
     return value;
 }
@@ -89,10 +98,14 @@ EGLConfig findReplacement(EGLDisplay display, EGLConfig config) {
         EGLint candidateSamples = attribute(display, candidate, EGL_SAMPLES);
         if (candidateSamples > target || candidateSamples <= bestSamples) continue;
         if (!covers(attribute(display, candidate, EGL_SURFACE_TYPE), surfaceType) ||
-            !covers(attribute(display, candidate, EGL_RENDERABLE_TYPE), renderableType)) continue;
+            !covers(attribute(display, candidate, EGL_RENDERABLE_TYPE), renderableType))
+            continue;
         bool same = true;
         for (EGLint name : sameAttributes)
-            if (attribute(display, candidate, name) != attribute(display, config, name)) { same = false; break; }
+            if (attribute(display, candidate, name) != attribute(display, config, name)) {
+                same = false;
+                break;
+            }
         if (!same) continue;
         best = candidate;
         bestSamples = candidateSamples;
@@ -132,7 +145,8 @@ void renderbufferStorage(GLenum target, GLsizei samples, GLenum format, GLsizei 
     (*Original)(target, changed, format, width, height);
 }
 template <FramebufferTexture* Original>
-void framebufferTexture(GLenum target, GLenum attachment, GLenum textureTarget, GLuint texture, GLint level, GLsizei samples) {
+void framebufferTexture(GLenum target, GLenum attachment, GLenum textureTarget, GLuint texture, GLint level,
+                        GLsizei samples) {
     GLsizei changed = active.load(std::memory_order_relaxed) ? limited(samples) : samples;
     logCap("FramebufferTexture2DMultisample", samples, changed);
     (*Original)(target, attachment, textureTarget, texture, level, changed);
@@ -140,13 +154,16 @@ void framebufferTexture(GLenum target, GLenum attachment, GLenum textureTarget, 
 // Multisample textures keep at least one sample: their target and shaders stay valid.
 template <TexStorage2D* Original>
 void texStorage2D(GLenum target, GLsizei samples, GLenum format, GLsizei width, GLsizei height, GLboolean fixed) {
-    GLsizei changed = active.load(std::memory_order_relaxed) && samples > 0 ? std::max<GLsizei>(limited(samples), 1) : samples;
+    GLsizei changed =
+        active.load(std::memory_order_relaxed) && samples > 0 ? std::max<GLsizei>(limited(samples), 1) : samples;
     logCap("TexStorage2DMultisample", samples, changed);
     (*Original)(target, changed, format, width, height, fixed);
 }
 template <TexStorage3D* Original>
-void texStorage3D(GLenum target, GLsizei samples, GLenum format, GLsizei width, GLsizei height, GLsizei depth, GLboolean fixed) {
-    GLsizei changed = active.load(std::memory_order_relaxed) && samples > 0 ? std::max<GLsizei>(limited(samples), 1) : samples;
+void texStorage3D(GLenum target, GLsizei samples, GLenum format, GLsizei width, GLsizei height, GLsizei depth,
+                  GLboolean fixed) {
+    GLsizei changed =
+        active.load(std::memory_order_relaxed) && samples > 0 ? std::max<GLsizei>(limited(samples), 1) : samples;
     logCap("TexStorage3DMultisample", samples, changed);
     (*Original)(target, changed, format, width, height, depth, fixed);
 }
@@ -176,9 +193,10 @@ void install() {
         void* gl3 = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
         auto symbol = [&](const char* name) { return gl2 ? dlsym(gl2, name) : nullptr; };
 #define HOOK_GL(library, name, kind, original, skip) \
-        hook(library, name, reinterpret_cast<void*>(&kind<&original>), original, skip);
+    hook(library, name, reinterpret_cast<void*>(&kind<&original>), original, skip);
         HOOK_GL(gl2, "glRenderbufferStorageMultisample", renderbufferStorage, storage2, nullptr)
-        HOOK_GL(gl3, "glRenderbufferStorageMultisample", renderbufferStorage, storage3, symbol("glRenderbufferStorageMultisample"))
+        HOOK_GL(gl3, "glRenderbufferStorageMultisample", renderbufferStorage, storage3,
+                symbol("glRenderbufferStorageMultisample"))
         HOOK_GL(gl2, "glRenderbufferStorageMultisampleEXT", renderbufferStorage, storageExt, nullptr)
         HOOK_GL(gl2, "glRenderbufferStorageMultisampleIMG", renderbufferStorage, storageImg, nullptr)
         HOOK_GL(gl2, "glFramebufferTexture2DMultisampleEXT", framebufferTexture, textureExt, nullptr)
@@ -194,7 +212,7 @@ void install() {
         MSAA_LOG(ANDROID_LOG_INFO, "MSAA limit %d samples", maxSamples);
     });
 }
-}
+}  // namespace
 
 EGLConfig config(EGLDisplay display, EGLConfig chosen) {
     if (!active.load(std::memory_order_relaxed) || !createContext || !getConfigs || !getConfigAttrib ||
@@ -214,10 +232,10 @@ int limit() { return active.load(std::memory_order_relaxed) ? maxSamples : 0; }
 void* route(const char* name, void* resolved) {
     if (!active.load(std::memory_order_relaxed) || !name || !resolved) return nullptr;
     if (void* vulkan = routeVulkan(name, resolved)) return vulkan;
-#define ROUTE(symbol, original, replacement) \
-    if (std::strcmp(name, symbol) == 0) { \
+#define ROUTE(symbol, original, replacement)                                      \
+    if (std::strcmp(name, symbol) == 0) {                                         \
         if (!original) original = reinterpret_cast<decltype(original)>(resolved); \
-        return reinterpret_cast<void*>(replacement); \
+        return reinterpret_cast<void*>(replacement);                              \
     }
     ROUTE("eglCreateContext", createContext, createdContext)
     ROUTE("eglCreatePbufferSurface", createPbuffer, createdPbuffer)
@@ -232,7 +250,7 @@ void* route(const char* name, void* resolved) {
 #undef ROUTE
     return nullptr;
 }
-}
+}  // namespace virtual_msaa
 
 void robian::engine::setMsaa(int samples) {
     using namespace virtual_msaa;

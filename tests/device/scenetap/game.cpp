@@ -12,7 +12,8 @@ namespace scenetap_test {
 std::vector<Rect> sceneOf(int index, int width, int height) {
     return {
         {0, height / 2, width, height / 2, 0.002f, 0xFF406030u},
-        {width / 8 + index * 7 % (width / 4), height / 4, width / 6, height / 2, 0.05f + float(index % 10) * 0.001f, 0xFF2020D0u},
+        {width / 8 + index * 7 % (width / 4), height / 4, width / 6, height / 2, 0.05f + float(index % 10) * 0.001f,
+         0xFF2020D0u},
         {width / 2 - index * 5 % (width / 4), height / 3, width / 10, height / 3, 0.4f, 0xFF20D0D0u},
     };
 }
@@ -29,15 +30,22 @@ Rect at(const std::vector<Rect>& rects, int x, int y, float clearDepth, uint32_t
     return out;
 }
 
-#define GAME_INSTANCE_API(X) X(EnumeratePhysicalDevices) X(GetPhysicalDeviceMemoryProperties) X(GetPhysicalDeviceProperties) \
-    X(GetPhysicalDeviceFormatProperties) X(DestroyInstance) X(CreateDevice) X(GetDeviceProcAddr)
-#define GAME_DEVICE_API(X) X(DestroyDevice) X(GetDeviceQueue) X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(AllocateMemory) \
-    X(FreeMemory) X(BindImageMemory) X(CreateImageView) X(DestroyImageView) X(CreateRenderPass) X(DestroyRenderPass) X(CreateFramebuffer) \
-    X(DestroyFramebuffer) X(CreateCommandPool) X(DestroyCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) \
-    X(CmdBeginRenderPass) X(CmdEndRenderPass) X(CmdClearAttachments) X(CmdPipelineBarrier) X(CmdCopyImage) X(CmdCopyImageToBuffer) \
-    X(QueueSubmit) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(DeviceWaitIdle) X(CreateBuffer) X(DestroyBuffer) \
-    X(GetBufferMemoryRequirements) X(BindBufferMemory) X(MapMemory) X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) \
-    X(CmdWriteTimestamp) X(GetQueryPoolResults)
+#define GAME_INSTANCE_API(X)                                                                                 \
+    X(EnumeratePhysicalDevices)                                                                              \
+    X(GetPhysicalDeviceMemoryProperties) X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceFormatProperties) \
+        X(DestroyInstance) X(CreateDevice) X(GetDeviceProcAddr)
+#define GAME_DEVICE_API(X)                                                                                         \
+    X(DestroyDevice)                                                                                               \
+    X(GetDeviceQueue) X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(FreeMemory) \
+        X(BindImageMemory) X(CreateImageView) X(DestroyImageView) X(CreateRenderPass) X(DestroyRenderPass)         \
+            X(CreateFramebuffer) X(DestroyFramebuffer) X(CreateCommandPool) X(DestroyCommandPool)                  \
+                X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CmdBeginRenderPass)          \
+                    X(CmdEndRenderPass) X(CmdClearAttachments) X(CmdPipelineBarrier) X(CmdCopyImage)               \
+                        X(CmdCopyImageToBuffer) X(QueueSubmit) X(CreateFence) X(DestroyFence) X(WaitForFences)     \
+                            X(ResetFences) X(DeviceWaitIdle) X(CreateBuffer) X(DestroyBuffer)                      \
+                                X(GetBufferMemoryRequirements) X(BindBufferMemory) X(MapMemory) X(CreateQueryPool) \
+                                    X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp)                  \
+                                        X(GetQueryPoolResults)
 
 struct Game::Impl {
 #define GAME_DECLARE(name) PFN_vk##name name = nullptr;
@@ -104,10 +112,12 @@ struct Game::Impl {
     bool createPass(VkFormat depthFormat, bool load, VkRenderPass& out) {
         VkAttachmentDescription attachments[2]{};
         for (int i = 0; i < 2; ++i) {
-            const VkImageLayout layout = i ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            const VkImageLayout layout =
+                i ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             attachments[i].format = i ? depthFormat : VK_FORMAT_R8G8B8A8_UNORM;
             attachments[i].samples = VK_SAMPLE_COUNT_1_BIT;
-            attachments[i].loadOp = attachments[i].stencilLoadOp = load ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+            attachments[i].loadOp = attachments[i].stencilLoadOp =
+                load ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
             attachments[i].initialLayout = load ? layout : VK_IMAGE_LAYOUT_UNDEFINED;
             attachments[i].finalLayout = layout;
         }
@@ -140,7 +150,8 @@ struct Game::Impl {
         for (const Rect& r : rects) {
             VkClearAttachment clears[2]{};
             clears[0].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            for (int c = 0; c < 4; ++c) clears[0].clearValue.color.float32[c] = float((r.rgba >> (8 * c)) & 255u) / 255.f;
+            for (int c = 0; c < 4; ++c)
+                clears[0].clearValue.color.float32[c] = float((r.rgba >> (8 * c)) & 255u) / 255.f;
             clears[1].aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
             clears[1].clearValue.depthStencil.depth = r.depth;
             const VkClearRect area{{{r.x, r.y}, {uint32_t(r.width), uint32_t(r.height)}}, 0, 1};
@@ -157,7 +168,8 @@ struct Game::Impl {
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         b.image = image;
         b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+        CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr,
+                           0, nullptr, 1, &b);
     }
     bool createTargets();
     void destroyTargets() {
@@ -197,8 +209,8 @@ VKAPI_ATTR VkResult VKAPI_CALL swapchainImages(VkDevice, VkSwapchainKHR, uint32_
     *count = uint32_t(gScreens.size());
     return VK_SUCCESS;
 }
-VkResult plainDevice(PFN_vkCreateDevice create, VkPhysicalDevice physical, const VkDeviceCreateInfo* info, const VkAllocationCallbacks* allocator,
-                     VkDevice* out) {
+VkResult plainDevice(PFN_vkCreateDevice create, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
+                     const VkAllocationCallbacks* allocator, VkDevice* out) {
     return create(physical, info, allocator, out);
 }
 uint64_t gSwapchain = 0x5C;
@@ -218,12 +230,15 @@ int64_t nowNs() {
 bool Game::Impl::createTargets() {
     const VkImageUsageFlags copies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT | (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
-    if (!create(color, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies, VK_IMAGE_ASPECT_COLOR_BIT) ||
+    if (!create(color, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies,
+                VK_IMAGE_ASPECT_COLOR_BIT) ||
         !create(depth, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | copies, depthAspect))
         return false;
     gScreens.clear();
     for (auto& screen : screens) {
-        if (!create(screen, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+        if (!create(screen, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies,
+                    VK_IMAGE_ASPECT_COLOR_BIT))
+            return false;
         gScreens.push_back(screen.image);
     }
     if (tapped) {
@@ -287,9 +302,10 @@ bool Game::start(int width, int height, VkFormat depthFormat, bool tapped, std::
     VkInstanceCreateInfo instanceInfo{};
     instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     instanceInfo.pApplicationInfo = &app;
-    if (reinterpret_cast<PFN_vkCreateInstance>(instanceProc(nullptr, "vkCreateInstance"))(&instanceInfo, nullptr, &g.instance) != VK_SUCCESS)
+    if (reinterpret_cast<PFN_vkCreateInstance>(instanceProc(nullptr, "vkCreateInstance"))(&instanceInfo, nullptr,
+                                                                                          &g.instance) != VK_SUCCESS)
         return fail("vkCreateInstance");
-#define GAME_LOAD(name) \
+#define GAME_LOAD(name)                                                            \
     g.name = reinterpret_cast<PFN_vk##name>(instanceProc(g.instance, "vk" #name)); \
     if (!g.name) return fail("vk" #name);
     GAME_INSTANCE_API(GAME_LOAD)
@@ -311,23 +327,26 @@ bool Game::start(int width, int height, VkFormat depthFormat, bool tapped, std::
     deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     deviceInfo.queueCreateInfoCount = 1;
     deviceInfo.pQueueCreateInfos = &queueInfo;
-    const VkResult created = tapped ? robian::scene_tap::createDevice(&plainDevice, g.CreateDevice, g.physical, &deviceInfo, nullptr, &g.device)
+    const VkResult created = tapped ? robian::scene_tap::createDevice(&plainDevice, g.CreateDevice, g.physical,
+                                                                      &deviceInfo, nullptr, &g.device)
                                     : g.CreateDevice(g.physical, &deviceInfo, nullptr, &g.device);
     if (created != VK_SUCCESS) return fail("vkCreateDevice");
-#define GAME_LOAD(name) \
-    { \
+#define GAME_LOAD(name)                                                                   \
+    {                                                                                     \
         void* found = reinterpret_cast<void*>(g.GetDeviceProcAddr(g.device, "vk" #name)); \
-        if (tapped) found = robian::scene_tap::route("vk" #name, found); \
-        g.name = reinterpret_cast<PFN_vk##name>(found); \
-        if (!g.name) return fail("vk" #name); \
+        if (tapped) found = robian::scene_tap::route("vk" #name, found);                  \
+        g.name = reinterpret_cast<PFN_vk##name>(found);                                   \
+        if (!g.name) return fail("vk" #name);                                             \
     }
     GAME_DEVICE_API(GAME_LOAD)
 #undef GAME_LOAD
     g.GetDeviceQueue(g.device, 0, 0, &g.queue);
 
     g.depthFormat = depthFormat;
-    g.stencil = depthFormat != VK_FORMAT_D16_UNORM && depthFormat != VK_FORMAT_D32_SFLOAT && depthFormat != VK_FORMAT_X8_D24_UNORM_PACK32;
-    if (!g.createPass(depthFormat, false, g.scenePass) || !g.createPass(depthFormat, true, g.hudPass)) return fail("render passes");
+    g.stencil = depthFormat != VK_FORMAT_D16_UNORM && depthFormat != VK_FORMAT_D32_SFLOAT &&
+                depthFormat != VK_FORMAT_X8_D24_UNORM_PACK32;
+    if (!g.createPass(depthFormat, false, g.scenePass) || !g.createPass(depthFormat, true, g.hudPass))
+        return fail("render passes");
     if (!g.createTargets()) return fail("images");
 
     VkCommandPoolCreateInfo pool{};
@@ -359,7 +378,8 @@ bool Game::start(int width, int height, VkFormat depthFormat, bool tapped, std::
     VkMemoryAllocateInfo allocation{};
     allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocation.allocationSize = needs.size;
-    allocation.memoryTypeIndex = g.memoryType(needs.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    allocation.memoryTypeIndex =
+        g.memoryType(needs.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (g.AllocateMemory(g.device, &allocation, nullptr, &g.readbackMemory) != VK_SUCCESS ||
         g.BindBufferMemory(g.device, g.readback, g.readbackMemory, 0) != VK_SUCCESS ||
         g.MapMemory(g.device, g.readbackMemory, 0, VK_WHOLE_SIZE, 0, &g.mapped) != VK_SUCCESS)
@@ -410,14 +430,17 @@ bool Game::frame(int index, Kind kind, std::string& error) {
         VkImageCopy whole{};
         whole.srcSubresource = whole.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         whole.extent = {uint32_t(g.width), uint32_t(g.height), 1};
-        g.CmdCopyImage(cmd, g.color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+        g.CmdCopyImage(cmd, g.color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g.screens[slot].image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
         g.CmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.queries, uint32_t(slot * 2 + 1));
-        g.barrier(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        g.barrier(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         VkBufferImageCopy back{};
         back.imageSubresource = whole.srcSubresource;
         back.imageExtent = whole.extent;
         g.CmdCopyImageToBuffer(cmd, g.screens[slot].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g.readback, 1, &back);
-    } else g.CmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.queries, uint32_t(slot * 2 + 1));
+    } else
+        g.CmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.queries, uint32_t(slot * 2 + 1));
     g.EndCommandBuffer(cmd);
 
     VkSubmitInfo submit{};
@@ -447,7 +470,8 @@ double Game::finish(int index) {
     const int slot = index % kFrames;
     g.WaitForFences(g.device, 1, &g.fences[slot], VK_TRUE, 2000000000ULL);
     uint64_t stamps[2]{};
-    g.GetQueryPoolResults(g.device, g.queries, uint32_t(slot * 2), 2, sizeof(stamps), stamps, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+    g.GetQueryPoolResults(g.device, g.queries, uint32_t(slot * 2), 2, sizeof(stamps), stamps, 8,
+                          VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
     return double(stamps[1] - stamps[0]) * double(g.timestampNs) / 1e6;
 }
 

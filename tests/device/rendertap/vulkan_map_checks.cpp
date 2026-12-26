@@ -20,22 +20,44 @@ void collect(const char* line) {
 }
 bool contains(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
 
-template <class H> H handle(uintptr_t value) {
-    if constexpr (std::is_pointer_v<H>) return reinterpret_cast<H>(value);
-    else return H(value);
+template <class H>
+H handle(uintptr_t value) {
+    if constexpr (std::is_pointer_v<H>)
+        return reinterpret_cast<H>(value);
+    else
+        return H(value);
 }
 uintptr_t gNext = 0x1000;
-template <class H> VkResult create(H* out) {
+template <class H>
+VkResult create(H* out) {
     *out = handle<H>(gNext += 16);
     return VK_SUCCESS;
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL createImage(VkDevice, const VkImageCreateInfo*, const VkAllocationCallbacks*, VkImage* out) { return create(out); }
-VKAPI_ATTR VkResult VKAPI_CALL createView(VkDevice, const VkImageViewCreateInfo*, const VkAllocationCallbacks*, VkImageView* out) { return create(out); }
-VKAPI_ATTR VkResult VKAPI_CALL createPass(VkDevice, const VkRenderPassCreateInfo*, const VkAllocationCallbacks*, VkRenderPass* out) { return create(out); }
-VKAPI_ATTR VkResult VKAPI_CALL createFramebuffer(VkDevice, const VkFramebufferCreateInfo*, const VkAllocationCallbacks*, VkFramebuffer* out) { return create(out); }
-VKAPI_ATTR VkResult VKAPI_CALL createPipelines(VkDevice, VkPipelineCache, uint32_t, const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*, VkPipeline* out) { return create(out); }
-VKAPI_ATTR VkResult VKAPI_CALL createSwapchain(VkDevice, const VkSwapchainCreateInfoKHR*, const VkAllocationCallbacks*, VkSwapchainKHR* out) { return create(out); }
+VKAPI_ATTR VkResult VKAPI_CALL createImage(VkDevice, const VkImageCreateInfo*, const VkAllocationCallbacks*,
+                                           VkImage* out) {
+    return create(out);
+}
+VKAPI_ATTR VkResult VKAPI_CALL createView(VkDevice, const VkImageViewCreateInfo*, const VkAllocationCallbacks*,
+                                          VkImageView* out) {
+    return create(out);
+}
+VKAPI_ATTR VkResult VKAPI_CALL createPass(VkDevice, const VkRenderPassCreateInfo*, const VkAllocationCallbacks*,
+                                          VkRenderPass* out) {
+    return create(out);
+}
+VKAPI_ATTR VkResult VKAPI_CALL createFramebuffer(VkDevice, const VkFramebufferCreateInfo*, const VkAllocationCallbacks*,
+                                                 VkFramebuffer* out) {
+    return create(out);
+}
+VKAPI_ATTR VkResult VKAPI_CALL createPipelines(VkDevice, VkPipelineCache, uint32_t, const VkGraphicsPipelineCreateInfo*,
+                                               const VkAllocationCallbacks*, VkPipeline* out) {
+    return create(out);
+}
+VKAPI_ATTR VkResult VKAPI_CALL createSwapchain(VkDevice, const VkSwapchainCreateInfoKHR*, const VkAllocationCallbacks*,
+                                               VkSwapchainKHR* out) {
+    return create(out);
+}
 VKAPI_ATTR VkResult VKAPI_CALL swapchainImages(VkDevice, VkSwapchainKHR, uint32_t* count, VkImage* out) {
     *count = 1;
     if (out) *out = handle<VkImage>(0x800);
@@ -43,18 +65,25 @@ VKAPI_ATTR VkResult VKAPI_CALL swapchainImages(VkDevice, VkSwapchainKHR, uint32_
 }
 VKAPI_ATTR VkResult VKAPI_CALL beginCommands(VkCommandBuffer, const VkCommandBufferBeginInfo*) { return VK_SUCCESS; }
 int gDriverPasses = 0;
-VKAPI_ATTR void VKAPI_CALL beginPass(VkCommandBuffer, const VkRenderPassBeginInfo*, VkSubpassContents) { ++gDriverPasses; }
-VKAPI_ATTR void VKAPI_CALL beginPass2(VkCommandBuffer, const VkRenderPassBeginInfo*, const VkSubpassBeginInfo*) { ++gDriverPasses; }
+VKAPI_ATTR void VKAPI_CALL beginPass(VkCommandBuffer, const VkRenderPassBeginInfo*, VkSubpassContents) {
+    ++gDriverPasses;
+}
+VKAPI_ATTR void VKAPI_CALL beginPass2(VkCommandBuffer, const VkRenderPassBeginInfo*, const VkSubpassBeginInfo*) {
+    ++gDriverPasses;
+}
 VKAPI_ATTR void VKAPI_CALL bindPipeline(VkCommandBuffer, VkPipelineBindPoint, VkPipeline) {}
 VKAPI_ATTR void VKAPI_CALL setViewport(VkCommandBuffer, uint32_t, uint32_t, const VkViewport*) {}
 VKAPI_ATTR void VKAPI_CALL drawIndexed(VkCommandBuffer, uint32_t, uint32_t, uint32_t, int32_t, uint32_t) {}
 VKAPI_ATTR void VKAPI_CALL execute(VkCommandBuffer, uint32_t, const VkCommandBuffer*) {}
-VKAPI_ATTR void VKAPI_CALL copyImage(VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32_t, const VkImageCopy*) {}
-VKAPI_ATTR void VKAPI_CALL barrier(VkCommandBuffer, VkPipelineStageFlags, VkPipelineStageFlags, VkDependencyFlags, uint32_t,
-                                   const VkMemoryBarrier*, uint32_t, const VkBufferMemoryBarrier*, uint32_t, const VkImageMemoryBarrier*) {}
+VKAPI_ATTR void VKAPI_CALL copyImage(VkCommandBuffer, VkImage, VkImageLayout, VkImage, VkImageLayout, uint32_t,
+                                     const VkImageCopy*) {}
+VKAPI_ATTR void VKAPI_CALL barrier(VkCommandBuffer, VkPipelineStageFlags, VkPipelineStageFlags, VkDependencyFlags,
+                                   uint32_t, const VkMemoryBarrier*, uint32_t, const VkBufferMemoryBarrier*, uint32_t,
+                                   const VkImageMemoryBarrier*) {}
 VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue, uint32_t, const VkSubmitInfo*, VkFence) { return VK_SUCCESS; }
 
-template <class F> F wrapped(const char* name, F function) {
+template <class F>
+F wrapped(const char* name, F function) {
     return reinterpret_cast<F>(robian::render_tap::route(name, reinterpret_cast<void*>(function)));
 }
 
@@ -117,7 +146,8 @@ Result runFrames() {
         return out;
     };
     const VkImage color = makeImage(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-    const VkImage depth = makeImage(VK_FORMAT_D32_SFLOAT_S8_UINT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+    const VkImage depth = makeImage(VK_FORMAT_D32_SFLOAT_S8_UINT,
+                                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
     const VkImage depthCopy = makeImage(VK_FORMAT_D32_SFLOAT_S8_UINT, VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     VkSwapchainCreateInfoKHR chainInfo{};
     chainInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
@@ -215,7 +245,8 @@ Result runFrames() {
         toCopy.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         toCopy.image = depth;
         pipelineBarrier(first, 0, 0, 0, 0, nullptr, 0, nullptr, 1, &toCopy);
-        copy(first, depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depthCopy, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, nullptr);
+        copy(first, depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depthCopy, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+             nullptr);
 
         const VkCommandBuffer buffers[] = {first, second};
         VkSubmitInfo submitInfo{};
@@ -235,8 +266,10 @@ Result runFrames() {
             inside = true;
             ++result.maps;
             result.begin = line;
-        } else if (line.compare(0, 11, "=== map end") == 0) inside = false;
-        else if (inside && line.compare(0, 4, "map ") == 0) result.map.push_back(line);
+        } else if (line.compare(0, 11, "=== map end") == 0)
+            inside = false;
+        else if (inside && line.compare(0, 4, "map ") == 0)
+            result.map.push_back(line);
     }
     return result;
 }
@@ -246,30 +279,41 @@ std::vector<VulkanCheck> vulkanMapChecks(bool listOnly) {
     auto result = std::make_shared<Result>(listOnly ? Result{} : runFrames());
     auto line = [result](size_t i) { return i < result->map.size() ? result->map[i] : std::string("(no line)"); };
     return {
-        {"vulkan.map_written_once", [=](std::string& why) {
-             why = std::to_string(result->maps) + " maps, " + std::to_string(result->map.size()) + " lines; " + result->begin;
+        {"vulkan.map_written_once",
+         [=](std::string& why) {
+             why = std::to_string(result->maps) + " maps, " + std::to_string(result->map.size()) + " lines; " +
+                   result->begin;
              return result->maps == 1 && result->map.size() == 4 && contains(result->begin, "2 render passes") &&
                     contains(result->begin, " 0 recorded before");
          }},
-        {"vulkan.scene_pass_with_worker_draws", [=](std::string& why) {
+        {"vulkan.scene_pass_with_worker_draws",
+         [=](std::string& why) {
              why = line(0);
-             return contains(why, "pass draws 201 verts 60300 depth test 201 write 201 compare 0x40") && contains(why, "viewport 1280x720") &&
-                    contains(why, "secondaries 2") && contains(why, "area 1600x720");
+             return contains(why, "pass draws 201 verts 60300 depth test 201 write 201 compare 0x40") &&
+                    contains(why, "viewport 1280x720") && contains(why, "secondaries 2") &&
+                    contains(why, "area 1600x720");
          }},
-        {"vulkan.depth_attachment", [=](std::string& why) {
+        {"vulkan.depth_attachment",
+         [=](std::string& why) {
              why = line(0);
              return contains(why, "1600x720 format 130 DEPTH sampled clear(0)/dont_care stencil load/store");
          }},
-        {"vulkan.depth_leaves_the_pass", [=](std::string& why) {
+        {"vulkan.depth_leaves_the_pass",
+         [=](std::string& why) {
              why = line(1) + " / " + line(2);
-             return contains(line(1), "DEPTH sampled: attachment -> transfer_src") && contains(line(2), "copy i") && contains(line(2), " -> i");
+             return contains(line(1), "DEPTH sampled: attachment -> transfer_src") && contains(line(2), "copy i") &&
+                    contains(line(2), " -> i");
          }},
-        {"vulkan.hud_pass_last_on_screen", [=](std::string& why) {
+        {"vulkan.hud_pass_last_on_screen",
+         [=](std::string& why) {
              why = line(3);
-             return contains(why, "pass draws 5 verts 30 area 2400x1080") && contains(why, "2400x1080 format 44 SCREEN");
+             return contains(why, "pass draws 5 verts 30 area 2400x1080") &&
+                    contains(why, "2400x1080 format 44 SCREEN");
          }},
-        {"vulkan.calls_reach_the_driver", [=](std::string& why) {
-             why = std::to_string(result->driverPasses) + " passes begun" + (result->wrapped2Khr ? "" : "; the KHR name is not wrapped");
+        {"vulkan.calls_reach_the_driver",
+         [=](std::string& why) {
+             why = std::to_string(result->driverPasses) + " passes begun" +
+                   (result->wrapped2Khr ? "" : "; the KHR name is not wrapped");
              return result->driverPasses == 32 && result->wrapped2Khr;
          }},
     };

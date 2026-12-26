@@ -25,7 +25,10 @@ struct One {
     ONE(glGetString);
 #undef ONE
 };
-const One& one() { static const One functions; return functions; }
+const One& one() {
+    static const One functions;
+    return functions;
+}
 
 class GlesGame final : public Game {
 public:
@@ -35,11 +38,27 @@ public:
         display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         eglInitialize(display_, nullptr, nullptr);
         const EGLint kind = major_ == 1 ? EGL_OPENGL_ES_BIT : major_ == 2 ? EGL_OPENGL_ES2_BIT : EGL_OPENGL_ES3_BIT;
-        const EGLint attributes[] = {EGL_RENDERABLE_TYPE, kind, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
-                                     EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_SAMPLE_BUFFERS, samples ? 1 : 0, EGL_SAMPLES, samples, EGL_NONE};
+        const EGLint attributes[] = {EGL_RENDERABLE_TYPE,
+                                     kind,
+                                     EGL_SURFACE_TYPE,
+                                     EGL_WINDOW_BIT,
+                                     EGL_RED_SIZE,
+                                     8,
+                                     EGL_GREEN_SIZE,
+                                     8,
+                                     EGL_BLUE_SIZE,
+                                     8,
+                                     EGL_ALPHA_SIZE,
+                                     8,
+                                     EGL_SAMPLE_BUFFERS,
+                                     samples ? 1 : 0,
+                                     EGL_SAMPLES,
+                                     samples,
+                                     EGL_NONE};
         EGLint count = 0;
         if (!eglChooseConfig(display_, attributes, &config_, 1, &count) || !count) return fail("no EGL config");
-        const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, major_, major_ == 3 ? EGL_CONTEXT_MINOR_VERSION : EGL_NONE, minor_, EGL_NONE};
+        const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, major_, major_ == 3 ? EGL_CONTEXT_MINOR_VERSION : EGL_NONE,
+                                  minor_, EGL_NONE};
         context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, version);
         if (!context_) return fail("no context");
         return open(window) && (major_ == 1 || prepare());
@@ -51,7 +70,10 @@ public:
         if (!eglMakeCurrent(display_, surface_, surface_, context_)) return fail("eglMakeCurrent failed");
         eglQuerySurface(display_, surface_, EGL_WIDTH, &width);
         eglQuerySurface(display_, surface_, EGL_HEIGHT, &height);
-        auto text = [this](GLenum name) { const GLubyte* value = major_ == 1 ? one().glGetString(name) : glGetString(name); return std::string(value ? reinterpret_cast<const char*>(value) : ""); };
+        auto text = [this](GLenum name) {
+            const GLubyte* value = major_ == 1 ? one().glGetString(name) : glGetString(name);
+            return std::string(value ? reinterpret_cast<const char*>(value) : "");
+        };
         gpu = text(GL_RENDERER);
         vendor = text(GL_VENDOR);
         this->version = text(GL_VERSION);
@@ -79,11 +101,14 @@ public:
             gl.glDrawArrays(GL_TRIANGLES, 0, GLsizei(points.size()));
             code = gl.glGetError();
         } else {
-            // 3.0 and later draw off screen first and copy, as games with effects do. The copy cannot go into an MSAA window.
+            // 3.0 and later draw off screen first and copy, as games with effects do. The copy cannot go into an MSAA
+            // window.
             const bool offScreen = major_ == 3 && !samples;
             if (offScreen) glBindFramebuffer(GL_FRAMEBUFFER, target(width, height));
-            if (offScreen) glViewport(0, 0, width, height);
-            else glViewport(0, 0, viewWidth, viewHeight);
+            if (offScreen)
+                glViewport(0, 0, width, height);
+            else
+                glViewport(0, 0, viewWidth, viewHeight);
             glClearColor(0, 0, 0, 1);
             glClear(GL_COLOR_BUFFER_BIT);
             glUseProgram(program_);
@@ -162,13 +187,17 @@ private:
         const std::string result = modern ? "out vec4 result;\n" : "";
         const char* target = modern ? "result" : "gl_FragColor";
         auto vertex = [&](const std::string& extra) {
-            return head + in + " vec2 position;\n" + in + " vec3 color;\n" + out + " vec3 c;\nvoid main(){gl_Position=vec4(position,0.,1.);c=color;" + extra + "}";
+            return head + in + " vec2 position;\n" + in + " vec3 color;\n" + out +
+                   " vec3 c;\nvoid main(){gl_Position=vec4(position,0.,1.);c=color;" + extra + "}";
         };
         program_ = link({compile(GL_VERTEX_SHADER, vertex("")),
-                         compile(GL_FRAGMENT_SHADER, head + "precision mediump float;\n" + fragmentIn + " vec3 c;\n" + result + "void main(){" + target + "=vec4(c,1.);}")});
-        textured_ = link({compile(GL_VERTEX_SHADER, vertex("")),
-                          compile(GL_FRAGMENT_SHADER, head + "precision mediump float;\nuniform sampler2D image;\n" + fragmentIn + " vec3 c;\n" + result +
-                                  "void main(){" + target + "=" + (modern ? "texture" : "texture2D") + "(image,c.xy);}")});
+                         compile(GL_FRAGMENT_SHADER, head + "precision mediump float;\n" + fragmentIn + " vec3 c;\n" +
+                                                         result + "void main(){" + target + "=vec4(c,1.);}")});
+        textured_ =
+            link({compile(GL_VERTEX_SHADER, vertex("")),
+                  compile(GL_FRAGMENT_SHADER, head + "precision mediump float;\nuniform sampler2D image;\n" +
+                                                  fragmentIn + " vec3 c;\n" + result + "void main(){" + target + "=" +
+                                                  (modern ? "texture" : "texture2D") + "(image,c.xy);}")});
         position_ = glGetAttribLocation(program_, "position");
         color_ = glGetAttribLocation(program_, "color");
         glGenBuffers(1, &buffer_);
@@ -179,7 +208,10 @@ private:
         }
         if (modern && minor_ >= 1) {
             // Counts frames: the picture stays, the compute path is used.
-            compute_ = link({compile(GL_COMPUTE_SHADER, head + "layout(local_size_x=1) in;\nlayout(std430,binding=0) buffer Data{uint count;};\nvoid main(){count+=1u;}")});
+            compute_ = link({compile(
+                GL_COMPUTE_SHADER,
+                head +
+                    "layout(local_size_x=1) in;\nlayout(std430,binding=0) buffer Data{uint count;};\nvoid main(){count+=1u;}")});
             glGenBuffers(1, &storage_);
             const GLuint zero = 0;
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage_);
@@ -190,7 +222,10 @@ private:
         glBindTexture(GL_TEXTURE_2D, levels_);
         for (int level = 0, size = 1024; size; ++level, size /= 2) {
             std::vector<uint8_t> pixels(size_t(size) * size * 4, 0);
-            for (size_t i = 0; i < pixels.size(); i += 4) { pixels[i] = pixels[i + 1] = level > 3 ? 255 : 0; pixels[i + 3] = 255; }
+            for (size_t i = 0; i < pixels.size(); i += 4) {
+                pixels[i] = pixels[i + 1] = level > 3 ? 255 : 0;
+                pixels[i + 3] = 255;
+            }
             glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         }
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -199,7 +234,10 @@ private:
     }
     GLuint target(int w, int h) {
         if (framebuffer_ && w == targetWidth_ && h == targetHeight_) return framebuffer_;
-        if (!framebuffer_) { glGenFramebuffers(1, &framebuffer_); glGenTextures(1, &texture_); }
+        if (!framebuffer_) {
+            glGenFramebuffers(1, &framebuffer_);
+            glGenTextures(1, &texture_);
+        }
         targetWidth_ = w;
         targetHeight_ = h;
         glBindTexture(GL_TEXTURE_2D, texture_);
@@ -219,7 +257,8 @@ private:
     // A square over the lower middle, small enough for level 2 or 3 of its texture.
     void square() {
         const float x = .15f, top = 1 - 2 * .60f, bottom = 1 - 2 * .78f;
-        const Vertex points[] = {{-x, top, 0, 0, 0}, {x, top, 1, 0, 0}, {-x, bottom, 0, .25f, 0}, {x, bottom, 1, .25f, 0}};
+        const Vertex points[] = {
+            {-x, top, 0, 0, 0}, {x, top, 1, 0, 0}, {-x, bottom, 0, .25f, 0}, {x, bottom, 1, .25f, 0}};
         glUseProgram(textured_);
         glBindTexture(GL_TEXTURE_2D, levels_);
         glBindBuffer(GL_ARRAY_BUFFER, buffer_);
@@ -256,14 +295,18 @@ public:
     }
     bool draw(int frame) override {
         ANativeWindow_Buffer buffer{};
-        if (ANativeWindow_lock(window_, &buffer, nullptr)) { error = "ANativeWindow_lock failed"; return false; }
+        if (ANativeWindow_lock(window_, &buffer, nullptr)) {
+            error = "ANativeWindow_lock failed";
+            return false;
+        }
         width = buffer.width;
         height = buffer.height;
         for (const Rect& rect : scene(frame))
             for (int y = int(rect.y0 * height + .5f); y < int(rect.y1 * height + .5f); ++y)
                 for (int x = int(rect.x0 * width + .5f); x < int(rect.x1 * width + .5f); ++x)
                     static_cast<uint32_t*>(buffer.bits)[y * buffer.stride + x] =
-                        0xff000000u | uint32_t(rect.color.b) << 16 | uint32_t(rect.color.g) << 8 | uint32_t(rect.color.r);
+                        0xff000000u | uint32_t(rect.color.b) << 16 | uint32_t(rect.color.g) << 8 |
+                        uint32_t(rect.color.r);
         return ANativeWindow_unlockAndPost(window_) == 0;
     }
     void stop() override { ANativeWindow_release(window_); }

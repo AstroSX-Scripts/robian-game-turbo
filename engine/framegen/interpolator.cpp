@@ -1,4 +1,5 @@
-// GPU side of frame generation: setup, buffers, upscaling and the state every pass binds. Runs only on the presenter thread.
+// GPU side of frame generation: setup, buffers, upscaling and the state every pass binds. Runs only on the presenter
+// thread.
 #include "gpu_util.h"
 
 namespace framegen {
@@ -50,8 +51,8 @@ bool Gpu::init(bool compute) {
         // The upscaled parent vector is within about one pixel at the finer
         // level, so +-3 is ample: 49 positions instead of 81, the same
         // in-between quality on the host check (src/test/cpp/framegen_quality).
-        flowRefine_ = computeProgram("#define RADIUS 3\n#define PREDICT 1\n", shaders::kCameraFunctions,
-                                     shaders::kFlow, "flow-refine");
+        flowRefine_ = computeProgram("#define RADIUS 3\n#define PREDICT 1\n", shaders::kCameraFunctions, shaders::kFlow,
+                                     "flow-refine");
         median_ = computeProgram("", "", shaders::kMedian, "median");
         stats_ = computeProgram("", "", shaders::kStats, "stats");
         occlusion_ = computeProgram("", shaders::kCameraFunctions, shaders::kOcclusion, "occlusion");
@@ -62,8 +63,8 @@ bool Gpu::init(bool compute) {
         splat_ = computeProgram("", "", shaders::kSplat, "splat");
         resolve_ = computeProgram("", "", shaders::kResolve, "resolve");
         interpolation_ = luma_ && downsample_ && compose_ && staticTiles_ && classify_ && decide_ && pick_ &&
-                         flowTop_ && flowRefine_ && median_ && stats_ && occlusion_ && clear_ && splat_ &&
-                         resolve_ && camera_ && fade_;
+                         flowTop_ && flowRefine_ && median_ && stats_ && occlusion_ && clear_ && splat_ && resolve_ &&
+                         camera_ && fade_;
         if (interpolation_) {
             samplers(luma_, {"uSource", "uFade"});
             samplers(fade_, {"uPrevLuma", "uCurLuma"});
@@ -83,16 +84,16 @@ bool Gpu::init(bool compute) {
             samplers(splat_, {"uFlowF", "uFlowB"});
             samplers(resolve_, {"uFlowF", "uFlowB"});
         } else {
-            for (GLuint* program : {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_, &pick_,
-                                    &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                                    &resolve_, &camera_, &fade_, &pack_})
+            for (GLuint* program :
+                 {&luma_, &downsample_, &compose_, &staticTiles_, &classify_, &decide_, &pick_, &flowTop_, &flowRefine_,
+                  &median_, &stats_, &occlusion_, &clear_, &splat_, &resolve_, &camera_, &fade_, &pack_})
                 deleteProgram(*program);
         }
     }
     glUseProgram(0);
     readHardware();
     FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU ready: interpolation=%d ingest=%s", interpolation_ ? 1 : 0,
-             legacyIngest_ ? "essl1" : "essl3");
+                 legacyIngest_ ? "essl1" : "essl3");
     return true;
 }
 
@@ -124,14 +125,15 @@ void Gpu::readHardware() {
     }
     drainErrors();
     FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU hardware: motion estimation=%d (block %dx%d) frame extrapolation=%d",
-             hwMotion_ ? 1 : 0, hwMotionBlockX_, hwMotionBlockY_, hwExtrapolate_ ? 1 : 0);
+                 hwMotion_ ? 1 : 0, hwMotionBlockX_, hwMotionBlockY_, hwExtrapolate_ ? 1 : 0);
 }
 
 void Gpu::release() {
     freeSized();
-    for (GLuint* program : {&ingest_, &blit_, &mix_, &luma_, &downsample_, &compose_, &staticTiles_, &classify_,
-                            &decide_, &pick_, &flowTop_, &flowRefine_, &median_, &stats_, &occlusion_, &clear_, &splat_,
-                            &resolve_, &camera_, &fade_, &flowHardware_, &pack_})
+    for (GLuint* program :
+         {&ingest_, &blit_,    &mix_,     &luma_,       &downsample_,   &compose_, &staticTiles_, &classify_,
+          &decide_, &pick_,    &flowTop_, &flowRefine_, &median_,       &stats_,   &occlusion_,   &clear_,
+          &splat_,  &resolve_, &camera_,  &fade_,       &flowHardware_, &pack_})
         deleteProgram(*program);
     motion_.reset();
     releaseScenePrograms();
@@ -242,8 +244,8 @@ void Gpu::freeAnalysis() {
         deleteTexture(flowF_[level]);
         deleteTexture(flowB_[level]);
     }
-    for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &lastStats_, &staticMask_, &tiles_,
-                            &blocks_, &picks_, &cameraTexture_, &fadeTexture_})
+    for (GLuint* texture : {&smoothF_, &smoothB_, &fieldF_, &fieldB_, &statsTexture_, &lastStats_, &staticMask_,
+                            &tiles_, &blocks_, &picks_, &cameraTexture_, &fadeTexture_})
         deleteTexture(*texture);
     for (int i = 0; i < 2; ++i) {
         deleteFramebuffer(hwLumaFbo_[i]);
@@ -303,9 +305,9 @@ bool Gpu::setUpscale(int mode, int width, int height) {
     freeUpscale();
     if (mode == 0) return true;
     drainErrors();
-    const std::string variant = mode == 3 ? "#define UPSCALE_NEAREST\n"
-                              : mode == 2 ? "#define UPSCALE_SGSR\n#define SGSR_EDGE_DIRECTION\n"
-                                          : "#define UPSCALE_SGSR\n";
+    const std::string variant = mode == 3   ? "#define UPSCALE_NEAREST\n"
+                                : mode == 2 ? "#define UPSCALE_SGSR\n#define SGSR_EDGE_DIRECTION\n"
+                                            : "#define UPSCALE_SGSR\n";
     // Gathers need GLES 3.1, and both shaders the same version.
     for (const char* header : {virtual_blur::upscaleGatherFragmentHeader, virtual_blur::upscaleFragmentHeader}) {
         const bool gather = header == virtual_blur::upscaleGatherFragmentHeader;
@@ -346,8 +348,7 @@ void Gpu::drawTriangle() {
 }
 
 void Gpu::barrier() {
-    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT |
-                    GL_SHADER_STORAGE_BARRIER_BIT);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT);
 }
 
 void Gpu::bindCamera(GLuint program) {

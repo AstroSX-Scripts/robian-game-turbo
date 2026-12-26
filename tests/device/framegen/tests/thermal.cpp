@@ -11,5 +11,6 @@ FG_TEST(thermal, readings, "GPU clock, load, thermal level and temperatures (kgs
     ctx.info("%s", describe(r).c_str());
     if (r.clockHz > 0) ctx.metric("gpu_clock_mhz", r.clockHz / 1e6, "MHz", false);
     if (r.gpuTempC >= 0) ctx.metric("gpu_temp_c", r.gpuTempC, "C", true);
-    if (r.throttled()) ctx.warn("the GPU is held below its top clock now: timings of this run are lower than the phone can do");
+    if (r.throttled())
+        ctx.warn("the GPU is held below its top clock now: timings of this run are lower than the phone can do");
 }

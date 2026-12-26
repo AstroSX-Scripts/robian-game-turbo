@@ -58,15 +58,16 @@ int fpsSocket = -1;
 bool fpsViaFile = false;
 uint32_t currentUser = 0;
 std::mutex fpsMutex;
-bool receive(int socket, void *buffer, size_t bytes, const char *phase) {
-    auto *data = static_cast<char *>(buffer);
+bool receive(int socket, void* buffer, size_t bytes, const char* phase) {
+    auto* data = static_cast<char*>(buffer);
     size_t done = 0;
     while (done < bytes) {
         ssize_t n = read(socket, data + done, bytes - done);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
             int error = n < 0 ? errno : 0;
-            RTX_WARN("[SettingsIPC] %s received=%zu/%zu errno=%d (%s)", phase, done, bytes, error,
+            RTX_WARN(
+                "[SettingsIPC] %s received=%zu/%zu errno=%d (%s)", phase, done, bytes, error,
                 error ? std::strerror(error) : "peer closed; check companion loading and reboot after module updates");
             return false;
         }
@@ -74,8 +75,8 @@ bool receive(int socket, void *buffer, size_t bytes, const char *phase) {
     }
     return true;
 }
-bool sendAll(int socket, const void *buffer, size_t bytes, const char *phase) {
-    auto *data = static_cast<const char *>(buffer);
+bool sendAll(int socket, const void* buffer, size_t bytes, const char* phase) {
+    auto* data = static_cast<const char*>(buffer);
     size_t done = 0;
     while (done < bytes) {
         ssize_t n = send(socket, data + done, bytes - done, MSG_NOSIGNAL);
@@ -83,7 +84,7 @@ bool sendAll(int socket, const void *buffer, size_t bytes, const char *phase) {
         if (n <= 0) {
             int error = n < 0 ? errno : 0;
             RTX_WARN("[SettingsIPC] %s sent=%zu/%zu errno=%d (%s)", phase, done, bytes, error,
-                error ? std::strerror(error) : "zero-byte send");
+                     error ? std::strerror(error) : "zero-byte send");
             return false;
         }
         done += size_t(n);
@@ -101,11 +102,11 @@ void timeout(int socket) {
         RTX_WARN("[SettingsIPC] send timeout setup errno=%d (%s)", error, std::strerror(error));
     }
 }
-std::string profileDirectory(const Request &request) {
+std::string profileDirectory(const Request& request) {
     std::string directory = request.user == 0 ? "/data/data/" : "/data/user/" + std::to_string(request.user) + "/";
     return directory + "com.yassernull.robiangameturbo/files/config/";
 }
-bool profileSetsSocModel(const std::string &profile) {
+bool profileSetsSocModel(const std::string& profile) {
     static constexpr char key[] = "prop>ro.soc.model=";
     for (size_t line = 0; line < profile.size();) {
         size_t end = profile.find('\n', line);
@@ -119,7 +120,7 @@ bool profileSetsSocModel(const std::string &profile) {
     }
     return false;
 }
-Reply readProfile(const Request &request, std::string &cpuContent, std::string &overrideContent, std::string &profile) {
+Reply readProfile(const Request& request, std::string& cpuContent, std::string& overrideContent, std::string& profile) {
     Reply reply;
     std::string package(request.package);
     if (request.user > 21474 || !validPackage(package)) return reply;
@@ -127,7 +128,8 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
     int error = 0;
     if (!readProperties(directory + package, profile, &error)) {
         if (error != ENOENT && error != ENOTDIR)
-            RTX_WARN("[SettingsFile] path=%s%s errno=%d (%s)", directory.c_str(), package.c_str(), error, std::strerror(error));
+            RTX_WARN("[SettingsFile] path=%s%s errno=%d (%s)", directory.c_str(), package.c_str(), error,
+                     std::strerror(error));
         return reply;
     }
     Settings parsed;
@@ -143,13 +145,15 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
     parsed.enabled = master && parsed.enabled;
     // The CPU model chosen in the app: same rule as the virtual environment
     // (a SoC model in the profile and a non-empty cpuinfo_<package> beside it).
-    bool appCpuInfo = parsed.enabled && profileSetsSocModel(profile) &&
-        cpu::readPath(directory + "cpuinfo_" + package, cpuContent);
-    if (appCpuInfo) parsed.cpuFile = 1;
+    bool appCpuInfo =
+        parsed.enabled && profileSetsSocModel(profile) && cpu::readPath(directory + "cpuinfo_" + package, cpuContent);
+    if (appCpuInfo)
+        parsed.cpuFile = 1;
     else if (parsed.enabled && !parsed.cpuFile && profileSetsSocModel(profile))
         RTX_INFO("[CpuFile] %s sets ro.soc.model but %scpuinfo_%s is missing or empty; /proc/cpuinfo unchanged",
-            package.c_str(), directory.c_str(), package.c_str());
-    reply.configured = 1; reply.value = parsed;
+                 package.c_str(), directory.c_str(), package.c_str());
+    reply.configured = 1;
+    reply.value = parsed;
     if (parsed.enabled) {
         overrideContent = overrides::encode(rules);
         reply.overrideBytes = uint32_t(overrideContent.size());
@@ -158,7 +162,8 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
         // app's floating controls, follows the game's visibility and relays the
         // frame counters.
         reply.keepOpen = 1;
-    } else profile.clear();
+    } else
+        profile.clear();
     if (parsed.enabled && parsed.cpuFile && (appCpuInfo || cpu::readContent(request.user, cpuContent))) {
         reply.cpuInfoReady = 1;
         reply.cpuInfoBytes = uint32_t(cpuContent.size());
@@ -167,23 +172,27 @@ Reply readProfile(const Request &request, std::string &cpuContent, std::string &
 }
 // Writes a small file into the app's config directory. The companion is root,
 // so the file is handed to the app's user and SELinux label.
-void writeAppFile(const std::string &directory, const std::string &name, const char *text, size_t length) {
+void writeAppFile(const std::string& directory, const std::string& name, const char* text, size_t length) {
     const std::string path = directory + name, temporary = path + ".tmp";
     int file = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (file < 0) return;
-    struct stat info{};
+    struct stat info {};
     char label[256];
     ssize_t labelBytes = getxattr(directory.c_str(), "security.selinux", label, sizeof(label));
     bool ok = write(file, text, length) == ssize_t(length);
     if (ok && stat(directory.c_str(), &info) == 0) ok = fchown(file, info.st_uid, info.st_gid) == 0;
     if (ok && labelBytes > 0) fsetxattr(file, "security.selinux", label, size_t(labelBytes), 0);
     close(file);
-    if (ok) rename(temporary.c_str(), path.c_str()); else unlink(temporary.c_str());
+    if (ok)
+        rename(temporary.c_str(), path.c_str());
+    else
+        unlink(temporary.c_str());
 }
 // <profile>.fps.<pid>, read by the app's floating counter.
-void writeFps(const std::string &directory, const std::string &package, const FpsMessage &message) {
+void writeFps(const std::string& directory, const std::string& package, const FpsMessage& message) {
     char text[96];
-    int length = std::snprintf(text, sizeof(text), "%d %d %d %d\n", message.nativeFps, message.generatedFps, message.frameTenths, message.displayedFps);
+    int length = std::snprintf(text, sizeof(text), "%d %d %d %d\n", message.nativeFps, message.generatedFps,
+                               message.frameTenths, message.displayedFps);
     if (length > 0) writeAppFile(directory, package + ".fps." + std::to_string(message.pid), text, size_t(length));
 }
 // The game is on screen when Android ranks it foreground or visible
@@ -200,60 +209,69 @@ bool gameVisible(uint32_t pid) {
 }
 // Opens the app's floating controls for this game, even when the app is not
 // running: root may start its overlay service as a foreground service.
-void startOverlay(const Request &request) {
+void startOverlay(const Request& request) {
     char sdkText[PROP_VALUE_MAX]{};
     __system_property_get("ro.build.version.sdk", sdkText);
-    const char *command = std::atoi(sdkText) >= 26 ? "start-foreground-service" : "startservice";
+    const char* command = std::atoi(sdkText) >= 26 ? "start-foreground-service" : "startservice";
     const std::string user = std::to_string(request.user);
-    const char *component = "com.yassernull.robiangameturbo/com.yassernull.robiangameturbo.services.VirtualOverlayService";
+    const char* component =
+        "com.yassernull.robiangameturbo/com.yassernull.robiangameturbo.services.VirtualOverlayService";
     pid_t child = fork();
     if (child == 0) {
         if (fork() == 0) {
             setsid();
             int null = open("/dev/null", O_RDWR);
-            if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
-            execl("/system/bin/am", "am", command, "--user", user.c_str(), "-n", component,
-                  "--es", "game", request.package, static_cast<char *>(nullptr));
+            if (null >= 0) {
+                dup2(null, 0);
+                dup2(null, 1);
+                dup2(null, 2);
+            }
+            execl("/system/bin/am", "am", command, "--user", user.c_str(), "-n", component, "--es", "game",
+                  request.package, static_cast<char*>(nullptr));
             _exit(127);
         }
         _exit(0);
     }
-    if (child > 0) waitpid(child, nullptr, 0);
-    else RTX_WARN("[Overlay] cannot start the floating controls for %s errno=%d", request.package, errno);
+    if (child > 0)
+        waitpid(child, nullptr, 0);
+    else
+        RTX_WARN("[Overlay] cannot start the floating controls for %s errno=%d", request.package, errno);
 }
 // Path where a game writes its counters when SELinux does not let it write to
 // this socket. The game owns its data directory; the companion is root.
-std::string gameFpsPath(uint32_t user, const std::string &package, uint32_t pid) {
+std::string gameFpsPath(uint32_t user, const std::string& package, uint32_t pid) {
     return "/data/user/" + std::to_string(user) + "/" + package + "/.robian_fps." + std::to_string(pid);
 }
 // The game's own data directory: the companion drops live profile updates here,
 // where the game (an ordinary app) can read them. Includes the trailing slash.
-std::string gameDataDirectory(uint32_t user, const std::string &package) {
+std::string gameDataDirectory(uint32_t user, const std::string& package) {
     return "/data/user/" + std::to_string(user) + "/" + package + "/";
 }
 constexpr char liveProfileName[] = ".robian_profile";
 struct FileStamp {
     int64_t seconds = 0, nanoseconds = 0, size = -1, inode = 0;
-    bool operator==(const FileStamp &other) const {
-        return seconds == other.seconds && nanoseconds == other.nanoseconds && size == other.size && inode == other.inode;
+    bool operator==(const FileStamp& other) const {
+        return seconds == other.seconds && nanoseconds == other.nanoseconds && size == other.size &&
+               inode == other.inode;
     }
-    bool operator!=(const FileStamp &other) const { return !(*this == other); }
+    bool operator!=(const FileStamp& other) const { return !(*this == other); }
 };
-bool stampOf(const std::string &path, FileStamp &stamp) {
-    struct stat info{};
+bool stampOf(const std::string& path, FileStamp& stamp) {
+    struct stat info {};
     if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return false;
     stamp = {int64_t(info.st_mtim.tv_sec), int64_t(info.st_mtim.tv_nsec), int64_t(info.st_size), int64_t(info.st_ino)};
     return true;
 }
 // True when the file was last written long enough ago that a writer that
 // truncates and rewrites it (the app does) has finished.
-bool settled(const FileStamp &stamp) {
+bool settled(const FileStamp& stamp) {
     timespec now{};
     clock_gettime(CLOCK_REALTIME, &now);
-    const int64_t ageNs = (int64_t(now.tv_sec) - stamp.seconds) * 1000000000LL + (int64_t(now.tv_nsec) - stamp.nanoseconds);
+    const int64_t ageNs =
+        (int64_t(now.tv_sec) - stamp.seconds) * 1000000000LL + (int64_t(now.tv_nsec) - stamp.nanoseconds);
     return ageNs >= 80000000LL;
 }
-bool readGameFps(const std::string &path, FpsMessage &message) {
+bool readGameFps(const std::string& path, FpsMessage& message) {
     int file = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (file < 0) return false;
     char text[96]{};
@@ -261,13 +279,15 @@ bool readGameFps(const std::string &path, FpsMessage &message) {
     close(file);
     message.frameTenths = 0;
     // native generated displayed [frameTenths]
-    return n > 0 && std::sscanf(text, "%d %d %d %d", &message.nativeFps, &message.generatedFps, &message.displayedFps, &message.frameTenths) >= 3;
+    return n > 0 && std::sscanf(text, "%d %d %d %d", &message.nativeFps, &message.generatedFps, &message.displayedFps,
+                                &message.frameTenths) >= 3;
 }
-void servePublisher(int socket, const Request &request) {
+void servePublisher(int socket, const Request& request) {
     const std::string directory = profileDirectory(request), package(request.package);
     ucred peer{};
     socklen_t peerSize = sizeof(peer);
-    const uint32_t gamePid = getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &peer, &peerSize) == 0 ? uint32_t(peer.pid) : 0;
+    const uint32_t gamePid =
+        getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &peer, &peerSize) == 0 ? uint32_t(peer.pid) : 0;
     const std::string gameFile = gamePid ? gameFpsPath(request.user, package, gamePid) : std::string();
     uint32_t lastPid = 0;
     FpsMessage message;
@@ -283,7 +303,7 @@ void servePublisher(int socket, const Request &request) {
         const int64_t now = int64_t(clock.tv_sec) * 1000 + clock.tv_nsec / 1000000;
         if (gamePid && now - visibilityAt >= 1000) {
             visibilityAt = now;
-            const char *state = gameVisible(gamePid) ? "1\n" : "0\n";
+            const char* state = gameVisible(gamePid) ? "1\n" : "0\n";
             writeAppFile(directory, visibleName, state, 2);
         }
         // Settings changed in the app reach the running game within a fraction of
@@ -303,7 +323,7 @@ void servePublisher(int socket, const Request &request) {
         if (ready < 0) break;
         if (ready > 0) {
             // A message, or the game closed the connection (it exited).
-            char *data = reinterpret_cast<char *>(&message);
+            char* data = reinterpret_cast<char*>(&message);
             size_t done = 0;
             while (done < sizeof(message)) {
                 ssize_t n = read(socket, data + done, sizeof(message) - done);
@@ -327,18 +347,22 @@ void servePublisher(int socket, const Request &request) {
         unlink((gameDirectory + liveProfileName).c_str());
     }
 }
-}
-const Settings &settings() { return current; }
-const std::string &profileText() { return currentProfile; }
-const char *packageName() { return currentPackage.c_str(); }
+}  // namespace
+const Settings& settings() { return current; }
+const std::string& profileText() { return currentProfile; }
+const char* packageName() { return currentPackage.c_str(); }
 void settingsCompanion(int socket) {
     static std::atomic<bool> announced{false};
-    if (!announced.exchange(true)) RTX_INFO("[SettingsCompanion] online protocol=%u requestBytes=%zu replyBytes=%zu", protocol, sizeof(Request), sizeof(Reply));
+    if (!announced.exchange(true))
+        RTX_INFO("[SettingsCompanion] online protocol=%u requestBytes=%zu replyBytes=%zu", protocol, sizeof(Request),
+                 sizeof(Reply));
     timeout(socket);
     Request request;
     if (!receive(socket, &request, sizeof(request), "companion request")) return;
-    if (request.magic != wireMagic || request.version != protocol || !std::memchr(request.package, 0, sizeof(request.package))) {
-        RTX_WARN("[SettingsIPC] invalid request magic=0x%x protocol=%u; reboot after updating the module", request.magic, request.version);
+    if (request.magic != wireMagic || request.version != protocol ||
+        !std::memchr(request.package, 0, sizeof(request.package))) {
+        RTX_WARN("[SettingsIPC] invalid request magic=0x%x protocol=%u; reboot after updating the module",
+                 request.magic, request.version);
         return;
     }
     std::string cpuContent, overrideContent, profile;
@@ -347,7 +371,8 @@ void settingsCompanion(int socket) {
     if (reply.configured) unlink((gameDataDirectory(request.user, request.package) + liveProfileName).c_str());
     if (!sendAll(socket, &reply, sizeof(reply), "companion reply")) return;
     if (reply.cpuInfoBytes && !sendAll(socket, cpuContent.data(), cpuContent.size(), "companion cpuinfo")) return;
-    if (reply.overrideBytes && !sendAll(socket, overrideContent.data(), overrideContent.size(), "companion overrides")) return;
+    if (reply.overrideBytes && !sendAll(socket, overrideContent.data(), overrideContent.size(), "companion overrides"))
+        return;
     if (reply.profileBytes && !sendAll(socket, profile.data(), profile.size(), "companion profile")) return;
     if (reply.keepOpen) servePublisher(socket, request);
 }
@@ -356,20 +381,25 @@ void publishFps(int nativeFps, int generatedFps, int displayedFps, int frameTent
     if (fpsSocket < 0) return;
     if (!fpsViaFile) {
         FpsMessage message;
-        message.nativeFps = nativeFps; message.generatedFps = generatedFps; message.displayedFps = displayedFps; message.frameTenths = frameTenths;
+        message.nativeFps = nativeFps;
+        message.generatedFps = generatedFps;
+        message.displayedFps = displayedFps;
+        message.frameTenths = frameTenths;
         message.pid = uint32_t(getpid());
         ssize_t sent = send(fpsSocket, &message, sizeof(message), MSG_NOSIGNAL | MSG_DONTWAIT);
         if (sent == ssize_t(sizeof(message))) return;
         int error = errno;
         if (sent >= 0 || (error != EACCES && error != EPERM)) {
             if (sent < 0 && (error == EAGAIN || error == EWOULDBLOCK)) return;  // companion busy; skip this sample
-            close(fpsSocket); fpsSocket = -1;
+            close(fpsSocket);
+            fpsSocket = -1;
             return;
         }
         // SELinux refuses the app's writes to this socket: write a file in the
         // game's own data directory and let the companion pick it up. The
         // socket stays open so the companion sees when the game exits.
-        RTX_INFO("[SettingsIPC] fps socket refused (%s); publishing through the game's data directory", std::strerror(error));
+        RTX_INFO("[SettingsIPC] fps socket refused (%s); publishing through the game's data directory",
+                 std::strerror(error));
         fpsViaFile = true;
     }
     const std::string path = gameFpsPath(currentUser, currentPackage, uint32_t(getpid())), temporary = path + ".tmp";
@@ -379,9 +409,12 @@ void publishFps(int nativeFps, int generatedFps, int displayedFps, int frameTent
     if (file < 0) return;
     bool ok = length > 0 && write(file, text, size_t(length)) == length;
     close(file);
-    if (ok) rename(temporary.c_str(), path.c_str()); else unlink(temporary.c_str());
+    if (ok)
+        rename(temporary.c_str(), path.c_str());
+    else
+        unlink(temporary.c_str());
 }
-void watchLiveProfile(void (*apply)(const std::string &text)) {
+void watchLiveProfile(void (*apply)(const std::string& text)) {
     if (!apply || currentPackage.empty()) return;
     const std::string path = gameDataDirectory(currentUser, currentPackage) + liveProfileName;
     std::thread([apply, path] {
@@ -397,7 +430,8 @@ void watchLiveProfile(void (*apply)(const std::string &text)) {
             if (file >= 0) {
                 char buffer[4096];
                 ssize_t n;
-                while ((n = read(file, buffer, sizeof(buffer))) > 0 && text.size() <= maxProfileBytes) text.append(buffer, size_t(n));
+                while ((n = read(file, buffer, sizeof(buffer))) > 0 && text.size() <= maxProfileBytes)
+                    text.append(buffer, size_t(n));
                 close(file);
             }
             last = now;
@@ -407,8 +441,10 @@ void watchLiveProfile(void (*apply)(const std::string &text)) {
         }
     }).detach();
 }
-bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
-    current = {}; currentPackage = package ? package : ""; currentProfile.clear();
+bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
+    current = {};
+    currentPackage = package ? package : "";
+    currentProfile.clear();
     cpu::setContent({});
     overrides::setConfig({});
     if (!validPackage(currentPackage)) return false;
@@ -426,22 +462,26 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     if (socket >= 0) {
         timeout(socket);
         valid = sendAll(socket, &request, sizeof(request), "app request") &&
-            receive(socket, &reply, sizeof(uint32_t) * 2, "app reply header");
+                receive(socket, &reply, sizeof(uint32_t) * 2, "app reply header");
         if (valid && (reply.magic != wireMagic || reply.version != protocol)) {
-            RTX_WARN("[SettingsIPC] incompatible companion magic=0x%x protocol=%u expected=0x%x/%u; reboot after updating the module",
+            RTX_WARN(
+                "[SettingsIPC] incompatible companion magic=0x%x protocol=%u expected=0x%x/%u; reboot after updating the module",
                 reply.magic, reply.version, wireMagic, protocol);
             valid = false;
         }
-        if (valid) valid = receive(socket, reinterpret_cast<char *>(&reply) + sizeof(uint32_t) * 2,
-            sizeof(reply) - sizeof(uint32_t) * 2, "app reply body");
-        if (valid && (reply.keepOpen > 1 || reply.cpuInfoReady > 1 || reply.cpuInfoBytes > cpu::maxContentBytes ||
-            reply.profileBytes > maxProfileBytes || (reply.profileBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
-            reply.overrideBytes > overrides::maxWireBytes ||
-            (reply.overrideBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
-            (!reply.cpuInfoReady && reply.cpuInfoBytes) ||
-            (reply.cpuInfoReady && (reply.configured != 1 || reply.value.enabled != 1 || reply.value.cpuFile != 1)))) {
+        if (valid)
+            valid = receive(socket, reinterpret_cast<char*>(&reply) + sizeof(uint32_t) * 2,
+                            sizeof(reply) - sizeof(uint32_t) * 2, "app reply body");
+        if (valid &&
+            (reply.keepOpen > 1 || reply.cpuInfoReady > 1 || reply.cpuInfoBytes > cpu::maxContentBytes ||
+             reply.profileBytes > maxProfileBytes ||
+             (reply.profileBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
+             reply.overrideBytes > overrides::maxWireBytes ||
+             (reply.overrideBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
+             (!reply.cpuInfoReady && reply.cpuInfoBytes) ||
+             (reply.cpuInfoReady && (reply.configured != 1 || reply.value.enabled != 1 || reply.value.cpuFile != 1)))) {
             RTX_WARN("[SettingsIPC] invalid payload cpuReady=%u cpuBytes=%u overrideBytes=%u profileBytes=%u",
-                reply.cpuInfoReady, reply.cpuInfoBytes, reply.overrideBytes, reply.profileBytes);
+                     reply.cpuInfoReady, reply.cpuInfoBytes, reply.overrideBytes, reply.profileBytes);
             valid = false;
         }
         if (valid && reply.cpuInfoBytes) {
@@ -451,7 +491,7 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
         if (valid && reply.overrideBytes) {
             overrideContent.resize(reply.overrideBytes);
             valid = receive(socket, overrideContent.data(), overrideContent.size(), "app overrides") &&
-                overrides::decode(overrideContent, rules);
+                    overrides::decode(overrideContent, rules);
             if (!valid) RTX_WARN("[SettingsIPC] override payload unavailable or invalid");
         }
         if (valid && reply.profileBytes) {
@@ -465,11 +505,16 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
             setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &send, sizeof(send));
             keep = api->exemptFd(socket);
         }
-        if (keep) { std::lock_guard<std::mutex> lock(fpsMutex); fpsSocket = socket; }
-        else close(socket);
+        if (keep) {
+            std::lock_guard<std::mutex> lock(fpsMutex);
+            fpsSocket = socket;
+        } else
+            close(socket);
     } else {
-        RTX_WARN("[SettingsIPC] connectCompanion failed package=%s errno=%d (%s)", currentPackage.c_str(), connectionError,
-            connectionError ? std::strerror(connectionError) : "API returned no descriptor; inspect Zygisk companion startup logs");
+        RTX_WARN("[SettingsIPC] connectCompanion failed package=%s errno=%d (%s)", currentPackage.c_str(),
+                 connectionError,
+                 connectionError ? std::strerror(connectionError)
+                                 : "API returned no descriptor; inspect Zygisk companion startup logs");
     }
     if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1)) {
         RTX_WARN("[SettingsIPC] invalid reply configured=%u enabled=%u", reply.configured, reply.value.enabled);
@@ -484,11 +529,14 @@ bool loadSettings(zygisk::Api *api, const char *package, uint32_t uid) {
     currentProfile = std::move(profile);
     cpu::setContent(std::move(cpuContent), reply.cpuInfoReady == 1);
     overrides::setConfig(std::move(rules));
-    RTX_INFO("[Settings] package=%s ENABLED=%s GAME_FPS=%d CPU_FILE=%s profileBytes=%zu; changes apply after app restart",
-        packageName(), current.enabled ? "true" : "false", current.gameFps, current.cpuFile ? "true" : "false", currentProfile.size());
-    if (!overrides::config().empty()) RTX_INFO("[Overrides] loaded prop=%zu system=%zu global=%zu secure=%zu",
-        overrides::count(overrides::Kind::Property), overrides::count(overrides::Kind::System),
-        overrides::count(overrides::Kind::Global), overrides::count(overrides::Kind::Secure));
+    RTX_INFO(
+        "[Settings] package=%s ENABLED=%s GAME_FPS=%d CPU_FILE=%s profileBytes=%zu; changes apply after app restart",
+        packageName(), current.enabled ? "true" : "false", current.gameFps, current.cpuFile ? "true" : "false",
+        currentProfile.size());
+    if (!overrides::config().empty())
+        RTX_INFO("[Overrides] loaded prop=%zu system=%zu global=%zu secure=%zu",
+                 overrides::count(overrides::Kind::Property), overrides::count(overrides::Kind::System),
+                 overrides::count(overrides::Kind::Global), overrides::count(overrides::Kind::Secure));
     return current.enabled;
 }
-}
+}  // namespace rtx

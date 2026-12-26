@@ -23,7 +23,7 @@ struct ColorFilterValues {
 // The values colorCorrect() takes. The defaults change nothing.
 struct ColorFilter {
     float correction[4] = {1.f, 1.f, 1.f, 1.f};  // a gain per channel, the saturation
-    float tone[4] = {};                           // contrast, shadows, highlights, vibrance, -1..1
+    float tone[4] = {};                          // contrast, shadows, highlights, vibrance, -1..1
     // The 18 bands of ColorFilterValues in -1..1, the hue of the whole image
     // in half turns, and 1 when any of them is set.
     float bands[20] = {};

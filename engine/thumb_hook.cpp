@@ -45,13 +45,13 @@ uintptr_t tinySize(uintptr_t start) {
 // Means the same at another address. |next|: the half word after a short one.
 bool movable(uint16_t first, uint16_t next) {
     if (isWide(first)) return (first & 0xfff0) == 0xf8d0 && (first & 15) != 15;  // LDR.W, not from the pc
-    if ((first & 0xff00) == 0x4700) return (first >> 3 & 15) != 15;  // BX
+    if ((first & 0xff00) == 0x4700) return (first >> 3 & 15) != 15;              // BX
     if ((first & 0xfc00) == 0x4400)
         return (first >> 3 & 15) != 15 && ((first & 7) | (first >> 4 & 8)) != 15;  // high registers, not the pc
-    if ((first & 0xff0f) == 0xbf08) return !isWide(next);  // IT, for one short instruction
-    return (first & 0xf800) != 0x4800 && (first & 0xf800) != 0xa000 &&  // LDR and ADR from the pc
-           (first & 0xf000) != 0xd000 && (first & 0xf800) != 0xe000 &&  // B
-           (first & 0xf500) != 0xb100 && (first & 0xff00) != 0xbf00;    // CBZ, IT
+    if ((first & 0xff0f) == 0xbf08) return !isWide(next);                          // IT, for one short instruction
+    return (first & 0xf800) != 0x4800 && (first & 0xf800) != 0xa000 &&             // LDR and ADR from the pc
+           (first & 0xf000) != 0xd000 && (first & 0xf800) != 0xe000 &&             // B
+           (first & 0xf500) != 0xb100 && (first & 0xff00) != 0xbf00;               // CBZ, IT
 }
 
 uintptr_t wideBranchTarget(uintptr_t at) {
@@ -96,8 +96,8 @@ uint8_t* stubNear(uintptr_t target) {
     const uintptr_t home = target & ~uintptr_t(size - 1);
     for (intptr_t step = 0x10000; step < kReach; step += 0x10000)
         for (const intptr_t offset : {step, -step}) {
-            void* made = mmap(reinterpret_cast<void*>(home + uintptr_t(offset)), size, PROT_READ | PROT_WRITE | PROT_EXEC,
-                              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            void* made = mmap(reinterpret_cast<void*>(home + uintptr_t(offset)), size,
+                              PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
             if (made == MAP_FAILED) return nullptr;
             if (reaches(target, uintptr_t(made))) {
                 pages.push_back({static_cast<uint8_t*>(made), kStub});

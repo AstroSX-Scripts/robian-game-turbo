@@ -22,8 +22,12 @@ decltype(&AMotionEvent_getHistoricalX) motionHistoricalX = nullptr;
 decltype(&AMotionEvent_getHistoricalY) motionHistoricalY = nullptr;
 decltype(&AMotionEvent_getHistoricalRawX) motionHistoricalRawX = nullptr;
 decltype(&AMotionEvent_getHistoricalRawY) motionHistoricalRawY = nullptr;
-static float scaledX(const AInputEvent* event, float value) { return scalesQueueEvent(event) ? value * touchScaleX.load() : value; }
-static float scaledY(const AInputEvent* event, float value) { return scalesQueueEvent(event) ? value * touchScaleY.load() : value; }
+static float scaledX(const AInputEvent* event, float value) {
+    return scalesQueueEvent(event) ? value * touchScaleX.load() : value;
+}
+static float scaledY(const AInputEvent* event, float value) {
+    return scalesQueueEvent(event) ? value * touchScaleY.load() : value;
+}
 float gotMotionX(const AInputEvent* e, size_t i) { return scaledX(e, motionX(e, i)); }
 float gotMotionY(const AInputEvent* e, size_t i) { return scaledY(e, motionY(e, i)); }
 float gotMotionRawX(const AInputEvent* e, size_t i) { return scaledX(e, motionRawX(e, i)); }
@@ -55,8 +59,8 @@ int32_t gotInputEvent(AInputQueue* queue, AInputEvent** event) {
         (AMotionEvent_getAction(*event) & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_DOWN &&
         !loggedNativeInput.exchange(true)) {
         DIAG("Input path: native AInputQueue (NativeActivity) first touch=%.0f,%.0f raw=%.0f,%.0f engine=%s",
-             AMotionEvent_getX(*event, 0), AMotionEvent_getY(*event, 0),
-             AMotionEvent_getRawX(*event, 0), AMotionEvent_getRawY(*event, 0), engineName());
+             AMotionEvent_getX(*event, 0), AMotionEvent_getY(*event, 0), AMotionEvent_getRawX(*event, 0),
+             AMotionEvent_getRawY(*event, 0), engineName());
     }
     return result;
 }

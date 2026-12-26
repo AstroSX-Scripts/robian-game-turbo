@@ -59,7 +59,7 @@ bool Gpu::estimateHardware() {
     if (hwMotionBlockX_ != 8 || hwMotionBlockY_ != 8 || !ensureHwFlowTargets()) {
         hwFlowFailed_ = true;
         FRAMEGEN_LOG(ANDROID_LOG_WARN, "Hardware motion vectors unavailable (block %dx%d); using our own search",
-                 hwMotionBlockX_, hwMotionBlockY_);
+                     hwMotionBlockX_, hwMotionBlockY_);
         return false;
     }
     const GLuint sources[2] = {frames_[previous_].lumaFbo[0], frames_[current_].lumaFbo[0]};
@@ -91,10 +91,10 @@ bool Gpu::estimateHardware() {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         const GLenum readError = glGetError();
         FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                 "Motion search from GL_QCOM_motion_estimation: luma %dx%d padded %dx%d, centre vector forward "
-                 "(%.2f, %.2f) backward (%.2f, %.2f)%s",
-                 levelWidth_[0], levelHeight_[0], hwLumaWidth_, hwLumaHeight_, f[0], f[1], b[0], b[1],
-                 readError != GL_NO_ERROR || !hwVectorFbo_[0] ? " (readback unavailable)" : "");
+                     "Motion search from GL_QCOM_motion_estimation: luma %dx%d padded %dx%d, centre vector forward "
+                     "(%.2f, %.2f) backward (%.2f, %.2f)%s",
+                     levelWidth_[0], levelHeight_[0], hwLumaWidth_, hwLumaHeight_, f[0], f[1], b[0], b[1],
+                     readError != GL_NO_ERROR || !hwVectorFbo_[0] ? " (readback unavailable)" : "");
     }
     for (int direction = 0; direction < 2; ++direction) {
         const bool forward = direction == 0;
@@ -121,8 +121,8 @@ bool Gpu::estimateHardware() {
 // The passes the CPU stands in for follow the switches; it does not.
 bool Gpu::canSearch() const {
     const Switches use = switches();
-    return cpuSearch_ && pack_ && interpolation_ && sizeInterpolates_ && use.cpuSearch != 0 && use.cameraModel != 0 && use.confidentMedian != 0 &&
-           use.fades != 0 && !(pacing().hardwareMotion && flowHardware_ && !hwFlowFailed_);
+    return cpuSearch_ && pack_ && interpolation_ && sizeInterpolates_ && use.cpuSearch != 0 && use.cameraModel != 0 &&
+           use.confidentMedian != 0 && use.fades != 0 && !(pacing().hardwareMotion && flowHardware_ && !hwFlowFailed_);
 }
 
 bool Gpu::canPack() const {
@@ -190,7 +190,8 @@ void Gpu::startSearch() {
         (before ? job.before : job.after) = i;
         if (frame.onCpu) continue;
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, frame.bytes);
-        const void* data = glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, packedRow() * levelHeight_[0], GL_MAP_READ_BIT);
+        const void* data =
+            glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, packedRow() * levelHeight_[0], GL_MAP_READ_BIT);
         ok = ok && data;
         frame.mapped = data != nullptr;
         job.luma[before ? 0 : 1] = static_cast<const uint8_t*>(data);

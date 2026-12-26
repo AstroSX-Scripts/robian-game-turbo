@@ -1,4 +1,5 @@
-// Tuning constants and GLES helpers shared by the GPU side of frame generation (Gpu, in interpolator.cpp and the files next to it).
+// Tuning constants and GLES helpers shared by the GPU side of frame generation (Gpu, in interpolator.cpp and the files
+// next to it).
 #include "gpu_util.h"
 
 namespace framegen::gpu_util {
@@ -29,7 +30,8 @@ GLuint linkProgram(std::initializer_list<GLuint> shaders, const char* name, bool
         if (bindPosition) glBindAttribLocation(program, 0, "aPosition");
         glLinkProgram(program);
     }
-    for (GLuint shader : shaders) if (shader) glDeleteShader(shader);
+    for (GLuint shader : shaders)
+        if (shader) glDeleteShader(shader);
     if (!program) return 0;
     GLint ok = GL_FALSE;
     glGetProgramiv(program, GL_LINK_STATUS, &ok);
@@ -44,8 +46,8 @@ GLuint linkProgram(std::initializer_list<GLuint> shaders, const char* name, bool
 }
 
 GLuint graphics(const char* vertex, const char* fragment, const char* name) {
-    return linkProgram({compileShader(GL_VERTEX_SHADER, vertex, name),
-                        compileShader(GL_FRAGMENT_SHADER, fragment, name)}, name, true);
+    return linkProgram(
+        {compileShader(GL_VERTEX_SHADER, vertex, name), compileShader(GL_FRAGMENT_SHADER, fragment, name)}, name, true);
 }
 
 // A fragment shader that draws the window: |body| writes its color through shown().
@@ -55,9 +57,9 @@ std::string windowFragment(const std::string& body) {
 }
 
 GLuint computeProgram(const char* defines, const char* prelude, const char* body, const char* name) {
-    return linkProgram({compileShader(GL_COMPUTE_SHADER,
-                                      std::string("#version 310 es\n") + defines + prelude + body, name)},
-                       name, false);
+    return linkProgram(
+        {compileShader(GL_COMPUTE_SHADER, std::string("#version 310 es\n") + defines + prelude + body, name)}, name,
+        false);
 }
 
 void samplers(GLuint program, std::initializer_list<const char*> names) {

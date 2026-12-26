@@ -55,7 +55,7 @@ public:
         float stats[4] = {};                      // statsTexture_
         bool faded = false;                       // the first frame's luma needs gain and offset (0..1)
         float gain = 1.f, offset = 0.f;
-        float standing = 1.f;                     // of the tiles with detail, the share that stood still
+        float standing = 1.f;  // of the tiles with detail, the share that stood still
     };
 
     // |width| x |height|: of the frames, not of the luma.
@@ -110,7 +110,8 @@ private:
     void matchFade();
     void cameraRow(bool forward, int level, int row, Vector* out) const;
     void searchTop(bool forward, int level);
-    template <bool kFinest> void refine(bool forward, int level, int fromRow, int toRow);
+    template <bool kFinest>
+    void refine(bool forward, int level, int fromRow, int toRow);
     void median(bool forward, int fromRow, int toRow);
     void confirm(bool forward, int fromRow, int toRow);
     void fitCamera();

@@ -43,9 +43,12 @@ std::vector<std::string> captureOf(int frame) {
     const std::string begin = "=== capture begin f" + std::to_string(frame) + ":";
     bool inside = false;
     for (const std::string& line : gLines) {
-        if (!inside && line.compare(0, begin.size(), begin) == 0) inside = true;
-        else if (inside && line.compare(0, 17, "=== capture end f") == 0) break;
-        else if (inside) out.push_back(line);
+        if (!inside && line.compare(0, begin.size(), begin) == 0)
+            inside = true;
+        else if (inside && line.compare(0, 17, "=== capture end f") == 0)
+            break;
+        else if (inside)
+            out.push_back(line);
     }
     return out;
 }
@@ -64,9 +67,12 @@ int main(int argc, char** argv) {
     std::string only, logPath = "rendertap_log.txt";
     bool list = false;
     for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--list")) list = true;
-        else if (!std::strncmp(argv[i], "--only=", 7)) only = argv[i] + 7;
-        else if (!std::strncmp(argv[i], "--log=", 6)) logPath = argv[i] + 6;
+        if (!std::strcmp(argv[i], "--list"))
+            list = true;
+        else if (!std::strncmp(argv[i], "--only=", 7))
+            only = argv[i] + 7;
+        else if (!std::strncmp(argv[i], "--log=", 6))
+            logPath = argv[i] + 6;
         else if (!std::strcmp(argv[i], "--help")) {
             std::printf("rendertap_device_test [--list] [--only=part] [--log=file]\n");
             return 0;
@@ -101,7 +107,8 @@ int main(int argc, char** argv) {
         // the scene ran.
         if (scene.error.empty()) {
             EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-            const EGLint configAttributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE};
+            const EGLint configAttributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE,
+                                               EGL_PBUFFER_BIT, EGL_NONE};
             EGLConfig config = nullptr;
             EGLint count = 0;
             eglChooseConfig(display, configAttributes, &config, 1, &count);
@@ -114,7 +121,8 @@ int main(int argc, char** argv) {
                 auto time = [&](auto&& call) {
                     const auto start = std::chrono::steady_clock::now();
                     for (int i = 0; i < kCalls; ++i) call(i);
-                    return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / kCalls;
+                    return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() /
+                           kCalls;
                 };
                 directNs = time([](int i) { directUniform1f(-1, float(i)); });
                 wrappedNs = time([](int i) { glUniform1f(-1, float(i)); });
@@ -131,38 +139,46 @@ int main(int argc, char** argv) {
     const std::string fbo = std::to_string(scene.sceneFramebuffer);
     const std::string grid = std::to_string(scene.gridProgram);
     std::vector<Check> checks = {
-        {"driver.loads", [&](std::string& why) {
+        {"driver.loads",
+         [&](std::string& why) {
              why = loadError;
              return loaded;
          }},
-        {"rendertap.routes_every_function", [&](std::string& why) {
+        {"rendertap.routes_every_function",
+         [&](std::string& why) {
              why = std::to_string(wrapped) + " functions got a wrapper";
              return wrapped >= 80;
          }},
-        {"rendertap.scene_draws", [&](std::string& why) {
+        {"rendertap.scene_draws",
+         [&](std::string& why) {
              why = scene.error.empty() ? std::to_string(scene.framesDrawn) + " frames" : scene.error;
              return scene.error.empty() && scene.framesDrawn == 90;
          }},
-        {"rendertap.first_calls_logged", [&](std::string& why) {
+        {"rendertap.first_calls_logged",
+         [&](std::string& why) {
              for (const auto& line : gLines)
-                 if (line.compare(0, 6, "first ") == 0 && contains(line, " glDrawArrays(mode=0x1, first=0, count=")) return true;
+                 if (line.compare(0, 6, "first ") == 0 && contains(line, " glDrawArrays(mode=0x1, first=0, count="))
+                     return true;
              why = "no first-call line for glDrawArrays(GL_LINES)";
              return false;
          }},
-        {"rendertap.shader_source", [&](std::string& why) {
+        {"rendertap.shader_source",
+         [&](std::string& why) {
              for (const auto& line : gLines)
                  if (contains(line, " | ") && contains(line, "uniform vec4 uView;")) return true;
              why = "the grid's vertex shader source is not in the log";
              return false;
          }},
-        {"rendertap.program_uniforms", [&](std::string& why) {
+        {"rendertap.program_uniforms",
+         [&](std::string& why) {
              const std::string want = "program " + grid + " uniform uView loc ";
              for (const auto& line : gLines)
                  if (line.compare(0, want.size(), want) == 0) return true;
              why = "no '" + want + "' line";
              return false;
          }},
-        {"rendertap.depth_attachment", [&](std::string& why) {
+        {"rendertap.depth_attachment",
+         [&](std::string& why) {
              for (const auto& line : gLines)
                  if (line.compare(0, 9 + fbo.size(), "fbo: fbo " + fbo) == 0 && contains(line, "DEPTH_STENCIL=rb") &&
                      contains(line, "DEPTH24_STENCIL8"))
@@ -170,7 +186,8 @@ int main(int argc, char** argv) {
              why = "framebuffer " + fbo + " with its depth renderbuffer is not in the log";
              return false;
          }},
-        {"rendertap.capture_whole_frame", [&](std::string& why) {
+        {"rendertap.capture_whole_frame",
+         [&](std::string& why) {
              const auto lines = captureOf(kCaptured);
              int draws = 0;
              const std::string prefix = "call f" + std::to_string(kCaptured) + " ";
@@ -180,7 +197,8 @@ int main(int argc, char** argv) {
                    std::to_string(kDrawsPerFrame) + ")";
              return !lines.empty() && draws == kDrawsPerFrame;
          }},
-        {"rendertap.camera_uniform_values", [&](std::string& why) {
+        {"rendertap.camera_uniform_values",
+         [&](std::string& why) {
              if (scene.views.size() <= size_t(kCaptured)) {
                  why = "scene did not reach the captured frame";
                  return false;
@@ -193,32 +211,37 @@ int main(int argc, char** argv) {
                  bool same = got.size() == 4;
                  for (size_t i = 0; same && i < 4; ++i) same = std::fabs(got[i] - want[i]) < 1e-4f;
                  char text[160];
-                 std::snprintf(text, sizeof(text), "logged %zu values, want %.5f %.5f %.5f %.5f", got.size(), want[0], want[1], want[2],
-                               want[3]);
+                 std::snprintf(text, sizeof(text), "logged %zu values, want %.5f %.5f %.5f %.5f", got.size(), want[0],
+                               want[1], want[2], want[3]);
                  why = text;
                  return same;
              }
              why = "no uView value in the captured frame";
              return false;
          }},
-        {"rendertap.passes_scene_and_hud", [&](std::string& why) {
+        {"rendertap.passes_scene_and_hud",
+         [&](std::string& why) {
              bool scenePass = false, hudPass = false;
              for (const auto& line : gLines) {
                  if (line.compare(0, 7, "  pass ") != 0) continue;
-                 if (contains(line, "fbo " + fbo + " ") && contains(line, "[3D scene?]") && contains(line, "invalidate DEPTH_STENCIL"))
+                 if (contains(line, "fbo " + fbo + " ") && contains(line, "[3D scene?]") &&
+                     contains(line, "invalidate DEPTH_STENCIL"))
                      scenePass = true;
                  if (contains(line, "fbo 0 (window)") && contains(line, "[HUD?]")) hudPass = true;
              }
-             why = std::string("3D pass ") + (scenePass ? "found" : "missing") + ", HUD pass " + (hudPass ? "found" : "missing");
+             why = std::string("3D pass ") + (scenePass ? "found" : "missing") + ", HUD pass " +
+                   (hudPass ? "found" : "missing");
              return scenePass && hudPass;
          }},
-        {"rendertap.calls_per_frame", [&](std::string& why) {
+        {"rendertap.calls_per_frame",
+         [&](std::string& why) {
              for (const auto& line : gLines)
                  if (contains(line, "per frame:") && contains(line, "glDrawArrays 4.0")) return true;
              why = "no summary with glDrawArrays 4.0 per frame";
              return false;
          }},
-        {"rendertap.wrapper_cost", [&](std::string& why) {
+        {"rendertap.wrapper_cost",
+         [&](std::string& why) {
              char text[96];
              std::snprintf(text, sizeof(text), "glUniform1f %.0f ns direct, %.0f ns wrapped", directNs, wrappedNs);
              why = text;
@@ -241,6 +264,8 @@ int main(int argc, char** argv) {
         if (!ok) ++failed;
         std::printf("[%s] %s%s%s\n", ok ? "  OK  " : " FAIL ", check.name, why.empty() ? "" : "  ", why.c_str());
     }
-    if (!list) std::printf("%d of %d passed; RenderTap's log (%zu lines): %s\n", ran - failed, ran, gLines.size(), logPath.c_str());
+    if (!list)
+        std::printf("%d of %d passed; RenderTap's log (%zu lines): %s\n", ran - failed, ran, gLines.size(),
+                    logPath.c_str());
     return failed ? 1 : 0;
 }

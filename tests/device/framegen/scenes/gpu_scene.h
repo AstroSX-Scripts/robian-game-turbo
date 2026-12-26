@@ -16,13 +16,13 @@ struct GpuSceneParams {
     int objects = 1;            // moving objects
     float objectSpeed = 26;     // px per frame
     bool hud = true;
-    float noise = 0;            // per-frame grain
-    bool still = false;         // nothing moves
+    float noise = 0;     // per-frame grain
+    bool still = false;  // nothing moves
 };
 
 // The workloads of the timing tests.
 GpuSceneParams gpuScene(const std::string& name);  // "pan", "turn", "busy", "still", "grain"
-const char* const* gpuSceneNames();               // null-terminated
+const char* const* gpuSceneNames();                // null-terminated
 
 class GpuScene {
 public:

@@ -31,7 +31,8 @@ bool uintSetting(const char* key, uint32_t& result) {
     if (text.empty() || text[0] == '-' || text[0] == '+') return false;
     char* end = nullptr;
     errno = 0;
-    unsigned long long value = std::strtoull(text.c_str(), &end, text.compare(0, 2, "0x") == 0 || text.compare(0, 2, "0X") == 0 ? 16 : 10);
+    unsigned long long value =
+        std::strtoull(text.c_str(), &end, text.compare(0, 2, "0x") == 0 || text.compare(0, 2, "0X") == 0 ? 16 : 10);
     if (errno || end == text.c_str() || *end || value > UINT32_MAX) return false;
     result = static_cast<uint32_t>(value);
     return true;
@@ -40,11 +41,13 @@ bool versionSetting(const char* key, uint32_t& value, int* majorOut = nullptr, i
     std::string text = setting(key);
     unsigned major = 0, minor = 0, patch = 0;
     if (text.empty() || text[0] < '0' || text[0] > '9') return false;
-    for (char character : text) if ((character < '0' || character > '9') && character != '.') return false;
+    for (char character : text)
+        if ((character < '0' || character > '9') && character != '.') return false;
     int consumed = 0;
     int count = std::sscanf(text.c_str(), "%u.%u.%u%n", &major, &minor, &patch, &consumed);
     if (count == 2) std::sscanf(text.c_str(), "%u.%u%n", &major, &minor, &consumed);
-    if (count < 2 || consumed != static_cast<int>(text.size()) || major > 127 || minor > 1023 || patch > 4095) return false;
+    if (count < 2 || consumed != static_cast<int>(text.size()) || major > 127 || minor > 1023 || patch > 4095)
+        return false;
     value = VK_MAKE_VERSION(major, minor, patch);
     if (majorOut) *majorOut = static_cast<int>(major);
     if (minorOut) *minorOut = static_cast<int>(minor);
@@ -77,7 +80,8 @@ const GLubyte* renderer(GetString original, GLenum name) {
     }
     if (value && name == GL_VENDOR && !gpuVendor.empty()) return reinterpret_cast<const GLubyte*>(gpuVendor.c_str());
     if (value && name == GL_VERSION && !glVersion.empty()) return reinterpret_cast<const GLubyte*>(glVersion.c_str());
-    if (value && name == GL_SHADING_LANGUAGE_VERSION && !glslVersion.empty()) return reinterpret_cast<const GLubyte*>(glslVersion.c_str());
+    if (value && name == GL_SHADING_LANGUAGE_VERSION && !glslVersion.empty())
+        return reinterpret_cast<const GLubyte*>(glslVersion.c_str());
     return value;
 }
 // The raster hooks' part of the same calls, by GLES library: a function takes one inline hook.
@@ -109,7 +113,8 @@ __eglMustCastToProperFunctionPointerType eglProc(const char* name) {
         return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(eglQuery);
     if (result && name && std::strcmp(name, "eglInitialize") == 0 && originalEglInitialize)
         return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(hookEglInitialize);
-    return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(virtualScreenProc(name, reinterpret_cast<void*>(result)));
+    return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(
+        virtualScreenProc(name, reinterpret_cast<void*>(result)));
 }
 const char* eglQuery(EGLDisplay display, EGLint name) {
     const char* value = originalEglQuery(display, name);
@@ -128,7 +133,8 @@ EGLBoolean hookEglInitialize(EGLDisplay display, EGLint* major, EGLint* minor) {
 VkResult vkVersion(uint32_t* version) {
     VkResult result = originalVkVersion(version);
     uint32_t configuredVersion;
-    if (result == VK_SUCCESS && version && versionSetting("VULKAN_VERSION", configuredVersion)) *version = configuredVersion;
+    if (result == VK_SUCCESS && version && versionSetting("VULKAN_VERSION", configuredVersion))
+        *version = configuredVersion;
     return result;
 }
 void driverProperties(void* chain) {
@@ -152,25 +158,32 @@ void driverProperties(void* chain) {
 void renameDevice(VkPhysicalDeviceProperties* properties) {
     if (!properties) return;
     if (!gpuName.empty()) {
-        __android_log_print(ANDROID_LOG_INFO, "VirtualGpu", "Vulkan deviceName: %s -> %s", properties->deviceName, gpuName.c_str());
+        __android_log_print(ANDROID_LOG_INFO, "VirtualGpu", "Vulkan deviceName: %s -> %s", properties->deviceName,
+                            gpuName.c_str());
         std::strncpy(properties->deviceName, gpuName.c_str(), VK_MAX_PHYSICAL_DEVICE_NAME_SIZE - 1);
         properties->deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE - 1] = '\0';
     }
     uint32_t value;
-    if (uintSetting("VENDOR_ID", value)) properties->vendorID = value;
+    if (uintSetting("VENDOR_ID", value))
+        properties->vendorID = value;
     else {
-        static const std::unordered_map<std::string, uint32_t> vendors = {
-            {"Qualcomm", 0x5143}, {"ARM", 0x13B5}, {"Imagination Technologies", 0x1010},
-            {"NVIDIA Corporation", 0x10DE}, {"Advanced Micro Devices, Inc.", 0x1002},
-            {"Intel", 0x8086}, {"Samsung", 0x144D}, {"Apple", 0x106B}, {"Broadcom", 0x14E4},
-            {"Vivante Corporation", 0x7A05}
-        };
+        static const std::unordered_map<std::string, uint32_t> vendors = {{"Qualcomm", 0x5143},
+                                                                          {"ARM", 0x13B5},
+                                                                          {"Imagination Technologies", 0x1010},
+                                                                          {"NVIDIA Corporation", 0x10DE},
+                                                                          {"Advanced Micro Devices, Inc.", 0x1002},
+                                                                          {"Intel", 0x8086},
+                                                                          {"Samsung", 0x144D},
+                                                                          {"Apple", 0x106B},
+                                                                          {"Broadcom", 0x14E4},
+                                                                          {"Vivante Corporation", 0x7A05}};
         auto vendor = vendors.find(gpuVendor);
         if (vendor != vendors.end()) properties->vendorID = vendor->second;
     }
     if (uintSetting("DEVICE_ID", value)) properties->deviceID = value;
     if (versionSetting("VULKAN_VERSION", value)) properties->apiVersion = value;
-    if (uintSetting("DRIVER_VERSION", value) || versionSetting("DRIVER_VERSION", value)) properties->driverVersion = value;
+    if (uintSetting("DRIVER_VERSION", value) || versionSetting("DRIVER_VERSION", value))
+        properties->driverVersion = value;
     std::string type = setting("GPU_TYPE");
     if (type == "Other") properties->deviceType = VK_PHYSICAL_DEVICE_TYPE_OTHER;
     if (type == "Integrated GPU") properties->deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
@@ -184,11 +197,17 @@ void vkProperties(VkPhysicalDevice device, VkPhysicalDeviceProperties* propertie
 }
 void vkProperties2(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties) {
     originalVkProperties2(device, properties);
-    if (properties) { renameDevice(&properties->properties); driverProperties(properties->pNext); }
+    if (properties) {
+        renameDevice(&properties->properties);
+        driverProperties(properties->pNext);
+    }
 }
 void vkProperties2Khr(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties) {
     originalVkProperties2Khr(device, properties);
-    if (properties) { renameDevice(&properties->properties); driverProperties(properties->pNext); }
+    if (properties) {
+        renameDevice(&properties->properties);
+        driverProperties(properties->pNext);
+    }
 }
 PFN_vkVoidFunction vkDeviceProc(VkDevice device, const char* name);
 PFN_vkVoidFunction vkProc(VkInstance instance, const char* name) {
@@ -208,7 +227,8 @@ PFN_vkVoidFunction vkProc(VkInstance instance, const char* name) {
 }
 
 PFN_vkVoidFunction vkDeviceProc(VkDevice device, const char* name) {
-    return reinterpret_cast<PFN_vkVoidFunction>(virtualScreenProc(name, reinterpret_cast<void*>(originalVkDeviceProc(device, name))));
+    return reinterpret_cast<PFN_vkVoidFunction>(
+        virtualScreenProc(name, reinterpret_cast<void*>(originalVkDeviceProc(device, name))));
 }
 
 template <typename Function>
@@ -216,12 +236,12 @@ bool hook(void* library, const char* symbol, void* replacement, Function* origin
     void* target = library ? dlsym(library, symbol) : nullptr;
     if (!target) return false;
     int result = robian::engine::hookFunction(target, replacement, reinterpret_cast<void**>(original));
-    __android_log_print(result == 0 ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR,
-                       "VirtualGpu", "Hook %s: %d", symbol, result);
+    __android_log_print(result == 0 ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, "VirtualGpu", "Hook %s: %d", symbol,
+                        result);
     if (result != 0) *original = nullptr;
     return result == 0;
 }
-}
+}  // namespace
 
 bool chainGlGetIntegerv(int library, GetInteger replacement, GetInteger* original) {
     GetInteger hooked = library == 1 ? originalInteger1 : library == 3 ? originalInteger3 : originalInteger;
@@ -260,12 +280,14 @@ void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& values
     for (const auto& [key, value] : values) options[key] = value;
     configured = true;
     bool enabled = false;
-    for (const auto& option : options) if (!setting(option.first.c_str()).empty()) enabled = true;
+    for (const auto& option : options)
+        if (!setting(option.first.c_str()).empty()) enabled = true;
     if (!enabled) return;
     gpuName = setting("GPU_NAME");
     gpuVendor = setting("GPU_VENDOR");
     uint32_t version;
-    if (versionSetting("OPENGL_ES_VERSION", version, &glMajor, &glMinor)) glVersion = "OpenGL ES " + setting("OPENGL_ES_VERSION");
+    if (versionSetting("OPENGL_ES_VERSION", version, &glMajor, &glMinor))
+        glVersion = "OpenGL ES " + setting("OPENGL_ES_VERSION");
     if (!setting("GLSL_VERSION").empty()) glslVersion = "OpenGL ES GLSL ES " + setting("GLSL_VERSION");
     if (versionSetting("EGL_VERSION", version, &eglMajor, &eglMinor)) eglVersion = setting("EGL_VERSION");
 
@@ -295,7 +317,8 @@ void setGpuConfig(const std::vector<std::pair<std::string, std::string>>& values
     if (vk && dlsym(vk, "vkGetPhysicalDeviceProperties2KHR") == dlsym(vk, "vkGetPhysicalDeviceProperties2")) {
         originalVkProperties2Khr = originalVkProperties2;
     } else {
-        hook(vk, "vkGetPhysicalDeviceProperties2KHR", reinterpret_cast<void*>(vkProperties2Khr), &originalVkProperties2Khr);
+        hook(vk, "vkGetPhysicalDeviceProperties2KHR", reinterpret_cast<void*>(vkProperties2Khr),
+             &originalVkProperties2Khr);
         if (!originalVkProperties2Khr) originalVkProperties2Khr = originalVkProperties2;
     }
     hook(vk, "vkEnumerateInstanceVersion", reinterpret_cast<void*>(vkVersion), &originalVkVersion);

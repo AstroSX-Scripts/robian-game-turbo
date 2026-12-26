@@ -16,8 +16,8 @@ bool Session::setupEgl() {
     destroyImage_ = proc<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
     imageTarget_ = proc<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>("glEGLImageTargetTexture2DOES");
     if (!hasExtension(extensions, "EGL_ANDROID_get_native_client_buffer") ||
-        !hasExtension(extensions, "EGL_ANDROID_image_native_buffer") ||
-        !nativeClientBuffer_ || !createImage_ || !destroyImage_ || !imageTarget_) {
+        !hasExtension(extensions, "EGL_ANDROID_image_native_buffer") || !nativeClientBuffer_ || !createImage_ ||
+        !destroyImage_ || !imageTarget_) {
         FRAMEGEN_LOG(ANDROID_LOG_WARN, "EGL cannot import hardware buffers");
         return false;
     }
@@ -27,16 +27,24 @@ bool Session::setupEgl() {
     clientWaitSync_ = proc<PFNEGLCLIENTWAITSYNCKHRPROC>("eglClientWaitSyncKHR");
     dupFence_ = proc<PFNEGLDUPNATIVEFENCEFDANDROIDPROC>("eglDupNativeFenceFDANDROID");
     nativeFence_ = hasExtension(extensions, "EGL_ANDROID_native_fence_sync") &&
-                   hasExtension(extensions, "EGL_KHR_wait_sync") &&
-                   createSync_ && destroySync_ && waitSync_ && dupFence_;
+                   hasExtension(extensions, "EGL_KHR_wait_sync") && createSync_ && destroySync_ && waitSync_ &&
+                   dupFence_;
     if (!hasExtension(extensions, "EGL_KHR_fence_sync")) clientWaitSync_ = nullptr;
     if (hasExtension(extensions, "EGL_ANDROID_presentation_time"))
         presentationTime_ = proc<PFNEGLPRESENTATIONTIMEANDROIDPROC>("eglPresentationTimeANDROID");
 
     if (eglBindAPI(EGL_OPENGL_ES_API) != EGL_TRUE) return false;
-    const EGLint configAttributes[] = {
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE};
+    const EGLint configAttributes[] = {EGL_RENDERABLE_TYPE,
+                                       EGL_OPENGL_ES3_BIT_KHR,
+                                       EGL_SURFACE_TYPE,
+                                       EGL_WINDOW_BIT,
+                                       EGL_RED_SIZE,
+                                       8,
+                                       EGL_GREEN_SIZE,
+                                       8,
+                                       EGL_BLUE_SIZE,
+                                       8,
+                                       EGL_NONE};
     EGLConfig configs[64];
     EGLint count = 0;
     if (eglChooseConfig(display_, configAttributes, configs, 64, &count) != EGL_TRUE || count <= 0) {
@@ -61,10 +69,11 @@ bool Session::setupEgl() {
     // for Minecraft through Starling, so at most one present per game frame
     // went out and x2 halved the real frames.
     const bool priority = hasExtension(extensions, "EGL_IMG_context_priority");
-    const EGLint context31[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1,
-                                EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
-    const EGLint context30[] = {EGL_CONTEXT_CLIENT_VERSION, 3,
-                                EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
+    const EGLint context31[] = {
+        EGL_CONTEXT_MAJOR_VERSION_KHR, 3,       EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_CONTEXT_PRIORITY_LEVEL_IMG,
+        EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
+    const EGLint context30[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_CONTEXT_PRIORITY_LEVEL_IMG,
+                                EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
     auto create = [&](const EGLint* attributes, int plainLength) {
         EGLContext context = EGL_NO_CONTEXT;
         if (priority) context = eglCreateContext(display_, config_, EGL_NO_CONTEXT, attributes);
@@ -85,8 +94,10 @@ bool Session::setupEgl() {
     }
     EGLint granted = EGL_CONTEXT_PRIORITY_MEDIUM_IMG;
     if (priority) eglQueryContext(display_, context_, EGL_CONTEXT_PRIORITY_LEVEL_IMG, &granted);
-    FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU priority %s", granted == EGL_CONTEXT_PRIORITY_HIGH_IMG ? "high"
-                                                    : granted == EGL_CONTEXT_PRIORITY_LOW_IMG ? "low" : "medium");
+    FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU priority %s",
+                 granted == EGL_CONTEXT_PRIORITY_HIGH_IMG  ? "high"
+                 : granted == EGL_CONTEXT_PRIORITY_LOW_IMG ? "low"
+                                                           : "medium");
     sizeWindow(width_, height_);
     surface_ = eglCreateWindowSurface(display_, config_, window_, nullptr);
     if (surface_ == EGL_NO_SURFACE) {
@@ -203,7 +214,9 @@ int Session::flushedFence() {
 // copy's, has signaled. Without one this waits for the copy.
 void Session::releaseImage(AImage* image, int fence) {
     if (fence < 0) {
-        EGLSyncKHR sync = clientWaitSync_ && createSync_ && destroySync_ ? createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr) : EGL_NO_SYNC_KHR;
+        EGLSyncKHR sync = clientWaitSync_ && createSync_ && destroySync_
+                              ? createSync_(display_, EGL_SYNC_FENCE_KHR, nullptr)
+                              : EGL_NO_SYNC_KHR;
         if (sync != EGL_NO_SYNC_KHR) {
             clientWaitSync_(display_, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, 1000000000ULL);
             destroySync_(display_, sync);
@@ -272,7 +285,8 @@ float Session::displayHz(const Pacing& settings) {
         const float before = displayRate_.limit(asked);
         if (compositorTiming_(display_, surface_, 1, &name, &interval) == EGL_TRUE &&
             displayRate_.found(int64_t(interval)) && displayRate_.limit(asked) != before) {
-            FRAMEGEN_LOG(ANDROID_LOG_INFO, "The display runs at %.0f Hz, %.0f asked for", 1e9 / double(interval), asked);
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "The display runs at %.0f Hz, %.0f asked for", 1e9 / double(interval),
+                         asked);
             // Planned in refreshes of the old length.
             playout_ = Playout{};
             lead_ = Lead{};
@@ -299,9 +313,12 @@ void Session::pollVsync() {
         if (value > 0) vsyncRef_ = int64_t(value);
         if (frame.target > 0) {
             const bool late = value <= 0 || int64_t(value) - frame.target > frame.refreshNs / 2;
-            if (value <= 0) ++framesLost_;
-            else if (late) ++framesLate_;
-            else ++framesOnTime_;
+            if (value <= 0)
+                ++framesLost_;
+            else if (late)
+                ++framesLate_;
+            else
+                ++framesOnTime_;
             const bool pushed = backlog_.shown(frame.target, value > 0 && late, frame.refreshNs);
             if (frame.first && !pushed) playout_.firstShown(late, frame.refreshNs);
         }
@@ -321,7 +338,7 @@ void Session::sizeWindow(int width, int height) {
                  (scaledWidth > width || scaledHeight > height);
     if (upscaling_) {
         FRAMEGEN_LOG(ANDROID_LOG_INFO, "Upscaling every shown frame, mode %d: %dx%d to %dx%d", int(sizedScale_ & 0xff),
-                 width, height, scaledWidth, scaledHeight);
+                     width, height, scaledWidth, scaledHeight);
         width = scaledWidth;
         height = scaledHeight;
     }
@@ -331,7 +348,7 @@ void Session::sizeWindow(int width, int height) {
     const bool fixed = width != nativeWidth || height != nativeHeight;
     if (fixed) ANativeWindow_setBuffersGeometry(window_, width, height, 0);
     FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output %dx%d on a %dx%d window (%s buffers)", width, height, nativeWidth,
-             nativeHeight, fixed ? "fixed-size" : "default");
+                 nativeHeight, fixed ? "fixed-size" : "default");
 }
 
 }  // namespace framegen

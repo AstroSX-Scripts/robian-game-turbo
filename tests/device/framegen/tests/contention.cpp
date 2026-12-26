@@ -117,8 +117,9 @@ public:
 
 private:
     void run(std::promise<std::string>& ready, const std::atomic<uint64_t>& gameFrames) {
-        const EGLint high[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1,
-                               EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
+        const EGLint high[] = {
+            EGL_CONTEXT_MAJOR_VERSION_KHR, 3,       EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_CONTEXT_PRIORITY_LEVEL_IMG,
+            EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
         const EGLint plain[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_NONE};
         EGLContext context = eglCreateContext(env_.display, env_.config, EGL_NO_CONTEXT, high_ ? high : plain);
         if (context != EGL_NO_CONTEXT && high_) {
@@ -324,12 +325,9 @@ struct Mode {
 };
 
 const Mode kModes[] = {
-    {"alone", "game alone", -1, false},
-    {"harness", "+ harness frame only", 0, false},
-    {"x1", "+ x1 (copy + show)", 1, false},
-    {"x2_crossfade", "+ x2 cross-fade", 2, true},
-    {"x2_flow", "+ x2 optical flow", 2, false},
-    {"x4_crossfade", "+ x4 cross-fade", 4, true},
+    {"alone", "game alone", -1, false},         {"harness", "+ harness frame only", 0, false},
+    {"x1", "+ x1 (copy + show)", 1, false},     {"x2_crossfade", "+ x2 cross-fade", 2, true},
+    {"x2_flow", "+ x2 optical flow", 2, false}, {"x4_crossfade", "+ x4 cross-fade", 4, true},
 };
 
 double meanOf(const std::vector<double>& v) { return Stats::of(v).mean; }
@@ -437,8 +435,9 @@ FG_TEST(contention, context_switch,
     for (bool high : {true, false}) {
         Worker worker(env, W, H, high);
         FG_REQUIRE(worker.start(game.counter(), error), "%s", error.c_str());
-        const char* label = high ? (worker.granted() ? "+ second context, high priority" : "+ second context (high refused)")
-                                 : "+ second context, default";
+        const char* label =
+            high ? (worker.granted() ? "+ second context, high priority" : "+ second context (high refused)")
+                 : "+ second context, default";
         measure(high ? "second_high" : "second_default", label, alone, count, &worker);
         worker.stop();
     }
@@ -469,9 +468,10 @@ public:
     bool init(int width, int height, const char* variant, std::string& error) {
         width_ = width;
         height_ = height;
-        const char* vertex = "#version 310 es\nout highp vec2 uv;\nvoid main() {\n"
-                             "uv = vec2(gl_VertexID == 1 ? 2.0 : 0.0, gl_VertexID == 2 ? 2.0 : 0.0);\n"
-                             "gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n}\n";
+        const char* vertex =
+            "#version 310 es\nout highp vec2 uv;\nvoid main() {\n"
+            "uv = vec2(gl_VertexID == 1 ? 2.0 : 0.0, gl_VertexID == 2 ? 2.0 : 0.0);\n"
+            "gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n}\n";
         const std::string fragment =
             std::string(virtual_blur::upscaleGatherFragmentHeader) + variant + virtual_blur::upscaleFragmentBody;
         program_ = buildProgram(vertex, fragment.c_str(), error);
@@ -480,8 +480,10 @@ public:
         glGenTextures(1, &texture_);
         glBindTexture(GL_TEXTURE_2D, texture_);
         glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
-        for (GLenum name : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_2D, name, GL_CLAMP_TO_EDGE);
-        for (GLenum name : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_2D, name, GL_LINEAR);
+        for (GLenum name : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T})
+            glTexParameteri(GL_TEXTURE_2D, name, GL_CLAMP_TO_EDGE);
+        for (GLenum name : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER})
+            glTexParameteri(GL_TEXTURE_2D, name, GL_LINEAR);
         glGenFramebuffers(1, &fbo_);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_, 0);
@@ -553,8 +555,7 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
     std::unique_ptr<FrameSource> largeSources[2];
     Upscaler upscaler;
     if (before) FG_REQUIRE(large.init(kScreenW, kScreenH, ctx.options.source, error), "%s", error.c_str());
-    if (before || after)
-        FG_REQUIRE(env.ensureSurface(kScreenW, kScreenH), "no %dx%d surface", kScreenW, kScreenH);
+    if (before || after) FG_REQUIRE(env.ensureSurface(kScreenW, kScreenH), "no %dx%d surface", kScreenW, kScreenH);
     if (before) {
         FG_REQUIRE(upscaler.init(W, H, kSgsr, error), "%s", error.c_str());
         upscaler.take(sources[0]->framebuffer());
@@ -623,8 +624,10 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
                 };
                 for (int n = 1; n <= mode.generated; ++n) {
                     const float t = float(n) / float(mode.generated + 1);
-                    if (mode.crossFade) gpu.drawMix(t, width, height);
-                    else gpu.drawPhase(t, width, height);
+                    if (mode.crossFade)
+                        gpu.drawMix(t, width, height);
+                    else
+                        gpu.drawPhase(t, width, height);
                     shown();
                     glFlush();
                 }
@@ -652,8 +655,9 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
     for (Heavy& mode : modes) {
         std::sort(mode.slower.begin(), mode.slower.end());
         mode.cost = (mode.slower[size_t(kRounds / 2 - 1)] + mode.slower[size_t(kRounds / 2)]) / 2;
-        ctx.info("%-13s game %5.1f fps, %+5.1f ms a game frame (%.1f to %.1f), %.2f engine frames a game frame", mode.key,
-                 1000 / (modes[0].ms + mode.cost), mode.cost, mode.slower.front(), mode.slower.back(), mode.perGame);
+        ctx.info("%-13s game %5.1f fps, %+5.1f ms a game frame (%.1f to %.1f), %.2f engine frames a game frame",
+                 mode.key, 1000 / (modes[0].ms + mode.cost), mode.cost, mode.slower.front(), mode.slower.back(),
+                 mode.perGame);
     }
 }
 
@@ -661,16 +665,16 @@ void measureHeavy(Context& ctx, int W, int H, int& steps, std::vector<Heavy>& mo
 
 FG_TEST(contention, heavy_game,
         "a game that fills the GPU at about 29 fps and 1320x600: what each multiplier takes from its frame rate") {
-    std::vector<Heavy> modes{{"alone", false, false, 0, false}, {"real", true, false, 0, false},
-                             {"analysis", true, true, 0, false}, {"x2", true, true, 1, false},
-                             {"x3", true, true, 2, false}, {"x6", true, true, 5, false},
+    std::vector<Heavy> modes{{"alone", false, false, 0, false},      {"real", true, false, 0, false},
+                             {"analysis", true, true, 0, false},     {"x2", true, true, 1, false},
+                             {"x3", true, true, 2, false},           {"x6", true, true, 5, false},
                              {"x6_crossfade", true, false, 5, true}, {"analysis_hw", true, true, 0, false},
                              {"x6_hw", true, true, 5, false}};
     int steps = 0;
     measureHeavy(ctx, 1320, 600, steps, modes, 6);
     for (const Heavy& mode : modes) ctx.metric(std::string("heavy_") + mode.key + "_cost_ms", mode.cost, "ms", true);
-    FG_CHECK(modes[0].ms > 0.8 * kHeavyMs && modes[0].ms < 1.3 * kHeavyMs, "the game alone took %.1f ms, not about %.0f",
-             modes[0].ms, kHeavyMs);
+    FG_CHECK(modes[0].ms > 0.8 * kHeavyMs && modes[0].ms < 1.3 * kHeavyMs,
+             "the game alone took %.1f ms, not about %.0f", modes[0].ms, kHeavyMs);
 }
 
 // The game's work is all per pixel here, so this is the most a lower
@@ -680,7 +684,8 @@ FG_TEST(contention, heavy_game_resolution, "the same heavy game and x2, x6 at lo
     int steps = 0;
     double first = 0, last = 0;
     for (const auto& size : sizes) {
-        std::vector<Heavy> modes{{"alone", false, false, 0, false}, {"x2", true, true, 1, false}, {"x6", true, true, 5, false}};
+        std::vector<Heavy> modes{
+            {"alone", false, false, 0, false}, {"x2", true, true, 1, false}, {"x6", true, true, 5, false}};
         measureHeavy(ctx, size[0], size[1], steps, modes, 4);
         if (modes[0].ms <= 0) return;
         if (first == 0) first = modes[0].ms;
@@ -691,13 +696,14 @@ FG_TEST(contention, heavy_game_resolution, "the same heavy game and x2, x6 at lo
 
 // SGSR before the engine makes it work at the screen's size; after it, every
 // shown picture is upscaled.
-FG_TEST(contention, heavy_game_upscale, "the heavy game at lower resolutions, upscaled to 2376x1080 before or after the engine") {
+FG_TEST(contention, heavy_game_upscale,
+        "the heavy game at lower resolutions, upscaled to 2376x1080 before or after the engine") {
     const int sizes[][2] = {{1320, 600}, {1100, 500}, {880, 400}};
     int steps = 0;
     for (const auto& size : sizes) {
-        std::vector<Heavy> modes{{"alone", false, false, 0, false}, {"x2", true, true, 1, false},
+        std::vector<Heavy> modes{{"alone", false, false, 0, false},   {"x2", true, true, 1, false},
                                  {"x2_before", true, true, 1, false}, {"x2_after", true, true, 1, false},
-                                 {"x6", true, true, 5, false}, {"x6_before", true, true, 5, false},
+                                 {"x6", true, true, 5, false},        {"x6_before", true, true, 5, false},
                                  {"x6_after", true, true, 5, false}};
         for (Heavy& mode : modes) {
             const std::string key = mode.key;

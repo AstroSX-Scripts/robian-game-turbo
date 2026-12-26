@@ -33,7 +33,8 @@ void CpuMotion::fitCamera() {
         const int bx = std::clamp(int((float(i % 16) + 0.5f) * float(field.width) / 16.f), 0, field.width - 1);
         const int by = std::clamp(int((float(i / 16) + 0.5f) * float(field.height) / 16.f), 0, field.height - 1);
         const Vector v = field.row(by)[bx];
-        const float x = float(bx * 8 + 4) * 2.f, y = float(by * 8 + 4) * 2.f, vx = float(v.x) * (2.f / kSub), vy = float(v.y) * (2.f / kSub);
+        const float x = float(bx * 8 + 4) * 2.f, y = float(by * 8 + 4) * 2.f, vx = float(v.x) * (2.f / kSub),
+                    vy = float(v.y) * (2.f / kSub);
         const bool good = field.mark(by)[bx] && float(field.cost(by)[bx]) <= kCameraMaxCost * 64.f;
         samples[i] = {(x - cx) / s, (y - cy) / s, (x + vx - cx) / s, (y + vy - cy) / s, length(vx, vy), good, good};
     }
@@ -43,7 +44,8 @@ void CpuMotion::fitCamera() {
         double matrix[8][9] = {};
         for (const Sample& q : samples) {
             if (!q.in) continue;
-            const double rows[2][6] = {{q.x, q.y, 1, -q.x * q.u, -q.y * q.u, q.u - q.x}, {q.x, q.y, 1, -q.x * q.v, -q.y * q.v, q.v - q.y}};
+            const double rows[2][6] = {{q.x, q.y, 1, -q.x * q.u, -q.y * q.u, q.u - q.x},
+                                       {q.x, q.y, 1, -q.x * q.v, -q.y * q.v, q.v - q.y}};
             static constexpr int kColumn[2][6] = {{0, 1, 2, 6, 7, 8}, {3, 4, 5, 6, 7, 8}};
             for (int e = 0; e < 2; ++e)
                 for (int r = 0; r < 5; ++r)
@@ -69,7 +71,9 @@ void CpuMotion::fitCamera() {
         }
         double e[8];
         for (int r = 0; r < 8; ++r) e[r] = matrix[r][8] / (std::fabs(matrix[r][r]) < 1e-12 ? 1e-12 : matrix[r][r]);
-        h = {{{float(1 + e[0]), float(e[1]), float(e[2])}, {float(e[3]), float(1 + e[4]), float(e[5])}, {float(e[6]), float(e[7]), 1.f}}};
+        h = {{{float(1 + e[0]), float(e[1]), float(e[2])},
+              {float(e[3]), float(1 + e[4]), float(e[5])},
+              {float(e[6]), float(e[7]), 1.f}}};
         inliers = 0;
         const float tolerance = round == 0 ? 24.f : round == 1 ? 10.f : round == 2 ? 5.f : 3.f;
         for (Sample& q : samples) {
@@ -108,7 +112,9 @@ void CpuMotion::fitCamera() {
     }
     // The inverse, scaled to 1 in its last corner.
     const auto& m = chosen.m;
-    const auto minor = [&](int a, int b, int c, int d) { return double(m[a][b]) * m[c][d] - double(m[a][d]) * m[c][b]; };
+    const auto minor = [&](int a, int b, int c, int d) {
+        return double(m[a][b]) * m[c][d] - double(m[a][d]) * m[c][b];
+    };
     const double back[3][3] = {{minor(1, 1, 2, 2), -minor(0, 1, 2, 2), minor(0, 1, 1, 2)},
                                {-minor(1, 0, 2, 2), minor(0, 0, 2, 2), -minor(0, 0, 1, 2)},
                                {minor(1, 0, 2, 1), -minor(0, 0, 2, 1), minor(0, 0, 1, 1)}};

@@ -43,9 +43,10 @@ void checkBudgets(Context& ctx, const std::vector<FrameTimes>& times, int multip
                   bool enforce) {
     for (int hz : kRates) {
         const Budget b = budgetAt(times, hz, multiplier);
-        ctx.info("%3d Hz x%d: real frame %.2f ms, %5.1f%% would drop, %5.1f%% in-between frames late, "
-                 "%3.0f%% of the GPU time left to the game",
-                 hz, multiplier, b.realMs, b.dropPercent(), b.latePercent(), 100.0 * b.headroom);
+        ctx.info(
+            "%3d Hz x%d: real frame %.2f ms, %5.1f%% would drop, %5.1f%% in-between frames late, "
+            "%3.0f%% of the GPU time left to the game",
+            hz, multiplier, b.realMs, b.dropPercent(), b.latePercent(), 100.0 * b.headroom);
         ctx.metric(prefix + "drops_" + std::to_string(hz) + "hz_pct", b.dropPercent(), "%", true);
         if (hz == ctx.options.failHz && enforce && ctx.options.perfFail) {
             FG_CHECK(b.dropPercent() <= ctx.options.maxDropPercent,
@@ -54,8 +55,8 @@ void checkBudgets(Context& ctx, const std::vector<FrameTimes>& times, int multip
                      b.dropPercent(), multiplier, hz, ctx.options.maxDropPercent,
                      Stats::of(column(times, &FrameTimes::total)).worst, b.realMs);
             FG_CHECK(b.latePercent() <= ctx.options.maxDropPercent,
-                     "%.1f%% of in-between frames at x%d would show late at %d Hz (allowed %.1f%%)",
-                     b.latePercent(), multiplier, hz, ctx.options.maxDropPercent);
+                     "%.1f%% of in-between frames at x%d would show late at %d Hz (allowed %.1f%%)", b.latePercent(),
+                     multiplier, hz, ctx.options.maxDropPercent);
         }
     }
 }
@@ -115,9 +116,9 @@ FG_TEST(perf, modes, "GPU ms of each stage per real frame at x2 optical flow, x2
             if (p.frame(scene, index++, run.multiplier, t, run.crossFade)) times.push_back(t);
         const double phases = Stats::of(stageColumn(times, kPhases)).mean;
         const double perPhase = run.multiplier > 1 ? phases / double(run.multiplier - 1) : 0.0;
-        ctx.info("%-18s ingest %.3f  analyze %.3f  in-between %.3f (%.3f each)  show %.3f  total %.3f ms",
-                 run.label, Stats::of(stageColumn(times, kIngest)).mean, Stats::of(stageColumn(times, kAnalyze)).mean,
-                 phases, perPhase, Stats::of(stageColumn(times, kPresent)).mean,
+        ctx.info("%-18s ingest %.3f  analyze %.3f  in-between %.3f (%.3f each)  show %.3f  total %.3f ms", run.label,
+                 Stats::of(stageColumn(times, kIngest)).mean, Stats::of(stageColumn(times, kAnalyze)).mean, phases,
+                 perPhase, Stats::of(stageColumn(times, kPresent)).mean,
                  Stats::of(column(times, &FrameTimes::total)).mean);
         for (int stage = 0; stage < kStages; ++stage)
             ctx.metric(std::string(run.key) + "_" + stageName(stage) + "_ms", Stats::of(stageColumn(times, stage)).mean,

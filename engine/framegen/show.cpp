@@ -37,7 +37,8 @@ void Session::showNext() {
     if (phases > 1) {
         capPhases_ = capPhases(capPhases_, settings.outputCapFps, period_);
         if (capPhases_ > 0) phases = std::min(phases, capPhases_);
-        displayPhases_ = std::max(capPhases(displayPhases_, displayHz, period_), period_ > (displayPhases_ > 1 ? 1.15 : 1.25) * double(refresh) ? 2 : 1);
+        displayPhases_ = std::max(capPhases(displayPhases_, displayHz, period_),
+                                  period_ > (displayPhases_ > 1 ? 1.15 : 1.25) * double(refresh) ? 2 : 1);
         if (phases <= 1) ++framesCapped_;
     }
     const bool beyond = settings.outputCapFps <= 0.f || settings.outputCapFps > std::max(displayHz, kDefaultCapFps);
@@ -63,18 +64,18 @@ void Session::showNext() {
         if (phases <= 1) ++framesProbed_;
         if (gameFirst_.probes != probes)
             FRAMEGEN_LOG(ANDROID_LOG_INFO, "Game first: the game runs at %.1f fps without frame generation",
-                     gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0);
+                         gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0);
         if (gameFirst_.step != before) {
             const GameFirst::Plan now = GameFirst::planFor(gameFirst_.step, wanted);
             FRAMEGEN_LOG(ANDROID_LOG_INFO, "Game first: game at %.1f fps (%.1f without generation), now x%d",
-                     1e9 / period_, gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, now.phases);
+                         1e9 / period_, gameFirst_.baseline > 0.0 ? 1e9 / gameFirst_.baseline : 0.0, now.phases);
         }
     } else if (phases > 1 && !force) {
         const int wanted = phases, trips = loadGuard_.trips;
         phases = loadGuard_.update(phases, period_);
         if (loadGuard_.trips != trips)
-            FRAMEGEN_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted, 1e9 / period_,
-                     phases, loadGuard_.held);
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "x%d slowed the game to %.1f fps: x%d for %d real frames", wanted,
+                         1e9 / period_, phases, loadGuard_.held);
     }
     // Behind the game there are only pairs too far apart to interpolate, shown
     // late.
@@ -91,16 +92,20 @@ void Session::showNext() {
         const bool startOver = prevStamp > 0 && keepUp_.update(lost, each, period_, highest, force, more);
         const KeepUp::Plan keep = keepUp_.plan(each, highest, force, more);
         if (keepUp_.level != level)
-            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Keep up: level %d, %d frames per game frame, 1 of %d game frames, %d extra a refresh%s",
-                     keepUp_.level, keep.phases, keep.stride, keep.extra, keep.generate ? "" : ", real frames only");
+            FRAMEGEN_LOG(ANDROID_LOG_INFO,
+                         "Keep up: level %d, %d frames per game frame, 1 of %d game frames, %d extra a refresh%s",
+                         keepUp_.level, keep.phases, keep.stride, keep.extra,
+                         keep.generate ? "" : ", real frames only");
         stride = keep.stride;
         extra = keep.extra;
         if (stride > 1) apartNs_ = int64_t((double(stride) - 0.5) * period_);
         phases = startOver || !keep.generate ? 1 : keep.phases < each ? keep.phases : phases * stride;
     }
     if (plan.phases > 1 && phases < std::min(allowed, capPhases_ > 0 ? capPhases_ : allowed)) {
-        if (gameFirst) ++framesGuardCut_;
-        else ++framesBudgetCut_;
+        if (gameFirst)
+            ++framesGuardCut_;
+        else
+            ++framesBudgetCut_;
     }
     pollVsync();
     planStat_.add(double(nowNs() - planStart) / 1e6);
@@ -208,14 +213,18 @@ void Session::showNext() {
         const int parts = extras.frames(slots.place(frame), shown);
         const int64_t submitStart = nowNs();
         for (int part = 1; part <= parts; ++part) {
-            const float offset = settings.shutter > 0.f ? settings.shutter * ((float(part) - 0.5f) / float(parts) - 0.5f)
-                                                        : float(part - parts) / float(parts);
+            const float offset = settings.shutter > 0.f
+                                     ? settings.shutter * ((float(part) - 0.5f) / float(parts) - 0.5f)
+                                     : float(part - parts) / float(parts);
             const float t = slots.phase(frame, offset);
             timer_.begin(real ? GpuTimer::Current : GpuTimer::Phase);
             gpu_.setWeight(settings.shutter > 0.f ? 1.f / float(part) : 1.f);
-            if (real) gpu_.drawCurrent(outputWidth, outputHeight);
-            else if (crossFade) gpu_.drawMix(std::min(t, 1.f), outputWidth, outputHeight);
-            else gpu_.drawPhase(t, outputWidth, outputHeight);
+            if (real)
+                gpu_.drawCurrent(outputWidth, outputHeight);
+            else if (crossFade)
+                gpu_.drawMix(std::min(t, 1.f), outputWidth, outputHeight);
+            else
+                gpu_.drawPhase(t, outputWidth, outputHeight);
             timer_.end();
         }
         gpu_.setWeight(1.f);
@@ -232,8 +241,10 @@ void Session::showNext() {
     const bool usedCpu = cpuSearch_.use();
     cpuSearch_.pair(onCpu, found);
     if (cpuSearch_.use() != usedCpu)
-        FRAMEGEN_LOG(ANDROID_LOG_INFO, usedCpu ? "Motion search: too slow on the CPU, on the GPU for %d pairs"
-                                           : "Motion search: on the CPU again", cpuSearch_.resting);
+        FRAMEGEN_LOG(
+            ANDROID_LOG_INFO,
+            usedCpu ? "Motion search: too slow on the CPU, on the GPU for %d pairs" : "Motion search: on the CPU again",
+            cpuSearch_.resting);
     if (!onCpu) return;
     ++(found ? pairsSearched_ : pairsUnsearched_);
 }

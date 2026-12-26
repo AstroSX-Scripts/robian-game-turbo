@@ -83,9 +83,12 @@ long tid() { return long(syscall(SYS_gettid)); }
 
 const Table& tableOf(Api api) {
     switch (api) {
-        case Api::Gles: return glesTable();
-        case Api::Egl: return eglTable();
-        default: return vulkanTable();
+        case Api::Gles:
+            return glesTable();
+        case Api::Egl:
+            return eglTable();
+        default:
+            return vulkanTable();
     }
 }
 
@@ -99,7 +102,11 @@ void emitLocked(const char* line) {
 }
 
 void summary(double seconds, long long frames) {
-    struct Item { uint32_t calls; Api api; int index; };
+    struct Item {
+        uint32_t calls;
+        Api api;
+        int index;
+    };
     std::vector<Item> items;
     uint64_t total = 0;
     for (int a = 0; a < kApis; ++a) {
@@ -113,15 +120,16 @@ void summary(double seconds, long long frames) {
     }
     std::sort(items.begin(), items.end(), [](const Item& x, const Item& y) { return x.calls > y.calls; });
     const double perFrame = frames > 0 ? double(frames) : 1.0;
-    emitf("summary: %lld frames in %.1f s (%.1f fps), %.0f calls per frame, %zu functions used",
-          frames, seconds, seconds > 0 ? frames / seconds : 0.0, total / perFrame, items.size());
+    emitf("summary: %lld frames in %.1f s (%.1f fps), %.0f calls per frame, %zu functions used", frames, seconds,
+          seconds > 0 ? frames / seconds : 0.0, total / perFrame, items.size());
     // Ten functions a line, every function that was called.
     char line[1024];
     int length = 0;
     for (size_t i = 0; i < items.size(); ++i) {
         const Table& table = tableOf(items[i].api);
-        length += std::snprintf(line + length, sizeof(line) - length, "%s%s %.1f", length ? ", " : "  per frame: ",
-                                table.entries[items[i].index].name, items[i].calls / perFrame);
+        length += std::snprintf(line + length, sizeof(line) - length, "%s%s %.1f",
+                                length ? ", " : "  per frame: ", table.entries[items[i].index].name,
+                                items[i].calls / perFrame);
         if ((i + 1) % 10 == 0 || i + 1 == items.size() || length > int(sizeof(line)) - 96) {
             emit(line);
             length = 0;
@@ -139,7 +147,8 @@ Options optionsFromProfile(const std::string& profile) {
     if (__system_property_get("debug.robian.render_tap", property) > 0 && property[0] == '1') options.enabled = true;
 #endif
     options.firstCalls = number(value(profile, "RENDER_TAP_FIRST"), options.firstCalls, 0, 1000);
-    options.captureEverySeconds = number(value(profile, "RENDER_TAP_CAPTURE_EVERY"), options.captureEverySeconds, 0, 3600);
+    options.captureEverySeconds =
+        number(value(profile, "RENDER_TAP_CAPTURE_EVERY"), options.captureEverySeconds, 0, 3600);
     options.captureLines = number(value(profile, "RENDER_TAP_CAPTURE_LINES"), options.captureLines, 100, 1000000);
     options.summarySeconds = number(value(profile, "RENDER_TAP_SUMMARY"), options.summarySeconds, 1, 3600);
     options.file = value(profile, "RENDER_TAP_FILE");
@@ -155,15 +164,18 @@ void configure(const Options& options) {
     }
     if (options.enabled && !options.file.empty()) {
         gFile = std::fopen(options.file.c_str(), "a");
-        if (gFile) std::setvbuf(gFile, nullptr, _IOLBF, 0);
-        else __android_log_print(ANDROID_LOG_WARN, kTag, "cannot open %s; logcat only", options.file.c_str());
+        if (gFile)
+            std::setvbuf(gFile, nullptr, _IOLBF, 0);
+        else
+            __android_log_print(ANDROID_LOG_WARN, kTag, "cannot open %s; logcat only", options.file.c_str());
     }
     gEnabled = options.enabled;
     if (options.enabled)
-        __android_log_print(ANDROID_LOG_INFO, kTag,
-                            "on: first %d calls per function, a whole frame every %d s (at most %d lines), summary every %d s%s%s",
-                            options.firstCalls, options.captureEverySeconds, options.captureLines, options.summarySeconds,
-                            options.file.empty() ? "" : ", file ", options.file.c_str());
+        __android_log_print(
+            ANDROID_LOG_INFO, kTag,
+            "on: first %d calls per function, a whole frame every %d s (at most %d lines), summary every %d s%s%s",
+            options.firstCalls, options.captureEverySeconds, options.captureLines, options.summarySeconds,
+            options.file.empty() ? "" : ", file ", options.file.c_str());
 }
 
 bool enabled() { return gEnabled.load(std::memory_order_relaxed); }
@@ -306,7 +318,8 @@ std::pair<const Table*, int> entryOf(const char* name) {
     });
     std::string key = name;
     auto found = names->find(key);
-    if (found == names->end() && key.size() > 5 && key.compare(0, 2, "vk") == 0 && key.compare(key.size() - 3, 3, "KHR") == 0)
+    if (found == names->end() && key.size() > 5 && key.compare(0, 2, "vk") == 0 &&
+        key.compare(key.size() - 3, 3, "KHR") == 0)
         found = names->find(key.substr(0, key.size() - 3));
     return found == names->end() ? std::pair<const Table*, int>{nullptr, 0} : found->second;
 }
@@ -317,7 +330,8 @@ void* engineOriginal(const char* name, void* original) {
     const auto [table, index] = entryOf(name);
     if (!table) return original;
     void*& slot = table->originals[index][0];
-    if (slot || original == table->entries[index].wrapper[0] || original == table->entries[index].wrapper[1]) return original;
+    if (slot || original == table->entries[index].wrapper[0] || original == table->entries[index].wrapper[1])
+        return original;
     slot = original;
     return table->entries[index].wrapper[0];
 }
@@ -334,44 +348,79 @@ void* route(const char* name, void* resolved) {
     if (slot == resolved) return table.entries[index].wrapper[1];
     // A second device or context with its own driver function: one slot per
     // name, so this one goes unwrapped.
-    if (shouldLogFirst(table.api, index)) emitf("route: %s has a second address %p (first %p); not wrapped", name, resolved, slot);
+    if (shouldLogFirst(table.api, index))
+        emitf("route: %s has a second address %p (first %p); not wrapped", name, resolved, slot);
     return resolved;
 }
 
 const char* glFormatName(unsigned format, char* buffer, size_t size) {
     switch (format) {
-        case 0x8058: return "RGBA8";
-        case 0x8051: return "RGB8";
-        case 0x881A: return "RGBA16F";
-        case 0x8814: return "RGBA32F";
-        case 0x8C3A: return "R11F_G11F_B10F";
-        case 0x8C43: return "SRGB8_ALPHA8";
-        case 0x8229: return "R8";
-        case 0x822B: return "RG8";
-        case 0x822D: return "R16F";
-        case 0x822F: return "RG16F";
-        case 0x8D62: return "RGB565";
-        case 0x8056: return "RGBA4";
-        case 0x8057: return "RGB5_A1";
-        case 0x8059: return "RGB10_A2";
-        case 0x1908: return "RGBA";
-        case 0x1907: return "RGB";
-        case 0x1902: return "DEPTH_COMPONENT";
-        case 0x84F9: return "DEPTH_STENCIL";
-        case 0x81A5: return "DEPTH_COMPONENT16";
-        case 0x81A6: return "DEPTH_COMPONENT24";
-        case 0x8CAC: return "DEPTH_COMPONENT32F";
-        case 0x88F0: return "DEPTH24_STENCIL8";
-        case 0x8CAD: return "DEPTH32F_STENCIL8";
-        case 0x8D48: return "STENCIL_INDEX8";
-        default: std::snprintf(buffer, size, "0x%x", format); return buffer;
+        case 0x8058:
+            return "RGBA8";
+        case 0x8051:
+            return "RGB8";
+        case 0x881A:
+            return "RGBA16F";
+        case 0x8814:
+            return "RGBA32F";
+        case 0x8C3A:
+            return "R11F_G11F_B10F";
+        case 0x8C43:
+            return "SRGB8_ALPHA8";
+        case 0x8229:
+            return "R8";
+        case 0x822B:
+            return "RG8";
+        case 0x822D:
+            return "R16F";
+        case 0x822F:
+            return "RG16F";
+        case 0x8D62:
+            return "RGB565";
+        case 0x8056:
+            return "RGBA4";
+        case 0x8057:
+            return "RGB5_A1";
+        case 0x8059:
+            return "RGB10_A2";
+        case 0x1908:
+            return "RGBA";
+        case 0x1907:
+            return "RGB";
+        case 0x1902:
+            return "DEPTH_COMPONENT";
+        case 0x84F9:
+            return "DEPTH_STENCIL";
+        case 0x81A5:
+            return "DEPTH_COMPONENT16";
+        case 0x81A6:
+            return "DEPTH_COMPONENT24";
+        case 0x8CAC:
+            return "DEPTH_COMPONENT32F";
+        case 0x88F0:
+            return "DEPTH24_STENCIL8";
+        case 0x8CAD:
+            return "DEPTH32F_STENCIL8";
+        case 0x8D48:
+            return "STENCIL_INDEX8";
+        default:
+            std::snprintf(buffer, size, "0x%x", format);
+            return buffer;
     }
 }
 
 bool glIsDepthFormat(unsigned format) {
     switch (format) {
-        case 0x1902: case 0x84F9: case 0x81A5: case 0x81A6: case 0x8CAC: case 0x88F0: case 0x8CAD: return true;
-        default: return false;
+        case 0x1902:
+        case 0x84F9:
+        case 0x81A5:
+        case 0x81A6:
+        case 0x8CAC:
+        case 0x88F0:
+        case 0x8CAD:
+            return true;
+        default:
+            return false;
     }
 }
 

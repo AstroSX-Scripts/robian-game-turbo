@@ -53,10 +53,8 @@ inline Switches switches() {
 
 inline void setSwitches(const Switches& s) {
     const uint32_t value = uint32_t(s.cameraModel != 0) | uint32_t(s.cameraCandidate != 0) << 1 |
-                           uint32_t(s.confidentMedian != 0) << 2 |
-                           uint32_t(s.cpuSearch != 0) << 3 |
-                           uint32_t(s.oneSided != 0) << 5 |
-                           uint32_t(s.fades != 0) << 7;
+                           uint32_t(s.confidentMedian != 0) << 2 | uint32_t(s.cpuSearch != 0) << 3 |
+                           uint32_t(s.oneSided != 0) << 5 | uint32_t(s.fades != 0) << 7;
     detail::bits().store(value, std::memory_order_relaxed);
 }
 

@@ -21,8 +21,9 @@ static std::string register_name(int index) {
     return "x" + std::to_string(index);
 }
 
-bool read_memory(const Target &target, uint64_t address, void *buffer, size_t size) {
-    return target.memory >= 0 && pread64(target.memory, buffer, size, static_cast<off64_t>(address)) == static_cast<ssize_t>(size);
+bool read_memory(const Target& target, uint64_t address, void* buffer, size_t size) {
+    return target.memory >= 0 &&
+           pread64(target.memory, buffer, size, static_cast<off64_t>(address)) == static_cast<ssize_t>(size);
 }
 
 std::string thread_name(int pid, int tid) {
@@ -32,7 +33,7 @@ std::string thread_name(int pid, int tid) {
     return name.empty() ? "?" : name;
 }
 
-std::vector<uint64_t> backtrace(const Target &target, const Registers &registers) {
+std::vector<uint64_t> backtrace(const Target& target, const Registers& registers) {
     std::vector<uint64_t> frames{registers.pc, registers.x[30] & ADDRESS_MASK};
     uint64_t frame = registers.x[29];
     for (int depth = 0; depth < 32 && frame != 0 && (frame & 0xf) == 0; depth++) {
@@ -47,7 +48,7 @@ std::vector<uint64_t> backtrace(const Target &target, const Registers &registers
     return frames;
 }
 
-std::string registers_line(const Target &target, const Registers &registers) {
+std::string registers_line(const Target& target, const Registers& registers) {
     std::string line = "pc=" + describe_address(target.maps, registers.pc) +
                        " lr=" + describe_address(target.maps, registers.x[30] & ADDRESS_MASK) +
                        " sp=" + hex(registers.sp);
@@ -55,7 +56,7 @@ std::string registers_line(const Target &target, const Registers &registers) {
     return line;
 }
 
-std::string backtrace_line(const Target &target, const Registers &registers) {
+std::string backtrace_line(const Target& target, const Registers& registers) {
     std::string line = "bt=";
     std::vector<uint64_t> frames = backtrace(target, registers);
     for (size_t i = 0; i < frames.size(); i++) {
@@ -65,8 +66,8 @@ std::string backtrace_line(const Target &target, const Registers &registers) {
     return line;
 }
 
-static std::string hex_dump(const Target &target, const std::string &label, uint64_t value) {
-    const Mapping *mapping = find_mapping(target.maps, value);
+static std::string hex_dump(const Target& target, const std::string& label, uint64_t value) {
+    const Mapping* mapping = find_mapping(target.maps, value);
     if (!mapping || !mapping->readable) return "";
     uint64_t start = value >= mapping->start + DUMP_BYTES / 2 ? value - DUMP_BYTES / 2 : mapping->start;
     start &= ~0xfull;
@@ -87,36 +88,39 @@ static std::string hex_dump(const Target &target, const std::string &label, uint
     return text;
 }
 
-std::string pointer_dumps(const Target &target, const Registers &registers) {
+std::string pointer_dumps(const Target& target, const Registers& registers) {
     std::string text;
     for (int i = 0; i < 31; i++) text += hex_dump(target, register_name(i), registers.x[i] & ADDRESS_MASK);
     text += hex_dump(target, "sp", registers.sp);
     return text;
 }
 
-std::string snapshot_report(const Target &target, int tid, const Registers &registers,
-                            const std::vector<std::pair<int, Registers>> &threads) {
+std::string snapshot_report(const Target& target, int tid, const Registers& registers,
+                            const std::vector<std::pair<int, Registers>>& threads) {
     std::string text = "pid: " + std::to_string(target.pid) + ", tid: " + std::to_string(tid) +
                        ", name: " + thread_name(target.pid, tid) + "\n";
     text += "registers:\n";
     for (int i = 0; i < 31; i++) {
-        text += "  " + register_name(i) + " " + hex(registers.x[i]) + "  " + describe_address(target.maps, registers.x[i] & ADDRESS_MASK) + "\n";
+        text += "  " + register_name(i) + " " + hex(registers.x[i]) + "  " +
+                describe_address(target.maps, registers.x[i] & ADDRESS_MASK) + "\n";
     }
-    text += "  sp " + hex(registers.sp) + "\n  pc " + hex(registers.pc) + "  " + describe_address(target.maps, registers.pc) + "\n";
+    text += "  sp " + hex(registers.sp) + "\n  pc " + hex(registers.pc) + "  " +
+            describe_address(target.maps, registers.pc) + "\n";
     text += "  pstate " + hex(registers.pstate) + "\nbacktrace:\n";
     std::vector<uint64_t> frames = backtrace(target, registers);
     for (size_t i = 0; i < frames.size(); i++) {
-        text += "  #" + std::to_string(i) + " " + hex(frames[i]) + "  " + describe_address(target.maps, frames[i]) + "\n";
+        text +=
+            "  #" + std::to_string(i) + " " + hex(frames[i]) + "  " + describe_address(target.maps, frames[i]) + "\n";
     }
     text += "memory near pointer registers:\n" + pointer_dumps(target, registers);
     text += "threads:\n";
-    for (const auto &[other, state] : threads) {
+    for (const auto& [other, state] : threads) {
         text += "  " + std::to_string(other) + " " + thread_name(target.pid, other) +
                 " pc=" + describe_address(target.maps, state.pc) +
                 " lr=" + describe_address(target.maps, state.x[30] & ADDRESS_MASK) + "\n";
     }
     text += "maps:\n";
-    for (const Mapping &mapping : target.maps) {
+    for (const Mapping& mapping : target.maps) {
         char line[96];
         snprintf(line, sizeof(line), "  %012" PRIx64 "-%012" PRIx64 " %c %08" PRIx64 " ", mapping.start, mapping.end,
                  mapping.readable ? 'r' : '-', mapping.offset);

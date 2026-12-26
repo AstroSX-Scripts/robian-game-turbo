@@ -8,7 +8,10 @@ namespace {
 constexpr size_t kMaxImports = 8;
 constexpr GLbitfield kStorageFlags = 0;
 
-template <class F> F proc(const char* name) { return reinterpret_cast<F>(eglGetProcAddress(name)); }
+template <class F>
+F proc(const char* name) {
+    return reinterpret_cast<F>(eglGetProcAddress(name));
+}
 
 const char* const kProbe = R"(#version 310 es
 layout(local_size_x = 8, local_size_y = 4) in;
@@ -80,7 +83,8 @@ GLuint GlReader::buffer(const Frame& frame) {
     if (const GLenum error = glGetError()) {
         glDeleteBuffers(1, &name);
         failed_ = true;
-        __android_log_print(ANDROID_LOG_WARN, "SceneTap", "Shared buffer of %zu bytes refused by GLES (0x%x)", frame.bytes, error);
+        __android_log_print(ANDROID_LOG_WARN, "SceneTap", "Shared buffer of %zu bytes refused by GLES (0x%x)",
+                            frame.bytes, error);
         return 0;
     }
     if (imports_.size() >= kMaxImports) {

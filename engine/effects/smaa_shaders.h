@@ -820,4 +820,4 @@ void main() {
 }
 )GLSL";
 
-}
+}  // namespace virtual_blur

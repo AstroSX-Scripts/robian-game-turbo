@@ -7,4 +7,4 @@ static_assert(sizeof(areaTexBytes) == smaaAreaWidth * smaaAreaHeight * 2, "SMAA 
 static_assert(sizeof(searchTexBytes) == smaaSearchWidth * smaaSearchHeight, "SMAA search texture size");
 extern const unsigned char* const smaaAreaTexture = areaTexBytes;
 extern const unsigned char* const smaaSearchTexture = searchTexBytes;
-}
+}  // namespace virtual_blur

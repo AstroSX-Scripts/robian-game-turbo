@@ -69,8 +69,9 @@ static void disableEglDisplayMetric(const std::shared_ptr<Window>& window, EGLDi
         setDisplayedSourceActive(false);
     }
     window->pendingDisplayFrames.clear();
-    window->lastDisplayNs=window->displayReportNs=window->displayGapSum=window->displayGapMin=window->displayGapMax=0;
-    window->displayGapCount=window->displayedFrames=window->displayInvalid=0;
+    window->lastDisplayNs = window->displayReportNs = window->displayGapSum = window->displayGapMin =
+        window->displayGapMax = 0;
+    window->displayGapCount = window->displayedFrames = window->displayInvalid = 0;
     if (window->displayTimestampsEnabled && surfaceAttribEgl) {
         surfaceAttribEgl(display, surface, EGL_TIMESTAMPS_ANDROID, EGL_FALSE);
         window->displayTimestampsEnabled = false;
@@ -82,12 +83,12 @@ static bool enableEglDisplayMetric(const std::shared_ptr<Window>& window, EGLDis
         window->displayTimestampSupportChecked = true;
         const char* extensions = queryStringEgl ? queryStringEgl(display, EGL_EXTENSIONS) : nullptr;
         window->displayTimestampSupported =
-            hasEglExtension(extensions, "EGL_ANDROID_get_frame_timestamps") &&
-            getNextFrameIdAndroid && getFrameTimestampsAndroid &&
-            getFrameTimestampSupportedAndroid && surfaceAttribEgl &&
+            hasEglExtension(extensions, "EGL_ANDROID_get_frame_timestamps") && getNextFrameIdAndroid &&
+            getFrameTimestampsAndroid && getFrameTimestampSupportedAndroid && surfaceAttribEgl &&
             getFrameTimestampSupportedAndroid(display, surface, EGL_DISPLAY_PRESENT_TIME_ANDROID) == EGL_TRUE;
         if (!window->displayTimestampSupported) {
-            __android_log_print(ANDROID_LOG_INFO, "VirtualDisplayMetrics",
+            __android_log_print(
+                ANDROID_LOG_INFO, "VirtualDisplayMetrics",
                 "EGL display FPS unavailable: EGL_ANDROID_get_frame_timestamps or display-present timestamp unsupported");
         }
     }
@@ -96,7 +97,8 @@ static bool enableEglDisplayMetric(const std::shared_ptr<Window>& window, EGLDis
         if (surfaceAttribEgl(display, surface, EGL_TIMESTAMPS_ANDROID, EGL_TRUE) != EGL_TRUE) {
             window->displayTimestampSupported = false;
             __android_log_print(ANDROID_LOG_WARN, "VirtualDisplayMetrics",
-                "EGL display FPS unavailable: enabling frame timestamps failed (eglError=0x%x)", eglGetError());
+                                "EGL display FPS unavailable: enabling frame timestamps failed (eglError=0x%x)",
+                                eglGetError());
             return false;
         }
         window->displayTimestampsEnabled = true;
@@ -108,46 +110,44 @@ static bool enableEglDisplayMetric(const std::shared_ptr<Window>& window, EGLDis
     }
     return true;
 }
-template<class Call>
-EGLBoolean swapWithDisplayMetric(const std::shared_ptr<Window>& window, EGLDisplay display,
-                                 EGLSurface surface, Call call) {
+template <class Call>
+EGLBoolean swapWithDisplayMetric(const std::shared_ptr<Window>& window, EGLDisplay display, EGLSurface surface,
+                                 Call call) {
     EGLuint64KHR frameId = 0;
-    const bool haveFrameId = window && window->displayTimestampsEnabled &&
-        getNextFrameIdAndroid && getNextFrameIdAndroid(display, surface, &frameId) == EGL_TRUE;
+    const bool haveFrameId = window && window->displayTimestampsEnabled && getNextFrameIdAndroid &&
+                             getNextFrameIdAndroid(display, surface, &frameId) == EGL_TRUE;
     const EGLBoolean result = call();
     if (!result || !haveFrameId || !window->displayMetricSourceActive) return result;
 
     window->pendingDisplayFrames.push_back(frameId);
     constexpr size_t maximumPendingFrames = 96;
-    if (window->pendingDisplayFrames.size() > maximumPendingFrames)
-        window->pendingDisplayFrames.pop_front();
+    if (window->pendingDisplayFrames.size() > maximumPendingFrames) window->pendingDisplayFrames.pop_front();
 
     // Poll a small bounded number of older submissions. EGL reports PENDING
     // until presentation completes and INVALID when the compositor dropped it.
     // Never wait for the timestamp on the game's rendering thread.
     unsigned queried = 0;
-    for (auto it = window->pendingDisplayFrames.begin();
-         it != window->pendingDisplayFrames.end() && queried < 2;) {
+    for (auto it = window->pendingDisplayFrames.begin(); it != window->pendingDisplayFrames.end() && queried < 2;) {
         EGLnsecsANDROID presentTime = EGL_TIMESTAMP_PENDING_ANDROID;
         const EGLint presentTimestamp = EGL_DISPLAY_PRESENT_TIME_ANDROID;
-        const EGLBoolean queriedTimestamp = getFrameTimestampsAndroid(
-            display, surface, *it, 1, &presentTimestamp, &presentTime);
+        const EGLBoolean queriedTimestamp =
+            getFrameTimestampsAndroid(display, surface, *it, 1, &presentTimestamp, &presentTime);
         ++queried;
         if (queriedTimestamp != EGL_TRUE || presentTime != EGL_TIMESTAMP_PENDING_ANDROID) {
             if (queriedTimestamp == EGL_TRUE && recordUniqueDisplayTimestamp(presentTime)) {
                 displayedPresents.fetch_add(1, std::memory_order_relaxed);
                 ++window->displayedFrames;
-                if(window->lastDisplayNs>0&&presentTime>window->lastDisplayNs){
-                    const int64_t gap=presentTime-window->lastDisplayNs;
-                    if(gap<1000000000LL){
-                        window->displayGapSum+=gap;
-                        window->displayGapMin=window->displayGapCount?std::min(window->displayGapMin,gap):gap;
-                        window->displayGapMax=std::max(window->displayGapMax,gap);
+                if (window->lastDisplayNs > 0 && presentTime > window->lastDisplayNs) {
+                    const int64_t gap = presentTime - window->lastDisplayNs;
+                    if (gap < 1000000000LL) {
+                        window->displayGapSum += gap;
+                        window->displayGapMin = window->displayGapCount ? std::min(window->displayGapMin, gap) : gap;
+                        window->displayGapMax = std::max(window->displayGapMax, gap);
                         ++window->displayGapCount;
                     }
                 }
-                window->lastDisplayNs=std::max(window->lastDisplayNs,int64_t(presentTime));
-            } else if(queriedTimestamp==EGL_TRUE && presentTime==EGL_TIMESTAMP_INVALID_ANDROID) {
+                window->lastDisplayNs = std::max(window->lastDisplayNs, int64_t(presentTime));
+            } else if (queriedTimestamp == EGL_TRUE && presentTime == EGL_TIMESTAMP_INVALID_ANDROID) {
                 ++window->displayInvalid;
             }
             it = window->pendingDisplayFrames.erase(it);
@@ -155,20 +155,21 @@ EGLBoolean swapWithDisplayMetric(const std::shared_ptr<Window>& window, EGLDispl
             ++it;
         }
     }
-    const int64_t reportNow=nowNs();
-    if(!window->displayReportNs)window->displayReportNs=reportNow;
-    if(reportNow-window->displayReportNs>=1000000000LL){
-        const double seconds=double(reportNow-window->displayReportNs)/1e9;
-        __android_log_print(ANDROID_LOG_INFO,"VirtualDisplayCadence",
+    const int64_t reportNow = nowNs();
+    if (!window->displayReportNs) window->displayReportNs = reportNow;
+    if (reportNow - window->displayReportNs >= 1000000000LL) {
+        const double seconds = double(reportNow - window->displayReportNs) / 1e9;
+        __android_log_print(
+            ANDROID_LOG_INFO, "VirtualDisplayCadence",
             "api=GLES displayedFPS=%.1f gapAvgMs=%.2f gapMinMs=%.2f gapMaxMs=%.2f gapSamples=%u invalidTimestamp=%u",
-            window->displayedFrames/seconds,
-            window->displayGapCount?window->displayGapSum/(1e6*window->displayGapCount):-1.0,
-            window->displayGapCount?window->displayGapMin/1e6:-1.0,
-            window->displayGapCount?window->displayGapMax/1e6:-1.0,
-            window->displayGapCount,window->displayInvalid);
-        window->displayReportNs=reportNow;
-        window->displayGapSum=window->displayGapMin=window->displayGapMax=0;
-        window->displayGapCount=window->displayedFrames=window->displayInvalid=0;
+            window->displayedFrames / seconds,
+            window->displayGapCount ? window->displayGapSum / (1e6 * window->displayGapCount) : -1.0,
+            window->displayGapCount ? window->displayGapMin / 1e6 : -1.0,
+            window->displayGapCount ? window->displayGapMax / 1e6 : -1.0, window->displayGapCount,
+            window->displayInvalid);
+        window->displayReportNs = reportNow;
+        window->displayGapSum = window->displayGapMin = window->displayGapMax = 0;
+        window->displayGapCount = window->displayedFrames = window->displayInvalid = 0;
     }
     publishFpsIfDue();
     return result;
@@ -191,13 +192,19 @@ static void applyEglSwapInterval(EGLDisplay display, EGLSurface surface, bool fo
     EGLBoolean result = swapIntervalEgl(display, uncapped ? 0 : requested);
     if (result == EGL_TRUE) {
         std::lock_guard<std::mutex> lock(registry);
-        if (uncapped) uncappedEglSurfaces.insert(key);
-        else uncappedEglSurfaces.erase(key);
+        if (uncapped)
+            uncappedEglSurfaces.insert(key);
+        else
+            uncappedEglSurfaces.erase(key);
         if (uncapped && !swapIntervalLogged.exchange(true))
-            __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL swap interval 0 requested for FPS target; driver and game pacing can still limit submissions");
+            __android_log_print(
+                ANDROID_LOG_INFO, "VirtualRender",
+                "EGL swap interval 0 requested for FPS target; driver and game pacing can still limit submissions");
     } else {
         static std::atomic<bool> warned{false};
-        if (!warned.exchange(true)) __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "EGL swap interval change rejected; output may remain display paced");
+        if (!warned.exchange(true))
+            __android_log_print(ANDROID_LOG_WARN, "VirtualRender",
+                                "EGL swap interval change rejected; output may remain display paced");
     }
 }
 EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
@@ -207,24 +214,35 @@ EGLBoolean selectedEglSwapInterval(EGLDisplay display, EGLint requested) {
     const auto window = surface != EGL_NO_SURFACE ? findEgl(display, surface) : nullptr;
     const bool tracked = window && window->gameWindow;
     EglKey key{display, surface};
-    if (tracked) { std::lock_guard<std::mutex> lock(registry); requestedSwapIntervals[key] = requested; }
+    if (tracked) {
+        std::lock_guard<std::mutex> lock(registry);
+        requestedSwapIntervals[key] = requested;
+    }
     bool uncapped = tracked && bypassVsync.load();
     EGLBoolean result = swapIntervalEgl(display, uncapped ? 0 : requested);
     if (tracked && result == EGL_TRUE) {
         std::lock_guard<std::mutex> lock(registry);
-        if (uncapped) uncappedEglSurfaces.insert(key);
-        else uncappedEglSurfaces.erase(key);
+        if (uncapped)
+            uncappedEglSurfaces.insert(key);
+        else
+            uncappedEglSurfaces.erase(key);
         if (uncapped && !swapIntervalLogged.exchange(true))
-            __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL swap interval 0 requested for FPS target; driver and game pacing can still limit submissions");
+            __android_log_print(
+                ANDROID_LOG_INFO, "VirtualRender",
+                "EGL swap interval 0 requested for FPS target; driver and game pacing can still limit submissions");
     }
     return result;
 }
 // The real value, not the one reported to the game.
 void rawInteger(GLenum name, GLint* data) {
-    if (getIntegerGl) getIntegerGl(name, data);
-    else if (getIntegerGl3) getIntegerGl3(name, data);
-    else if (getIntegerGl1) getIntegerGl1(name, data);
-    else glGetIntegerv(name, data);
+    if (getIntegerGl)
+        getIntegerGl(name, data);
+    else if (getIntegerGl3)
+        getIntegerGl3(name, data);
+    else if (getIntegerGl1)
+        getIntegerGl1(name, data);
+    else
+        glGetIntegerv(name, data);
 }
 // After eglMakeCurrent and each swap: while the current draw surface is an
 // upscaled GLES window, the game's framebuffer 0 is the surface's redirect:
@@ -235,13 +253,15 @@ void rawInteger(GLenum name, GLint* data) {
 static void syncRedirect(EGLDisplay display, EGLSurface draw, const std::shared_ptr<Window>& window) {
     if (!bindGl) return;
     const bool wanted = window && !window->vulkan && !window->frameGen && !window->redirectFailed &&
-        window->upscale.load() && !window->upscaleBlocked.load() && window->width > 0 && window->height > 0;
+                        window->upscale.load() && !window->upscaleBlocked.load() && window->width > 0 &&
+                        window->height > 0;
     if (!wanted && !redirectFramebuffer && !virtual_blur::hasUpscaleRedirectsGles()) return;
     const bool previous = internalRendering;
     internalRendering = true;
     GLuint next = 0;
     if (wanted) {
-        next = virtual_blur::upscaleRedirectGles(display, draw, window->width, window->height, window->upscaleMode.load());
+        next =
+            virtual_blur::upscaleRedirectGles(display, draw, window->width, window->height, window->upscaleMode.load());
         if (!next) window->redirectFailed = true;
     } else if (window) {
         virtual_blur::releaseUpscaleRedirectGles(draw);
@@ -270,7 +290,10 @@ EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, 
     EGLBoolean result = makeCurrentEgl(display, draw, read, context);
     if (result == EGL_TRUE && context != EGL_NO_CONTEXT && !framegen::onPresenterThread() && !internalRendering) {
         bool first;
-        { std::lock_guard<std::mutex> lock(diagMutex); first = diagContexts.insert(context).second; }
+        {
+            std::lock_guard<std::mutex> lock(diagMutex);
+            first = diagContexts.insert(context).second;
+        }
         if (first) {
             EGLint client = 0, width = 0, height = 0;
             eglQueryContext(display, context, EGL_CONTEXT_CLIENT_VERSION, &client);
@@ -280,21 +303,26 @@ EGLBoolean madeCurrentEgl(EGLDisplay display, EGLSurface draw, EGLSurface read, 
             }
             const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
             const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-            DIAG("Render API: OpenGL ES %d context=%p owner=%s engine=%s version=\"%s\" gpu=\"%s\" surface=%dx%d window=%s",
-                 client, context, surfaceOwner(), engineName(), version ? version : "?", renderer ? renderer : "?",
-                 width, height, draw == EGL_NO_SURFACE ? "none" : findEgl(display, draw) ? "tracked" : "offscreen/untracked");
+            DIAG(
+                "Render API: OpenGL ES %d context=%p owner=%s engine=%s version=\"%s\" gpu=\"%s\" surface=%dx%d window=%s",
+                client, context, surfaceOwner(), engineName(), version ? version : "?", renderer ? renderer : "?",
+                width, height,
+                draw == EGL_NO_SURFACE   ? "none"
+                : findEgl(display, draw) ? "tracked"
+                                         : "offscreen/untracked");
         }
     }
     // Only windows with a reduced resolution can upscale.
-    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && draw != EGL_NO_SURFACE &&
-        requestedWidth.load() > 0 && !framegen::onPresenterThread()) {
+    if (result == EGL_TRUE && context != EGL_NO_CONTEXT && draw != EGL_NO_SURFACE && requestedWidth.load() > 0 &&
+        !framegen::onPresenterThread()) {
         auto window = findEgl(display, draw);
         if (window && !window->frameGen && window->upscaleEligible && !window->upscaleBlocked.load() &&
             !virtual_blur::currentContextSupportsGles3(display))
             window->stopUpscale("context is not GLES 3");
     }
     if (result == EGL_TRUE && !framegen::onPresenterThread() && !internalRendering) {
-        if (context == EGL_NO_CONTEXT) redirectFramebuffer = 0;
+        if (context == EGL_NO_CONTEXT)
+            redirectFramebuffer = 0;
         else if (requestedWidth.load() > 0)
             syncRedirect(display, draw, draw == EGL_NO_SURFACE ? nullptr : findEgl(display, draw));
     }
@@ -316,16 +344,17 @@ EGLBoolean contextDestroyed(EGLDisplay display, EGLContext context) {
     if (result) raster.forget(context);
     return result;
 }
-EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
-    EGLBoolean result=queryEgl(d,s,attribute,value);
-    if(result&&value&&attribute==EGL_BUFFER_AGE_EXT&&!framegen::onPresenterThread()){
+EGLBoolean queriedEgl(EGLDisplay d, EGLSurface s, EGLint attribute, EGLint* value) {
+    EGLBoolean result = queryEgl(d, s, attribute, value);
+    if (result && value && attribute == EGL_BUFFER_AGE_EXT && !framegen::onPresenterThread()) {
         // Post-processed frames replace the whole buffer, so no earlier
         // contents may be reused. The upscaler also overwrites the render region.
-        if(virtual_blur::enabled()||virtual_blur::frameBlendEnabled()||virtual_blur::colorCorrectionEnabled()||
-           virtual_blur::antiAliasing()!=virtual_blur::AntiAliasOff)*value=0;
-        else if(requestedWidth.load()>0){
-            auto window=findEgl(d,s);
-            if(window&&window->upscale.load())*value=0;
+        if (virtual_blur::enabled() || virtual_blur::frameBlendEnabled() || virtual_blur::colorCorrectionEnabled() ||
+            virtual_blur::antiAliasing() != virtual_blur::AntiAliasOff)
+            *value = 0;
+        else if (requestedWidth.load() > 0) {
+            auto window = findEgl(d, s);
+            if (window && window->upscale.load()) *value = 0;
         }
     }
     // A redirect resized by the game reports its new size from the next frame
@@ -341,8 +370,9 @@ EGLBoolean queriedEgl(EGLDisplay d,EGLSurface s,EGLint attribute,EGLint* value){
             } else if (window->frameGen) {
                 const int w = window->gameWidth.load(), h = window->gameHeight.load();
                 if (w > 0 && h > 0) *value = attribute == EGL_WIDTH ? w : h;
-                if (sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-                    "Game queried surface %s: %d", attribute == EGL_WIDTH ? "width" : "height", *value);
+                if (sizeLog())
+                    __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen", "Game queried surface %s: %d",
+                                        attribute == EGL_WIDTH ? "width" : "height", *value);
             }
         }
     }
@@ -368,17 +398,23 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
             return true;
         }
         if (tracked->width <= 0) return false;
-        if (tracked->fullBuffers()) result = geometry(window, tracked->sourceWidth, tracked->sourceHeight, format);
-        else result = geometry(window, tracked->width, tracked->height, format);
+        if (tracked->fullBuffers())
+            result = geometry(window, tracked->sourceWidth, tracked->sourceHeight, format);
+        else
+            result = geometry(window, tracked->width, tracked->height, format);
         return true;
     };
     int32_t result = 0;
-    for (const auto& entry : eglWindows) if (resize(entry.second, result)) {
-        if (sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-            "Game set %dx%d on its surface window %p (result %d)", width, height, window, result);
-        return result;
-    }
-    for (const auto& entry : vkWindows) if (resize(entry.second, result)) return result;
+    for (const auto& entry : eglWindows)
+        if (resize(entry.second, result)) {
+            if (sizeLog())
+                __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
+                                    "Game set %dx%d on its surface window %p (result %d)", width, height, window,
+                                    result);
+            return result;
+        }
+    for (const auto& entry : vkWindows)
+        if (resize(entry.second, result)) return result;
     result = geometry(window, width, height, format);
     if (framegen::multiplier() > 1) {
         // Set between two redirected surfaces: the next redirect starts at it.
@@ -388,21 +424,30 @@ int32_t changedGeometry(ANativeWindow* window, int32_t width, int32_t height, in
         std::shared_ptr<Window> only;
         int redirects = 0;
         for (const auto& entry : eglWindows)
-            if (entry.second->frameGen && !entry.second->width) { only = entry.second; ++redirects; }
+            if (entry.second->frameGen && !entry.second->width) {
+                only = entry.second;
+                ++redirects;
+            }
         for (const auto& entry : vkWindows)
-            if (entry.second->frameGen && !entry.second->width) { only = entry.second; ++redirects; }
+            if (entry.second->frameGen && !entry.second->width) {
+                only = entry.second;
+                ++redirects;
+            }
         if (redirects == 1 && result == 0) {
             only->targetGeometry(width, height, format);
             const bool reset = width <= 0 || height <= 0;
             only->gameWidth = reset ? 0 : width;
             only->gameHeight = reset ? 0 : height;
         }
-        if (sizeLog()) __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
-            "Game set %dx%d on window %p (redirects %d, result %d)", width, height, window, redirects, result);
+        if (sizeLog())
+            __android_log_print(ANDROID_LOG_INFO, "VirtualFrameGen",
+                                "Game set %dx%d on window %p (redirects %d, result %d)", width, height, window,
+                                redirects, result);
     }
     return result;
 }
-template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, ANativeWindow* window, Call call) {
+template <class Call>
+EGLSurface created(EGLDisplay display, EGLConfig config, ANativeWindow* window, Call call) {
     if (!window || framegen::onPresenterThread()) return call(window);
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
@@ -421,7 +466,7 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
         surface = call(framegen::sessionWindow(tracked->frameGen));
         if (surface == EGL_NO_SURFACE) {
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
-                "EGL surface on the redirect failed (0x%x); presenting directly", eglGetError());
+                                "EGL surface on the redirect failed (0x%x); presenting directly", eglGetError());
             framegen::destroySession(tracked->frameGen);
             tracked->syncUpscale();
             tracked->apply();
@@ -433,12 +478,16 @@ template<class Call> EGLSurface created(EGLDisplay display, EGLConfig config, AN
         std::lock_guard<std::mutex> lock(registry);
         eglWindows[{display, surface}] = tracked;
         DIAG("EGL window surface owner=%s engine=%s window=%dx%d (as created) buffer=%dx%d resolution=%dx%d",
-             surfaceOwner(), engineName(), tracked->sourceWidth, tracked->sourceHeight,
-             tracked->bufferWidth(), tracked->bufferHeight(), tracked->width, tracked->height);
-        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "EGL window buffer requested=%dx%d render=%dx%d upscaler=%d frameGen=%d window=%p game=%dx%d",
-                            tracked->bufferWidth(), tracked->bufferHeight(), tracked->width, tracked->height,
-                            tracked->frameGen ? tracked->outputScale().mode : tracked->upscale.load() ? upscalerMode.load() : 0, tracked->frameGen ? 1 : 0, window,
-                            tracked->gameWidth.load(), tracked->gameHeight.load());
+             surfaceOwner(), engineName(), tracked->sourceWidth, tracked->sourceHeight, tracked->bufferWidth(),
+             tracked->bufferHeight(), tracked->width, tracked->height);
+        __android_log_print(
+            ANDROID_LOG_INFO, "VirtualRender",
+            "EGL window buffer requested=%dx%d render=%dx%d upscaler=%d frameGen=%d window=%p game=%dx%d",
+            tracked->bufferWidth(), tracked->bufferHeight(), tracked->width, tracked->height,
+            tracked->frameGen         ? tracked->outputScale().mode
+            : tracked->upscale.load() ? upscalerMode.load()
+                                      : 0,
+            tracked->frameGen ? 1 : 0, window, tracked->gameWidth.load(), tracked->gameHeight.load());
     } else {
         framegen::destroySession(tracked->frameGen);
     }
@@ -497,7 +546,8 @@ static bool rotatedWindow(ANativeWindow* window) {
     return (hint & kRotate90) != 0;
 }
 
-template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
+template <class Call>
+EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (swapping || framegen::onPresenterThread()) return call(false);
     // The game's frame ends here; what the engine draws from here on is not the game's.
     robian::render_tap::frameEnd("egl");
@@ -517,11 +567,11 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     // blur then work on the full-size image. Frame generation works on the game's own
     // size and upscales what it shows.
     bool upscaled = false;
-    if (window && window->upscale.load() && eglGetCurrentDisplay() == d &&
-        eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentContext() != EGL_NO_CONTEXT) {
+    if (window && window->upscale.load() && eglGetCurrentDisplay() == d && eglGetCurrentSurface(EGL_DRAW) == s &&
+        eglGetCurrentContext() != EGL_NO_CONTEXT) {
         internalRendering = true;
         upscaled = virtual_blur::drawUpscaleGles(d, s, window->width, window->height, window->upscaleMode.load(),
-                                                            rotatedWindow(window->native));
+                                                 rotatedWindow(window->native));
         internalRendering = false;
         if (!upscaled) window->stopUpscale("upscale pass unavailable");
     }
@@ -552,7 +602,7 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     const bool colorCorrection = outputEffects && virtual_blur::colorCorrectionEnabled();
     const bool antiAlias = !upscaled && virtual_blur::antiAliasing() != virtual_blur::AntiAliasOff;
     const bool sameReadAndDraw = (blur || frameBlend || colorCorrection || antiAlias) && eglGetCurrentDisplay() == d &&
-        eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentSurface(EGL_READ) == s;
+                                 eglGetCurrentSurface(EGL_DRAW) == s && eglGetCurrentSurface(EGL_READ) == s;
     const EGLContext context = sameReadAndDraw ? eglGetCurrentContext() : EGL_NO_CONTEXT;
     const bool scaledWindow = window && window->width > 0 && window->height > 0;
 
@@ -597,8 +647,10 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (window && requestedWidth.load() > 0 && eglGetCurrentDisplay() == d && eglGetCurrentSurface(EGL_DRAW) == s &&
         eglGetCurrentContext() != EGL_NO_CONTEXT)
         syncRedirect(d, s, window);
-    if (holds && result) pacer->hold(*pacer->marks);
-    else if (pacer && pacer->marks) pacer->release();
+    if (holds && result)
+        pacer->hold(*pacer->marks);
+    else if (pacer && pacer->marks)
+        pacer->release();
     swapping = false;
     // The swap worked: no error of the engine's own queries may be left for the
     // caller. Android's UI renderer aborts the app on one.
@@ -609,14 +661,14 @@ template<class Call> EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
 EGLBoolean swappedEgl(EGLDisplay d, EGLSurface s) {
     return swapped(d, s, [&](bool) { return swapEgl(d, s); });
 }
-template<class Swap>
+template <class Swap>
 EGLBoolean swappedWithDamage(EGLDisplay d, EGLSurface s, const EGLint* rects, EGLint count, Swap swap) {
     return swapped(d, s, [&](bool fullDamage) {
         EGLint full[4] = {};
         // The real buffer size: the game is told a reduced one while upscaling.
         auto query = queryEgl ? queryEgl : eglQuerySurface;
-        if (fullDamage && query(d, s, EGL_WIDTH, &full[2]) &&
-            query(d, s, EGL_HEIGHT, &full[3]) && full[2] > 0 && full[3] > 0) {
+        if (fullDamage && query(d, s, EGL_WIDTH, &full[2]) && query(d, s, EGL_HEIGHT, &full[3]) && full[2] > 0 &&
+            full[3] > 0) {
             return swap(d, s, full, 1);
         }
         return swap(d, s, rects, count);

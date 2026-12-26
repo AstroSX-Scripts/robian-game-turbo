@@ -28,7 +28,10 @@ struct LowLatency {
     int frames = 0, late = 0;
     int64_t heldNs = 0;
 
-    void clear() { frames = late = 0; heldNs = 0; }
+    void clear() {
+        frames = late = 0;
+        heldNs = 0;
+    }
 
     // |marks|: mark() after the frames given to the GPU so far; wait(age, ns)
     // for the newest mark (0) or the one before (1): 1 done, 0 not yet, -1 error.
@@ -71,7 +74,8 @@ struct LowLatency {
             if (startedNs > 0) gpuNs = gpuNs ? std::min(gpuNs, done - startedNs) : done - startedNs;
         } else {
             // Ended while the frame went out.
-            if (startedNs > 0) gpuNs = gpuNs ? std::clamp(gpuNs, handedNs - startedNs, done - startedNs) : done - startedNs;
+            if (startedNs > 0)
+                gpuNs = gpuNs ? std::clamp(gpuNs, handedNs - startedNs, done - startedNs) : done - startedNs;
             done = startedNs > 0 ? std::clamp(startedNs + gpuNs, handedNs, done) : handedNs;
         }
         startedNs = done;

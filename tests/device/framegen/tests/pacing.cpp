@@ -137,12 +137,14 @@ void scenario(Context& ctx, double gameFps, int multiplier, int hz, double jitte
     if (jitterMs > 0) ctx.info("real frames arrive up to %.1f ms early or late", jitterMs);
     const double fixed = Stats::of(c.fixed).mean, phase = Stats::of(c.phase).mean;
     const double work = fixed + phase * (multiplier - 1), period = 1000.0 / gameFps;
-    const int wanted = std::min(multiplier, std::max(1, int(std::floor(hz * period / 1000.0 * framegen::kCapSlack + 1e-9))));
+    const int wanted =
+        std::min(multiplier, std::max(1, int(std::floor(hz * period / 1000.0 * framegen::kCapSlack + 1e-9))));
     ctx.info("game %.0f fps, x%d at %d Hz: work %.2f ms per real frame of %.2f ms", gameFps, multiplier, hz, work,
              period);
-    ctx.info("output %.1f fps, %d of %d real frames skipped (%.1f%%), %d gaps on screen, phases settle at x%d "
-             "(%d changes)",
-             r.outputFps(), r.skipped, r.realFrames, r.skippedPercent(), r.gaps, r.finalPhases, r.phaseChanges);
+    ctx.info(
+        "output %.1f fps, %d of %d real frames skipped (%.1f%%), %d gaps on screen, phases settle at x%d "
+        "(%d changes)",
+        r.outputFps(), r.skipped, r.realFrames, r.skippedPercent(), r.gaps, r.finalPhases, r.phaseChanges);
     const std::string key = std::to_string(int(gameFps)) + "fps_x" + std::to_string(multiplier) + "_" +
                             std::to_string(hz) + "hz" + (jitterMs > 0 ? "_jitter" : "");
     ctx.metric(key + "_skipped_pct", r.skippedPercent(), "%", true);
@@ -155,8 +157,8 @@ void scenario(Context& ctx, double gameFps, int multiplier, int hz, double jitte
         FG_CHECK(r.finalPhases == wanted, "phases settled at x%d, expected x%d", r.finalPhases, wanted);
         FG_CHECK(r.gaps <= int(ctx.options.maxDropPercent / 100.0 * r.shown),
                  "%d of %d frames came after a skipped refresh: the motion stutters", r.gaps, r.shown);
-        FG_CHECK(r.outputFps() >= 0.95 * std::min(double(hz), gameFps * wanted),
-                 "output %.1f fps, expected about %.0f", r.outputFps(), std::min(double(hz), gameFps * wanted));
+        FG_CHECK(r.outputFps() >= 0.95 * std::min(double(hz), gameFps * wanted), "output %.1f fps, expected about %.0f",
+                 r.outputFps(), std::min(double(hz), gameFps * wanted));
     } else {
         // Too much work: PhaseBudget must step down instead of losing real
         // frames all the time, and the cadence must settle.
@@ -177,17 +179,20 @@ int playoutLosses(double gameFps, int hz, double jitterMs, int frames) {
     std::vector<int64_t> stamps;
     for (int i = 0; i < frames; ++i) {
         seed = seed * 1664525u + 1013904223u;
-        stamps.push_back(1000000000LL + i * period + std::llround((double(seed >> 8) / double(1u << 24) * 2.0 - 1.0) * jitterMs * 1e6));
+        stamps.push_back(1000000000LL + i * period +
+                         std::llround((double(seed >> 8) / double(1u << 24) * 2.0 - 1.0) * jitterMs * 1e6));
     }
     int lost = 0;
     int64_t freeAt = 0, previous = 0;
     for (size_t i = 0; i < stamps.size(); ++i) {
         const int64_t now = std::max(freeAt, stamps[i] + renderNs);
-        if (previous > 0 && i + 1 < stamps.size() && stamps[i + 1] + renderNs <= now && playout.missed(stamps[i], now, double(period))) {
+        if (previous > 0 && i + 1 < stamps.size() && stamps[i + 1] + renderNs <= now &&
+            playout.missed(stamps[i], now, double(period))) {
             ++lost;
             continue;
         }
-        const framegen::Playout::Batch batch = playout.plan(previous, stamps[i], stamps[i] + renderNs, now, refresh, refresh);
+        const framegen::Playout::Batch batch =
+            playout.plan(previous, stamps[i], stamps[i] + renderNs, now, refresh, refresh);
         previous = stamps[i];
         freeAt = std::max(now + workNs, batch.realNs - framegen::Playout::aheadRefreshes(refresh) * refresh);
     }

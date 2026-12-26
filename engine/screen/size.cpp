@@ -15,7 +15,7 @@ bool onHwuiRenderThread() {
     char thread[16] = {};
     prctl(PR_GET_NAME, thread, 0, 0, 0);
     return std::strcmp(thread, "RenderThread") == 0;
-}// Engine from the libraries it loaded. Scanned until one is recognized.
+}  // Engine from the libraries it loaded. Scanned until one is recognized.
 // Unity's own touch scaling changed between versions, so its version is part of the
 // diagnosis. libunity.so carries it as a string ("4.6.9f1", "2017.4.40f1").
 static void logUnityVersion(std::string path) {
@@ -38,7 +38,12 @@ static void logUnityVersion(std::string path) {
                     while (j < text.size() && std::isdigit(static_cast<unsigned char>(text[j]))) ++j;
                     if (j == start) break;
                     ++parts;
-                    if (parts < 3) { if (j < text.size() && text[j] == '.') ++j; else break; }
+                    if (parts < 3) {
+                        if (j < text.size() && text[j] == '.')
+                            ++j;
+                        else
+                            break;
+                    }
                 }
                 if (parts != 3 || j + 1 >= text.size() || !std::strchr("abfp", text[j])) continue;
                 size_t k = j + 1;
@@ -63,31 +68,52 @@ const char* engineName() {
     const int64_t nowNs = int64_t(now.tv_sec) * 1000000000 + now.tv_nsec;
     if (nowNs < nextScanNs.load()) return "unrecognized (Java/custom)";
     nextScanNs = nowNs + 1000000000;
-    struct Match { const char* library; const char* engine; };
-    static const Match matches[] = {
-        {"libunity.so", "Unity"}, {"libUE4.so", "Unreal 4"}, {"libUnreal.so", "Unreal 5"},
-        {"libgodot_android.so", "Godot"}, {"libcocos2djs.so", "Cocos2d-x (JS)"},
-        {"libcocos2dlua.so", "Cocos2d-x (Lua)"}, {"libcocos2dcpp.so", "Cocos2d-x"}, {"libcocos.so", "Cocos Creator"},
-        {"libgdx.so", "libGDX"}, {"libyoyo.so", "GameMaker"}, {"libmonosgen-2.0.so", "Mono (MonoGame/Xamarin)"},
-        {"libmonodroid.so", "Mono (MonoGame/Xamarin)"}, {"libminecraftpe.so", "Minecraft (Bedrock)"},
-        {"libSDL2.so", "SDL2"}, {"libSDL3.so", "SDL3"}, {"libDefoldGame.so", "Defold"}, {"libsolar2d.so", "Solar2D"},
-        {"libcorona.so", "Corona"}, {"libsfml-graphics.so", "SFML"}, {"libRenPy.so", "Ren'Py"},
+    struct Match {
+        const char* library;
+        const char* engine;
     };
-    struct Found { const char* engine = nullptr; std::string path; } result;
-    dl_iterate_phdr([](dl_phdr_info* info, size_t, void* out) {
-        if (!info->dlpi_name) return 0;
-        const char* slash = std::strrchr(info->dlpi_name, '/');
-        const char* name = slash ? slash + 1 : info->dlpi_name;
-        for (const auto& match : matches) {
-            if (std::strcmp(name, match.library) == 0) {
-                auto* found = static_cast<Found*>(out);
-                found->engine = match.engine;
-                found->path = info->dlpi_name;
-                return 1;
+    static const Match matches[] = {
+        {"libunity.so", "Unity"},
+        {"libUE4.so", "Unreal 4"},
+        {"libUnreal.so", "Unreal 5"},
+        {"libgodot_android.so", "Godot"},
+        {"libcocos2djs.so", "Cocos2d-x (JS)"},
+        {"libcocos2dlua.so", "Cocos2d-x (Lua)"},
+        {"libcocos2dcpp.so", "Cocos2d-x"},
+        {"libcocos.so", "Cocos Creator"},
+        {"libgdx.so", "libGDX"},
+        {"libyoyo.so", "GameMaker"},
+        {"libmonosgen-2.0.so", "Mono (MonoGame/Xamarin)"},
+        {"libmonodroid.so", "Mono (MonoGame/Xamarin)"},
+        {"libminecraftpe.so", "Minecraft (Bedrock)"},
+        {"libSDL2.so", "SDL2"},
+        {"libSDL3.so", "SDL3"},
+        {"libDefoldGame.so", "Defold"},
+        {"libsolar2d.so", "Solar2D"},
+        {"libcorona.so", "Corona"},
+        {"libsfml-graphics.so", "SFML"},
+        {"libRenPy.so", "Ren'Py"},
+    };
+    struct Found {
+        const char* engine = nullptr;
+        std::string path;
+    } result;
+    dl_iterate_phdr(
+        [](dl_phdr_info* info, size_t, void* out) {
+            if (!info->dlpi_name) return 0;
+            const char* slash = std::strrchr(info->dlpi_name, '/');
+            const char* name = slash ? slash + 1 : info->dlpi_name;
+            for (const auto& match : matches) {
+                if (std::strcmp(name, match.library) == 0) {
+                    auto* found = static_cast<Found*>(out);
+                    found->engine = match.engine;
+                    found->path = info->dlpi_name;
+                    return 1;
+                }
             }
-        }
-        return 0;
-    }, &result);
+            return 0;
+        },
+        &result);
     const char* engine = result.engine;
     if (engine) {
         const char* expected = nullptr;
@@ -104,8 +130,12 @@ std::atomic<int> diagViewportQueries{0};
 // Sizes of a native window as the system reports them, not as the hooks below do.
 static decltype(&ANativeWindow_getWidth) windowWidthOriginal = nullptr;
 static decltype(&ANativeWindow_getHeight) windowHeightOriginal = nullptr;
-int ownWidth(ANativeWindow* window) { return windowWidthOriginal ? windowWidthOriginal(window) : ANativeWindow_getWidth(window); }
-int ownHeight(ANativeWindow* window) { return windowHeightOriginal ? windowHeightOriginal(window) : ANativeWindow_getHeight(window); }
+int ownWidth(ANativeWindow* window) {
+    return windowWidthOriginal ? windowWidthOriginal(window) : ANativeWindow_getWidth(window);
+}
+int ownHeight(ANativeWindow* window) {
+    return windowHeightOriginal ? windowHeightOriginal(window) : ANativeWindow_getHeight(window);
+}
 // A surface whose own size is the reduced resolution (a SurfaceView fixed to it
 // by Java VirtualScreen) is stretched over the screen: |width|, |height| become
 // the size it is shown at. False for any other surface.
@@ -116,13 +146,16 @@ bool shownAtScreenSize(int& width, int& height) {
     if ((reducedWidth > reducedHeight) != (width > height)) std::swap(reducedWidth, reducedHeight);
     if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
     if (realWidth <= reducedWidth || width > reducedWidth + 2 || height > reducedHeight + 2 ||
-        width * 20 < reducedWidth * 17 || height * 20 < reducedHeight * 17) return false;
+        width * 20 < reducedWidth * 17 || height * 20 < reducedHeight * 17)
+        return false;
     int scaledWidth = int(std::lround(double(width) * realWidth / reducedWidth));
     int scaledHeight = int(std::lround(double(height) * realHeight / reducedHeight));
     if (std::abs(scaledWidth - realWidth) <= 3 && std::abs(scaledHeight - realHeight) <= 3) {
-        scaledWidth = realWidth; scaledHeight = realHeight;
+        scaledWidth = realWidth;
+        scaledHeight = realHeight;
     }
-    width = scaledWidth; height = scaledHeight;
+    width = scaledWidth;
+    height = scaledHeight;
     return true;
 }
 // Only a window that covers the screen (the game's) is rendered at the reduced
@@ -183,7 +216,8 @@ int setEnvironment(const char* name, const char* value, int overwrite) {
             // Its launcher now offers the reduced display as native, and lower
             // sizes; whichever is chosen, touches stay in window pixels.
             if (!touchesInWindowPixels.exchange(true))
-                DIAG("Game launch arguments in %s: -width=%d -height=%d; touches stay in window pixels", name, argW, argH);
+                DIAG("Game launch arguments in %s: -width=%d -height=%d; touches stay in window pixels", name, argW,
+                     argH);
             int width = requestedWidth.load(), height = requestedHeight.load();
             if ((argW > argH) != (width > height)) std::swap(width, height);
             // A size chosen while the launcher still saw the real display.
@@ -221,7 +255,7 @@ void observeGameSpace(int gameW, int gameH, int reducedW, int reducedH, int sour
     }
     float oldX = touchScaleX.exchange(scaleX), oldY = touchScaleY.exchange(scaleY);
     if (!touchSpaceKnown.exchange(true) || std::fabs(oldX - scaleX) > 1e-4f || std::fabs(oldY - scaleY) > 1e-4f)
-        DIAG("Touch space: %s %dx%d in a %dx%d window (reduced %dx%d): touches scaled %.4f x %.4f",
-             api, gameW, gameH, sourceW, sourceH, reducedW, reducedH, scaleX, scaleY);
+        DIAG("Touch space: %s %dx%d in a %dx%d window (reduced %dx%d): touches scaled %.4f x %.4f", api, gameW, gameH,
+             sourceW, sourceH, reducedW, reducedH, scaleX, scaleY);
 }
 }  // namespace robian::screen

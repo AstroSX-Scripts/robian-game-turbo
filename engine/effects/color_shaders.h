@@ -93,4 +93,4 @@ void main() {
 #endif
 )GLSL";
 
-}
+}  // namespace virtual_blur

@@ -15,32 +15,37 @@ namespace rtx::screen {
 namespace {
 ElfSymbols art;
 jobject retainedLoader = nullptr;
-bool checked(JNIEnv *env, bool valid, const char *stage) {
+bool checked(JNIEnv* env, bool valid, const char* stage) {
     if (valid && !env->ExceptionCheck()) return true;
-    if (env->ExceptionCheck()) { env->ExceptionDescribe(); env->ExceptionClear(); }
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
     RTX_WARN("[Screen] Java setup failed: %s", stage);
     return false;
 }
-int findArt(dl_phdr_info *info, size_t, void *) {
+int findArt(dl_phdr_info* info, size_t, void*) {
     if (!info->dlpi_name) return 0;
-    const char *name = std::strrchr(info->dlpi_name, '/');
+    const char* name = std::strrchr(info->dlpi_name, '/');
     name = name ? name + 1 : info->dlpi_name;
     return !std::strcmp(name, "libart.so") && art.load(info->dlpi_name, info->dlpi_addr) ? 1 : 0;
 }
-void *inlineHook(void *target, void *replacement) {
+void* inlineHook(void* target, void* replacement) {
     dobby_dummy_func_t backup = nullptr;
     if (DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(replacement), &backup) != 0) {
         RTX_WARN("[Screen] ART inline hook rejected target=%p", target);
         return nullptr;
     }
-    return reinterpret_cast<void *>(backup);
+    return reinterpret_cast<void*>(backup);
 }
-jobject hook(JNIEnv *env, jclass, jobject target, jobject owner, jobject callback) {
+jobject hook(JNIEnv* env, jclass, jobject target, jobject owner, jobject callback) {
     return lsplant::Hook(env, target, owner, callback);
 }
-jboolean deoptimize(JNIEnv *env, jclass, jobject method) { return lsplant::Deoptimize(env, method); }
-void reportDisplay(JNIEnv *, jclass, jint width, jint height, jfloat maxRefreshRate) { host::reportDisplay(width, height, maxRefreshRate); }
-bool trustPayload(JNIEnv *env, jobject loader) {
+jboolean deoptimize(JNIEnv* env, jclass, jobject method) { return lsplant::Deoptimize(env, method); }
+void reportDisplay(JNIEnv*, jclass, jint width, jint height, jfloat maxRefreshRate) {
+    host::reportDisplay(width, height, maxRefreshRate);
+}
+bool trustPayload(JNIEnv* env, jobject loader) {
     jclass base = env->FindClass("dalvik/system/BaseDexClassLoader");
     if (!checked(env, base, "BaseDexClassLoader")) return false;
     jfieldID pathId = env->GetFieldID(base, "pathList", "Ldalvik/system/DexPathList;");
@@ -71,11 +76,11 @@ bool trustPayload(JNIEnv *env, jobject loader) {
     }
     return checked(env, trusted, "embedded DEX trust");
 }
-bool setup(JNIEnv *env) {
+bool setup(JNIEnv* env) {
     if (!checked(env, dl_iterate_phdr(findArt, nullptr) == 1, "loaded ART symbols")) return false;
     lsplant::InitInfo init;
     init.inline_hooker = inlineHook;
-    init.inline_unhooker = [](void *target) { return DobbyDestroy(target) == 0; };
+    init.inline_unhooker = [](void* target) { return DobbyDestroy(target) == 0; };
     init.art_symbol_resolver = [](std::string_view name) { return art.find(name); };
     init.art_symbol_prefix_resolver = [](std::string_view name) { return art.find(name, true); };
     init.generated_class_name = "RobianGameTurboScreen_";
@@ -86,7 +91,7 @@ bool setup(JNIEnv *env) {
     if (!checked(env, system, "system loader method")) return false;
     jobject parent = env->CallStaticObjectMethod(classLoader, system);
     if (!checked(env, parent, "system loader")) return false;
-    jobject buffer = env->NewDirectByteBuffer(const_cast<unsigned char *>(kScreenHookDex), kScreenHookDexSize);
+    jobject buffer = env->NewDirectByteBuffer(const_cast<unsigned char*>(kScreenHookDex), kScreenHookDexSize);
     if (!checked(env, buffer, "embedded DEX buffer")) return false;
     jclass memory = env->FindClass("dalvik/system/InMemoryDexClassLoader");
     if (!checked(env, memory, "in-memory loader class")) return false;
@@ -103,29 +108,36 @@ bool setup(JNIEnv *env) {
     auto helper = static_cast<jclass>(env->CallObjectMethod(loader, load, name));
     if (!checked(env, helper, "screen helper class")) return false;
     JNINativeMethod natives[] = {
-        {const_cast<char *>("hook"), const_cast<char *>("(Ljava/lang/reflect/Method;Ljava/lang/Object;Ljava/lang/reflect/Method;)Ljava/lang/reflect/Method;"), reinterpret_cast<void *>(hook)},
-        {const_cast<char *>("deoptimize"), const_cast<char *>("(Ljava/lang/reflect/Method;)Z"), reinterpret_cast<void *>(deoptimize)}
-    };
+        {const_cast<char*>("hook"),
+         const_cast<char*>(
+             "(Ljava/lang/reflect/Method;Ljava/lang/Object;Ljava/lang/reflect/Method;)Ljava/lang/reflect/Method;"),
+         reinterpret_cast<void*>(hook)},
+        {const_cast<char*>("deoptimize"), const_cast<char*>("(Ljava/lang/reflect/Method;)Z"),
+         reinterpret_cast<void*>(deoptimize)}};
     int overrideCount = overrides::installJavaHooks(env, loader, load, natives);
     if (!settings().screen.fields && !frameIntervalNs() && !host::wantsDisplayInfo()) return overrideCount > 0;
     JNINativeMethod display[] = {
-        {const_cast<char *>("reportDisplay"), const_cast<char *>("(IIF)V"), reinterpret_cast<void *>(reportDisplay)}
-    };
-    if (!checked(env, env->RegisterNatives(helper, natives, 2) == JNI_OK && env->RegisterNatives(helper, display, 1) == JNI_OK, "screen native bridge")) return false;
+        {const_cast<char*>("reportDisplay"), const_cast<char*>("(IIF)V"), reinterpret_cast<void*>(reportDisplay)}};
+    if (!checked(
+            env,
+            env->RegisterNatives(helper, natives, 2) == JNI_OK && env->RegisterNatives(helper, display, 1) == JNI_OK,
+            "screen native bridge"))
+        return false;
     jmethodID install = env->GetStaticMethodID(helper, "install", "(IIFIJ)I");
     if (!checked(env, install, "screen installer")) return false;
-    const auto &s = settings().screen;
+    const auto& s = settings().screen;
     jint active = env->CallStaticIntMethod(helper, install, (s.fields & Resolution) ? s.width : 0,
-        (s.fields & Resolution) ? s.height : 0, (s.fields & Fps) ? s.fps : 0.0f,
-        (s.fields & Dpi) ? s.dpi : 0, static_cast<jlong>(frameIntervalNs()));
+                                           (s.fields & Resolution) ? s.height : 0, (s.fields & Fps) ? s.fps : 0.0f,
+                                           (s.fields & Dpi) ? s.dpi : 0, static_cast<jlong>(frameIntervalNs()));
     return checked(env, active > 0 || overrideCount > 0, "screen Java hooks");
 }
-}
-bool installJavaHooks(JNIEnv *env) {
-    if (!settings().screen.fields && !frameIntervalNs() && overrides::config().empty() && !host::wantsDisplayInfo()) return false;
+}  // namespace
+bool installJavaHooks(JNIEnv* env) {
+    if (!settings().screen.fields && !frameIntervalNs() && overrides::config().empty() && !host::wantsDisplayInfo())
+        return false;
     if (!checked(env, env->PushLocalFrame(192) == JNI_OK, "screen local frame")) return false;
     bool result = setup(env);
     env->PopLocalFrame(nullptr);
     return result;
 }
-}
+}  // namespace rtx::screen

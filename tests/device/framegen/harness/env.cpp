@@ -70,8 +70,18 @@ bool Env::setup(std::string& error) {
     eglExtensions_ = eglQueryString(display, EGL_EXTENSIONS) ? eglQueryString(display, EGL_EXTENSIONS) : "";
     if (!eglBindAPI(EGL_OPENGL_ES_API)) return failed("eglBindAPI(EGL_OPENGL_ES_API) failed");
 
-    const EGLint configAttributes[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
-                                       EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+    const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
+                                       EGL_PBUFFER_BIT,
+                                       EGL_RENDERABLE_TYPE,
+                                       EGL_OPENGL_ES3_BIT_KHR,
+                                       EGL_RED_SIZE,
+                                       8,
+                                       EGL_GREEN_SIZE,
+                                       8,
+                                       EGL_BLUE_SIZE,
+                                       8,
+                                       EGL_ALPHA_SIZE,
+                                       8,
                                        EGL_NONE};
     EGLint count = 0;
     if (!eglChooseConfig(display, configAttributes, &config, 1, &count) || count < 1)
@@ -80,8 +90,9 @@ bool Env::setup(std::string& error) {
     // The presenter asks for a high-priority context; so do the tests, so the
     // timings match what the presenter gets.
     const bool priority = hasEgl("EGL_IMG_context_priority");
-    const EGLint withPriority[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1,
-                                   EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
+    const EGLint withPriority[] = {
+        EGL_CONTEXT_MAJOR_VERSION_KHR, 3,       EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_CONTEXT_PRIORITY_LEVEL_IMG,
+        EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE};
     const EGLint plain[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_NONE};
     if (priority) context = eglCreateContext(display, config, EGL_NO_CONTEXT, withPriority);
     if (context == EGL_NO_CONTEXT) context = eglCreateContext(display, config, EGL_NO_CONTEXT, plain);

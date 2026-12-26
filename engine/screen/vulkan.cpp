@@ -2,14 +2,15 @@
 #include "internal.h"
 
 namespace robian::screen {
-VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSurfaceKHR* surface) {
+VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* info,
+                   const VkAllocationCallbacks* allocator, VkSurfaceKHR* surface) {
     if (!info || !info->window || !surface) return createVk(instance, info, allocator, surface);
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
     // HWUI can render with Vulkan too; only game windows are upscaled.
     auto window = std::make_shared<Window>(info->window, !onHwuiRenderThread(), true);
-    DIAG("Render API: Vulkan surface owner=%s engine=%s window=%dx%d resolution=%dx%d",
-         surfaceOwner(), engineName(), window->sourceWidth, window->sourceHeight, window->width, window->height);
+    DIAG("Render API: Vulkan surface owner=%s engine=%s window=%dx%d resolution=%dx%d", surfaceOwner(), engineName(),
+         window->sourceWidth, window->sourceHeight, window->width, window->height);
     // Same rule as EGL: generation has to be on when the surface is created.
     if (framegen::multiplier() > 1) window->startFrameGen();
     window->apply();
@@ -20,7 +21,7 @@ VkResult createdVk(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR* inf
         result = createVk(instance, &redirected, allocator, surface);
         if (result != VK_SUCCESS) {
             __android_log_print(ANDROID_LOG_WARN, "VirtualFrameGen",
-                "Vulkan surface on the redirect failed (%d); presenting directly", result);
+                                "Vulkan surface on the redirect failed (%d); presenting directly", result);
             framegen::destroySession(window->frameGen);
             window->syncUpscale();
             window->apply();
@@ -58,12 +59,14 @@ VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapab
              window->width, window->height);
     return result;
 }
-VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* info, VkSurfaceCapabilities2KHR* out) {
+VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* info,
+                    VkSurfaceCapabilities2KHR* out) {
     auto window = info ? findVk(info->surface) : nullptr;
     if (window) window->apply();
     return caps2Vk(device, info, out);
 }
-VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSwapchainKHR* out) {
+VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator,
+                          VkSwapchainKHR* out) {
     // Never rewrite an app's swapchain extent after it has allocated matching render targets.
     // Geometry is applied before capabilities queries so the renderer chooses the actual size.
     // An upscaled window asks for full-size images; the game still renders
@@ -73,23 +76,32 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
     bool upscaled = false;
     VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk, upscaleTo, &upscaled);
     if (result == VK_SUCCESS && window && window->gameWindow && window->width > 0)
-        observeGameSpace(int(info->imageExtent.width), int(info->imageExtent.height),
-                         window->width, window->height, window->sourceWidth, window->sourceHeight, "Vulkan swapchain");
+        observeGameSpace(int(info->imageExtent.width), int(info->imageExtent.height), window->width, window->height,
+                         window->sourceWidth, window->sourceHeight, "Vulkan swapchain");
     if (result == VK_SUCCESS && info && out) {
         std::lock_guard<std::mutex> lock(registry);
-        if (window && (window->frameGen || !window->gameWindow)) vkSwapchains[*out] = window;
-        else vkSwapchains.erase(*out);
-        if (window && window->upscaleEligible) vkUpscaleTargets[*out] = {window, upscaled};
-        else vkUpscaleTargets.erase(*out);
+        if (window && (window->frameGen || !window->gameWindow))
+            vkSwapchains[*out] = window;
+        else
+            vkSwapchains.erase(*out);
+        if (window && window->upscaleEligible)
+            vkUpscaleTargets[*out] = {window, upscaled};
+        else
+            vkUpscaleTargets.erase(*out);
     }
-    if (info) DIAG("Vulkan swapchain owner=%s engine=%s game extent=%ux%u images=%ux%u window=%dx%d resolution=%dx%d format=%d result=%d",
-        surfaceOwner(), engineName(), info->imageExtent.width, info->imageExtent.height,
-        upscaled ? upscaleTo.width : info->imageExtent.width, upscaled ? upscaleTo.height : info->imageExtent.height,
-        window ? window->sourceWidth : 0, window ? window->sourceHeight : 0,
-        window ? window->width : 0, window ? window->height : 0, int(info->imageFormat), result);
-    if (info) __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u images=%ux%u result=%d",
-        info->imageExtent.width, info->imageExtent.height,
-        upscaled ? upscaleTo.width : info->imageExtent.width, upscaled ? upscaleTo.height : info->imageExtent.height, result);
+    if (info)
+        DIAG(
+            "Vulkan swapchain owner=%s engine=%s game extent=%ux%u images=%ux%u window=%dx%d resolution=%dx%d format=%d result=%d",
+            surfaceOwner(), engineName(), info->imageExtent.width, info->imageExtent.height,
+            upscaled ? upscaleTo.width : info->imageExtent.width,
+            upscaled ? upscaleTo.height : info->imageExtent.height, window ? window->sourceWidth : 0,
+            window ? window->sourceHeight : 0, window ? window->width : 0, window ? window->height : 0,
+            int(info->imageFormat), result);
+    if (info)
+        __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Vulkan swapchain actual=%ux%u images=%ux%u result=%d",
+                            info->imageExtent.width, info->imageExtent.height,
+                            upscaled ? upscaleTo.width : info->imageExtent.width,
+                            upscaled ? upscaleTo.height : info->imageExtent.height, result);
     return result;
 }
 VkResult acquiredVk(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout, VkSemaphore semaphore, VkFence fence,
@@ -181,8 +193,10 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
         framegen::sourceWaits(session, lastAcquireNs, presentNs);
     }
     lastAcquireNs = 0;
-    if (holds) pacer->hold(marks);
-    else pacer->release();
+    if (holds)
+        pacer->hold(marks);
+    else
+        pacer->release();
     return result;
 }
 }  // namespace robian::screen

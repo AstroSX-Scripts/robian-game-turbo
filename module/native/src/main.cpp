@@ -17,13 +17,19 @@
 // module's host services (system properties, cpuinfo, Java display hooks).
 class RtxModule : public zygisk::ModuleBase {
 public:
-    void onLoad(zygisk::Api *api, JNIEnv *env) override { api_ = api; env_ = env; }
-    void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
+    void onLoad(zygisk::Api* api, JNIEnv* env) override {
+        api_ = api;
+        env_ = env;
+    }
+    void preAppSpecialize(zygisk::AppSpecializeArgs* args) override {
         auto read = [&](jstring value) {
             std::string result;
             if (!value) return result;
-            const char *text = env_->GetStringUTFChars(value, nullptr);
-            if (text) { result = text; env_->ReleaseStringUTFChars(value, text); }
+            const char* text = env_->GetStringUTFChars(value, nullptr);
+            if (text) {
+                result = text;
+                env_->ReleaseStringUTFChars(value, text);
+            }
             return result;
         };
         std::string package = read(args->app_data_dir);
@@ -37,7 +43,7 @@ public:
         if (target_) RTX_INFO("[Zygisk] preAppSpecialize target=%s", rtx::packageName());
         if (!target_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
     }
-    void postAppSpecialize(const zygisk::AppSpecializeArgs *) override {
+    void postAppSpecialize(const zygisk::AppSpecializeArgs*) override {
         if (!target_) return;
         RTX_INFO("[Zygisk] postAppSpecialize target=%s", rtx::packageName());
         rtx::initializeDobby();
@@ -46,17 +52,19 @@ public:
         rtx::installHooks();
         // android.os.Build was filled in zygote, before the property hooks.
         (void)rtx::overrides::applyBuildFields(env_);
-        if (rtx::settings().screen.fields || rtx::frameIntervalNs() || !rtx::overrides::config().empty() || rtx::host::wantsDisplayInfo()) {
+        if (rtx::settings().screen.fields || rtx::frameIntervalNs() || !rtx::overrides::config().empty() ||
+            rtx::host::wantsDisplayInfo()) {
             (void)rtx::screen::installJavaHooks(env_);
         }
         rtx::host::startEngine();
     }
-    void preServerSpecialize(zygisk::ServerSpecializeArgs *) override {
+    void preServerSpecialize(zygisk::ServerSpecializeArgs*) override {
         api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
     }
+
 private:
-    zygisk::Api *api_ = nullptr;
-    JNIEnv *env_ = nullptr;
+    zygisk::Api* api_ = nullptr;
+    JNIEnv* env_ = nullptr;
     bool target_ = false;
 };
 REGISTER_ZYGISK_MODULE(RtxModule)

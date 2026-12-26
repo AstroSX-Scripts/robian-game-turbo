@@ -59,8 +59,8 @@ FG_TEST(driver, gles31_compute, "GLES 3.1 with compute shaders and the limits th
     glGetIntegerv(GL_MAX_COMPUTE_SHARED_MEMORY_SIZE, &shared);
     glGetIntegerv(GL_MAX_COMPUTE_IMAGE_UNIFORMS, &images);
     for (int i = 0; i < 3; ++i) glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_SIZE, GLuint(i), &size[i]);
-    ctx.info("compute: %d invocations, group %dx%dx%d, %d B shared, %d images", invocations, size[0], size[1],
-             size[2], shared, images);
+    ctx.info("compute: %d invocations, group %dx%dx%d, %d B shared, %d images", invocations, size[0], size[1], size[2],
+             shared, images);
     // GLES 3.1 minimums; the engine's passes use 8x8 and 16x16 groups.
     FG_CHECK(invocations >= 128, "max compute invocations %d < 128", invocations);
     FG_CHECK(size[0] >= 16 && size[1] >= 16, "compute group size %dx%d < 16x16", size[0], size[1]);
@@ -212,7 +212,8 @@ FG_TEST(driver, vulkan_loads, "the system Vulkan loader opens and lists the GPU 
 #endif
     FG_REQUIRE(result == VK_SUCCESS, "vkCreateInstance returned %d", int(result));
     auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(getProc(instance, "vkEnumeratePhysicalDevices"));
-    auto properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(getProc(instance, "vkGetPhysicalDeviceProperties"));
+    auto properties =
+        reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(getProc(instance, "vkGetPhysicalDeviceProperties"));
     auto destroy = reinterpret_cast<PFN_vkDestroyInstance>(getProc(instance, "vkDestroyInstance"));
     uint32_t count = 0;
     enumerate(instance, &count, nullptr);

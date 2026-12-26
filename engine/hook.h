@@ -38,9 +38,10 @@ inline int hookFunction(void* target, void* replacement, void** original, const 
         std::lock_guard<std::mutex> lock(registry.mutex);
         auto found = registry.owners.find(target);
         if (found != registry.owners.end()) {
-            __android_log_print(ANDROID_LOG_WARN, "VirtualRender", "%s cannot hook %p: %s hooked it first%s", owner, target,
-                                found->second,
-                                std::strcmp(found->second, "render_tap") == 0 ? " (turn RenderTap off for this feature)" : "");
+            __android_log_print(
+                ANDROID_LOG_WARN, "VirtualRender", "%s cannot hook %p: %s hooked it first%s", owner, target,
+                found->second,
+                std::strcmp(found->second, "render_tap") == 0 ? " (turn RenderTap off for this feature)" : "");
             return -1;
         }
     }

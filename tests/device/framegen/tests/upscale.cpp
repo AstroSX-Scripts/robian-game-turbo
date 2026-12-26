@@ -18,7 +18,8 @@ using Picture = std::vector<unsigned char>;  // RGBA8, bottom row first
 Picture topFirst(const Picture& p, int width, int height) {
     Picture out(p.size());
     const size_t row = size_t(width) * 4;
-    for (int y = 0; y < height; ++y) std::copy_n(p.begin() + long(row * size_t(y)), row, out.begin() + long(row * size_t(height - 1 - y)));
+    for (int y = 0; y < height; ++y)
+        std::copy_n(p.begin() + long(row * size_t(y)), row, out.begin() + long(row * size_t(height - 1 - y)));
     return out;
 }
 
@@ -32,7 +33,9 @@ Picture smaller(const Picture& p, int width, int height) {
                 for (int j = 0; j < 4; ++j)
                     for (int i = 0; i < 4; ++i)
                         sum += p[(size_t((y * 8 + 2 * j + 1) * kFullH / (height * 8)) * kFullW +
-                                  size_t((x * 8 + 2 * i + 1) * kFullW / (width * 8))) * 4 + size_t(c)];
+                                  size_t((x * 8 + 2 * i + 1) * kFullW / (width * 8))) *
+                                     4 +
+                                 size_t(c)];
                 out[(size_t(y) * size_t(width) + size_t(x)) * 4 + size_t(c)] = (unsigned char)((sum + 8) / 16);
             }
     return out;
@@ -129,7 +132,8 @@ FG_TEST(upscale, pass, "the pass keeps the picture upright, whole and in place, 
             bench.gpu.drawCurrent(W, H);
             bench.gpu.setWeight(1.f);
             const double merged = psnr(shown(mode), last);
-            ctx.info("mode %d: real %.1f dB, generated %.1f, cross-fade %.1f, merged %.1f", mode, real, made, mixed, merged);
+            ctx.info("mode %d: real %.1f dB, generated %.1f, cross-fade %.1f, merged %.1f", mode, real, made, mixed,
+                     merged);
             FG_CHECK(real > 27 && std::abs(mixed - real) < 1 && std::abs(merged - real) < 1, "mode %d is off", mode);
             FG_CHECK(made > 25, "mode %d: generated frame %.1f dB", mode, made);
         }
@@ -177,10 +181,11 @@ FG_TEST(upscale, order, "generated frames upscaled after the engine against fram
             bench.gpu.setUpscale(0, 0, 0);
             const double whole[2] = {psnr(a, middle), psnr(b, middle)};
             const double edges[2] = {psnr(a, middle, &objects), psnr(b, middle, &objects)};
-            ctx.info("%-5s %4dx%d  whole picture: before %.2f dB, after %.2f   around objects: before %.2f, after %.2f", name, W, H,
-                     whole[0], whole[1], edges[0], edges[1]);
+            ctx.info("%-5s %4dx%d  whole picture: before %.2f dB, after %.2f   around objects: before %.2f, after %.2f",
+                     name, W, H, whole[0], whole[1], edges[0], edges[1]);
             // Measured: from 1.0 dB worse (a straight pan) to 1.9 better (a turn).
-            FG_CHECK(whole[1] > whole[0] - 1.5 && edges[1] > edges[0] - 1.5, "%s at %dx%d is worse after the engine", name, W, H);
+            FG_CHECK(whole[1] > whole[0] - 1.5 && edges[1] > edges[0] - 1.5, "%s at %dx%d is worse after the engine",
+                     name, W, H);
         }
     }
     before.release();

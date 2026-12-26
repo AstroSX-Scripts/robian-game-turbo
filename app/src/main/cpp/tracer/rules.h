@@ -32,6 +32,6 @@ struct Rule {
     uint64_t reported_hits = 0;
 };
 
-bool parse_rule(const std::string &line, Rule *rule);
-std::string location_text(const Rule &rule);
-const char *action_name(Action action);
+bool parse_rule(const std::string& line, Rule* rule);
+std::string location_text(const Rule& rule);
+const char* action_name(Action action);

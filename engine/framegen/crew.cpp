@@ -82,7 +82,8 @@ void Crew::run(int count, const std::function<void(int)>& work) {
     done_.wait(lock, [&] { return helping_ == 0; });
 }
 
-MotionThread::MotionThread(std::function<void()> finished) : finished_(std::move(finished)), thread_(&MotionThread::run, this) {}
+MotionThread::MotionThread(std::function<void()> finished)
+    : finished_(std::move(finished)), thread_(&MotionThread::run, this) {}
 
 MotionThread::~MotionThread() {
     {
