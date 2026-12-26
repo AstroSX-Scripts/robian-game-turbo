@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,6 +47,7 @@ import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.core.preferences.Preferences
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
+import com.yassernull.robiangameturbo.ui.components.appDialog
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
 import com.yassernull.robiangameturbo.ui.dialogs.languageName
 import com.yassernull.robiangameturbo.ui.dialogs.languagePickerDialog
@@ -243,8 +243,7 @@ class SettingsActivity : ComponentActivity() {
                     }, onDismiss = { showThemePicker = false })
                 }
                 if (showPathLog) {
-                    AlertDialog(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                    appDialog(
                         onDismissRequest = { showPathLog = false },
                         title = { Text(stringResource(R.string.settings_path_log_title)) },
                         text = { DiagnosticText(pathLog.ifBlank { stringResource(R.string.settings_path_log_empty) }) },

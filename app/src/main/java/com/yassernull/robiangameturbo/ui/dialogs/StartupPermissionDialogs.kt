@@ -10,8 +10,6 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.appDialog
 
 private const val ASK_OVERLAY = 0
 private const val ASK_FILES = 1
@@ -77,8 +76,7 @@ fun startupPermissionDialogs(ready: Boolean) {
 
 @Composable
 private fun permissionDialog(title: String, message: String, onOk: () -> Unit, onNo: () -> Unit) {
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.surface,
+    appDialog(
         onDismissRequest = onNo,
         title = { Text(title) },
         text = { Text(message) },

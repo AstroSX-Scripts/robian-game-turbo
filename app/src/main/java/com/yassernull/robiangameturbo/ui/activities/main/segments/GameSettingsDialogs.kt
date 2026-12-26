@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -24,12 +23,12 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.data.models.customDevicePropKeys
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
+import com.yassernull.robiangameturbo.ui.components.appDialog
 
 @Composable
 internal fun sessionLogDialog(log: String, onShareFiles: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.surface,
+    appDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.virtual_session_log)) },
         text = { DiagnosticText(log.ifBlank { stringResource(R.string.session_log_empty) }) },
@@ -58,8 +57,7 @@ internal fun textFieldDialog(
     onSave: () -> Unit,
     onClose: () -> Unit,
 ) {
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.surface,
+    appDialog(
         onDismissRequest = onClose,
         title = { Text(title) },
         text = {
@@ -86,8 +84,7 @@ internal fun customCpuDialog(
     onSave: () -> Unit,
     onClose: () -> Unit,
 ) {
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.surface,
+    appDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.custom_cpu_model)) },
         text = {
@@ -129,8 +126,7 @@ internal fun customDeviceDialog(
     onSave: () -> Unit,
     onClose: () -> Unit,
 ) {
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.surface,
+    appDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.set_props)) },
         text = {

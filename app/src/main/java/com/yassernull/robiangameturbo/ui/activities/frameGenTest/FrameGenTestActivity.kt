@@ -37,7 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -80,6 +79,7 @@ import com.yassernull.robiangameturbo.core.framegen.BenchmarkVariant
 import com.yassernull.robiangameturbo.core.framegen.FrameGenBenchmark
 import com.yassernull.robiangameturbo.core.framegen.FrameGenTest
 import com.yassernull.robiangameturbo.core.framegen.FrameGenTestSettings
+import com.yassernull.robiangameturbo.ui.components.appDialog
 import com.yassernull.robiangameturbo.ui.components.capValue
 import com.yassernull.robiangameturbo.ui.components.frameGenTestPanel
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
@@ -313,8 +313,7 @@ private fun frameGenTestScreen(onBack: () -> Unit) {
         }
         benchmarkResults?.let { runs ->
             val ranking = FrameGenBenchmark.average(runs)
-            AlertDialog(
-                containerColor = MaterialTheme.colorScheme.surface,
+            appDialog(
                 onDismissRequest = { benchmarkResults = null },
                 title = { Text(stringResource(R.string.frame_test_benchmark_results)) },
                 text = {
