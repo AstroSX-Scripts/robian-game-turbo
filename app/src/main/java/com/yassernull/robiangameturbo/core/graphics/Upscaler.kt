@@ -19,7 +19,7 @@ object Upscaler {
 
     val options = listOf(OFF, SGSR, SGSR_QUALITY, NEAREST)
 
-    /** Native mode passed to NativeCore.setVirtualUpscaler. */
+    /** Mode as the engine reads it from the profile. */
     fun mode(value: String?): Int = when (value?.trim()) {
         SGSR -> 1
         SGSR_QUALITY -> 2

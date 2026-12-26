@@ -24,7 +24,7 @@ object TextureQuality {
     val filteringOptions = listOf(PERFORMANCE, BALANCED, QUALITY)
     val anisotropyOptions = listOf(DEFAULT, "1", "2", "4", "8", "16")
 
-    /** Bias passed to NativeCore.setVirtualTextureSettings; 0 keeps the game's. */
+    /** Bias as the engine reads it from the profile; 0 keeps the game's. */
     fun lodBias(value: String?): Float {
         val bias = value?.trim()?.toFloatOrNull() ?: return 0f
         return if (bias.isFinite()) bias.coerceIn(-4f, 4f) else 0f

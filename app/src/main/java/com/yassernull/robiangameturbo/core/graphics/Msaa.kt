@@ -13,7 +13,7 @@ object Msaa {
 
     val options = listOf(DEFAULT, "1x", "2x", "4x")
 
-    /** Most samples, as passed to NativeCore.setVirtualMsaa; 0 keeps the game's. */
+    /** Most samples, as the engine reads them from the profile; 0 keeps the game's. */
     fun samples(value: String?): Int = when (value?.trim()) {
         "1x" -> 1
         "2x" -> 2
