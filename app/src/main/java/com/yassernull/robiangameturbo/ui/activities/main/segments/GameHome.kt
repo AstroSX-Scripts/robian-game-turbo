@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.backgroundTaps
 import com.yassernull.robiangameturbo.ui.components.onScreenLeft
 import com.yassernull.robiangameturbo.ui.components.rememberDeviceTilt
 import com.yassernull.robiangameturbo.ui.components.rememberTapRippleState

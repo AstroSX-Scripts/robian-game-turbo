@@ -26,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.pressBounce
+import com.yassernull.robiangameturbo.ui.components.pressSlide
+import com.yassernull.robiangameturbo.ui.components.pressTurn
 
 internal val PLAY_SIZE = 68.dp
 
