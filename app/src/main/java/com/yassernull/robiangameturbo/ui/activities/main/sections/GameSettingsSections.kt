@@ -13,14 +13,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -270,27 +268,6 @@ internal fun touchSettings(values: Map<String, String>, enabled: Boolean, onSett
 }
 
 /** Starting the game in the virtual space, and its session log. */
-@Composable
-internal fun virtualLaunchSettings(
-    canLaunch: Boolean,
-    starting: Boolean,
-    error: String?,
-    onLaunch: () -> Unit,
-    onSessionLog: () -> Unit,
-) {
-    Button(
-        enabled = canLaunch && !starting,
-        onClick = onLaunch,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(if (starting) R.string.virtual_app_starting else R.string.virtual_app_launch))
-    }
-    TextButton(onClick = onSessionLog) { Text(stringResource(R.string.virtual_session_log)) }
-    error?.let {
-        Text(stringResource(R.string.virtual_app_error, it), color = MaterialTheme.colorScheme.error)
-    }
-}
-
 @Composable
 private fun configTextRow(
     label: String,

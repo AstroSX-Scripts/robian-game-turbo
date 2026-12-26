@@ -11,9 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +34,6 @@ import com.yassernull.robiangameturbo.core.preferences.writeAppConfig
 import com.yassernull.robiangameturbo.core.preferences.writeCpuModelConfig
 import com.yassernull.robiangameturbo.core.preferences.writeDeviceModuleConfig
 import com.yassernull.robiangameturbo.core.virtual.VirtualAppLauncher
-import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.data.models.customDevicePropKeys
 import com.yassernull.robiangameturbo.data.models.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
@@ -53,7 +49,6 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.hudSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.lockedSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
-import com.yassernull.robiangameturbo.ui.activities.main.sections.virtualLaunchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.dialogs.appIcon
@@ -70,7 +65,6 @@ private const val PAGE_FADE_MS = 220
 internal fun mainContent(
     onSettings: () -> Unit,
     onLaunchVirtualApp: (String, () -> Unit, (String) -> Unit) -> Unit,
-    onShareFiles: () -> Unit,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -84,7 +78,6 @@ internal fun mainContent(
     var showPicker by remember { mutableStateOf(false) }
     var virtualAppStarting by remember { mutableStateOf(false) }
     var virtualAppError by remember { mutableStateOf<String?>(null) }
-    var sessionLog by remember { mutableStateOf<String?>(null) }
     // Apply settings matters only to a game the root module starts.
     val modulePresent = remember { RootModule.isPresent(context) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
@@ -190,10 +183,6 @@ internal fun mainContent(
     val screenOptions = remember { loadScreenOptions(context) }
     var screenCustomField by remember { mutableStateOf<String?>(null) }
     var screenCustomDraft by remember { mutableStateOf("") }
-
-    sessionLog?.let { log ->
-        sessionLogDialog(log, onShareFiles = onShareFiles, onClose = { sessionLog = null })
-    }
 
     val homeGames = remember(selected, apps) {
         apps.filter { it.packageName in selected }
@@ -337,26 +326,7 @@ internal fun mainContent(
                         GameSettingsSection.HUD -> hudSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
                         GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
-
-                        GameSettingsSection.MORE -> {
-                            virtualLaunchSettings(
-                                canLaunch = activeApp != null,
-                                starting = virtualAppStarting,
-                                error = virtualAppError,
-                                onLaunch = { activeApp?.packageName?.let { launchGame(it) } },
-                                onSessionLog = {
-                                    scope.launch {
-                                        sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
-                                    }
-                                },
-                            )
-                        }
                     }
-                }
-                if (settingsSection == GameSettingsSection.MORE) {
-                    // Open without a game too.
-                    settingsAction(Icons.Default.Code, stringResource(R.string.menu_source_code)) { openUrl(context, R.string.url_source_code) }
-                    settingsAction(Icons.Default.Favorite, stringResource(R.string.menu_donate)) { openUrl(context, R.string.url_donate) }
                 }
             }
         }
@@ -463,8 +433,4 @@ private fun screenFieldLabel(key: String): Int = when (key) {
     "SCREEN_RESOLUTION" -> R.string.resolution_title
     "SCREEN_FPS" -> R.string.screen_fps_short
     else -> R.string.screen_dpi
-}
-
-private fun openUrl(context: Context, id: Int) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(id)))) }
 }

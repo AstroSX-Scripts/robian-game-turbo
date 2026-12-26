@@ -3,8 +3,6 @@
     <string name="add_apps">Add apps</string>
     <string name="search_apps">Search apps</string>
     <string name="menu_settings">Settings</string>
-    <string name="virtual_app_launch">Start</string>
-    <string name="virtual_app_starting">Preparing virtual app…</string>
     <string name="virtual_app_error">Could not start this app: %1$s</string>
     <string name="virtual_permission_title">Virtual app permissions</string>
     <string name="virtual_permission_rationale">This app needs %1$s. Grant these permissions to Robian Game Turbo so the virtual app can use them.</string>

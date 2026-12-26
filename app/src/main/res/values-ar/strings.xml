@@ -1,8 +1,6 @@
 <resources>
     <string name="app_name">Robian Game Turbo</string>
     <string name="menu_settings">الإعدادات</string>
-    <string name="virtual_app_launch">بدأ</string>
-    <string name="virtual_app_starting">جارٍ تجهيز التطبيق الافتراضي…</string>
     <string name="virtual_app_error">تعذر تشغيل التطبيق: %1$s</string>
     <string name="virtual_permission_title">صلاحيات التطبيق الافتراضي</string>
     <string name="virtual_permission_rationale">يحتاج هذا التطبيق إلى %1$s. امنح الصلاحيات لتطبيق Robian Game Turbo حتى يتمكن التطبيق الافتراضي من استخدامها.</string>

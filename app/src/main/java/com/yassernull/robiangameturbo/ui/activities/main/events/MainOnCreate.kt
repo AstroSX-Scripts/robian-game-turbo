@@ -39,7 +39,6 @@ internal fun MainActivity.handleOnCreate() {
                     onLaunchVirtualApp = { packageName, onReady, onError ->
                         virtualPermissionGate.request(packageName, onReady, onError)
                     },
-                    onShareFiles = { shareVirtualDiagnostics(this) },
                     onExit = { finishAndRemoveTask() },
                 )
                 // Once the home screen is in, ask for the permissions the app still needs.
