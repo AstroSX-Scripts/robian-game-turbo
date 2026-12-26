@@ -328,11 +328,12 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         }
     }
 
-    // As large as fits the screen, up to the menu's own size.
+    // A square, as large as fits the screen, up to the menu's own size.
     private fun sizePanelParams() {
         val metrics = resources.displayMetrics
-        panelParams.width = minOf(dp(PANEL_WIDTH_DP), metrics.widthPixels - dp(16)).coerceAtLeast(dp(180))
-        panelParams.height = minOf(dp(PANEL_HEIGHT_DP), metrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
+        val side = minOf(dp(PANEL_SIZE_DP), metrics.widthPixels - dp(16), metrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
+        panelParams.width = side
+        panelParams.height = side
     }
 
     private fun positionPanelParams() {
@@ -551,8 +552,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
     private companion object {
         const val TAG = "FloatingControls"
-        const val PANEL_WIDTH_DP = 420
-        const val PANEL_HEIGHT_DP = 360
+        const val PANEL_SIZE_DP = 360
         const val STATS_INTERVAL_MS = 1_000L
         const val GRAPH_INTERVAL_MS = 1_000L
         const val BUBBLE_SIZE_DP = 48
