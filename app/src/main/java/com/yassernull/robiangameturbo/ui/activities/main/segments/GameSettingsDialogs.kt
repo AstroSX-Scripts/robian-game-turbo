@@ -29,6 +29,7 @@ import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 internal fun sessionLogDialog(log: String, onShareFiles: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.virtual_session_log)) },
         text = { DiagnosticText(log.ifBlank { stringResource(R.string.session_log_empty) }) },
@@ -58,6 +59,7 @@ internal fun textFieldDialog(
     onClose: () -> Unit,
 ) {
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onClose,
         title = { Text(title) },
         text = {
@@ -85,6 +87,7 @@ internal fun customCpuDialog(
     onClose: () -> Unit,
 ) {
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.custom_cpu_model)) },
         text = {
@@ -127,6 +130,7 @@ internal fun customDeviceDialog(
     onClose: () -> Unit,
 ) {
     AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.set_props)) },
         text = {

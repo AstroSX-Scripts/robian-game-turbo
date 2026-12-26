@@ -144,7 +144,7 @@ internal fun appPicker(
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth(.9f).fillMaxHeight(.94f),
                 ) {
                     Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {

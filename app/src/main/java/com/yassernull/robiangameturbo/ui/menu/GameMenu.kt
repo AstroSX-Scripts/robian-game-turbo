@@ -259,7 +259,7 @@ private fun dialogOver(dialog: MenuDialog?, onClose: () -> Unit) {
             Surface(
                 Modifier.padding(12.dp).fillMaxWidth().clickable(still, null) {},
                 shape = PANEL_SHAPE,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surface,
             ) {
                 Column(Modifier.padding(18.dp)) {
                     Text(current.title, style = MaterialTheme.typography.titleLarge)

@@ -264,6 +264,7 @@ class SettingsActivity : ComponentActivity() {
                 }
                 if (showPathLog) {
                     AlertDialog(
+                        containerColor = MaterialTheme.colorScheme.surface,
                         onDismissRequest = { showPathLog = false },
                         title = { Text(stringResource(R.string.settings_path_log_title)) },
                         text = { DiagnosticText(pathLog.ifBlank { stringResource(R.string.settings_path_log_empty) }) },

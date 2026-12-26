@@ -314,6 +314,7 @@ private fun frameGenTestScreen(onBack: () -> Unit) {
         benchmarkResults?.let { runs ->
             val ranking = FrameGenBenchmark.average(runs)
             AlertDialog(
+                containerColor = MaterialTheme.colorScheme.surface,
                 onDismissRequest = { benchmarkResults = null },
                 title = { Text(stringResource(R.string.frame_test_benchmark_results)) },
                 text = {
