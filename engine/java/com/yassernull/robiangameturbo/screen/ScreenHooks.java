@@ -1,9 +1,11 @@
 package com.yassernull.robiangameturbo.screen;
 
 import android.app.Activity;
+import android.app.Instrumentation;
 import android.content.res.Resources;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
@@ -93,6 +95,11 @@ public final class ScreenHooks {
             add(Display.class, "getCurrentSizeRange", 7, Point.class, Point.class);
         }
         if (profile.resolution() || fps > 0) add(SurfaceView.class, "updateSurface", 9);
+        // Each activity is told the display its kind is given (GameActivities), and a game
+        // window's title bar is hidden.
+        add(Instrumentation.class, "callActivityOnCreate", 16, Activity.class, Bundle.class);
+        add(Instrumentation.class, "callActivityOnResume", 17, Activity.class);
+        if (profile.resolution()) disableDisplayInfoCache();
         if (fps > 0) {
             add(Display.class, "getRefreshRate", 8);
             add(Activity.class, "onPostResume", 12);
@@ -213,6 +220,55 @@ public final class ScreenHooks {
         }
     }
 
+    /** Display information is read again each time, as the display told an activity can change. */
+    private static void disableDisplayInfoCache() {
+        try {
+            Class<?> type = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Object global = type.getMethod("getInstance").invoke(null);
+            Method disable = type.getDeclaredMethod("disableLocalDisplayInfoCaches");
+            disable.setAccessible(true);
+            disable.invoke(global);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            ScreenProfile.failed("display information cache", failure);
+        }
+    }
+
+    private static boolean loggedDisplayChoice;
+
+    /** The display this activity is told: reduced for a game engine, real for a Java app. */
+    private static void chooseDisplay(Activity activity) {
+        if (!profile.resolution()) return;
+        String kind = GameActivities.kind(activity);
+        boolean reduce = GameActivities.reducesDisplay(kind);
+        String game =
+                reduce || !kind.equals(GameActivities.JAVA)
+                        ? null
+                        : GameActivities.engineGameOf(activity);
+        if (game != null) reduce = true;
+        if (reduce != profile.reduceDisplay || !loggedDisplayChoice) {
+            loggedDisplayChoice = true;
+            Log.i(
+                    GameActivities.TAG,
+                    "Display "
+                            + (reduce
+                                    ? "reduced to " + profile.width + "x" + profile.height
+                                    : "kept at the real size")
+                            + " for "
+                            + activity.getClass().getName()
+                            + " kind="
+                            + kind
+                            + (game != null ? ": the launcher of " + game : ""));
+        }
+        profile.reduceDisplay = reduce;
+    }
+
+    private static void resumed(Activity activity) {
+        chooseDisplay(activity);
+        android.view.Window window = activity.getWindow();
+        final android.view.View decor = window == null ? null : window.peekDecorView();
+        if (decor != null) decor.post(() -> GameActivities.hideTitle(activity, decor));
+    }
+
     private static void deoptimizeDisplayCallers() {
         int count = 0;
         try {
@@ -257,6 +313,22 @@ public final class ScreenHooks {
 
         public Object callback(Object[] args) throws Throwable {
             if (kind == 9) return surface.update(this, args);
+            if (kind == 16 || kind == 17) {
+                Activity activity = (Activity) args[1];
+                try {
+                    // Before onCreate, which may read the display.
+                    if (kind == 16) chooseDisplay(activity);
+                } catch (RuntimeException failure) {
+                    warn(failure);
+                }
+                Object created = invokeOriginal(args);
+                try {
+                    if (kind == 17) resumed(activity);
+                } catch (RuntimeException failure) {
+                    warn(failure);
+                }
+                return created;
+            }
             if (kind == 13) {
                 if (frameLimiter != null && frameLimiter.defer(args[0], (Long) args[1]))
                     return null;
@@ -267,6 +339,8 @@ public final class ScreenHooks {
                 return surface.prepare((SurfaceView) args[0], (SurfaceHolder) result, this);
             if (args[0] instanceof Display
                     && ((Display) args[0]).getDisplayId() != Display.DEFAULT_DISPLAY) return result;
+            // Sizes are left as they are for an activity told the real display.
+            if (!profile.reduces() && (kind >= 3 && kind <= 7 || kind == 10)) return result;
             try {
                 switch (kind) {
                     case 0:

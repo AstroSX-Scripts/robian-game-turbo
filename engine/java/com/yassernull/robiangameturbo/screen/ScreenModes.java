@@ -12,12 +12,14 @@ final class ScreenModes {
 
     private static final class Snapshot {
         final int sourceHash, sourceId;
+        final boolean reduced;
         final Display.Mode[] modes;
         final Display.Mode active;
 
-        Snapshot(int hash, int id, Display.Mode[] modes, Display.Mode active) {
+        Snapshot(int hash, int id, boolean reduced, Display.Mode[] modes, Display.Mode active) {
             sourceHash = hash;
             sourceId = id;
+            this.reduced = reduced;
             this.modes = modes;
             this.active = active;
         }
@@ -36,9 +38,12 @@ final class ScreenModes {
         if (real == null || real.length == 0) return null;
         int activeId = ScreenProfile.integer(info, "modeId", real[0].getModeId());
         int hash = Arrays.hashCode(real);
+        boolean reduced = profile.reduces();
         Snapshot previous = cached;
-        if (previous != null && previous.sourceHash == hash && previous.sourceId == activeId)
-            return previous;
+        if (previous != null
+                && previous.sourceHash == hash
+                && previous.sourceId == activeId
+                && previous.reduced == reduced) return previous;
         Display.Mode nativeMode = real[0];
         for (Display.Mode mode : real) if (mode.getModeId() == activeId) nativeMode = mode;
         // The chosen resolution and refresh rate are the only mode the game sees.
@@ -47,14 +52,14 @@ final class ScreenModes {
         Display.Mode active =
                 constructor.newInstance(
                         nativeMode.getModeId(),
-                        !profile.resolution()
+                        !reduced
                                 ? nativeMode.getPhysicalWidth()
                                 : same ? profile.width : profile.height,
-                        !profile.resolution()
+                        !reduced
                                 ? nativeMode.getPhysicalHeight()
                                 : same ? profile.height : profile.width,
                         profile.fps > 0 ? profile.fps : nativeMode.getRefreshRate());
-        Snapshot value = new Snapshot(hash, activeId, new Display.Mode[] {active}, active);
+        Snapshot value = new Snapshot(hash, activeId, reduced, new Display.Mode[] {active}, active);
         cached = value;
         return value;
     }

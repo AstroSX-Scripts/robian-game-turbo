@@ -10,7 +10,7 @@ final class ScreenMetrics {
     }
 
     void apply(DisplayMetrics metrics, boolean rotated) throws IllegalAccessException {
-        if (profile.resolution()) {
+        if (profile.reduces()) {
             int[] size = profile.size(rotated);
             metrics.widthPixels = size[0];
             metrics.heightPixels = size[1];
@@ -42,7 +42,7 @@ final class ScreenMetrics {
         Object result =
                 original.getClass().getConstructor(original.getClass()).newInstance(original);
         boolean rotated = (ScreenProfile.integer(original, "rotation", 0) & 1) != 0;
-        if (profile.resolution()) {
+        if (profile.reduces()) {
             int[] size = profile.size(rotated);
             for (String field : new String[] {"appWidth", "logicalWidth"})
                 ScreenProfile.set(result, field, size[0]);

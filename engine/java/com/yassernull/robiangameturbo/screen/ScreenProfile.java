@@ -19,8 +19,19 @@ final class ScreenProfile {
         this.dpi = dpi;
     }
 
+    /**
+     * Whether the current activity is told the reduced display (GameActivities.reducesDisplay): set
+     * by ScreenHooks as each activity is created or resumed.
+     */
+    volatile boolean reduceDisplay = true;
+
     boolean resolution() {
         return width > 0 && height > 0;
+    }
+
+    /** A reduced resolution that the current activity is told. */
+    boolean reduces() {
+        return resolution() && reduceDisplay;
     }
 
     boolean modes() {
