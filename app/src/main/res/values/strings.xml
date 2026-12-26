@@ -82,10 +82,6 @@
     <string name="settings_shizuku_repatch">Repatch paths</string>
     <string name="settings_shizuku_toggle_summary">Gives the session log the full logcat of every process. Needs the Shizuku app running.</string>
     <string name="settings_shizuku_repatch_summary">Games use their real Android/data and Android/obb folders through Shizuku, instead of copies inside the virtual space.</string>
-    <string name="settings_shizuku_permission">Shizuku permission</string>
-    <string name="settings_shizuku_permission_summary">Both switches above need it. Start Shizuku, then grant it here.</string>
-    <string name="settings_shizuku_granted">Granted</string>
-    <string name="settings_shizuku_stopped">Not running</string>
     <string name="settings_logs_debug">Logs &amp; debug</string>
     <string name="settings_session_logs">Session logs</string>
     <string name="settings_session_logs_summary">Records each game launch: its log, its events and any crash. Turning it off stops the games that are recording.</string>
@@ -122,7 +118,6 @@
     <string name="trace_error_missing_watch">Line %1$d: expected \"watch\" after the location, found \"%2$s\"</string>
     <string name="trace_error_unaligned">Line %1$d: \"%2$s\" crosses an 8-byte boundary for this length</string>
     <string name="trace_error_duplicate_option">Line %1$d: \"%2$s\" is given twice</string>
-    <string name="settings_shizuku_grant">Grant</string>
     <string name="upscaler_title">Upscaler</string>
     <string name="upscaler_needs_lower_resolution">. Lower the resolution to use it.</string>
     <string name="upscaler_supported_games">. Works with OpenGL ES 3 and Vulkan games.</string>

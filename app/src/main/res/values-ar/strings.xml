@@ -80,10 +80,6 @@
     <string name="settings_shizuku_repatch">إعادة توجيه المسارات (Repatch)</string>
     <string name="settings_shizuku_toggle_summary">يعطي سجل الجلسة سجل logcat الكامل لكل العمليات. يحتاج تطبيق شيزيكو شغال.</string>
     <string name="settings_shizuku_repatch_summary">تستخدم الألعاب مجلدات Android/data و Android/obb الحقيقية عبر شيزيكو، بدل نسخ داخل المساحة الافتراضية.</string>
-    <string name="settings_shizuku_permission">صلاحية شيزيكو</string>
-    <string name="settings_shizuku_permission_summary">الزران فوق يحتاجونها. شغّل شيزيكو، ثم امنحها من هنا.</string>
-    <string name="settings_shizuku_granted">ممنوحة</string>
-    <string name="settings_shizuku_stopped">غير شغال</string>
     <string name="settings_logs_debug">السجلات والتصحيح</string>
     <string name="settings_session_logs">سجلات الجلسة</string>
     <string name="settings_session_logs_summary">يسجل كل تشغيل للعبة: سجلها وأحداثها وأي انهيار. إيقافه يوقف التسجيل في الألعاب الشغالة.</string>
@@ -103,7 +99,6 @@
     <string name="settings_log_copy_summary">ينسخ سجل اللعبة إلى سجل الجلسة. يحتاج الحقن الأصلي.</string>
     <string name="settings_crash_capture">التقاط الانهيار</string>
     <string name="settings_crash_capture_summary">يسجل انهيارات الكود الأصلي لتقرير الانهيار. يحتاج الحقن الأصلي.</string>
-    <string name="settings_shizuku_grant">منح الإذن</string>
     <string name="upscaler_title">رفع الدقة</string>
     <string name="upscaler_needs_lower_resolution">. اخفض الدقة لاستخدامه.</string>
     <string name="upscaler_supported_games">. يعمل مع ألعاب OpenGL ES 3 وVulkan.</string>

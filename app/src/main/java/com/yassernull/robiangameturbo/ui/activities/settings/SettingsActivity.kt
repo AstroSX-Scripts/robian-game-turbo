@@ -16,15 +16,12 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +59,6 @@ private val injectionParts = listOf(
 
 class SettingsActivity : ComponentActivity() {
     private var currentLanguage = "en"
-    private var refreshShizukuStatus: (() -> Unit)? = null
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))
     }
@@ -77,13 +73,11 @@ class SettingsActivity : ComponentActivity() {
                 var showThemePicker by remember { mutableStateOf(false) }
                 val themeMode = ThemeSetting.mode(this)
                 var showPathLog by remember { mutableStateOf(false) }
-                var shizuku by remember { mutableStateOf(shizukuState()) }
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
                 var repatchEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepatchEnabled(this)) }
                 var partsOff by remember { mutableStateOf(HookSwitch.Part.entries.filter(HookSwitch::isOff).toSet()) }
                 var logsEnabled by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
-                LaunchedEffect(Unit) { refreshShizukuStatus = { shizuku = shizukuState() } }
                 appScreen(stringResource(R.string.menu_settings), onBack = ::finish) {
                     Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                     ListItem(
@@ -106,6 +100,8 @@ class SettingsActivity : ComponentActivity() {
                             Switch(checked = shizukuEnabled, onCheckedChange = { enabled ->
                                 shizukuEnabled = enabled
                                 ShizukuFileProxy.setEnabled(this@SettingsActivity, enabled)
+                                // Turning it on asks Shizuku for its permission, if it runs and has not given it.
+                                if (enabled) ShizukuFileProxy.requestPermission()
                             })
                         },
                     )
@@ -118,31 +114,6 @@ class SettingsActivity : ComponentActivity() {
                                 repatchEnabled = enabled
                                 ShizukuFileProxy.setRepatchEnabled(this@SettingsActivity, enabled)
                             })
-                        },
-                        modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
-                    )
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_shizuku_permission)) },
-                        supportingContent = { Text(stringResource(R.string.settings_shizuku_permission_summary)) },
-                        leadingContent = { Icon(Icons.Default.Security, null) },
-                        trailingContent = {
-                            // The button says where the permission stands; it asks only when Shizuku runs.
-                            Button(
-                                enabled = shizukuEnabled && shizuku == ShizukuState.MISSING,
-                                onClick = {
-                                    ShizukuFileProxy.requestPermission { runOnUiThread { shizuku = shizukuState() } }
-                                },
-                            ) {
-                                Text(
-                                    stringResource(
-                                        when (shizuku) {
-                                            ShizukuState.GRANTED -> R.string.settings_shizuku_granted
-                                            ShizukuState.MISSING -> R.string.settings_shizuku_grant
-                                            ShizukuState.STOPPED -> R.string.settings_shizuku_stopped
-                                        },
-                                    ),
-                                )
-                            }
                         },
                         modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
                     )
@@ -220,7 +191,6 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        refreshShizukuStatus?.invoke()
         if (Preferences.getLanguage(this) != currentLanguage) recreate()
     }
 
@@ -242,11 +212,4 @@ class SettingsActivity : ComponentActivity() {
         return flag.isFile
     }
 
-    private enum class ShizukuState { STOPPED, MISSING, GRANTED }
-
-    private fun shizukuState(): ShizukuState = when {
-        !ShizukuFileProxy.isAvailable() -> ShizukuState.STOPPED
-        ShizukuFileProxy.hasPermission() -> ShizukuState.GRANTED
-        else -> ShizukuState.MISSING
-    }
 }
