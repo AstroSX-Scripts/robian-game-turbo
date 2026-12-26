@@ -20,9 +20,6 @@ final class Profile {
         File folder = new File(root, "config");
         folder.mkdirs();
         File file = new File(folder, context.getPackageName());
-        // Where earlier versions of this tool kept them.
-        File earlier = new File(root, "settings.prop");
-        if (earlier.isFile() && !file.exists()) earlier.renameTo(file);
         File[] counters = folder.listFiles((parent, name) -> name.contains(".fps."));
         if (counters != null) {
             for (File counter : counters) {
