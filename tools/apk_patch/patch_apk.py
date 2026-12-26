@@ -204,7 +204,8 @@ def built(factory: str, packed: bytes) -> bytes:
 
 def compile_java(tools: Tools, work: Path) -> bytes:
     """The classes every game gets."""
-    sources = [*sorted((HERE / "java").rglob("*.java")), ROOT / "engine/java/com/yassernull/robiangameturbo/screen/UnbufferedTouches.java"]
+    # The screen's Java layer in engine/java is shared with the Magisk module and the app.
+    sources = [*sorted((HERE / "java").rglob("*.java")), *sorted((ROOT / "engine/java").rglob("*.java"))]
     stubs, classes, dex = tools.build_tools / "core-lambda-stubs.jar", work / "classes", work / "dex"
     classes.mkdir()
     dex.mkdir()

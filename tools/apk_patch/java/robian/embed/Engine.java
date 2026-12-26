@@ -10,8 +10,18 @@ final class Engine {
 
     private Engine() {}
 
-    /** Reads the profile and hooks the graphics calls. Call before the game draws. */
-    static native boolean start(String profile, int width, int height, float refreshRate);
+    /**
+     * Prepares Java hooks and gives {@code screenHooks} its natives; false when ART cannot be
+     * hooked.
+     */
+    static native boolean hookJava(Class<?> screenHooks);
+
+    /**
+     * Reads the profile and hooks the graphics calls. Call before the game draws. {@code
+     * javaLayer}: the screen's Java layer (ScreenHooks) is installed.
+     */
+    static native boolean start(
+            String profile, int width, int height, float refreshRate, boolean javaLayer);
 
     /** {x, y}: from window pixels to the size the game draws at. */
     static native void touchScale(float[] out);

@@ -2,13 +2,18 @@
 #include <android/log.h>
 #include <jni.h>
 #include <string>
+#include "engine/art/art_hooks.h"
 #include "engine/engine.h"
 
 namespace engine = robian::engine;
 
 extern "C" {
+JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_hookJava(JNIEnv* env, jclass, jclass screenHooks) {
+    return robian::art::init(env) && robian::art::registerScreenNatives(env, screenHooks) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint height,
-                                                          jfloat refreshRate) {
+                                                          jfloat refreshRate, jboolean javaLayer) {
     if (!engine::loadGraphicsLibraries()) {
         __android_log_print(ANDROID_LOG_ERROR, "RobianGameTurbo", "EGL and GLES are not available; nothing is hooked");
         return JNI_FALSE;
@@ -21,8 +26,9 @@ JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_start(JNIEnv* env, jclass, j
     host.displayWidth = width;
     host.displayHeight = height;
     host.displayMaxRefreshRate = refreshRate;
-    // A game's Java launcher was drawn at full size into the reduced buffer: one corner of it filled the screen.
-    host.scalesAndroidUi = false;
+    // Without the Java layer (ScreenHooks) Android's own drawing keeps its size: a game's Java
+    // launcher was drawn at full size into the reduced buffer, and one corner of it filled the screen.
+    host.scalesAndroidUi = javaLayer;
     engine::startFromFile(file, host);  // and follows the menu's changes
     __android_log_print(ANDROID_LOG_INFO, "RobianGameTurbo", "Engine started: display %dx%d %.0f Hz", width, height,
                         refreshRate);

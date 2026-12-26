@@ -13,6 +13,8 @@ import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
 
+import com.yassernull.robiangameturbo.screen.ScreenHooks;
+
 /**
  * Android creates providers before the game's own code runs, so the engine is in place before the
  * first frame. A provider belongs to one process: Processes has a subclass for each other process
@@ -45,8 +47,10 @@ public class BootstrapProvider extends ContentProvider
                 for (Display.Mode mode : display.getSupportedModes())
                     fastest = Math.max(fastest, mode.getRefreshRate());
                 System.loadLibrary("robian_embed");
+                boolean javaLayer = installJavaLayer(profile);
                 Engine.started =
-                        Engine.start(profile, size.widthPixels, size.heightPixels, fastest);
+                        Engine.start(
+                                profile, size.widthPixels, size.heightPixels, fastest, javaLayer);
             } catch (Throwable error) {
                 Log.e(Engine.TAG, "The engine is not available; the game runs without it", error);
             }
@@ -62,6 +66,20 @@ public class BootstrapProvider extends ContentProvider
             Log.w(Engine.TAG, "No in-game menu: engine started=" + Engine.started);
         }
         return true;
+    }
+
+    /**
+     * The screen's Java layer, shared with the Magisk module: display sizes, DPI and refresh rate
+     * as the game asks Java for them, surface sizes, and Android's own drawing at the reduced size.
+     */
+    private static boolean installJavaLayer(String profile) {
+        try {
+            if (!Engine.hookJava(ScreenHooks.class)) return false;
+            return ScreenHooks.installFromProfile(Profile.text(profile)) > 0;
+        } catch (Throwable error) {
+            Log.e(Engine.TAG, "The screen's Java layer is not installed", error);
+            return false;
+        }
     }
 
     @Override
