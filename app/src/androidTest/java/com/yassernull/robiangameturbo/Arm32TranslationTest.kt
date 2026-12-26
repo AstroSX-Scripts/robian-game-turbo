@@ -11,7 +11,7 @@ import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chucny.translator.core.ZBridge
 import com.yassernull.robiangameturbo.core.virtual.VirtualAppLauncher
-import com.yassernull.robiangameturbo.ui.activities.MainActivity
+import com.yassernull.robiangameturbo.ui.activities.main.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue

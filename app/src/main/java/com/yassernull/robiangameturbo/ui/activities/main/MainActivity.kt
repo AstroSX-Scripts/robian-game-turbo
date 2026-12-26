@@ -1,5 +1,5 @@
 // The app's entry point: the home screen and the dialogs shown over it
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.main
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -19,6 +19,9 @@ import com.yassernull.robiangameturbo.core.virtual.VirtualMode
 import com.yassernull.robiangameturbo.core.virtual.VirtualPermissionGate
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.core.virtual.shareVirtualDiagnostics
+import com.yassernull.robiangameturbo.ui.activities.SettingsActivity
+import com.yassernull.robiangameturbo.ui.activities.VirtualAppsActivity
+import com.yassernull.robiangameturbo.ui.activities.main.segments.mainContent
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
 import com.yassernull.robiangameturbo.ui.dialogs.startupPermissionDialogs
 import com.yassernull.robiangameturbo.ui.home.appEntrance
@@ -48,7 +51,7 @@ class MainActivity : ComponentActivity() {
             robianGameTurboTheme {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
                 appEntrance { entered ->
-                    mainScreen(
+                    mainContent(
                         onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                         onVirtualApps = { startActivity(Intent(this, VirtualAppsActivity::class.java)) },
                         onLaunchVirtualApp = { packageName, onReady, onError ->

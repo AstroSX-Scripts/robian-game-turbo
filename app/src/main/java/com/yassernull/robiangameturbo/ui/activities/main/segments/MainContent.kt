@@ -1,5 +1,5 @@
 // The home screen and the settings of the game chosen on it
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.main.segments
 
 import android.content.Context
 import android.content.Intent
@@ -40,6 +40,21 @@ import com.yassernull.robiangameturbo.data.models.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
 import com.yassernull.robiangameturbo.services.showFloatingControlsFor
+import com.yassernull.robiangameturbo.ui.activities.FrameGenTestActivity
+import com.yassernull.robiangameturbo.ui.activities.PatchGameActivity
+import com.yassernull.robiangameturbo.ui.activities.appIcon
+import com.yassernull.robiangameturbo.ui.activities.appPicker
+import com.yassernull.robiangameturbo.ui.activities.loadApps
+import com.yassernull.robiangameturbo.ui.activities.main.sections.cpuSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.deviceSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.framesSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.gpuSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.graphicsSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.hudSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.lockedSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.virtualLaunchSettings
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.home.HomeGame
 import com.yassernull.robiangameturbo.ui.home.gameHome
@@ -48,7 +63,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun mainScreen(
+internal fun mainContent(
     onSettings: () -> Unit,
     onVirtualApps: () -> Unit,
     onLaunchVirtualApp: (String, () -> Unit, (String) -> Unit) -> Unit,

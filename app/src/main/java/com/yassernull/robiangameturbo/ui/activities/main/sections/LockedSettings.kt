@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.main.sections
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectTapGestures

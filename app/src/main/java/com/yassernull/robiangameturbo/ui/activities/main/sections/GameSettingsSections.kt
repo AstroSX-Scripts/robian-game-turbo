@@ -1,5 +1,5 @@
 // The sections of a game's settings, each in its own composable
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.main.sections
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically

@@ -1,5 +1,5 @@
 // Layout of a game's settings: the game and the sections in a quarter of the screen, the open section beside them
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.main.segments
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background

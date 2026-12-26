@@ -1,5 +1,5 @@
 // Dialogs of the home screen: the session log and the custom values of a game's settings
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.activities.main.segments
 
 import android.content.ClipData
 import android.content.ClipboardManager
