@@ -40,10 +40,7 @@ import com.yassernull.robiangameturbo.data.models.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
 import com.yassernull.robiangameturbo.services.showFloatingControlsFor
-import com.yassernull.robiangameturbo.ui.activities.appIcon
-import com.yassernull.robiangameturbo.ui.activities.appPicker
 import com.yassernull.robiangameturbo.ui.activities.frameGenTest.FrameGenTestActivity
-import com.yassernull.robiangameturbo.ui.activities.loadApps
 import com.yassernull.robiangameturbo.ui.activities.main.sections.cpuSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.deviceSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.framesSettings
@@ -56,6 +53,9 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.virtualLaunchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
 import com.yassernull.robiangameturbo.ui.components.switchRow
+import com.yassernull.robiangameturbo.ui.dialogs.appIcon
+import com.yassernull.robiangameturbo.ui.dialogs.appPicker
+import com.yassernull.robiangameturbo.ui.dialogs.loadApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

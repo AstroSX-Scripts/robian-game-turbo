@@ -1,7 +1,7 @@
 /*
 * Color wheel control: picks hue and saturation at a set brightness.
 */
-package com.yassernull.robiangameturbo.ui.dialogs
+package com.yassernull.robiangameturbo.ui.components
 
 import android.content.Context
 import android.graphics.Bitmap

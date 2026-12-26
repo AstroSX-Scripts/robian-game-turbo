@@ -1,5 +1,5 @@
 // The list where games are added to and removed from the home screen
-package com.yassernull.robiangameturbo.ui.activities
+package com.yassernull.robiangameturbo.ui.dialogs
 
 import android.content.Context
 import android.content.pm.ApplicationInfo

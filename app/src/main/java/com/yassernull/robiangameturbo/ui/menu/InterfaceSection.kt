@@ -22,8 +22,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.ColorWheelView
 import com.yassernull.robiangameturbo.ui.components.choiceRow
-import com.yassernull.robiangameturbo.ui.dialogs.ColorWheelView
 import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 
 @Composable
