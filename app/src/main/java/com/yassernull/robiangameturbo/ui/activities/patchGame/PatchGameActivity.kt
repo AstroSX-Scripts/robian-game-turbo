@@ -18,11 +18,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -65,9 +66,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-// The choices stay one column of readable width on a wide screen.
-private val CONTENT_WIDTH = 560.dp
 
 class PatchGameActivity : ComponentActivity() {
     /** What became of the finished game: a text, and whether it is a failure. */
@@ -117,13 +115,14 @@ class PatchGameActivity : ComponentActivity() {
                     if (working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
+                    // Clear of the system bars only, like the home screen, so it takes the whole width.
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).verticalScroll(rememberScrollState())) {
                         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = ::finish) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back)) }
                             Text(stringResource(R.string.patch_game), style = MaterialTheme.typography.titleLarge)
                         }
                         Column(
-                            Modifier.align(Alignment.CenterHorizontally).widthIn(max = CONTENT_WIDTH).fillMaxWidth().padding(20.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             when (state) {
