@@ -1,10 +1,10 @@
-// RenderTap for EGL: the generated wrappers, frame ends at the swap, and the
+// RenderLog for EGL: the generated wrappers, frame ends at the swap, and the
 // contexts the game creates and makes current.
 #include "internal.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 
-namespace robian::render_tap {
+namespace robian::render_log {
 namespace egl {
 namespace {
 constexpr Api kApi = Api::Egl;
@@ -47,4 +47,4 @@ const Table& eglTable() {
     return table;
 }
 
-}  // namespace robian::render_tap
+}  // namespace robian::render_log

@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace robian::render_tap::frame_map {
+namespace robian::render_log::frame_map {
 
 // Objects, kept from the start of the game: a log read late still has them.
 void image(VkImage image, const VkImageCreateInfo& info);
@@ -47,4 +47,4 @@ void request();
 // lines of a process that writes hundreds at once.
 void frameEnd(long long frame);
 
-}  // namespace robian::render_tap::frame_map
+}  // namespace robian::render_log::frame_map

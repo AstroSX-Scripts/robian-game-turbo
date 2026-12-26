@@ -11,7 +11,7 @@ void* route(const char* name, void* resolved);
 // For a function another engine hook owns: a wrapper in front of |original|.
 void* behind(const char* name, void* original);
 // Hooks the exports of libvulkan nobody owns, then passes every original
-// through |chain| (RenderTap).
+// through |chain| (RenderLog).
 void installVulkan(void* (*chain)(const char* name, void* original));
 
 // Creates the device with the extensions the capture needs, or as the game

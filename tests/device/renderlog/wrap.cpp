@@ -1,13 +1,13 @@
-// Puts RenderTap's wrappers in front of the driver functions gl_loader.cpp
+// Puts RenderLog's wrappers in front of the driver functions gl_loader.cpp
 // loaded: the same route() games' eglGetProcAddress lookups go through, so
 // no hooking library is needed in Termux.
 #define FGTEST_GL_LOADER_IMPL 1
 #include "gl_loader.h"
 #include "blackhole_scene.h"
-#include "rendertap/rendertap.h"
+#include "renderlog/renderlog.h"
 #include <type_traits>
 
-namespace rendertap_test {
+namespace renderlog_test {
 Uniform1f directUniform1f = nullptr;
 
 int routeLoader() {
@@ -15,7 +15,7 @@ int routeLoader() {
     int wrapped = 0;
     auto wrap = [&](const char* name, auto& pointer) {
         void* before = reinterpret_cast<void*>(pointer);
-        void* after = robian::render_tap::route(name, before);
+        void* after = robian::render_log::route(name, before);
         if (after == before) return;
         pointer = reinterpret_cast<std::remove_reference_t<decltype(pointer)>>(after);
         ++wrapped;
@@ -27,4 +27,4 @@ int routeLoader() {
 #undef FGTEST_GLES
     return wrapped;
 }
-}  // namespace rendertap_test
+}  // namespace renderlog_test

@@ -13,8 +13,8 @@ bool virtualNativeHooksDisabled();
 
 namespace robian::engine {
 // Every address hooked through hookFunction, with who hooked it. Dobby refuses
-// a second hook on an address, so RenderTap (which wraps everything) skips the
-// engine's functions, and a late engine hook on a function RenderTap took says
+// a second hook on an address, so RenderLog (which wraps everything) skips the
+// engine's functions, and a late engine hook on a function RenderLog took says
 // so in the log instead of failing quietly.
 struct HookRegistry {
     std::mutex mutex;
@@ -41,7 +41,7 @@ inline int hookFunction(void* target, void* replacement, void** original, const 
             __android_log_print(
                 ANDROID_LOG_WARN, "VirtualRender", "%s cannot hook %p: %s hooked it first%s", owner, target,
                 found->second,
-                std::strcmp(found->second, "render_tap") == 0 ? " (turn RenderTap off for this feature)" : "");
+                std::strcmp(found->second, "render_log") == 0 ? " (turn RenderLog off for this feature)" : "");
             return -1;
         }
     }

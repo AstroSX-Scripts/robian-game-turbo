@@ -14,7 +14,7 @@
 #include "../framegen/framegen.h"
 #include "../framegen/switches.h"
 #include "../hook.h"
-#include "../rendertap/rendertap.h"
+#include "../renderlog/renderlog.h"
 #include <android/configuration.h>
 #include <android/log.h>
 #include <android/native_window.h>

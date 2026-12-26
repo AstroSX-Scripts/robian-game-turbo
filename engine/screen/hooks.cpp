@@ -103,8 +103,8 @@ void* virtualScreenProc(const char* name, void* resolved) {
     if (void* texture = virtual_texture::route(name, resolved)) return texture;
     if (void* msaa = virtual_msaa::route(name, resolved)) return msaa;
     void* routed = virtual_blur::routeVulkan(name, resolved);
-    // Functions no engine feature claims get RenderTap's wrapper (when it is on).
-    return routed == resolved ? robian::scene_capture::route(name, robian::render_tap::route(name, resolved)) : routed;
+    // Functions no engine feature claims get RenderLog's wrapper (when it is on).
+    return routed == resolved ? robian::scene_capture::route(name, robian::render_log::route(name, resolved)) : routed;
 }
 
 void installVirtualRasterHooks();
@@ -178,7 +178,7 @@ void setLiveConfigPath(const std::string& path) {
         std::ifstream input(path);
         std::stringstream profile;
         profile << input.rdbuf();
-        robian::render_tap::configure(robian::render_tap::optionsFromProfile(profile.str()));
+        robian::render_log::configure(robian::render_log::optionsFromProfile(profile.str()));
         robian::scene_capture::configure(robian::scene_capture::wantedBy(profile.str()));
     }
     nextLiveConfigCheckNs = 0;
@@ -360,17 +360,17 @@ void installVirtualPresentationHooks() {
     // including sessions that enable frame generation after the game starts.
     virtual_blur::installVulkan();
     installVirtualGraphicsResolvers();
-    // SceneCapture comes after the engine's hooks and before RenderTap, which goes
+    // SceneCapture comes after the engine's hooks and before RenderLog, which goes
     // behind both: a function has one hook and a chain of originals.
-    robian::scene_capture::installVulkan(&robian::render_tap::engineOriginal);
-    // Last, so every engine hook is in place and RenderTap leaves those alone.
-    robian::render_tap::setMutePredicate(&framegen::onPresenterThread);
-    robian::render_tap::install();
+    robian::scene_capture::installVulkan(&robian::render_log::engineOriginal);
+    // Last, so every engine hook is in place and RenderLog leaves those alone.
+    robian::render_log::setMutePredicate(&framegen::onPresenterThread);
+    robian::render_log::install();
     virtual_msaa::chainVulkan([](const char* name, void* original) {
-        return robian::scene_capture::behind(name, robian::render_tap::engineOriginal(name, original));
+        return robian::scene_capture::behind(name, robian::render_log::engineOriginal(name, original));
     });
     swapchainVk = reinterpret_cast<decltype(swapchainVk)>(
-        robian::render_tap::engineOriginal("vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainVk)));
+        robian::render_log::engineOriginal("vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainVk)));
     __android_log_print(ANDROID_LOG_INFO, "VirtualRender", "Presentation hooks enabled resolution=%dx%d",
                         requestedWidth.load(), requestedHeight.load());
     DIAG("Hooks ready resolution=%dx%d engine so far=%s", requestedWidth.load(), requestedHeight.load(), engineName());

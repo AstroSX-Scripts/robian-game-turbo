@@ -12,7 +12,7 @@ engine/                graphics engine (single source of truth)
   gpu.cpp              GPU name / vendor / version identity
   effects/             motion blur, colour correction, AA, SGSR upscaler
   framegen/            frame generation
-  rendertap/ scenecapture/ render call wrappers and scene capture
+  renderlog/ scenecapture/ render call wrappers and scene capture
   engine.h             the engine's control API (no JNI, no Zygisk)
   target.h         ENGINE_TARGET_VIRTUAL / ENGINE_TARGET_MAGISK + capabilities
   SOURCES.txt          the one list of engine sources both builds read

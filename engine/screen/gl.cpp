@@ -76,7 +76,7 @@ void scissor(GLint x, GLint y, GLsizei w, GLsizei h) {
 }
 void bindFramebuffer(GLenum target, GLuint name) {
     if (!bindGl) return;
-    robian::render_tap::gles::notifyBindFramebuffer(target, name);
+    robian::render_log::gles::notifyBindFramebuffer(target, name);
     if (passThrough()) {
         bindGl(target, name);
         return;

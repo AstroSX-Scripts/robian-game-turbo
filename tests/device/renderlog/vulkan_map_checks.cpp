@@ -1,16 +1,16 @@
-// Checks RenderTap's Vulkan frame map: a deferred frame like the games' own
+// Checks RenderLog's Vulkan frame map: a deferred frame like the games' own
 // (a depth and colour pass drawn by secondary command buffers from two
 // threads, a depth copy, a HUD pass on the swapchain) goes through the
 // wrappers to functions that do nothing, recorded out of order on purpose.
 #include "vulkan_map_checks.h"
-#include "rendertap/rendertap.h"
+#include "renderlog/renderlog.h"
 #include <vulkan/vulkan.h>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <thread>
 
-namespace rendertap_test {
+namespace renderlog_test {
 namespace {
 std::mutex gMutex;
 std::vector<std::string> gLines;
@@ -84,7 +84,7 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue, uint32_t, const VkSubmitInfo*, Vk
 
 template <class F>
 F wrapped(const char* name, F function) {
-    return reinterpret_cast<F>(robian::render_tap::route(name, reinterpret_cast<void*>(function)));
+    return reinterpret_cast<F>(robian::render_log::route(name, reinterpret_cast<void*>(function)));
 }
 
 struct Result {
@@ -96,12 +96,12 @@ struct Result {
 
 Result runFrames() {
     using namespace robian;
-    render_tap::Options options;
+    render_log::Options options;
     options.enabled = true;
     options.firstCalls = 0;
     options.captureEverySeconds = 0;
-    render_tap::setLineSink(collect);
-    render_tap::configure(options);
+    render_log::setLineSink(collect);
+    render_log::configure(options);
 
     const auto image = wrapped("vkCreateImage", &createImage);
     const auto view = wrapped("vkCreateImageView", &createView);
@@ -111,9 +111,9 @@ Result runFrames() {
     const auto swapchain = wrapped("vkCreateSwapchainKHR", &createSwapchain);
     const auto images = wrapped("vkGetSwapchainImagesKHR", &swapchainImages);
     const auto begin = wrapped("vkBeginCommandBuffer", &beginCommands);
-    // As the engine's MSAA hooks reach it: behind a function RenderTap does not own.
+    // As the engine's MSAA hooks reach it: behind a function RenderLog does not own.
     const auto beginRenderPass = reinterpret_cast<PFN_vkCmdBeginRenderPass>(
-        render_tap::engineOriginal("vkCmdBeginRenderPass", reinterpret_cast<void*>(&beginPass)));
+        render_log::engineOriginal("vkCmdBeginRenderPass", reinterpret_cast<void*>(&beginPass)));
     const auto beginRenderPass2 = wrapped("vkCmdBeginRenderPass2KHR", &beginPass2);
     const auto bind = wrapped("vkCmdBindPipeline", &bindPipeline);
     const auto viewport = wrapped("vkCmdSetViewport", &setViewport);
@@ -206,7 +206,7 @@ Result runFrames() {
     const VkViewport area{0, 0, 1280, 720, 0, 1};
     VkClearValue clears[2]{};
     for (int frame = 0; frame < 16; ++frame) {
-        if (frame == 2) render_tap::requestCapture();
+        if (frame == 2) render_log::requestCapture();
         // The HUD's buffer is recorded before the scene's and submitted after it.
         begin(second, &beginInfo);
         VkRenderPassBeginInfo hud{};
@@ -254,10 +254,10 @@ Result runFrames() {
         submitInfo.commandBufferCount = 2;
         submitInfo.pCommandBuffers = buffers;
         queueSubmit(handle<VkQueue>(2), 1, &submitInfo, VkFence{});
-        render_tap::frameEnd("vulkan");
+        render_log::frameEnd("vulkan");
     }
-    render_tap::configure({});
-    render_tap::setLineSink(nullptr);
+    render_log::configure({});
+    render_log::setLineSink(nullptr);
 
     result.driverPasses = gDriverPasses;
     bool inside = false;
@@ -318,4 +318,4 @@ std::vector<VulkanCheck> vulkanMapChecks(bool listOnly) {
          }},
     };
 }
-}  // namespace rendertap_test
+}  // namespace renderlog_test

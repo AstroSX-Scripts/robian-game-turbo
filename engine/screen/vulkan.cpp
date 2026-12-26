@@ -153,8 +153,8 @@ VkResult acquiredVk(VkDevice device, VkSwapchainKHR swapchain, uint64_t timeout,
 }
 
 VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
-    robian::render_tap::frameEnd("vulkan");
-    robian::render_tap::Mute tapMute;
+    robian::render_log::frameEnd("vulkan");
+    robian::render_log::Mute logMute;
     const int64_t presentStart = nowNs();
     refreshLiveConfig();
     std::shared_ptr<Pacer> pacer;

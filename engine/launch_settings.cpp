@@ -1,7 +1,7 @@
 // Settings the engine reads once, before the game draws, from the profile text.
 #include "engine.h"
 #include "device/device.h"
-#include "rendertap/rendertap.h"
+#include "renderlog/renderlog.h"
 #include "scenecapture/scenecapture.h"
 #include <cmath>
 #include <cstdlib>
@@ -124,7 +124,7 @@ void applyLaunchText(const std::string& profile) {
     setTextureSettings(bias, filtering, anisotropy);
     setMsaa(samples);
     // Experimental call logging (branch depth): installed after the engine's hooks.
-    render_tap::configure(render_tap::optionsFromProfile(profile));
+    render_log::configure(render_log::optionsFromProfile(profile));
     scene_capture::configure(scene_capture::wantedBy(profile));
 }
 

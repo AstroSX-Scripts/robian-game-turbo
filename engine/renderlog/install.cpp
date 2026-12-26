@@ -1,4 +1,4 @@
-// Puts RenderTap's wrappers on the exports of libEGL, libGLESv2/v3 and
+// Puts RenderLog's wrappers on the exports of libEGL, libGLESv2/v3 and
 // libvulkan. Engine builds only (needs Dobby through hook.h).
 #include "internal.h"
 #include "../hook.h"
@@ -7,7 +7,7 @@
 #include <mutex>
 #include <string>
 
-namespace robian::render_tap {
+namespace robian::render_log {
 namespace {
 struct Result {
     int hooked = 0, engine = 0, missing = 0, failed = 0;
@@ -33,9 +33,9 @@ void hookTable(const Table& table, void* const* libraries, int libraryCount, Res
             continue;
         }
         void* trampoline = nullptr;
-        if (engine::hookFunction(symbol, table.entries[i].wrapper[0], &trampoline, "render_tap") != 0 || !trampoline) {
+        if (engine::hookFunction(symbol, table.entries[i].wrapper[0], &trampoline, "render_log") != 0 || !trampoline) {
             ++result.failed;
-            __android_log_print(ANDROID_LOG_WARN, "RenderTap", "hook %s at %p failed", name, symbol);
+            __android_log_print(ANDROID_LOG_WARN, "RenderLog", "hook %s at %p failed", name, symbol);
             continue;
         }
         table.originals[i][0] = trampoline;
@@ -66,4 +66,4 @@ void install() {
     });
 }
 
-}  // namespace robian::render_tap
+}  // namespace robian::render_log

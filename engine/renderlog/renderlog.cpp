@@ -1,4 +1,4 @@
-// RenderTap core: options, counters, frames, the log and proc-address routing.
+// RenderLog core: options, counters, frames, the log and proc-address routing.
 // The hooks themselves are installed by install.cpp (engine builds
 // only); the device tests route the driver's functions through route().
 #include "internal.h"
@@ -20,7 +20,7 @@
 #include <sys/system_properties.h>
 #endif
 
-namespace robian::render_tap {
+namespace robian::render_log {
 
 // Defined by the API sources; called at each frame end.
 void glesFrameEnd(bool report);
@@ -28,7 +28,7 @@ void vulkanFrameEnd(bool report);
 void vulkanMapRequest();
 
 namespace {
-constexpr const char* kTag = "RenderTap";
+constexpr const char* kTag = "RenderLog";
 using Clock = std::chrono::steady_clock;
 
 Options gOptions;
@@ -140,18 +140,19 @@ void summary(double seconds, long long frames) {
 
 Options optionsFromProfile(const std::string& profile) {
     Options options;
-    const std::string on = value(profile, "RENDER_TAP");
+    const std::string on = value(profile, "VIRTUAL_RENDER_LOG");
     options.enabled = on == "true" || on == "1";
 #ifdef __ANDROID__
     char property[PROP_VALUE_MAX] = {};
-    if (__system_property_get("debug.robian.render_tap", property) > 0 && property[0] == '1') options.enabled = true;
+    if (__system_property_get("debug.robian.render_log", property) > 0 && property[0] == '1') options.enabled = true;
 #endif
-    options.firstCalls = number(value(profile, "RENDER_TAP_FIRST"), options.firstCalls, 0, 1000);
+    options.firstCalls = number(value(profile, "VIRTUAL_RENDER_LOG_FIRST"), options.firstCalls, 0, 1000);
     options.captureEverySeconds =
-        number(value(profile, "RENDER_TAP_CAPTURE_EVERY"), options.captureEverySeconds, 0, 3600);
-    options.captureLines = number(value(profile, "RENDER_TAP_CAPTURE_LINES"), options.captureLines, 100, 1000000);
-    options.summarySeconds = number(value(profile, "RENDER_TAP_SUMMARY"), options.summarySeconds, 1, 3600);
-    options.file = value(profile, "RENDER_TAP_FILE");
+        number(value(profile, "VIRTUAL_RENDER_LOG_CAPTURE_EVERY"), options.captureEverySeconds, 0, 3600);
+    options.captureLines =
+        number(value(profile, "VIRTUAL_RENDER_LOG_CAPTURE_LINES"), options.captureLines, 100, 1000000);
+    options.summarySeconds = number(value(profile, "VIRTUAL_RENDER_LOG_SUMMARY"), options.summarySeconds, 1, 3600);
+    options.file = value(profile, "VIRTUAL_RENDER_LOG_FILE");
     return options;
 }
 
@@ -341,7 +342,7 @@ void* route(const char* name, void* resolved) {
     const auto [found, index] = entryOf(name);
     if (!found) return resolved;
     const Table& table = *found;
-    // An export RenderTap hooked already passes through its wrapper.
+    // An export RenderLog hooked already passes through its wrapper.
     if (table.originals[index][0] && resolved == hookedTarget(table, index)) return resolved;
     void*& slot = table.originals[index][1];
     if (!slot) slot = resolved;
@@ -424,4 +425,4 @@ bool glIsDepthFormat(unsigned format) {
     }
 }
 
-}  // namespace robian::render_tap
+}  // namespace robian::render_log

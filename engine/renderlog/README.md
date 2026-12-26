@@ -1,6 +1,6 @@
-# RenderTap
+# RenderLog
 
-Experimental, branch `depth`. RenderTap puts a wrapper in front of every EGL,
+Experimental, branch `depth`. RenderLog puts a wrapper in front of every EGL,
 GLES and Vulkan function a game calls and writes what it sees to the log. It
 changes nothing the game draws. The goal is to find out, game by game, what
 frame generation can take from the game itself: the depth buffer, the camera
@@ -8,7 +8,7 @@ matrices, which pass is the 3D scene and which is the HUD.
 
 ## What is hooked
 
-`tools/render_tap/generate.py` reads the Khronos headers and writes one
+`tools/render_log/generate.py` reads the Khronos headers and writes one
 wrapper per function into `generated/`:
 
 | API | Headers | Functions |
@@ -38,33 +38,33 @@ app's own `RenderThread` are not counted or logged.
 To change the list of functions, edit `generate.py` and run it again:
 
 ```sh
-python3 tools/render_tap/generate.py --khronos <dir with GLES3/, EGL/, KHR/, vulkan/>
+python3 tools/render_log/generate.py --khronos <dir with GLES3/, EGL/, KHR/, vulkan/>
 ```
 
 ## Turning it on
 
 Off by default. Either:
 
-- in the game's profile: `RENDER_TAP=true`, or
-- for every app, until the phone restarts: `su -c setprop debug.robian.render_tap 1`
+- in the game's profile: `VIRTUAL_RENDER_LOG=true`, or
+- for every app, until the phone restarts: `su -c setprop debug.robian.render_log 1`
 
 Then start the game and read the log in Termux:
 
 ```sh
-su -c logcat -s RenderTap
-su -c "logcat -s RenderTap > /data/local/tmp/rendertap.txt"   # keep it in a file
+su -c logcat -s RenderLog
+su -c "logcat -s RenderLog > /data/local/tmp/renderlog.txt"   # keep it in a file
 ```
 
 Profile keys:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `RENDER_TAP` | `false` | on or off |
-| `RENDER_TAP_FIRST` | 3 | calls of each function logged with their arguments, so every function the game uses shows up |
-| `RENDER_TAP_CAPTURE_EVERY` | 10 | seconds between two captured frames (0: never) |
-| `RENDER_TAP_CAPTURE_LINES` | 20000 | most lines in one captured frame |
-| `RENDER_TAP_SUMMARY` | 5 | seconds between two summaries |
-| `RENDER_TAP_FILE` | none | also write the log to this file (the game must be allowed to write it) |
+| `VIRTUAL_RENDER_LOG` | `false` | on or off |
+| `VIRTUAL_RENDER_LOG_FIRST` | 3 | calls of each function logged with their arguments, so every function the game uses shows up |
+| `VIRTUAL_RENDER_LOG_CAPTURE_EVERY` | 10 | seconds between two captured frames (0: never) |
+| `VIRTUAL_RENDER_LOG_CAPTURE_LINES` | 20000 | most lines in one captured frame |
+| `VIRTUAL_RENDER_LOG_SUMMARY` | 5 | seconds between two summaries |
+| `VIRTUAL_RENDER_LOG_FILE` | none | also write the log to this file (the game must be allowed to write it) |
 
 ## Reading the log
 
@@ -87,18 +87,18 @@ carries its number, `f<frame>`, and the thread, `t<tid>`.
 | `=== map begin f40: 95 render passes, ...` then `map 1: ...` | Vulkan: the frame map, below |
 | `vk image ... DEPTH`, `vk render pass ...`, `vk pipeline ... depth test 1 write 1` | the Vulkan side of the same: depth images, load and store ops, depth state |
 | `frame f40 vulkan: recorded 4 render passes (2 with depth), 900 draws ...` | Vulkan per-frame totals |
-| `engine cannot hook 0x...: render_tap hooked it first` (or the other way) | two hooks on one function; the engine's wins |
+| `engine cannot hook 0x...: render_log hooked it first` (or the other way) | two hooks on one function; the engine's wins |
 
 The swap line of a frame shows after the frame's end lines, because the frame
 is closed before the swap runs.
 
 ### The Vulkan frame map
 
-Every `RENDER_TAP_CAPTURE_EVERY` seconds one frame is written as a short list,
+Every `VIRTUAL_RENDER_LOG_CAPTURE_EVERY` seconds one frame is written as a short list,
 in the order the GPU runs it, whatever thread recorded it. It is written a few
 lines a frame, because logcat drops the lines of a process that writes hundreds
 at once. For the same reason a Vulkan frame's every call (`=== capture`) goes
-out only when `RENDER_TAP_FILE` is set.
+out only when `VIRTUAL_RENDER_LOG_FILE` is set.
 
 | Line | Meaning |
 |---|---|
@@ -126,17 +126,17 @@ What to look for in a game, for frame generation:
 ## Testing it on the phone
 
 ```sh
-tests/device/run.sh --suite=rendertap
+tests/device/run.sh --suite=renderlog
 ```
 
 draws the black hole scene of the app's test screen (the grid twice, with
-depth, then the hole and a HUD bar) through RenderTap and checks that the log
+depth, then the hole and a HUD bar) through RenderLog and checks that the log
 holds the shaders, the uniforms, the depth attachment, both passes, one whole
 frame and the camera values of every frame. The log is kept in
 `build/device/runs/`. The `vulkan.*` checks put a small deferred frame through
 the Vulkan wrappers with a made-up driver.
 
-In the app, the black hole test screen turns RenderTap on when
-`debug.robian.render_tap` is 1. That scene draws its grid at z = 0 with no depth
+In the app, the black hole test screen turns RenderLog on when
+`debug.robian.render_log` is 1. That scene draws its grid at z = 0 with no depth
 buffer, so its camera reaches the log as uniforms (`uView`, `uCamera`), not
 as depth.

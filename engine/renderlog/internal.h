@@ -1,14 +1,14 @@
 #pragma once
-// Shared by the RenderTap sources and the generated wrappers. Not for the rest
-// of the engine: use rendertap.h.
-#include "rendertap.h"
+// Shared by the RenderLog sources and the generated wrappers. Not for the rest
+// of the engine: use renderlog.h.
+#include "renderlog.h"
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <type_traits>
 
-namespace robian::render_tap {
+namespace robian::render_log {
 
 enum class Api : int { Gles = 0, Egl = 1, Vulkan = 2 };
 constexpr int kApis = 3;
@@ -25,7 +25,7 @@ struct Table {
     const Entry* entries;
     int count;
     void* (*originals)[2];  // per entry: [0] trampoline of the export hook, [1] routed driver pointer
-    void** targets;         // per entry: the export RenderTap hooked, or null
+    void** targets;         // per entry: the export RenderLog hooked, or null
 };
 const Table& glesTable();
 const Table& eglTable();
@@ -138,4 +138,4 @@ inline void* anyOriginal(const Table& table, int index) {
 const char* glFormatName(unsigned format, char* buffer, size_t size);
 bool glIsDepthFormat(unsigned format);
 
-}  // namespace robian::render_tap
+}  // namespace robian::render_log

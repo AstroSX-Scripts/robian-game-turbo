@@ -33,7 +33,7 @@ command buffers; those are not captured.
    and a depth buffer of the same size, is the start of the HUD.
 3. Right before that pass both are copied into one shared buffer.
 
-Verified on five city frames of GTA mapped by RenderTap. Its menus draw the
+Verified on five city frames of GTA mapped by RenderLog. Its menus draw the
 final image in one pass, so they have no capture. A game that does not draw
 this way has none either, and frame generation works as without SceneCapture.
 

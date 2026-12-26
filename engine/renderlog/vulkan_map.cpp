@@ -7,7 +7,7 @@
 #include <mutex>
 #include <unordered_map>
 
-namespace robian::render_tap::frame_map {
+namespace robian::render_log::frame_map {
 namespace {
 constexpr int kLinesPerFrame = 6;
 constexpr size_t kMaxLines = 400;
@@ -590,4 +590,4 @@ void frameEnd(long long frame) {
     }
 }
 
-}  // namespace robian::render_tap::frame_map
+}  // namespace robian::render_log::frame_map

@@ -1,9 +1,9 @@
 // The black hole scene of the app's test screen (blackbox/Bcore/
 // src/main/cpp/Utils/FrameGenTestScene.cpp), drawn here with the same shaders,
-// uniforms and draw calls, so RenderTap can be tried on it in Termux. Unlike
+// uniforms and draw calls, so RenderLog can be tried on it in Termux. Unlike
 // the app's scene it renders into a framebuffer with a depth buffer, then
 // copies to the window and draws a HUD bar on top, as a game would: that gives
-// RenderTap a 3D pass and a HUD pass to find.
+// RenderLog a 3D pass and a HUD pass to find.
 #include "gl_loader.h"
 #include "blackhole_scene.h"
 #include <chrono>
@@ -12,7 +12,7 @@
 #include <thread>
 #include <vector>
 
-namespace rendertap_test {
+namespace renderlog_test {
 namespace {
 constexpr int kHalfWidth = 30, kNearEdge = -6, kFarEdge = 24, kSamplesPerCell = 4;
 constexpr float kCameraHeight = 3.4f, kCameraDistance = 6.5f, kWellDepth = 2.2f;
@@ -281,4 +281,4 @@ bool runBlackHole(const SceneOptions& options, SceneResult& result) {
     return result.error.empty();
 }
 
-}  // namespace rendertap_test
+}  // namespace renderlog_test

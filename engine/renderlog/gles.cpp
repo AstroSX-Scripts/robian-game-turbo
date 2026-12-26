@@ -1,4 +1,4 @@
-// RenderTap for GLES: the generated wrappers, and the observers that turn
+// RenderLog for GLES: the generated wrappers, and the observers that turn
 // GLES's state machine into something readable: which framebuffer each draw
 // goes to and what is attached to it (depth!), shader sources, the uniforms of
 // each program and their values, uniform buffer contents, and per frame the
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace robian::render_tap {
+namespace robian::render_log {
 namespace gles {
 namespace {
 constexpr Api kApi = Api::Gles;
@@ -595,4 +595,4 @@ void glesFrameEnd(bool report) {
     }
 }
 
-}  // namespace robian::render_tap
+}  // namespace robian::render_log

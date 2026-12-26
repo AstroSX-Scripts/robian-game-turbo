@@ -1,12 +1,12 @@
-// RenderTap on the phone: draws the black hole test scene through RenderTap's
+// RenderLog on the phone: draws the black hole test scene through RenderLog's
 // wrappers and checks that the log holds what frame generation needs to know:
 // the scene's shaders and uniforms (its camera), its framebuffer with a depth
 // buffer, a whole frame call by call, the 3D pass and the HUD pass, and the
-// calls per frame. Run with tests/device/run.sh --suite=rendertap.
+// calls per frame. Run with tests/device/run.sh --suite=renderlog.
 #include "gl_loader.h"
 #include "blackhole_scene.h"
 #include "vulkan_map_checks.h"
-#include "rendertap/rendertap.h"
+#include "renderlog/renderlog.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -19,7 +19,7 @@
 #include <vector>
 
 namespace {
-using namespace rendertap_test;
+using namespace renderlog_test;
 
 std::mutex gLinesMutex;
 std::vector<std::string> gLines;
@@ -64,7 +64,7 @@ std::vector<float> floatsAfter(const std::string& line, const std::string& marke
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string only, logPath = "rendertap_log.txt";
+    std::string only, logPath = "renderlog_log.txt";
     bool list = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--list"))
@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
         else if (!std::strncmp(argv[i], "--log=", 6))
             logPath = argv[i] + 6;
         else if (!std::strcmp(argv[i], "--help")) {
-            std::printf("rendertap_device_test [--list] [--only=part] [--log=file]\n");
+            std::printf("renderlog_device_test [--list] [--only=part] [--log=file]\n");
             return 0;
         }
         // run.sh's own arguments (--save=, --group=) mean nothing here.
@@ -87,22 +87,22 @@ int main(int argc, char** argv) {
     SceneResult scene;
     double directNs = 0, wrappedNs = 0;
     if (loaded && !list) {
-        robian::render_tap::Options options;
+        robian::render_log::Options options;
         options.enabled = true;
         options.firstCalls = 3;
         options.captureEverySeconds = 0;  // only the frame asked for below
         options.summarySeconds = 1;
-        robian::render_tap::setLineSink(collect);
-        robian::render_tap::configure(options);
+        robian::render_log::setLineSink(collect);
+        robian::render_log::configure(options);
         wrapped = routeLoader();
         SceneOptions sceneOptions;
         sceneOptions.beforeFrame = [](int frame) {
-            if (frame == kCaptured - 1) robian::render_tap::requestCapture();
+            if (frame == kCaptured - 1) robian::render_log::requestCapture();
         };
         runBlackHole(sceneOptions, scene);
 
         // The cost of a wrapped call against the driver's own, on a call
-        // RenderTap decodes (a uniform), outside a capture. Needs a context:
+        // RenderLog decodes (a uniform), outside a capture. Needs a context:
         // the scene released its own, so time it on a fresh one only when
         // the scene ran.
         if (scene.error.empty()) {
@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
             if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
             if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
         }
-        robian::render_tap::configure({});
+        robian::render_log::configure({});
         std::ofstream out(logPath);
         for (const std::string& line : gLines) out << line << '\n';
     }
@@ -144,17 +144,17 @@ int main(int argc, char** argv) {
              why = loadError;
              return loaded;
          }},
-        {"rendertap.routes_every_function",
+        {"renderlog.routes_every_function",
          [&](std::string& why) {
              why = std::to_string(wrapped) + " functions got a wrapper";
              return wrapped >= 80;
          }},
-        {"rendertap.scene_draws",
+        {"renderlog.scene_draws",
          [&](std::string& why) {
              why = scene.error.empty() ? std::to_string(scene.framesDrawn) + " frames" : scene.error;
              return scene.error.empty() && scene.framesDrawn == 90;
          }},
-        {"rendertap.first_calls_logged",
+        {"renderlog.first_calls_logged",
          [&](std::string& why) {
              for (const auto& line : gLines)
                  if (line.compare(0, 6, "first ") == 0 && contains(line, " glDrawArrays(mode=0x1, first=0, count="))
@@ -162,14 +162,14 @@ int main(int argc, char** argv) {
              why = "no first-call line for glDrawArrays(GL_LINES)";
              return false;
          }},
-        {"rendertap.shader_source",
+        {"renderlog.shader_source",
          [&](std::string& why) {
              for (const auto& line : gLines)
                  if (contains(line, " | ") && contains(line, "uniform vec4 uView;")) return true;
              why = "the grid's vertex shader source is not in the log";
              return false;
          }},
-        {"rendertap.program_uniforms",
+        {"renderlog.program_uniforms",
          [&](std::string& why) {
              const std::string want = "program " + grid + " uniform uView loc ";
              for (const auto& line : gLines)
@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
              why = "no '" + want + "' line";
              return false;
          }},
-        {"rendertap.depth_attachment",
+        {"renderlog.depth_attachment",
          [&](std::string& why) {
              for (const auto& line : gLines)
                  if (line.compare(0, 9 + fbo.size(), "fbo: fbo " + fbo) == 0 && contains(line, "DEPTH_STENCIL=rb") &&
@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
              why = "framebuffer " + fbo + " with its depth renderbuffer is not in the log";
              return false;
          }},
-        {"rendertap.capture_whole_frame",
+        {"renderlog.capture_whole_frame",
          [&](std::string& why) {
              const auto lines = captureOf(kCaptured);
              int draws = 0;
@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
                    std::to_string(kDrawsPerFrame) + ")";
              return !lines.empty() && draws == kDrawsPerFrame;
          }},
-        {"rendertap.camera_uniform_values",
+        {"renderlog.camera_uniform_values",
          [&](std::string& why) {
              if (scene.views.size() <= size_t(kCaptured)) {
                  why = "scene did not reach the captured frame";
@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
              why = "no uView value in the captured frame";
              return false;
          }},
-        {"rendertap.passes_scene_and_hud",
+        {"renderlog.passes_scene_and_hud",
          [&](std::string& why) {
              bool scenePass = false, hudPass = false;
              for (const auto& line : gLines) {
@@ -233,14 +233,14 @@ int main(int argc, char** argv) {
                    (hudPass ? "found" : "missing");
              return scenePass && hudPass;
          }},
-        {"rendertap.calls_per_frame",
+        {"renderlog.calls_per_frame",
          [&](std::string& why) {
              for (const auto& line : gLines)
                  if (contains(line, "per frame:") && contains(line, "glDrawArrays 4.0")) return true;
              why = "no summary with glDrawArrays 4.0 per frame";
              return false;
          }},
-        {"rendertap.wrapper_cost",
+        {"renderlog.wrapper_cost",
          [&](std::string& why) {
              char text[96];
              std::snprintf(text, sizeof(text), "glUniform1f %.0f ns direct, %.0f ns wrapped", directNs, wrappedNs);
@@ -248,7 +248,7 @@ int main(int argc, char** argv) {
              return directNs > 0 && wrappedNs - directNs < 20000;
          }},
     };
-    // After the scene: both count RenderTap's frames.
+    // After the scene: both count RenderLog's frames.
     for (auto& check : vulkanMapChecks(list)) checks.push_back({check.name, check.run});
 
     int failed = 0, ran = 0;
@@ -265,7 +265,7 @@ int main(int argc, char** argv) {
         std::printf("[%s] %s%s%s\n", ok ? "  OK  " : " FAIL ", check.name, why.empty() ? "" : "  ", why.c_str());
     }
     if (!list)
-        std::printf("%d of %d passed; RenderTap's log (%zu lines): %s\n", ran - failed, ran, gLines.size(),
+        std::printf("%d of %d passed; RenderLog's log (%zu lines): %s\n", ran - failed, ran, gLines.size(),
                     logPath.c_str());
     return failed ? 1 : 0;
 }

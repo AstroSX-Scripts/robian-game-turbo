@@ -1,8 +1,8 @@
-// RenderTap for Vulkan: the generated wrappers, frame ends at the present, and
+// RenderLog for Vulkan: the generated wrappers, frame ends at the present, and
 // the objects frame generation cares about: images (depth formats), render
 // passes with their load/store ops, framebuffers, pipelines (depth test),
 // shader modules, mapped memory and push constants, plus draws and render
-// passes per frame. The order of a frame's passes is RenderTapVulkanMap's.
+// passes per frame. The order of a frame's passes is RenderLogVulkanMap's.
 #include "internal.h"
 #include "vulkan_map.h"
 #include <vulkan/vulkan.h>
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace robian::render_tap {
+namespace robian::render_log {
 namespace vulkan {
 namespace {
 constexpr Api kApi = Api::Vulkan;
@@ -274,4 +274,4 @@ void vulkanFrameEnd(bool report) {
 }
 void vulkanMapRequest() { frame_map::request(); }
 
-}  // namespace robian::render_tap
+}  // namespace robian::render_log

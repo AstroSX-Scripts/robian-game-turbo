@@ -550,8 +550,8 @@ template <class Call>
 EGLBoolean swapped(EGLDisplay d, EGLSurface s, Call call) {
     if (swapping || framegen::onPresenterThread()) return call(false);
     // The game's frame ends here; what the engine draws from here on is not the game's.
-    robian::render_tap::frameEnd("egl");
-    robian::render_tap::Mute tapMute;
+    robian::render_log::frameEnd("egl");
+    robian::render_log::Mute logMute;
     refreshLiveConfig();
     auto window = findEgl(d, s);
     if (window && !window->gameWindow) {
