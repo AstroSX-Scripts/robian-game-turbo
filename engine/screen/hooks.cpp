@@ -141,6 +141,10 @@ void setAndroidUiReduced(bool reduced) { androidUiReduced = reduced; }
 
 void setNativeActivity(bool value) { nativeActivity = value; }
 
+void setDisplayDensity(int dpi) {
+    if (displayDensity.exchange(dpi) != dpi && dpi > 0) DIAG("Display density told to the game: %d dpi", dpi);
+}
+
 long long presentedFrames() { return presentedFrameCount.load(std::memory_order_relaxed); }
 
 void touchScale(float out[2]) {
@@ -295,6 +299,7 @@ void installVirtualPresentationHooks() {
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
     hook(android, "ANativeWindow_getWidth", reinterpret_cast<void*>(gotWindowWidth), windowWidthOriginal);
     hook(android, "ANativeWindow_getHeight", reinterpret_cast<void*>(gotWindowHeight), windowHeightOriginal);
+    hook(android, "AConfiguration_getDensity", reinterpret_cast<void*>(gotConfigurationDensity), configurationDensity);
     hook(android, "AInputQueue_getEvent", reinterpret_cast<void*>(gotInputEvent), inputQueueGetEvent);
 
     hook(android, "AInputQueue_finishEvent", reinterpret_cast<void*>(finishedInputEvent), inputQueueFinishEvent);

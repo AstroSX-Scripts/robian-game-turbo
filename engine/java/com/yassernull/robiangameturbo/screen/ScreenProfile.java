@@ -7,7 +7,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 final class ScreenProfile {
     static final String TAG = "RobianModule";
-    final int width, height, dpi;
+    final int width, height;
+    private final int dpi;
     final float fps;
     private static final ConcurrentHashMap<String, Field> fields = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> absent = new ConcurrentHashMap<>();
@@ -24,6 +25,42 @@ final class ScreenProfile {
      * by ScreenHooks as each activity is created or resumed.
      */
     volatile boolean reduceDisplay = true;
+
+    /** Whether the current activity's density follows a reduced resolution: not a Java launcher's. */
+    volatile boolean densityFollows;
+
+    private volatile int realDpi;
+    private volatile float realXDpi, realYDpi, scale;
+
+    /** The real display, as Android reports it before any override. */
+    void observed(int longerSide, int densityDpi, float xDpi, float yDpi) {
+        if (!resolution() || longerSide <= 0) return;
+        realDpi = densityDpi;
+        realXDpi = xDpi;
+        realYDpi = yDpi;
+        scale = (float) Math.max(width, height) / longerSide;
+    }
+
+    private boolean follows() {
+        return dpi <= 0 && reduces() && densityFollows && realDpi > 0 && scale > 0 && scale < 1;
+    }
+
+    /**
+     * The density the game is told, or 0 for the display's own: the chosen DPI, or without one the
+     * display's reduced as its resolution is, so that the interface keeps its size on the screen.
+     */
+    int density() {
+        return dpi > 0 ? dpi : follows() ? Math.max(1, Math.round(realDpi * scale)) : 0;
+    }
+
+    /** The physical DPI that goes with {@link #density}, which must not be 0. */
+    float xDpi() {
+        return dpi > 0 || realXDpi <= 0 ? density() : realXDpi * scale;
+    }
+
+    float yDpi() {
+        return dpi > 0 || realYDpi <= 0 ? density() : realYDpi * scale;
+    }
 
     boolean resolution() {
         return width > 0 && height > 0;

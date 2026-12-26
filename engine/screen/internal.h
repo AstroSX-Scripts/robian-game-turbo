@@ -15,6 +15,7 @@
 #include "../framegen/switches.h"
 #include "../hook.h"
 #include "../rendertap/rendertap.h"
+#include <android/configuration.h>
 #include <android/log.h>
 #include <android/native_window.h>
 #include <EGL/egl.h>
@@ -195,6 +196,9 @@ extern std::atomic<int> diagViewportQueries;
 int ownWidth(ANativeWindow* window);
 int ownHeight(ANativeWindow* window);
 extern std::atomic<bool> nativeActivity;
+extern std::atomic<int> displayDensity;
+extern decltype(&AConfiguration_getDensity) configurationDensity;
+int32_t gotConfigurationDensity(AConfiguration* configuration);
 extern decltype(&ANativeWindow_getWidth) windowWidthOriginal;
 extern decltype(&ANativeWindow_getHeight) windowHeightOriginal;
 int32_t gotWindowWidth(ANativeWindow* window);

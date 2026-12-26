@@ -17,13 +17,15 @@ final class ScreenMetrics {
             ScreenProfile.set(metrics, "noncompatWidthPixels", size[0]);
             ScreenProfile.set(metrics, "noncompatHeightPixels", size[1]);
         }
-        if (profile.dpi > 0) {
+        int density = profile.density();
+        if (density > 0) {
             float fontScale = metrics.density > 0 ? metrics.scaledDensity / metrics.density : 1f;
-            metrics.densityDpi = profile.dpi;
-            metrics.density = profile.dpi / 160f;
+            metrics.densityDpi = density;
+            metrics.density = density / 160f;
             metrics.scaledDensity = metrics.density * fontScale;
-            metrics.xdpi = metrics.ydpi = profile.dpi;
-            ScreenProfile.set(metrics, "noncompatDensityDpi", profile.dpi);
+            metrics.xdpi = profile.xDpi();
+            metrics.ydpi = profile.yDpi();
+            ScreenProfile.set(metrics, "noncompatDensityDpi", density);
             ScreenProfile.set(metrics, "noncompatDensity", metrics.density);
             ScreenProfile.set(metrics, "noncompatScaledDensity", metrics.scaledDensity);
             ScreenProfile.set(metrics, "noncompatXdpi", metrics.xdpi);
@@ -56,10 +58,11 @@ final class ScreenMetrics {
             for (String field : new String[] {"largestNominalAppWidth", "largestNominalAppHeight"})
                 ScreenProfile.set(result, field, large);
         }
-        if (profile.dpi > 0) {
-            ScreenProfile.set(result, "logicalDensityDpi", profile.dpi);
-            ScreenProfile.set(result, "physicalXDpi", (float) profile.dpi);
-            ScreenProfile.set(result, "physicalYDpi", (float) profile.dpi);
+        int density = profile.density();
+        if (density > 0) {
+            ScreenProfile.set(result, "logicalDensityDpi", density);
+            ScreenProfile.set(result, "physicalXDpi", profile.xDpi());
+            ScreenProfile.set(result, "physicalYDpi", profile.yDpi());
         }
         return result;
     }

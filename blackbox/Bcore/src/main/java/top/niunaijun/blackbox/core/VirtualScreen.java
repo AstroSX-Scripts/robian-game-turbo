@@ -28,7 +28,7 @@ public final class VirtualScreen {
     private static final Pattern RESOLUTION = Pattern.compile("(\\d+)\\s*[xX]\\s*(\\d+)");
     private static int width, height, density;
     // The real display, from the first DisplayInfo seen, before any override.
-    private static int realWidth, realHeight;
+    private static int realWidth, realHeight, realDensity;
     private static float refreshRate;
     private static int frameGenMultiplier = 1;
     private static boolean loggedDisplay;
@@ -132,6 +132,8 @@ public final class VirtualScreen {
         reducesDisplay = reduce;
         try {
             NativeCore.setVirtualNativeActivity(GameActivities.drawsIntoWindow(kind));
+            ensureRealDisplay(activity);
+            NativeCore.setVirtualDisplayDensity(toldDensity());
         } catch (UnsatisfiedLinkError notLoaded) {
             Log.w(DIAG, "The engine is not loaded; the window keeps its own size", notLoaded);
         }
@@ -152,6 +154,22 @@ public final class VirtualScreen {
         if (!reducesDisplay() || realXDpi <= 0 || realYDpi <= 0 || realWidth <= 0 || realHeight <= 0) return 0;
         float scale = (float) Math.max(size[0], size[1]) / Math.max(realWidth, realHeight);
         return scale > 0 && scale < 1 ? scale : 0;
+    }
+
+    /** The real density reduced as the resolution is, so that an interface keeps its size on the screen. */
+    private static int followedDensity() {
+        int longer = Math.max(realWidth, realHeight), reduced = Math.max(width, height);
+        if (density > 0 || realDensity <= 0 || reduced <= 0 || reduced >= longer) return 0;
+        return Math.max(1, Math.round((float) realDensity * reduced / longer));
+    }
+
+    /**
+     * The density the current activity is told, or 0 for the display's own: the chosen DPI, or
+     * without one {@link #followedDensity}. A launcher's interface is drawn in window pixels.
+     */
+    private static int toldDensity() {
+        if (density > 0) return density;
+        return loggedDisplayChoice && reducesDisplay() && !launcherDisplay ? followedDensity() : 0;
     }
 
     /** The real display in the orientation of |like|. */
@@ -210,6 +228,7 @@ public final class VirtualScreen {
             int oldWidth = (int) get(info, "logicalWidth"), oldHeight = (int) get(info, "logicalHeight");
             if (realWidth == 0 && oldWidth > 0 && oldHeight > 0) {
                 realWidth = oldWidth; realHeight = oldHeight;
+                realDensity = (int) get(info, "logicalDensityDpi");
                 try {
                     NativeCore.setVirtualWindowSize(realWidth, realHeight);
                 } catch (Throwable notLoaded) {
@@ -234,7 +253,8 @@ public final class VirtualScreen {
                 set(info, "largestNominalAppWidth", Math.max(size[0], size[1]));
                 set(info, "largestNominalAppHeight", Math.max(size[0], size[1]));
             }
-            if (density > 0) set(info, "logicalDensityDpi", density);
+            int told = toldDensity();
+            if (told > 0) set(info, "logicalDensityDpi", told);
             if (width > 0 || refreshRate > 0) {
                 int currentId = (int) get(info, "modeId");
                 Display.Mode[] realModes = (Display.Mode[]) get(info, "supportedModes");
@@ -266,7 +286,11 @@ public final class VirtualScreen {
     @SuppressWarnings("deprecation")
     public static void applyResources(Context context) {
         if (width == 0 && density == 0) return;
-        if (context instanceof Activity) chooseDisplayFor((Activity) context);
+        if (context instanceof Activity) {
+            chooseDisplayFor((Activity) context);
+            Context application = context.getApplicationContext();
+            if (application != null && toldDensity() > 0) applyResources(application);
+        }
         Resources resources = context.getResources();
         DisplayMetrics metrics = new DisplayMetrics();
         metrics.setTo(resources.getDisplayMetrics());
@@ -274,10 +298,13 @@ public final class VirtualScreen {
         metrics.widthPixels = size[0]; metrics.heightPixels = size[1];
         float dpiScale = reducedDpiScale(size);
         if (dpiScale > 0) { metrics.xdpi = realXDpi * dpiScale; metrics.ydpi = realYDpi * dpiScale; }
-        if (density > 0) {
+        int told = toldDensity();
+        // Resources shared with an activity that was told a followed density get their own back.
+        if (told == 0 && realDensity > 0 && metrics.densityDpi == followedDensity()) told = realDensity;
+        if (told > 0) {
             float fontScale = metrics.density > 0 ? metrics.scaledDensity / metrics.density : 1;
-            metrics.densityDpi = density;
-            metrics.density = density / 160f;
+            metrics.densityDpi = told;
+            metrics.density = told / 160f;
             metrics.scaledDensity = metrics.density * fontScale;
         }
         Configuration config = new Configuration(resources.getConfiguration());
@@ -296,8 +323,8 @@ public final class VirtualScreen {
             set(metrics, "noncompatWidthPixels", size[0]);
             set(metrics, "noncompatHeightPixels", size[1]);
         }
-        if (density > 0) {
-            set(metrics, "noncompatDensityDpi", density);
+        if (told > 0) {
+            set(metrics, "noncompatDensityDpi", told);
             set(metrics, "noncompatDensity", metrics.density);
             set(metrics, "noncompatScaledDensity", metrics.scaledDensity);
         }

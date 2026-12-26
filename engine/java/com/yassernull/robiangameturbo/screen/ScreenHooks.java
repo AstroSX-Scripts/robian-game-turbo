@@ -5,6 +5,7 @@ import android.app.Instrumentation;
 import android.content.res.Resources;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -37,6 +38,9 @@ public final class ScreenHooks {
 
     /** Whether the game's activity is a NativeActivity (GameActivities.drawsIntoWindow). */
     private static native void nativeActivity(boolean value);
+
+    /** The density native code reads from the game's configuration; 0: the display's own. */
+    private static native void displayDensity(int dpi);
 
     /** {x, y}: from window pixels to the size the game draws at (the engine's touch scale). */
     static native void touchScale(float[] out);
@@ -127,7 +131,7 @@ public final class ScreenHooks {
             try {
                 Class<?> window = Class.forName("android.view.WindowMetrics");
                 if (profile.resolution()) add(window, "getBounds", 10);
-                if (dpi > 0) add(window, "getDensity", 11);
+                if (Build.VERSION.SDK_INT >= 34) add(window, "getDensity", 11);
             } catch (ClassNotFoundException ignored) {
             }
         }
@@ -232,8 +236,16 @@ public final class ScreenHooks {
             if (modes instanceof Display.Mode[])
                 for (Display.Mode mode : (Display.Mode[]) modes)
                     maxRate = Math.max(maxRate, mode.getRefreshRate());
-            if (width > 0 && height > 0 && displayReported.compareAndSet(false, true))
+            if (width > 0 && height > 0 && displayReported.compareAndSet(false, true)) {
+                Object x = ScreenProfile.get(info, "physicalXDpi"),
+                        y = ScreenProfile.get(info, "physicalYDpi");
+                profile.observed(
+                        Math.max(width, height),
+                        ScreenProfile.integer(info, "logicalDensityDpi", 0),
+                        x instanceof Float ? (Float) x : 0,
+                        y instanceof Float ? (Float) y : 0);
                 reportDisplay(width, height, maxRate);
+            }
         } catch (IllegalAccessException | RuntimeException | UnsatisfiedLinkError failure) {
             ScreenProfile.failed("display report", failure);
         }
@@ -256,7 +268,10 @@ public final class ScreenHooks {
 
     /** The display this activity is told: reduced for a game engine, real for a Java app. */
     private static void chooseDisplay(Activity activity) {
-        if (!profile.resolution()) return;
+        if (!profile.resolution()) {
+            displayDensity(profile.density());
+            return;
+        }
         String kind = GameActivities.kind(activity);
         boolean reduce = GameActivities.reducesDisplay(kind);
         String game =
@@ -280,6 +295,11 @@ public final class ScreenHooks {
         }
         profile.reduceDisplay = reduce;
         nativeActivity(GameActivities.drawsIntoWindow(kind));
+        // A launcher's interface is drawn and touched in window pixels.
+        profile.densityFollows = game == null;
+        // The density follows the real display's, which Android may not have been asked for yet.
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(new DisplayMetrics());
+        displayDensity(profile.density());
     }
 
     private static void resumed(Activity activity) {
@@ -416,7 +436,7 @@ public final class ScreenHooks {
                         }
                         break;
                     case 11:
-                        result = profile.dpi / 160f;
+                        if (profile.density() > 0) result = profile.density() / 160f;
                         break;
                     case 12:
                         WindowFrameRate.request((Activity) args[0], profile.fps);

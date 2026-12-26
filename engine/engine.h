@@ -50,6 +50,8 @@ void setAndroidUiReduced(bool reduced);
 // True while the game's activity is a NativeActivity: its window then answers
 // with the reduced size too (ANativeWindow_getWidth), as its display does.
 void setNativeActivity(bool value);
+// The density a game's native code reads from its configuration; 0: the display's own.
+void setDisplayDensity(int dpi);
 long long presentedFrames();
 // {scaleX, scaleY} from window pixels into the game's drawing size.
 void touchScale(float out[2]);

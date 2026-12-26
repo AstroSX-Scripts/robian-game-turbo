@@ -193,6 +193,16 @@ int32_t gotWindowHeight(ANativeWindow* window) {
     int width = 0, height = 0;
     return reducedWindowSize(window, width, height) ? height : windowHeightOriginal(window);
 }
+// A NativeActivity game scales its interface by its configuration's density.
+std::atomic<int> displayDensity{0};
+decltype(&AConfiguration_getDensity) configurationDensity = nullptr;
+int32_t gotConfigurationDensity(AConfiguration* configuration) {
+    const int32_t own = configurationDensity(configuration);
+    const int told = displayDensity.load();
+    // Not a density: unset, any or none.
+    if (told <= 0 || own <= 0 || own >= ACONFIGURATION_DENSITY_ANY) return own;
+    return told;
+}
 // Set when a game is given its resolution in its launch arguments (see
 // setEnvironment): it renders at that size, but takes its touches in window
 // pixels and maps them itself, as its touch controls are laid out (the GTA
