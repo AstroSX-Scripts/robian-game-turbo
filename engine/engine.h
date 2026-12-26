@@ -16,11 +16,15 @@ struct Host {
     float displayMaxRefreshRate = 0.f;
     // False for a host that does not scale Android's own drawing (WindowRaster).
     bool scalesAndroidUi = true;
+    // The CPU chosen in the app (cpuinfo_<package>), served as /proc/cpuinfo when the
+    // profile names a SoC model; empty to leave it. startFromFile reads it itself.
+    std::string cpuInfo;
 };
 // Starts the engine for a game from its profile text (key=value lines as the
 // app writes them) and installs its hooks. Every environment starts it this
-// way, so a profile means the same in each. Call after loadGraphicsLibraries
-// where the host needs it, and before the game draws.
+// way, so a profile means the same in each, the device it reports included
+// (engine/device). Call after loadGraphicsLibraries where the host needs it,
+// and before the game draws; then device::applyBuildFields where there is JNI.
 void start(const std::string& profile, const Host& host);
 #if ENGINE_HAS_LIVE_CONFIG_FILE
 // The same from the profile file, then follows the file's changes.

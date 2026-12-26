@@ -1,5 +1,6 @@
 // Settings the engine reads once, before the game draws, from the profile text.
 #include "engine.h"
+#include "device/device.h"
 #include "rendertap/rendertap.h"
 #include "scenetap/scenetap.h"
 #include <cmath>
@@ -152,6 +153,10 @@ void reducedSize(const std::string& profile, int& width, int& height) {
 }  // namespace
 
 void start(const std::string& profile, const Host& host) {
+    device::configure(profile);
+    device::hookProperties();
+    if (!host.cpuInfo.empty() && !profileValue(profile, "prop>ro.soc.model").empty())
+        device::serveCpuInfo(host.cpuInfo);
     applyLaunchText(profile);
     // A host may report the display before or after the start.
     if (host.displayMaxRefreshRate > 0.f) setDisplayMaxRefreshRate(host.displayMaxRefreshRate);
@@ -168,7 +173,14 @@ void start(const std::string& profile, const Host& host) {
 void startFromFile(const std::string& path, const Host& host) {
     std::ifstream input(path, std::ios::binary);
     const std::string profile((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    start(profile, host);
+    Host withCpu = host;
+    // The app keeps the chosen CPU beside the profile, as cpuinfo_<package>.
+    const size_t slash = path.rfind('/');
+    if (withCpu.cpuInfo.empty() && slash != std::string::npos) {
+        std::ifstream cpu(path.substr(0, slash + 1) + "cpuinfo_" + path.substr(slash + 1), std::ios::binary);
+        withCpu.cpuInfo.assign(std::istreambuf_iterator<char>(cpu), std::istreambuf_iterator<char>());
+    }
+    start(profile, withCpu);
     setLiveConfigPath(path);
 }
 #endif
