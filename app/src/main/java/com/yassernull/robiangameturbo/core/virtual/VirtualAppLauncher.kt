@@ -1,12 +1,10 @@
 package com.yassernull.robiangameturbo.core.virtual
 
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import android.util.Log
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
-import com.yassernull.robiangameturbo.services.VirtualOverlayService
+import com.yassernull.robiangameturbo.services.showVirtualFloatingControls
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.core.HookSwitch
 import java.io.File
@@ -91,8 +89,6 @@ internal object VirtualAppLauncher {
         }
         val result = BlackBoxCore.getBActivityManager().startActivityAms(userId, intent, null, null, null, -1, 0, null)
         check(result >= 0) { hostContext.getString(R.string.virtual_error_start, result) }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(hostContext)) {
-            hostContext.startService(Intent(hostContext, VirtualOverlayService::class.java))
-        }
+        showVirtualFloatingControls(hostContext)
     }
 }

@@ -26,6 +26,9 @@ import java.io.File
 // Set by the home screen when it opened a game itself, outside the virtual space.
 private const val EXTRA_LAUNCHED_GAME = "launched_game"
 
+// Set by the virtual launcher when it opened a game in the virtual space.
+private const val EXTRA_VIRTUAL_GAME = "virtual_game"
+
 /**
  * Shows the floating icon over [game], which the home screen just opened outside
  * the virtual space. Without the permission to draw over other apps it shows
@@ -34,6 +37,19 @@ private const val EXTRA_LAUNCHED_GAME = "launched_game"
 internal fun showFloatingControlsFor(context: Context, game: String): Boolean {
     if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(context)) return false
     val intent = Intent(context, VirtualOverlayService::class.java).putExtra(EXTRA_LAUNCHED_GAME, game)
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+    }.isSuccess
+}
+
+/**
+ * Shows the floating icon over the game the virtual launcher just opened. It
+ * stays while the game runs, hidden while another app is in front. Without the
+ * permission to draw over other apps it shows nothing and returns false.
+ */
+internal fun showVirtualFloatingControls(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(context)) return false
+    val intent = Intent(context, VirtualOverlayService::class.java).putExtra(EXTRA_VIRTUAL_GAME, true)
     return runCatching {
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
     }.isSuccess
@@ -53,19 +69,30 @@ class VirtualOverlayService : Service() {
     // counts as shown while this app is off screen.
     private var launchedByApp = false
 
+    // The virtual game went behind another app: its controls are hidden until it
+    // is shown again, and the service stops once its process is gone.
+    private var waitingForGame = false
+
     private val guestVisibilityMonitor = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
             if (hasVisibleGuestProcess()) {
                 if (lastGuestForegroundAt == null) controls?.tuneCpu()
                 lastGuestForegroundAt = now
+                waitingForGame = false
                 controls?.refresh(now)
             } else {
                 val lastForeground = lastGuestForegroundAt
-                val shouldStop = if (lastForeground == null) {
-                    now - serviceStartedAt >= STARTUP_TIMEOUT_MS
-                } else {
-                    now - lastForeground >= HIDE_DELAY_MS
+                val gone = lastForeground != null && now - lastForeground >= HIDE_DELAY_MS
+                if (gone && gamePackage == null && hasGuestProcess()) {
+                    controls?.hide()
+                    lastGuestForegroundAt = null
+                    waitingForGame = true
+                }
+                val shouldStop = when {
+                    waitingForGame -> !hasGuestProcess()
+                    lastForeground == null -> now - serviceStartedAt >= STARTUP_TIMEOUT_MS
+                    else -> gone
                 }
                 if (shouldStop) {
                     stopSelf()
@@ -115,6 +142,11 @@ class VirtualOverlayService : Service() {
                 serviceStartedAt = SystemClock.elapsedRealtime()
             }
         }
+        if (intent?.getBooleanExtra(EXTRA_VIRTUAL_GAME, false) == true) {
+            // Started by the virtual launcher with startForegroundService: in the
+            // foreground it outlives the game being left for another app.
+            startAsForeground()
+        }
         if (!overlayAllowed) stopSelf()
         return START_NOT_STICKY
     }
@@ -160,6 +192,13 @@ class VirtualOverlayService : Service() {
             process.processName.startsWith(guestProcessPrefix) &&
                 process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
         }
+    }
+
+    // True while a process of the virtual space runs, shown or not.
+    private fun hasGuestProcess(): Boolean {
+        val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val guestProcessPrefix = "$packageName:p"
+        return activityManager.runningAppProcesses.orEmpty().any { it.processName.startsWith(guestProcessPrefix) }
     }
 
     // True while one of this app's own screens is in front.

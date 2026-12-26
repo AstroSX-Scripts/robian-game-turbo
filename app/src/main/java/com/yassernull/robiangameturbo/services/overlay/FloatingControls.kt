@@ -497,6 +497,21 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun panelBlurRadius() = dp(MENU_BLUR_DP)
 
+    /**
+     * The game went behind another app but still runs: the icon, the menu and the
+     * counters go until [refresh] shows them again, and the CPU gets its own
+     * settings back until [tuneCpu].
+     */
+    fun hide() {
+        panel?.let { dismissPanel() }
+        writePendingChanges()
+        if (!owner.patched) inBackground { CpuTuning.restore(applicationContext) }
+        counter.hide()
+        bubbleAnimator?.cancel()
+        if (bubbleAttached) bubble?.let { runCatching { window.removeView(it) } }
+        bubbleAttached = false
+    }
+
     fun close() {
         panel?.let { dismissPanel() }
         writePendingChanges()
