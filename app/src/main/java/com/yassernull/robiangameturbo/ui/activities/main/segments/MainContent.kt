@@ -38,6 +38,7 @@ import com.yassernull.robiangameturbo.data.models.customDevicePropKeys
 import com.yassernull.robiangameturbo.data.models.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
+import com.yassernull.robiangameturbo.services.overlay.applying
 import com.yassernull.robiangameturbo.services.showFloatingControlsFor
 import com.yassernull.robiangameturbo.ui.activities.frameGenTest.FrameGenTestActivity
 import com.yassernull.robiangameturbo.ui.activities.main.sections.cpuSettings
@@ -51,6 +52,7 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.logsSection
 import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
+import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.dialogs.appIcon
 import com.yassernull.robiangameturbo.ui.dialogs.appPicker
@@ -115,6 +117,11 @@ internal fun mainContent(
             prefs.edit().putString("virtual_gpu_name", value).apply()
         }
         activePackage?.let { writeAppConfig(context, it, enabled, mapOf(key to value)) }
+    }
+    // Several settings at once, as the filter profiles change them; null removes one.
+    fun saveSettings(changes: Map<String, String?>) {
+        settingValues = settingValues applying changes
+        activePackage?.let { writeAppConfig(context, it, enabled, changes) }
     }
     fun saveDeviceModule(props: Map<String, String>) {
         settingValues = settingValues.filterKeys { !it.startsWith("prop>") || it == "prop>ro.soc.model" || it == "prop>ro.soc.manufacturer" }.filterKeys { it != "DEVICE_MODULE" } + props.mapKeys { "prop>${it.key}" }
@@ -184,6 +191,10 @@ internal fun mainContent(
     val screenOptions = remember { loadScreenOptions(context) }
     var screenCustomField by remember { mutableStateOf<String?>(null) }
     var screenCustomDraft by remember { mutableStateOf("") }
+    // A filter profile being renamed: the dialog's title, the name typed so far, and what takes the new name.
+    var renameTitle by remember { mutableStateOf("") }
+    var renameDraft by remember { mutableStateOf("") }
+    var onRenamed by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
     val homeGames = remember(selected, apps) {
         apps.filter { it.packageName in selected }
@@ -313,6 +324,13 @@ internal fun mainContent(
 
                         GameSettingsSection.GRAPHICS -> graphicsSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
+                        // The same section and settings as Filters in the in-game menu.
+                        GameSettingsSection.FILTERS -> filterProfilesSettings(settingValues, ::saveSettings) { title, current, onDone ->
+                            renameTitle = title
+                            renameDraft = current
+                            onRenamed = onDone
+                        }
+
                         GameSettingsSection.SCREEN -> screenSettings(
                             values = settingValues,
                             screen = screenOptions,
@@ -335,6 +353,20 @@ internal fun mainContent(
                 if (settingsSection == GameSettingsSection.LOGS) logsSection()
             }
         }
+    }
+
+    onRenamed?.let { onDone ->
+        textFieldDialog(
+            title = renameTitle,
+            label = renameTitle,
+            value = renameDraft,
+            onValueChange = { renameDraft = it },
+            onSave = {
+                onDone(renameDraft.trim())
+                onRenamed = null
+            },
+            onClose = { onRenamed = null },
+        )
     }
 
     if (showCustomCpuDialog && activeApp != null) {

@@ -61,11 +61,12 @@ internal fun readCpuInfo(context: Context, packageName: String): String = runCat
     File(File(context.filesDir, "config"), "cpuinfo_$packageName").takeIf(File::isFile)?.readText().orEmpty()
 }.getOrDefault("")
 
-internal fun writeAppConfig(context: Context, packageName: String, enabled: Boolean, updates: Map<String, String>) {
+/** Writes [updates] to the game's settings; a null value removes that setting. */
+internal fun writeAppConfig(context: Context, packageName: String, enabled: Boolean, updates: Map<String, String?>) {
     val file = appConfigFile(context, packageName)
     file.parentFile?.mkdirs()
     val properties = readAppConfig(context, packageName)
-    updates.forEach { (key, value) -> properties.setProperty(key, value) }
+    updates.forEach { (key, value) -> if (value == null) properties.remove(key) else properties.setProperty(key, value) }
     properties.setProperty("ENABLED", enabled.toString())
     file.outputStream().use { properties.store(it, null) }
 }
