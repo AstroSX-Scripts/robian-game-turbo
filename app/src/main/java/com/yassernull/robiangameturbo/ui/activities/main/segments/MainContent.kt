@@ -53,6 +53,7 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
 import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
+import com.yassernull.robiangameturbo.ui.components.rememberProfileVersion
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.dialogs.appIcon
 import com.yassernull.robiangameturbo.ui.dialogs.appPicker
@@ -91,7 +92,9 @@ internal fun mainContent(
     val apps = installedApps.orEmpty()
     val gpuConfigOptions = remember { loadGpuConfigOptions(context) }
     val activeApp = apps.firstOrNull { it.packageName == activePackage && it.packageName in selected }
-    var gpuName by remember(activePackage) {
+    // The floating menu over the game writes the same file: what it changes shows here at once.
+    val profileVersion = rememberProfileVersion(activePackage)
+    var gpuName by remember(activePackage, profileVersion) {
         mutableStateOf(
             activePackage?.let { packageName ->
                 readAppConfig(context, packageName).getProperty("GPU_NAME", "Default").let { value ->
@@ -100,10 +103,10 @@ internal fun mainContent(
             } ?: prefs.getString("virtual_gpu_name", "Default") ?: "Default",
         )
     }
-    var enabled by remember(activePackage) {
+    var enabled by remember(activePackage, profileVersion) {
         mutableStateOf(activePackage?.let { readAppConfig(context, it).getProperty("ENABLED", "false").toBoolean() } ?: false)
     }
-    var settingValues by remember(activePackage) {
+    var settingValues by remember(activePackage, profileVersion) {
         mutableStateOf<Map<String, String>>(
             activePackage?.let { packageName ->
                 val properties = readAppConfig(context, packageName)

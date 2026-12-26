@@ -155,6 +155,8 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
     private fun syncCounters(now: Long) {
         val values = savedValues()
+        // What the app's own settings screen changed shows in an open menu too.
+        if (panel != null) menu.reload(values)
         val frameGeneration = values["VIRTUAL_FRAMEGEN_X2"].toBoolean()
         val items = OverlayItems.shown(values).filter { it != OverlayItem.GENERATED || frameGeneration }
         val menuOpen = panel != null
@@ -476,6 +478,10 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         }
 
         // Written a moment later: a slider sends many values while it is dragged.
+        fun reload(saved: Map<String, String>) {
+            if (saved != values) values = saved
+        }
+
         override fun save(changes: Map<String, String?>) {
             profile.change(changes)
             values = values applying changes
