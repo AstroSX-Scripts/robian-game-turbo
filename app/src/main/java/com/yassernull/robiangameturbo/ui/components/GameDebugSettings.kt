@@ -1,11 +1,8 @@
 // Logs & debug of a patched game or a module game: the parts it can turn off and its saved logs
 package com.yassernull.robiangameturbo.ui.components
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.provider.MediaStore
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.util.Log
@@ -38,10 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.files.GameFiles
 import com.yassernull.robiangameturbo.core.files.GameLog
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -133,25 +132,24 @@ internal fun gameDebugSettings(files: GameFiles) {
 }
 
 /**
- * Shares [log] through the share sheet. The game's files have no provider, so
- * the log is copied to Download through the media store first; before Android
- * 10, its last part goes as text.
+ * Shares [log] through the share sheet. In the app, the log is copied into its
+ * cache and shared through its file provider; a patched game has no provider,
+ * so there its last part goes as text. Nothing is written to shared storage.
  */
 private fun shareLog(context: Context, files: GameFiles, log: GameLog) {
-    val send = Intent(Intent.ACTION_SEND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "${context.packageName}_${log.startedAt}.log")
-                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-            }
-            val copy = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("no copy")
-            context.contentResolver.openOutputStream(copy)?.use { out -> files.copyLog(log, out) }
-            send.setType("text/plain").putExtra(Intent.EXTRA_STREAM, copy).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val authority = "${context.packageName}.diagnostics"
+        if (context.packageManager.resolveContentProvider(authority, 0) != null) {
+            val folder = File(context.cacheDir, "diagnostics").apply { mkdirs() }
+            val copy = File(folder, "${log.startedAt}.log")
+            copy.outputStream().use { out -> files.copyLog(log, out) }
+            val uri = FileProvider.getUriForFile(context, authority, copy)
+            send.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } else {
             val bytes = ByteArrayOutputStream().also { files.copyLog(log, it) }.toByteArray()
             val text = String(bytes, (bytes.size - SHARED_TEXT_BYTES).coerceAtLeast(0), bytes.size.coerceAtMost(SHARED_TEXT_BYTES))
-            send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            send.putExtra(Intent.EXTRA_TEXT, text)
         }
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure { Log.w("GameLogs", "The log cannot be shared", it) }
