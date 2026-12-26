@@ -40,6 +40,18 @@ class Instrumentation {
             backup(thiz, MaybeUseBackupMethod(art_method, quick_code), quick_code);
         });
 
+    // Newer ART has neither of the two above; it sets a method's code again here.
+    CREATE_MEM_HOOK_STUB_ENTRY(
+        "_ZN3art15instrumentation15Instrumentation23ReinitializeMethodsCodeEPNS_9ArtMethodE", void,
+        ReinitializeMethodsCode, (Instrumentation * thiz, ArtMethod *art_method), {
+            if (IsDeoptimized(art_method)) {
+                LOGV("skip update entrypoint on deoptimized method %s",
+                     art_method->PrettyMethod(true).c_str());
+                return;
+            }
+            backup(thiz, MaybeUseBackupMethod(art_method, nullptr));
+        });
+
 public:
     static bool Init(JNIEnv *env, const HookHandler &handler) {
         if (!IsJavaDebuggable(env)) [[likely]] {
@@ -47,7 +59,7 @@ public:
         }
         int sdk_int = GetAndroidApiLevel();
         if (sdk_int >= __ANDROID_API_P__) [[likely]] {
-            if (!HookSyms(handler, InitializeMethodsCode,
+            if (!HookSyms(handler, ReinitializeMethodsCode, InitializeMethodsCode,
                           UpdateMethodsCodeToInterpreterEntryPoint)) {
                 return false;
             }

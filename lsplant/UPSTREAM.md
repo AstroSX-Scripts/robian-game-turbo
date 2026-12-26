@@ -10,4 +10,4 @@ Built statically for the SurfaceView Java method hook.
 - DexBuilder's parallel-hashmap submodule: https://github.com/greg7mdp/parallel-hashmap
   at `65775fa09fecaa65d0b0022ab6bf091c0e509445` (Apache-2.0).
 - Changed here for newer ART, as later upstream versions do: `JitCodeCache::DoCollection` is hooked where
-  `GarbageCollectCache` is gone.
+  `GarbageCollectCache` is gone, and `Instrumentation::ReinitializeMethodsCode` in debuggable apps.
