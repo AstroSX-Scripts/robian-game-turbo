@@ -176,8 +176,8 @@ VkResult presentedVk(VkQueue queue, const VkPresentInfoKHR* info) {
     const bool holds = lowLatency.load() && !onHwuiRenderThread();
     virtual_blur::VulkanMarks marks(queue);
     if (holds) pacer->handing(marks, lastAcquireNs);
-    if (info) robian::scene_tap::presenting(*info, nowNs());
-    robian::scene_tap::Internal sceneInternal;
+    if (info) robian::scene_capture::presenting(*info, nowNs());
+    robian::scene_capture::Internal sceneInternal;
     // A swapchain created full size keeps its pass when the upscaler is turned
     // off: Off then blits bilinearly, as the compositor would.
     // Frame generation shows these frames itself, with the output effects.

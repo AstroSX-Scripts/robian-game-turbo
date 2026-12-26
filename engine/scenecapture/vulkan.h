@@ -1,11 +1,11 @@
 #pragma once
-// SceneTap's Vulkan hooks, for the engine's own hook code.
+// SceneCapture's Vulkan hooks, for the engine's own hook code.
 #include <vulkan/vulkan.h>
 #include <cstdint>
 
-namespace robian::scene_tap {
+namespace robian::scene_capture {
 
-// The wrapper for a function found by name, or |resolved| when SceneTap has
+// The wrapper for a function found by name, or |resolved| when SceneCapture has
 // none or is off.
 void* route(const char* name, void* resolved);
 // For a function another engine hook owns: a wrapper in front of |original|.
@@ -32,4 +32,4 @@ void* hookOriginal(int index);
 // Right before the game's present goes to the driver.
 void presenting(const VkPresentInfoKHR& info, int64_t nowNs);
 
-}  // namespace robian::scene_tap
+}  // namespace robian::scene_capture

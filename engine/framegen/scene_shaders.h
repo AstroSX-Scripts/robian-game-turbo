@@ -1,6 +1,6 @@
 #pragma once
 // GLSL for in-between frames made from the game's scene: its depth and its
-// picture without the HUD (SceneTap). The passes in shaders.h that use them
+// picture without the HUD (SceneCapture). The passes in shaders.h that use them
 // are compiled a second time with SCENE defined.
 
 namespace framegen::shaders {

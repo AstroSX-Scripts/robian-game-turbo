@@ -14,7 +14,7 @@
 #include "../screen.h"
 #include "../texture.h"
 #include "../msaa.h"
-#include "../scenetap/vulkan.h"
+#include "../scenecapture/vulkan.h"
 #include <android/log.h>
 #include <dlfcn.h>
 #include <algorithm>

@@ -2,7 +2,7 @@
 // through GLES windows of each format, Vulkan swapchains of each format and the
 // frame generation presenter, and each result is compared with the reference.
 #include "effects.h"
-#include "../scenetap/vulkan.h"
+#include "../scenecapture/vulkan.h"
 #include "internal.h"
 #include <android/log.h>
 #include <EGL/egl.h>
@@ -30,7 +30,7 @@ VkResult createDevice(PFN_vkCreateDevice o, VkPhysicalDevice p, const VkDeviceCr
 void deviceDestroyed(VkDevice) {}
 }
 namespace virtual_msaa { void deviceCreated(VkPhysicalDevice, VkDevice) {} void deviceDestroyed(VkDevice) {} }
-namespace robian::scene_tap {
+namespace robian::scene_capture {
 VkResult createDevice(CreateDevice next, PFN_vkCreateDevice create, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
                       const VkAllocationCallbacks* allocator, VkDevice* out) { return next(create, physical, info, allocator, out); }
 void destroySwapchain(VkSwapchainKHR) {}

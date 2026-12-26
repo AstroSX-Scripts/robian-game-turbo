@@ -1,4 +1,4 @@
-# SceneTap
+# SceneCapture
 
 Copies the depth buffer and the picture without the HUD out of a Vulkan game's
 own frame, for frame generation.
@@ -11,9 +11,9 @@ them is in `../framegen/README.md`, "The game's scene".
 Off by default. Frame generation must be on, and the game restarted:
 
 - `VIRTUAL_FRAMEGEN_SCENE=true` in the game's profile, or
-- `su -c setprop debug.robian.scene_tap 1`
+- `su -c setprop debug.robian.scene_capture 1`
 
-`adb logcat -s SceneTap FrameGen` then shows, with the generator's report
+`adb logcat -s SceneCapture FrameGen` then shows, with the generator's report
 (made-up numbers):
 
     scene: captured 40.0 of 40.0 presents/s, matched to 40.0 of 40.0 frames/s, used for 40.0, no buffer free 0.0/s, recorded apart 0.0/s; 1320x600, 93% of it as shown (31% as the frame before), depth 0.00012 to 0.41000, cleared to 0, sky or empty 21%
@@ -35,7 +35,7 @@ command buffers; those are not captured.
 
 Verified on five city frames of GTA mapped by RenderTap. Its menus draw the
 final image in one pass, so they have no capture. A game that does not draw
-this way has none either, and frame generation works as without SceneTap.
+this way has none either, and frame generation works as without SceneCapture.
 
 ## Choices
 
@@ -58,4 +58,4 @@ images and OpenGL ES games are not captured.
 The device gets a few extensions the game did not ask for, and libvulkan is
 hooked: anti-cheat in online games may object, as with every engine hook.
 
-Tests: `tests/device/run.sh --suite=scenetap`.
+Tests: `tests/device/run.sh --suite=scenecapture`.

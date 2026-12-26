@@ -2,7 +2,7 @@
 #include "cpu_motion.h"
 #include "framegen.h"
 #include "pacing.h"
-#include "../scenetap/gles.h"
+#include "../scenecapture/gles.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl31.h>
@@ -504,17 +504,17 @@ private:
     uint64_t pairsSearched_ = 0, pairsUnsearched_ = 0;  // on the CPU: in time, and not
     int64_t submitNs_ = 0;
     int64_t lastProcessStartNs_ = 0;
-    // The scene SceneTap captured of the frames taken in.
+    // The scene SceneCapture captured of the frames taken in.
     void takeScene(int64_t stamp);
     void returnScenes(bool all);
     uint64_t scenesTaken_ = 0, scenesUsed_ = 0;
     struct HeldScene {
-        robian::scene_tap::Frame scene;
+        robian::scene_capture::Frame scene;
         EGLSyncKHR sync;
     };
     std::deque<HeldScene> scenesHeld_;  // the GPU may still read them
     int64_t sceneLookedAt_ = 0;
-    robian::scene_tap::GlReader sceneReader_;
+    robian::scene_capture::GlReader sceneReader_;
     std::string sceneText_;
     uint64_t phaseHistogram_[17] = {};                   // real frames by phases shown (index 16 = more)
     uint64_t framesBudgetCut_ = 0, framesGuardCut_ = 0;  // real frames with fewer phases than the cap allowed

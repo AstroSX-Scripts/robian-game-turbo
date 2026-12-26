@@ -2,7 +2,7 @@
 // game's frame (see README.md in this directory).
 #define VK_USE_PLATFORM_ANDROID_KHR 1
 #include "vulkan.h"
-#include "scenetap.h"
+#include "scenecapture.h"
 #include <android/log.h>
 #include <dlfcn.h>
 #include <algorithm>
@@ -14,9 +14,9 @@
 #include <unordered_map>
 #include <vector>
 
-#define SCENE_LOG(level, ...) __android_log_print(level, "SceneTap", __VA_ARGS__)
+#define SCENE_LOG(level, ...) __android_log_print(level, "SceneCapture", __VA_ARGS__)
 
-namespace robian::scene_tap {
+namespace robian::scene_capture {
 namespace {
 
 constexpr int kSlots = 6;
@@ -777,4 +777,4 @@ void setHook(int index, void* target, void* original) {
 }
 void* hookOriginal(int index) { return gOriginals[index][0]; }
 
-}  // namespace robian::scene_tap
+}  // namespace robian::scene_capture

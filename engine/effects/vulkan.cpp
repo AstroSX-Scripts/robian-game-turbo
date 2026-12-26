@@ -31,7 +31,7 @@ static std::shared_ptr<Device> findDevice(VkDevice device) {
 }
 static VkResult createdDevice(VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
                               const VkAllocationCallbacks* allocator, VkDevice* out) {
-    VkResult result = robian::scene_tap::createDevice(&virtual_texture::createDevice, originalCreateDevice, physical,
+    VkResult result = robian::scene_capture::createDevice(&virtual_texture::createDevice, originalCreateDevice, physical,
                                                       info, allocator, out);
     if (result != VK_SUCCESS || !out) return result;
     virtual_msaa::deviceCreated(physical, *out);
@@ -92,7 +92,7 @@ static void destroyedChain(VkDevice device, VkSwapchainKHR handle, const VkAlloc
             swapchains.erase(i);
         }
     }
-    robian::scene_tap::destroySwapchain(handle);
+    robian::scene_capture::destroySwapchain(handle);
     retired = {};
     originalDestroySwapchain(device, handle, allocator);
 }
@@ -116,7 +116,7 @@ static void destroyedDevice(VkDevice device, const VkAllocationCallbacks* alloca
         devices.erase(device);
     }
     retired.clear();
-    robian::scene_tap::destroyDevice(device);
+    robian::scene_capture::destroyDevice(device);
     virtual_texture::deviceDestroyed(device);
     virtual_msaa::deviceDestroyed(device);
     originalDestroyDevice(device, allocator);

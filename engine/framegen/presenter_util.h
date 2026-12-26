@@ -4,7 +4,7 @@
 #include "internal.h"
 #include "switches.h"
 #include "pacing.h"
-#include "../scenetap/scenetap.h"
+#include "../scenecapture/scenecapture.h"
 #include <algorithm>
 #include <cerrno>
 #include <cmath>

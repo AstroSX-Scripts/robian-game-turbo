@@ -1,9 +1,9 @@
-// Imports SceneTap's shared buffers into GLES (see gles.h).
+// Imports SceneCapture's shared buffers into GLES (see gles.h).
 #include "gles.h"
 #include <android/log.h>
 #include <cstring>
 
-namespace robian::scene_tap {
+namespace robian::scene_capture {
 namespace {
 constexpr size_t kMaxImports = 8;
 constexpr GLbitfield kStorageFlags = 0;
@@ -54,7 +54,7 @@ GLuint compile() {
     if (ok == GL_TRUE) return program;
     char log[512] = {};
     glGetProgramInfoLog(program, sizeof(log), nullptr, log);
-    __android_log_print(ANDROID_LOG_WARN, "SceneTap", "Probe shader: %s", log);
+    __android_log_print(ANDROID_LOG_WARN, "SceneCapture", "Probe shader: %s", log);
     glDeleteProgram(program);
     return 0;
 }
@@ -71,7 +71,7 @@ GLuint GlReader::buffer(const Frame& frame) {
     const EGLClientBuffer client = clientBuffer ? clientBuffer(frame.buffer) : nullptr;
     if (!client || !storage || !extensions || !std::strstr(extensions, "GL_EXT_external_buffer")) {
         failed_ = true;
-        __android_log_print(ANDROID_LOG_WARN, "SceneTap", "GLES cannot import shared buffers");
+        __android_log_print(ANDROID_LOG_WARN, "SceneCapture", "GLES cannot import shared buffers");
         return 0;
     }
     while (glGetError() != GL_NO_ERROR) {}
@@ -83,7 +83,7 @@ GLuint GlReader::buffer(const Frame& frame) {
     if (const GLenum error = glGetError()) {
         glDeleteBuffers(1, &name);
         failed_ = true;
-        __android_log_print(ANDROID_LOG_WARN, "SceneTap", "Shared buffer of %zu bytes refused by GLES (0x%x)",
+        __android_log_print(ANDROID_LOG_WARN, "SceneCapture", "Shared buffer of %zu bytes refused by GLES (0x%x)",
                             frame.bytes, error);
         return 0;
     }
@@ -149,4 +149,4 @@ void GlReader::release() {
     result_ = program_ = 0;
 }
 
-}  // namespace robian::scene_tap
+}  // namespace robian::scene_capture

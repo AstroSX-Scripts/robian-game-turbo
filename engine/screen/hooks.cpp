@@ -104,7 +104,7 @@ void* virtualScreenProc(const char* name, void* resolved) {
     if (void* msaa = virtual_msaa::route(name, resolved)) return msaa;
     void* routed = virtual_blur::routeVulkan(name, resolved);
     // Functions no engine feature claims get RenderTap's wrapper (when it is on).
-    return routed == resolved ? robian::scene_tap::route(name, robian::render_tap::route(name, resolved)) : routed;
+    return routed == resolved ? robian::scene_capture::route(name, robian::render_tap::route(name, resolved)) : routed;
 }
 
 void installVirtualRasterHooks();
@@ -179,7 +179,7 @@ void setLiveConfigPath(const std::string& path) {
         std::stringstream profile;
         profile << input.rdbuf();
         robian::render_tap::configure(robian::render_tap::optionsFromProfile(profile.str()));
-        robian::scene_tap::configure(robian::scene_tap::wantedBy(profile.str()));
+        robian::scene_capture::configure(robian::scene_capture::wantedBy(profile.str()));
     }
     nextLiveConfigCheckNs = 0;
     refreshLiveConfig();
@@ -360,14 +360,14 @@ void installVirtualPresentationHooks() {
     // including sessions that enable frame generation after the game starts.
     virtual_blur::installVulkan();
     installVirtualGraphicsResolvers();
-    // SceneTap comes after the engine's hooks and before RenderTap, which goes
+    // SceneCapture comes after the engine's hooks and before RenderTap, which goes
     // behind both: a function has one hook and a chain of originals.
-    robian::scene_tap::installVulkan(&robian::render_tap::engineOriginal);
+    robian::scene_capture::installVulkan(&robian::render_tap::engineOriginal);
     // Last, so every engine hook is in place and RenderTap leaves those alone.
     robian::render_tap::setMutePredicate(&framegen::onPresenterThread);
     robian::render_tap::install();
     virtual_msaa::chainVulkan([](const char* name, void* original) {
-        return robian::scene_tap::behind(name, robian::render_tap::engineOriginal(name, original));
+        return robian::scene_capture::behind(name, robian::render_tap::engineOriginal(name, original));
     });
     swapchainVk = reinterpret_cast<decltype(swapchainVk)>(
         robian::render_tap::engineOriginal("vkCreateSwapchainKHR", reinterpret_cast<void*>(swapchainVk)));

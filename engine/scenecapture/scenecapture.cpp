@@ -1,12 +1,12 @@
-// SceneTap's switch (see scenetap.h).
-#include "scenetap.h"
+// SceneCapture's switch (see scenecapture.h).
+#include "scenecapture.h"
 #include <atomic>
 #include <sstream>
 #ifdef __ANDROID__
 #include <sys/system_properties.h>
 #endif
 
-namespace robian::scene_tap {
+namespace robian::scene_capture {
 namespace {
 std::atomic<bool> gEnabled{false};
 }
@@ -14,7 +14,7 @@ std::atomic<bool> gEnabled{false};
 bool wantedBy(const std::string& profile) {
 #ifdef __ANDROID__
     char property[PROP_VALUE_MAX] = {};
-    if (__system_property_get("debug.robian.scene_tap", property) > 0 && property[0] == '1') return true;
+    if (__system_property_get("debug.robian.scene_capture", property) > 0 && property[0] == '1') return true;
 #endif
     std::istringstream lines(profile);
     std::string line;
@@ -28,4 +28,4 @@ bool wantedBy(const std::string& profile) {
 void configure(bool on) { gEnabled = on; }
 bool enabled() { return gEnabled.load(std::memory_order_relaxed); }
 
-}  // namespace robian::scene_tap
+}  // namespace robian::scene_capture

@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace scenetap_test {
+namespace scenecapture_test {
 
 struct Rect {
     int x, y, width, height;
@@ -27,7 +27,7 @@ class Game {
 public:
     Game();
     ~Game();
-    // |tapped|: calls go through SceneTap's wrappers, as a hooked game's do.
+    // |tapped|: calls go through SceneCapture's wrappers, as a hooked game's do.
     bool start(int width, int height, VkFormat depthFormat, bool tapped, std::string& error);
     enum Kind {
         Whole,
@@ -54,4 +54,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace scenetap_test
+}  // namespace scenecapture_test

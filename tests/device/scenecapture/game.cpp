@@ -1,13 +1,13 @@
-// The Vulkan "game" of the SceneTap tests (see game.h).
+// The Vulkan "game" of the SceneCapture tests (see game.h).
 #include "game.h"
-#include "scenetap/scenetap.h"
-#include "scenetap/vulkan.h"
+#include "scenecapture/scenecapture.h"
+#include "scenecapture/vulkan.h"
 #include <dlfcn.h>
 #include <algorithm>
 #include <cstring>
 #include <ctime>
 
-namespace scenetap_test {
+namespace scenecapture_test {
 
 std::vector<Rect> sceneOf(int index, int width, int height) {
     return {
@@ -194,7 +194,7 @@ struct Game::Impl {
             if (readback) DestroyBuffer(device, readback, nullptr);
             if (readbackMemory) FreeMemory(device, readbackMemory, nullptr);
             if (pool) DestroyCommandPool(device, pool, nullptr);
-            if (tapped) robian::scene_tap::destroyDevice(device);
+            if (tapped) robian::scene_capture::destroyDevice(device);
             DestroyDevice(device, nullptr);
         }
         if (instance) DestroyInstance(instance, nullptr);
@@ -243,7 +243,7 @@ bool Game::Impl::createTargets() {
     }
     if (tapped) {
         const auto images = reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(
-            robian::scene_tap::route("vkGetSwapchainImagesKHR", reinterpret_cast<void*>(&swapchainImages)));
+            robian::scene_capture::route("vkGetSwapchainImagesKHR", reinterpret_cast<void*>(&swapchainImages)));
         VkImage got[kFrames];
         uint32_t want = kFrames;
         images(device, swapchainHandle(), &want, got);
@@ -263,7 +263,7 @@ bool Game::Impl::createTargets() {
 bool Game::recreate(std::string& error) {
     Impl& g = *impl_;
     g.DeviceWaitIdle(g.device);
-    if (g.tapped) robian::scene_tap::destroySwapchain(swapchainHandle());
+    if (g.tapped) robian::scene_capture::destroySwapchain(swapchainHandle());
     ++gSwapchain;
     g.destroyTargets();
     if (g.createTargets()) return true;
@@ -327,14 +327,14 @@ bool Game::start(int width, int height, VkFormat depthFormat, bool tapped, std::
     deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     deviceInfo.queueCreateInfoCount = 1;
     deviceInfo.pQueueCreateInfos = &queueInfo;
-    const VkResult created = tapped ? robian::scene_tap::createDevice(&plainDevice, g.CreateDevice, g.physical,
+    const VkResult created = tapped ? robian::scene_capture::createDevice(&plainDevice, g.CreateDevice, g.physical,
                                                                       &deviceInfo, nullptr, &g.device)
                                     : g.CreateDevice(g.physical, &deviceInfo, nullptr, &g.device);
     if (created != VK_SUCCESS) return fail("vkCreateDevice");
 #define GAME_LOAD(name)                                                                   \
     {                                                                                     \
         void* found = reinterpret_cast<void*>(g.GetDeviceProcAddr(g.device, "vk" #name)); \
-        if (tapped) found = robian::scene_tap::route("vk" #name, found);                  \
+        if (tapped) found = robian::scene_capture::route("vk" #name, found);                  \
         g.name = reinterpret_cast<PFN_vk##name>(found);                                   \
         if (!g.name) return fail("vk" #name);                                             \
     }
@@ -460,7 +460,7 @@ bool Game::frame(int index, Kind kind, std::string& error) {
         present.swapchainCount = 1;
         present.pSwapchains = &chain;
         present.pImageIndices = &image;
-        robian::scene_tap::presenting(present, nowNs());
+        robian::scene_capture::presenting(present, nowNs());
     }
     return true;
 }
@@ -483,4 +483,4 @@ const std::vector<uint32_t>& Game::screen() {
     return g.pixels;
 }
 
-}  // namespace scenetap_test
+}  // namespace scenecapture_test

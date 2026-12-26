@@ -8,7 +8,7 @@
 #   tests/device/run.sh --compare               # fail on numbers worse than the previous run
 #   tests/device/run.sh --list                  # list the tests
 #   tests/device/run.sh --suite=rendertap       # RenderTap on the black hole scene (branch depth)
-#   tests/device/run.sh --suite=scenetap        # depth and scene copied out of a Vulkan frame
+#   tests/device/run.sh --suite=scenecapture        # depth and scene copied out of a Vulkan frame
 #   tests/device/run.sh --suite=render          # every feature on GLES 1 to 3.2, Vulkan, CPU and Android's UI
 #   tests/device/run.sh --build-only | --clean
 #
@@ -63,9 +63,9 @@ cmake --build "$build" || die "build failed"
 case "$suite" in
     framegen) bin="$build/framegen/framegen_device_test" ;;
     rendertap) bin="$build/rendertap/rendertap_device_test" ;;
-    scenetap) bin="$build/scenetap/scenetap_device_test" ;;
+    scenecapture) bin="$build/scenecapture/scenecapture_device_test" ;;
     render) exec "$here/render/run.sh" "$build" "${pass[@]+"${pass[@]}"}" ;;
-    *) die "unknown suite $suite (framegen, rendertap, scenetap, render)" ;;
+    *) die "unknown suite $suite (framegen, rendertap, scenecapture, render)" ;;
 esac
 pacing="$build/framegen/framegen_pacing_test"
 [ -x "$bin" ] || die "$bin was not built"

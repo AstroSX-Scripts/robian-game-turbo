@@ -15,7 +15,7 @@
 #include "hook.h"
 #include "engine.h"
 #include "rendertap/rendertap.h"
-#include "scenetap/vulkan.h"
+#include "scenecapture/vulkan.h"
 #include <vulkan/vulkan.h>
 #include <android/log.h>
 #include <dlfcn.h>
@@ -512,7 +512,7 @@ void* routeVulkan(const char* name, void* resolved) {
         static std::atomic<int> owner{-1};                                                  \
         if (!original) {                                                                    \
             original = reinterpret_cast<decltype(original)>(                                \
-                robian::scene_tap::route(name, robian::render_tap::route(name, resolved))); \
+                robian::scene_capture::route(name, robian::render_tap::route(name, resolved))); \
             owner = routedVulkanLoader;                                                     \
         }                                                                                   \
         if (owner >= 0 && owner != routedVulkanLoader) return nullptr;                      \

@@ -53,7 +53,7 @@ rendertap/egl.cpp
 rendertap/vulkan.cpp
 rendertap/vulkan_map.cpp
 rendertap/install.cpp
-scenetap/scenetap.cpp
-scenetap/vulkan.cpp
-scenetap/gles.cpp
-scenetap/install.cpp
+scenecapture/scenecapture.cpp
+scenecapture/vulkan.cpp
+scenecapture/gles.cpp
+scenecapture/install.cpp

@@ -1,6 +1,6 @@
 #pragma once
-// SceneTap's captures as GLES buffers, and a check of one against the frame.
-#include "scenetap.h"
+// SceneCapture's captures as GLES buffers, and a check of one against the frame.
+#include "scenecapture.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
@@ -8,7 +8,7 @@
 #include <GLES3/gl31.h>
 #include <vector>
 
-namespace robian::scene_tap {
+namespace robian::scene_capture {
 
 // What a grid of a capture's pixels shows.
 struct Probe {
@@ -40,4 +40,4 @@ private:
     bool failed_ = false;
 };
 
-}  // namespace robian::scene_tap
+}  // namespace robian::scene_capture

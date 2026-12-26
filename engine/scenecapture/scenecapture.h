@@ -1,5 +1,5 @@
 #pragma once
-// SceneTap: the depth buffer and the picture without the HUD, copied out of
+// SceneCapture: the depth buffer and the picture without the HUD, copied out of
 // the game's own frame for frame generation. See README.md in this directory.
 #include <cstddef>
 #include <cstdint>
@@ -7,10 +7,10 @@
 
 struct AHardwareBuffer;
 
-namespace robian::scene_tap {
+namespace robian::scene_capture {
 
 // On when the profile has VIRTUAL_FRAMEGEN_SCENE=true or the system property
-// debug.robian.scene_tap is 1. Read at launch: the hooks and the Vulkan device
+// debug.robian.scene_capture is 1. Read at launch: the hooks and the Vulkan device
 // need it from the start.
 bool wantedBy(const std::string& profile);
 void configure(bool on);
@@ -56,4 +56,4 @@ public:
     Internal& operator=(const Internal&) = delete;
 };
 
-}  // namespace robian::scene_tap
+}  // namespace robian::scene_capture

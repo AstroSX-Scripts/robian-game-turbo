@@ -597,7 +597,7 @@ not. Not measured on a phone.
 
 ## The game's scene
 
-When SceneTap (`../SceneTap/`, off by default) has a capture of both frames of
+When SceneCapture (`../SceneCapture/`, off by default) has a capture of both frames of
 a pair, the pair is made from the game's depth and its picture without the HUD:
 
 - The motion search and the in-between picture use the picture without the HUD,
@@ -610,9 +610,9 @@ a pair, the pair is made from the game's depth and its picture without the HUD:
 
 At least 40% of a grid of pixels must have the shown frame's colours in both
 captures. Otherwise (a fade, a loading screen, a wrong match, no capture) the
-pair is made as without SceneTap.
+pair is made as without SceneCapture.
 
-Without the depth's direction (SceneTap saw no clear) only the picture is used.
+Without the depth's direction (SceneCapture saw no clear) only the picture is used.
 
 Device test (`tests/device/run.sh --group=scene`, Adreno 750, mean PSNR of the
 phases 1/4, 1/2 and 3/4 at 960x544, without to with): see-through panels over a
@@ -631,7 +631,7 @@ limit, with or without the scene: a 20 degree turn is 15.74 dB, 26.70 with our o
 search.
 
 Cost: 0.8 ms of GPU time per real frame at 1320x600 and 2.1 to 2.3 at 2400x1080,
-besides SceneTap's own copy.
+besides SceneCapture's own copy.
 
 ## Limits
 

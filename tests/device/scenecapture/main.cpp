@@ -1,9 +1,9 @@
-// SceneTap on the phone's Vulkan driver: what it copies out of a game's frame
+// SceneCapture on the phone's Vulkan driver: what it copies out of a game's frame
 // against what the game drew, pixel by pixel. No window and no app. Run with
-// tests/device/run.sh --suite=scenetap.
+// tests/device/run.sh --suite=scenecapture.
 #include "game.h"
-#include "scenetap/scenetap.h"
-#include "scenetap/gles.h"
+#include "scenecapture/scenecapture.h"
+#include "scenecapture/gles.h"
 #include <dlfcn.h>
 #include <algorithm>
 #include <cmath>
@@ -13,8 +13,8 @@
 #include <functional>
 
 namespace {
-using namespace scenetap_test;
-namespace tap = robian::scene_tap;
+using namespace scenecapture_test;
+namespace tap = robian::scene_capture;
 
 int64_t nowNs() {
     timespec t{};
@@ -75,7 +75,7 @@ std::string compare(const tap::Frame& frame, int index) {
     return text;
 }
 
-// Tells SceneTap someone wants captures.
+// Tells SceneCapture someone wants captures.
 void ask() {
     tap::Frame frame;
     if (tap::acquire(0, frame)) tap::release(frame);
@@ -216,19 +216,19 @@ int main(int argc, char** argv) {
         else if (!std::strncmp(argv[i], "--save=", 7))
             continue;  // run.sh gives it to every suite
         else if (!std::strcmp(argv[i], "--help")) {
-            std::printf("scenetap_device_test [--list] [--only=part]\n");
+            std::printf("scenecapture_device_test [--list] [--only=part]\n");
             return 0;
         }
     }
     tap::configure(true);
 
     const std::vector<Check> checks = {
-        {"scenetap.depth_d32s8",
+        {"scenecapture.depth_d32s8",
          [](std::string& why) { return captures(1320, 600, VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
-        {"scenetap.depth_d24s8",
+        {"scenecapture.depth_d24s8",
          [](std::string& why) { return captures(1280, 720, VK_FORMAT_D24_UNORM_S8_UINT, why); }},
-        {"scenetap.depth_d16_odd_size", [](std::string& why) { return captures(1067, 601, VK_FORMAT_D16_UNORM, why); }},
-        {"scenetap.which_side_is_far",
+        {"scenecapture.depth_d16_odd_size", [](std::string& why) { return captures(1067, 601, VK_FORMAT_D16_UNORM, why); }},
+        {"scenecapture.which_side_is_far",
          [](std::string& why) {
              for (const float farthest : {0.f, 1.f}) {
                  Game game;
@@ -254,7 +254,7 @@ int main(int argc, char** argv) {
              }
              return true;
          }},
-        {"scenetap.frames_in_flight",
+        {"scenecapture.frames_in_flight",
          [](std::string& why) {
              // Frames are taken two late, as the presenter does; one in four is never taken.
              Game game;
@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
              why = std::to_string(matched) + " frames matched to their own capture";
              return matched == 28;
          }},
-        {"scenetap.menu_frames_have_none",
+        {"scenecapture.menu_frames_have_none",
          [](std::string& why) {
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
@@ -300,10 +300,10 @@ int main(int argc, char** argv) {
              }
              return true;
          }},
-        {"scenetap.gles_reads_d32", [](std::string& why) { return readByGles(VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
-        {"scenetap.gles_reads_d24", [](std::string& why) { return readByGles(VK_FORMAT_D24_UNORM_S8_UINT, why); }},
-        {"scenetap.gles_reads_d16", [](std::string& why) { return readByGles(VK_FORMAT_D16_UNORM, why); }},
-        {"scenetap.split_frames_have_none",
+        {"scenecapture.gles_reads_d32", [](std::string& why) { return readByGles(VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
+        {"scenecapture.gles_reads_d24", [](std::string& why) { return readByGles(VK_FORMAT_D24_UNORM_S8_UINT, why); }},
+        {"scenecapture.gles_reads_d16", [](std::string& why) { return readByGles(VK_FORMAT_D16_UNORM, why); }},
+        {"scenecapture.split_frames_have_none",
          [](std::string& why) {
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
@@ -315,7 +315,7 @@ int main(int argc, char** argv) {
              why = std::to_string(stats.captured) + " captured, " + std::to_string(stats.apart) + " reported apart";
              return stats.captured == 5 && stats.apart == 3;
          }},
-        {"scenetap.no_buffer_lost",
+        {"scenecapture.no_buffer_lost",
          [](std::string& why) {
              // New swapchains with a frame recorded and never shown, or cut short.
              Game game;
@@ -336,7 +336,7 @@ int main(int argc, char** argv) {
                    std::to_string(stats.noSlot) + " without a buffer, " + std::to_string(stats.apart) + " apart";
              return stats.captured == 3 && stats.noSlot == 0;
          }},
-        {"scenetap.stops_without_reader",
+        {"scenecapture.stops_without_reader",
          [](std::string& why) {
              Game game;
              if (!game.start(640, 360, VK_FORMAT_D32_SFLOAT_S8_UINT, true, why)) return false;
@@ -349,7 +349,7 @@ int main(int argc, char** argv) {
                    std::to_string(stats.noSlot) + " without a buffer";
              return stats.presented == 60 && stats.captured > 20 && stats.captured < 40 && stats.noSlot == 0;
          }},
-        {"scenetap.game_picture_unchanged",
+        {"scenecapture.game_picture_unchanged",
          [](std::string& why) {
              std::vector<uint32_t> pictures[2];
              for (int tapped = 0; tapped < 2; ++tapped) {
@@ -375,7 +375,7 @@ int main(int argc, char** argv) {
                    (pictures[0] == pictures[1] ? "" : ", differs from the game without the capture");
              return wrong == 0 && pictures[0] == pictures[1];
          }},
-        {"scenetap.gpu_cost",
+        {"scenecapture.gpu_cost",
          [](std::string& why) {
              char text[200] = {};
              bool fine = true;

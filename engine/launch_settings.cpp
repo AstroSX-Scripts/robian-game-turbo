@@ -2,7 +2,7 @@
 #include "engine.h"
 #include "device/device.h"
 #include "rendertap/rendertap.h"
-#include "scenetap/scenetap.h"
+#include "scenecapture/scenecapture.h"
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -125,7 +125,7 @@ void applyLaunchText(const std::string& profile) {
     setMsaa(samples);
     // Experimental call logging (branch depth): installed after the engine's hooks.
     render_tap::configure(render_tap::optionsFromProfile(profile));
-    scene_tap::configure(scene_tap::wantedBy(profile));
+    scene_capture::configure(scene_capture::wantedBy(profile));
 }
 
 namespace {
