@@ -470,19 +470,22 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
         GuestCompatChanges.install(applicationInfo.targetSdkVersion);
 
-        final boolean hooksDisabled = HookSwitch.isDisabled();
-        if (hooksDisabled) {
+        final boolean nativeHooksOff = HookSwitch.isOff(HookSwitch.Part.NATIVE_HOOKS);
+        final boolean javaHooksOff = HookSwitch.isOff(HookSwitch.Part.JAVA_HOOKS);
+        if (nativeHooksOff || javaHooksOff) {
             // Before NativeCore.init and every hook after it.
-            NativeCore.setHooksDisabled(true);
-            GuestDiagnostics.event("HOOKS_DISABLED", "All native hooks are disabled in Settings", null);
+            NativeCore.setHookGates(nativeHooksOff, javaHooksOff);
+            GuestDiagnostics.event("HOOKS_OFF", "Turned off in Settings:"
+                    + (nativeHooksOff ? " native hooks" : "") + (javaHooksOff ? " Java hooks" : ""), null);
         }
         if (TracerSwitch.isEnabled()) {
             boolean allowed = NativeCore.allowTracer();
             GuestDiagnostics.event("TRACER_ALLOWED", allowed ? "the tracer may attach" : "PR_SET_DUMPABLE failed", null);
         }
-        GuestDiagnostics.event("NATIVE_INIT", hooksDisabled ? "Starting without native hooks" : "Starting native hooks", null);
+        GuestDiagnostics.event("NATIVE_INIT", nativeHooksOff ? "Starting without native hooks" : "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
-        String logPath = hooksDisabled ? null : GuestDiagnostics.logCapturePath();
+        // Both are native hooks, so they go with them.
+        String logPath = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.LOG_COPY) ? null : GuestDiagnostics.logCapturePath();
         if (logPath != null) {
             try {
                 NativeCore.installVirtualLogTee(logPath);
@@ -490,7 +493,7 @@ public class BActivityThread extends IBActivityThread.Stub {
                 GuestDiagnostics.event("LOG_COPY_FAILED", "Unable to copy the process log", error);
             }
         }
-        String capturePath = hooksDisabled ? null : GuestDiagnostics.nativeCapturePath();
+        String capturePath = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.CRASH_CAPTURE) ? null : GuestDiagnostics.nativeCapturePath();
         if (capturePath != null) {
             try {
                 NativeCore.installVirtualCrashCapture(capturePath);

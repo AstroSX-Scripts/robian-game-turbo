@@ -144,8 +144,8 @@ void JniHook::HookJniFun(JNIEnv *env, jobject java_method, void *new_fun,
 void
 JniHook::HookJniFun(JNIEnv *env, const char *class_name, const char *method_name, const char *sign,
                     void *new_fun, void **orig_fun, bool is_static) {
-    // Settings > Disable all hooks: Java natives keep their own code, as when ART calibration fails.
-    if (!artReady || virtualHooksDisabled() || !class_name || !method_name || !sign || !new_fun || !orig_fun ||
+    // Settings > Java hooks off: Java natives keep their own code, as when ART calibration fails.
+    if (!artReady || virtualJavaHooksDisabled() || !class_name || !method_name || !sign || !new_fun || !orig_fun ||
         env->ExceptionCheck()) {
         return;
     }

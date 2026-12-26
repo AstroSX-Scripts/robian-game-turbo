@@ -131,8 +131,11 @@ public class NativeCore {
 
     public static native void clearExternalDataProxy();
 
-    /** Settings > Disable all hooks: every native hook installed from now on is skipped. */
-    public static native void setHooksDisabled(boolean disabled);
+    /**
+     * Settings > Logs and debug: with nativeHooksOff every native hook installed from
+     * now on is skipped; with javaHooksOff every Java native replacement is.
+     */
+    public static native void setHookGates(boolean nativeHooksOff, boolean javaHooksOff);
 
     /** Settings > Trace mode: lets the tracer, running as the same app user, ptrace this process. */
     public static native boolean allowTracer();

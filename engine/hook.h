@@ -8,7 +8,7 @@
 #include <mutex>
 
 #if ENGINE_HAS_HOOK_GATE
-bool virtualHooksDisabled();
+bool virtualNativeHooksDisabled();
 #endif
 
 namespace robian::engine {
@@ -56,7 +56,7 @@ inline int hookFunction(void* target, void* replacement, void** original, const 
 #if defined(__arm__)
     bool tiny = thumbFunctionIsTiny(target);
 #if ENGINE_HAS_HOOK_GATE
-    tiny = tiny && !virtualHooksDisabled();  // the gate is in DobbyHook
+    tiny = tiny && !virtualNativeHooksDisabled();  // the gate is in DobbyHook
 #endif
     const int result = tiny ? hookTinyThumbFunction(target, replacement, original) : dobby();
 #else

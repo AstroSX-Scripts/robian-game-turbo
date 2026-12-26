@@ -92,10 +92,19 @@
     <string name="settings_repatch_log">Repatch log</string>
     <string name="settings_repatch_log_summary">The Android/data and Android/obb paths that Shizuku redirected during the last game launch.</string>
     <string name="settings_repatch_log_empty">No path was redirected during the last game launch.</string>
-    <string name="settings_disable_hooks_summary">For testing: games start with no native hooks and none of their settings, to find out whether a crash comes from the hooks. From the next launch.</string>
     <string name="settings_tracer">Tracer: breakpoints and watchpoints</string>
     <string name="settings_tracer_summary">Attaches to the game, with root where there is root, and records the hits of the rules below in breakpoints.txt in the session zip. From the next launch.</string>
-    <string name="settings_disable_hooks">Disable all hooks</string>
+    <string name="settings_injection_summary">What a game gets injected, part by part. Turn one off at a time to find which one a crash comes from. Each change applies from the next launch.</string>
+    <string name="settings_native_hooks">Native hooks</string>
+    <string name="settings_native_hooks_summary">Inline hooks in the game\'s native code: rendering, GPU, properties, files and logs. Off, the settings that need them do nothing.</string>
+    <string name="settings_java_hooks">Java hooks</string>
+    <string name="settings_java_hooks_summary">Java methods whose native code is replaced. Off, they keep their own code.</string>
+    <string name="settings_game_settings">Game settings</string>
+    <string name="settings_game_settings_summary">Applies the game\'s settings when it starts: screen, frame generation, upscaler, textures, MSAA, motion blur, GPU and device spoofing.</string>
+    <string name="settings_log_copy">Log copy</string>
+    <string name="settings_log_copy_summary">Copies the game\'s log into the session log. Needs native hooks.</string>
+    <string name="settings_crash_capture">Crash capture</string>
+    <string name="settings_crash_capture_summary">Records native crashes for the crash report. Needs native hooks.</string>
     <string name="settings_trace_rules_label">Rules, one per line</string>
     <string name="settings_trace_rules_help">break &lt;loc&gt; [log|dump|snapshot|count] [count=N]\nwatch &lt;loc|[loc]+off&gt; [w|rw] [len=1|2|4|8] [action] [count=N]\non &lt;loc&gt; watch [&lt;reg&gt;+&lt;off&gt;] [w|rw] [len=N] [action] [count=N]\n&lt;loc&gt;: 0xADDR, module+0xOFF or mapping+0xOFF</string>
     <string name="settings_trace_rules_ok">%1$d valid rules</string>

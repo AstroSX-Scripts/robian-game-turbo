@@ -34,11 +34,11 @@ class App : Application() {
             val configDirectory = File(base.filesDir, "config")
             core.addAppLifecycleCallback(object : AppLifecycleCallback() {
                 override fun beforeCreateApplication(packageName: String, processName: String, context: Context, userId: Int) {
-                    if (HookSwitch.isDisabled()) {
-                        // Settings > Disable all hooks: none of the game's settings (screen, frame
+                    if (HookSwitch.isOff(HookSwitch.Part.GAME_SETTINGS)) {
+                        // Settings > Game settings off: none of the game's settings (screen, frame
                         // generation, upscaler, textures, MSAA, motion blur, GPU and device spoofing,
                         // cpuinfo) is applied. ARM32 translation stays: without it a 32-bit game cannot run.
-                        Log.w(TAG, "All hooks are disabled in Settings: $packageName starts without game settings")
+                        Log.w(TAG, "Game settings are off in Settings: $packageName starts without them")
                         top.niunaijun.blackbox.core.Arm32Bridge.activate(packageName, context)
                         return
                     }
@@ -92,7 +92,7 @@ class App : Application() {
                 }
 
                 override fun beforeApplicationOnCreate(packageName: String, processName: String, application: Application, userId: Int) {
-                    if (HookSwitch.isDisabled()) return
+                    if (HookSwitch.isOff(HookSwitch.Part.GAME_SETTINGS)) return
                     application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
                         override fun onActivityPreCreated(activity: Activity, state: Bundle?) {
                             VirtualScreen.applyResources(activity)

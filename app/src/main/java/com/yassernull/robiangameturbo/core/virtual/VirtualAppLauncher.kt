@@ -80,9 +80,10 @@ internal object VirtualAppLauncher {
             file.name.startsWith("$packageName.fps.")
         }?.forEach(File::delete)
         VirtualSessionLog.start(hostContext, packageName)
-        if (HookSwitch.isDisabled()) {
+        // The proxy serves the native IO hooks.
+        if (HookSwitch.isOff(HookSwitch.Part.NATIVE_HOOKS)) {
             ShizukuFileProxy.stop(hostContext)
-            Log.w(TAG, "All hooks are disabled in Settings: no Shizuku data proxy for $packageName")
+            Log.w(TAG, "Native hooks are off in Settings: no Shizuku data proxy for $packageName")
         } else if (ShizukuFileProxy.ensureStarted(hostContext, packageName)) {
             Log.i(TAG, "Shizuku external-data proxy is active for $packageName")
         } else {
