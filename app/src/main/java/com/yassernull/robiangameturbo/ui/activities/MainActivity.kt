@@ -15,15 +15,15 @@ import androidx.compose.runtime.setValue
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.preferences.Preferences
+import com.yassernull.robiangameturbo.core.virtual.VirtualMode
+import com.yassernull.robiangameturbo.core.virtual.VirtualPermissionGate
+import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
+import com.yassernull.robiangameturbo.core.virtual.shareVirtualDiagnostics
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
 import com.yassernull.robiangameturbo.ui.dialogs.startupPermissionDialogs
 import com.yassernull.robiangameturbo.ui.home.appEntrance
 import com.yassernull.robiangameturbo.ui.theme.applyStatusBarColor
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
-import com.yassernull.robiangameturbo.virtual.VirtualMode
-import com.yassernull.robiangameturbo.virtual.VirtualPermissionGate
-import com.yassernull.robiangameturbo.virtual.VirtualSessionLog
-import com.yassernull.robiangameturbo.virtual.shareVirtualDiagnostics
 
 class MainActivity : ComponentActivity() {
     private lateinit var virtualPermissionGate: VirtualPermissionGate

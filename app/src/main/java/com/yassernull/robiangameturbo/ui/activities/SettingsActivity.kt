@@ -46,6 +46,8 @@ import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.core.preferences.Preferences
+import com.yassernull.robiangameturbo.core.virtual.VirtualMode
+import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
 import com.yassernull.robiangameturbo.ui.dialogs.languageName
@@ -54,8 +56,6 @@ import com.yassernull.robiangameturbo.ui.dialogs.themeLabel
 import com.yassernull.robiangameturbo.ui.dialogs.themePickerDialog
 import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
-import com.yassernull.robiangameturbo.virtual.VirtualMode
-import com.yassernull.robiangameturbo.virtual.VirtualSessionLog
 import top.niunaijun.blackbox.core.HookSwitch
 
 @OptIn(ExperimentalMaterial3Api::class)

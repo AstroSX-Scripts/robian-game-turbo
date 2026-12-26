@@ -1,5 +1,5 @@
 // What a finished guest process left behind: why it exited, which game it ran, and its native crash report
-package com.yassernull.robiangameturbo.virtual
+package com.yassernull.robiangameturbo.core.virtual
 
 import android.app.ApplicationExitInfo
 import android.content.Context

@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.virtual
+package com.yassernull.robiangameturbo.core.virtual
 
 import android.Manifest
 import android.app.AlertDialog

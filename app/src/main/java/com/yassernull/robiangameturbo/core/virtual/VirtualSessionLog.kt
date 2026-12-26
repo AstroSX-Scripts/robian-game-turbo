@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.virtual
+package com.yassernull.robiangameturbo.core.virtual
 
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
