@@ -49,21 +49,41 @@ void destroyedVk(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCa
     if (window) framegen::destroySession(window->frameGen);
 }
 static std::atomic<int> loggedVkExtents{0};
+// Android reports the window's own size as the surface's current extent, and
+// a game that sizes its swapchain by it renders at full size. A game window
+// with a reduced resolution reports that resolution instead, turned the way
+// the platform turned the extent (swapped for a pre-rotated window); the
+// compositor scales the smaller images up to the window.
+static void reportReducedExtent(const Window& window, VkSurfaceCapabilitiesKHR& caps) {
+    if (!window.gameWindow || window.width <= 0 || window.height <= 0) return;
+    const VkExtent2D platform = caps.currentExtent;
+    if (platform.width == 0xFFFFFFFFu || platform.width == 0 || platform.height == 0) return;
+    uint32_t width = uint32_t(window.width), height = uint32_t(window.height);
+    if ((platform.width > platform.height) != (width > height)) std::swap(width, height);
+    if (width >= platform.width && height >= platform.height) return;
+    caps.currentExtent = {width, height};
+    caps.minImageExtent.width = std::min(caps.minImageExtent.width, width);
+    caps.minImageExtent.height = std::min(caps.minImageExtent.height, height);
+    caps.maxImageExtent.width = std::max(caps.maxImageExtent.width, width);
+    caps.maxImageExtent.height = std::max(caps.maxImageExtent.height, height);
+    if (loggedVkExtents.fetch_add(1) < 4)
+        DIAG("Vulkan surface extent %ux%u reported to the game as %ux%u (window %dx%d)", platform.width,
+             platform.height, width, height, window.sourceWidth, window.sourceHeight);
+}
 VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR* out) {
     auto window = findVk(surface);
     if (window) window->apply();
     VkResult result = capsVk(device, surface, out);
-    if (result == VK_SUCCESS && out && window && window->gameWindow && loggedVkExtents.fetch_add(1) < 2)
-        DIAG("Vulkan surface extent reported to the game %ux%u (window %dx%d, resolution %dx%d)",
-             out->currentExtent.width, out->currentExtent.height, window->sourceWidth, window->sourceHeight,
-             window->width, window->height);
+    if (result == VK_SUCCESS && out && window) reportReducedExtent(*window, *out);
     return result;
 }
 VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* info,
                     VkSurfaceCapabilities2KHR* out) {
     auto window = info ? findVk(info->surface) : nullptr;
     if (window) window->apply();
-    return caps2Vk(device, info, out);
+    VkResult result = caps2Vk(device, info, out);
+    if (result == VK_SUCCESS && out && window) reportReducedExtent(*window, out->surfaceCapabilities);
+    return result;
 }
 VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator,
                           VkSwapchainKHR* out) {
