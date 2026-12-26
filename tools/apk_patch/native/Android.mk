@@ -25,7 +25,7 @@ include $(BUILD_STATIC_LIBRARY)
 include $(CLEAR_VARS)
 LOCAL_MODULE := lsplant
 LOCAL_SRC_FILES := $(LSPLANT)/lsplant.cc
-LOCAL_C_INCLUDES := $(LSPLANT) $(LSPLANT)/include
+LOCAL_C_INCLUDES := $(LSPLANT) $(LSPLANT)/include $(DEX_BUILDER)/external/parallel_hashmap
 LOCAL_EXPORT_C_INCLUDES := $(LSPLANT)/include
 LOCAL_CPPFLAGS := -std=c++20 -fvisibility=hidden -ffunction-sections -fdata-sections
 LOCAL_STATIC_LIBRARIES := dex_builder
