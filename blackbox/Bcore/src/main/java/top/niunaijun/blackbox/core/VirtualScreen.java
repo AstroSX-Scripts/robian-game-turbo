@@ -130,6 +130,11 @@ public final class VirtualScreen {
         }
         launcherDisplay = launcher;
         reducesDisplay = reduce;
+        try {
+            NativeCore.setVirtualNativeActivity(GameActivities.drawsIntoWindow(kind));
+        } catch (UnsatisfiedLinkError notLoaded) {
+            Log.w(DIAG, "The engine is not loaded; the window keeps its own size", notLoaded);
+        }
     }
 
     private static boolean loggedDisplayChoice;

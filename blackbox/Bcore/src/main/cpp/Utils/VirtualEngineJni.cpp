@@ -41,6 +41,11 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualScreen(JNIEnv*, jclass, ji
 }
 
 JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_setVirtualNativeActivity(JNIEnv*, jclass, jboolean value) {
+    robian::engine::setNativeActivity(value);
+}
+
+JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualWindowSize(JNIEnv*, jclass, jint width, jint height) {
     robian::engine::setWindowSize(width, height);
 }

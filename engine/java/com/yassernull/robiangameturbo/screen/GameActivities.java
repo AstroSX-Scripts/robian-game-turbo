@@ -68,6 +68,11 @@ public final class GameActivities {
         return !kind.equals(JAVA) && !kind.startsWith("Mono");
     }
 
+    /** Whether the game draws into its activity's own window (engine::setNativeActivity). */
+    public static boolean drawsIntoWindow(String kind) {
+        return kind.startsWith("NativeActivity");
+    }
+
     /** Engines that size their rendering by the surface and map touches from the view to it. */
     public static boolean followsSurfaceSize(String kind) {
         return kind.startsWith("Unity") || kind.startsWith("Unreal");

@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,10 +22,15 @@ using namespace render;
 namespace {
 constexpr int kWidth = 1280, kHeight = 720;
 
-const char* const kDraws[] = {"gles1",  "gles2",      "gles3.0", "gles3.1", "gles3.2",
-                              "vulkan", "vulkan-own", "cpu",     "hwui",    "hwui-over"};
+const char* const kDraws[] = {"gles1",          "gles2",         "gles3.0",      "gles3.1", "gles3.2",
+                              "vulkan",         "vulkan-own",    "cpu",          "hwui",    "hwui-over",
+                              "gles3.0-window", "vulkan-window", "vulkan-turned"};
 bool isGles(const std::string& draw) { return draw.rfind("gles", 0) == 0; }
 bool isVulkan(const std::string& draw) { return draw.rfind("vulkan", 0) == 0; }
+// A NativeActivity game that takes its size from its window; turned: made before the display rotates.
+bool byWindow(const std::string& draw) {
+    return draw == "gles3.0-window" || draw == "vulkan-window" || draw == "vulkan-turned";
+}
 bool isGpuGame(const std::string& draw) { return isGles(draw) || isVulkan(draw); }
 
 Color noRed(Color c) { return {0, c.g, c.b}; }
@@ -209,6 +215,7 @@ struct Run {
         engine::applyLaunchText(profile);
         engine::setDisplayMaxRefreshRate(float(feature->display));
         engine::setWindowSize(kWidth, kHeight);
+        engine::setNativeActivity(byWindow(draw) && !std::getenv("RENDER_TEST_FULL_WINDOW"));
         if (draw.rfind("hwui", 0) == 0) engine::setAndroidUiReduced(false);
         engine::setScreen(feature->width, feature->height, 0);
         engine::applyConfigText(profile);
@@ -237,7 +244,10 @@ struct Run {
         }
         const bool applies = !unsupported(draw, *feature);
         expect(shown.frames > 0, "nothing reached the display");
-        if (shown.wrong)
+        // The generator can show a few frames at the old size while the window turns.
+        const bool turning =
+            draw == "vulkan-turned" && feature->generated && shown.wrong <= 4 && shown.lastWrong < shown.frames / 3;
+        if (shown.wrong && !turning)
             bad.push_back(std::to_string(shown.wrong) + " of " + std::to_string(shown.frames) +
                           " frames wrong: " + shown.first);
         const bool generatesMore = applies && feature->generated;
@@ -266,6 +276,13 @@ struct Run {
         if (reduced)
             expect(game->width == feature->width && game->height == feature->height,
                    "the game was told " + std::to_string(game->width) + "x" + std::to_string(game->height));
+        if (feature->width && isVulkan(draw)) {
+            float touch[2] = {};
+            robian::engine::touchScale(touch);
+            const float want = float(feature->width) / kWidth;
+            expect(std::abs(touch[0] - want) < .01f && std::abs(touch[1] - want) < .01f,
+                   "touches scaled " + std::to_string(touch[0]) + " x " + std::to_string(touch[1]));
+        }
         if (applies && feature->samples)
             expect(feature->most == 1 ? game->gotSamples <= 1 : game->gotSamples == feature->most,
                    "MSAA " + std::to_string(game->gotSamples) + "x");
@@ -289,7 +306,7 @@ struct Run {
             note = "[  OK  ] " + std::to_string(drawn) + " drawn, " + std::to_string(shown.frames) + " shown at " +
                    std::to_string(shown.width) + "x" + std::to_string(shown.height);
         }
-        std::printf("%-12s %-22s %s%s\n", draw.c_str(), feature->name, note.c_str(),
+        std::printf("%-14s %-22s %s%s\n", draw.c_str(), feature->name, note.c_str(),
                     gpu.empty() ? "" : ("  [" + gpu + "]").c_str());
         std::fflush(stdout);
         std::remove(profilePath.c_str());
@@ -301,7 +318,8 @@ struct Run {
 std::unique_ptr<Game> make(const std::string& draw) {
     if (draw == "gles1") return glesGame(1, 1);
     if (draw == "gles2") return glesGame(2, 0);
-    if (draw == "vulkan") return vulkanGame(false);
+    if (draw == "gles3.0-window") return glesGame(3, 0);
+    if (draw == "vulkan" || (isVulkan(draw) && byWindow(draw))) return vulkanGame(false);
     if (draw == "vulkan-own") return vulkanGame(true);
     if (draw == "cpu") return cpuGame();
     return glesGame(3, draw.back() - '0');
@@ -327,8 +345,16 @@ int runGame(const std::string& draw, const Feature& feature) {
         game->screenPixels = isGles(draw) && feature.screenPixels;
         game->displayWidth = kWidth;
         game->displayHeight = kHeight;
+        if (byWindow(draw)) {
+            game->byWindow = true;
+            game->screenPixels = isGles(draw);
+            game->displayWidth = ANativeWindow_getWidth(screen.window());
+            game->displayHeight = ANativeWindow_getHeight(screen.window());
+        }
         return game->start(screen.window());
     };
+    const bool turns = draw == "vulkan-turned";
+    if (turns) screen.turn(true);
     bool good = start();
     const int frames = feature.counter ? 140 : feature.generated ? 60 : 40;
     run.started = seconds();
@@ -339,6 +365,7 @@ int runGame(const std::string& draw, const Feature& feature) {
             good = start();
             if (!good) break;
         }
+        if (turns && frame == 6) screen.turn(false);
         good = game->draw(frame);
         run.drawn += good;
         // A capped game draws as fast as it may; others at their own steady pace.
@@ -411,7 +438,7 @@ int runAll(const char* self, const std::string& only, int jobs) {
         const Case& finished = cases[running[done]];
         running.erase(done);
         if (WIFSIGNALED(status))
-            std::printf("%-12s %-22s [ FAIL ] killed by signal %d (%s)\n", finished.draw.c_str(),
+            std::printf("%-14s %-22s [ FAIL ] killed by signal %d (%s)\n", finished.draw.c_str(),
                         finished.feature.c_str(), WTERMSIG(status), strsignal(WTERMSIG(status)));
         if (status) failed.push_back(finished.draw + "/" + finished.feature);
     }

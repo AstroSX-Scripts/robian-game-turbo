@@ -94,6 +94,7 @@ public:
         GetDeviceQueue(device_, 0, 0, &queue_);
         VkAndroidSurfaceCreateInfoKHR surface{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
         surface.window = window;
+        window_ = window;
         if (VkResult result = CreateAndroidSurfaceKHR(instance_, &surface, nullptr, &surface_))
             return fail("vkCreateAndroidSurfaceKHR", result);
         VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -137,6 +138,10 @@ public:
     }
 
     bool draw(int frame) override {
+        // As winit tells a wgpu game of its new size.
+        if (byWindow && (ANativeWindow_getWidth(window_) > ANativeWindow_getHeight(window_)) != (width > height) &&
+            !openSwapchain())
+            return false;
         uint32_t index = 0;
         VkResult result = AcquireNextImageKHR(device_, swapchain_, 1000000000ull, acquired_, VK_NULL_HANDLE, &index);
         if (result == VK_ERROR_OUT_OF_DATE_KHR) return openSwapchain();
@@ -229,6 +234,7 @@ private:
         if (VkResult result = GetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &able))
             return fail("surface capabilities", result);
         extent_ = able.currentExtent;
+        if (byWindow) extent_ = {uint32_t(ANativeWindow_getWidth(window_)), uint32_t(ANativeWindow_getHeight(window_))};
         width = int(extent_.width);
         height = int(extent_.height);
         VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
@@ -279,6 +285,7 @@ private:
     }
 
     const bool copy_;
+    ANativeWindow* window_ = nullptr;
     int reopened_ = 0;
 #define MEMBER(name) PFN_vk##name name = nullptr;
     INSTANCE_CALLS(MEMBER)

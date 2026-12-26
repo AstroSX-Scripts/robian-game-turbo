@@ -56,6 +56,38 @@ Screen::Screen(int width, int height) {
     AImageReader_getWindow(reader, &window_);
 }
 
+// An ImageReader's window cannot be resized: its answers are swapped instead, in the
+// platform's ANativeWindow (system/window.h), whose layout is the same on every version.
+namespace {
+struct PlatformWindow {
+    int magic, version;
+    void* reserved[4];
+    void (*reference[2])(void*);
+    uint32_t flags;
+    int minSwapInterval, maxSwapInterval;
+    float xdpi, ydpi;
+    intptr_t oem[4];
+    int (*setSwapInterval)(ANativeWindow*, int);
+    void* deprecated[3];
+    int (*query)(const ANativeWindow*, int, int*);
+};
+int (*queryOriginal)(const ANativeWindow*, int, int*) = nullptr;
+std::atomic<bool> turnedNow{false};
+int turnedQuery(const ANativeWindow* window, int what, int* value) {
+    // NATIVE_WINDOW_WIDTH and HEIGHT, then their DEFAULT_ ones.
+    if (turnedNow && (what == 0 || what == 1 || what == 6 || what == 7)) what ^= 1;
+    return queryOriginal(window, what, value);
+}
+}  // namespace
+void Screen::turn(bool turned) {
+    auto* platform = reinterpret_cast<PlatformWindow*>(window_);
+    if (!queryOriginal) {
+        queryOriginal = platform->query;
+        platform->query = turnedQuery;
+    }
+    turnedNow = turned;
+}
+
 Screen::~Screen() {
     if (reader_) AImageReader_delete(static_cast<AImageReader*>(reader_));
 }
@@ -120,6 +152,7 @@ void Screen::look(void* reader) {
     report_.height = height;
     report_.soft = std::max(report_.soft, soft);
     report_.patch = patch;
+    if (!wrong.empty()) report_.lastWrong = report_.frames;
     if (!wrong.empty() && !report_.wrong++) report_.first = "frame " + std::to_string(report_.frames) + " " + wrong;
 }
 

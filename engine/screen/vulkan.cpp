@@ -53,14 +53,22 @@ static std::atomic<int> loggedVkExtents{0};
 // a game that sizes its swapchain by it renders at full size. A game window
 // with a reduced resolution reports that resolution instead, turned the way
 // the platform turned the extent (swapped for a pre-rotated window); the
-// compositor scales the smaller images up to the window.
+// compositor scales the smaller images up to the window. A frame generation
+// redirect keeps the size it was made at: once the window is rotated, its
+// extent is the size the game renders at now.
 static void reportReducedExtent(const Window& window, VkSurfaceCapabilitiesKHR& caps) {
-    if (!window.gameWindow || window.width <= 0 || window.height <= 0) return;
+    if (!window.gameWindow) return;
+    const bool redirected = window.frameGen != nullptr, reduced = window.width > 0 && window.height > 0;
+    if (!reduced && (!redirected || window.gameWidth.load() > 0)) return;
     const VkExtent2D platform = caps.currentExtent;
     if (platform.width == 0xFFFFFFFFu || platform.width == 0 || platform.height == 0) return;
-    uint32_t width = uint32_t(window.width), height = uint32_t(window.height);
-    if ((platform.width > platform.height) != (width > height)) std::swap(width, height);
-    if (width >= platform.width && height >= platform.height) return;
+    uint32_t width = uint32_t(reduced ? window.width : window.measuredWidth);
+    uint32_t height = uint32_t(reduced ? window.height : window.measuredHeight);
+    if (width == 0 || height == 0) return;
+    if (!redirected && (platform.width > platform.height) != (width > height)) std::swap(width, height);
+    if (redirected ? width == platform.width && height == platform.height
+                   : width >= platform.width && height >= platform.height)
+        return;
     caps.currentExtent = {width, height};
     caps.minImageExtent.width = std::min(caps.minImageExtent.width, width);
     caps.minImageExtent.height = std::min(caps.minImageExtent.height, height);
@@ -72,7 +80,10 @@ static void reportReducedExtent(const Window& window, VkSurfaceCapabilitiesKHR& 
 }
 VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR* out) {
     auto window = findVk(surface);
-    if (window) window->apply();
+    if (window) {
+        window->followWindowSize();
+        window->apply();
+    }
     VkResult result = capsVk(device, surface, out);
     if (result == VK_SUCCESS && out && window) reportReducedExtent(*window, *out);
     return result;
@@ -80,7 +91,10 @@ VkResult queriedVk(VkPhysicalDevice device, VkSurfaceKHR surface, VkSurfaceCapab
 VkResult queried2Vk(VkPhysicalDevice device, const VkPhysicalDeviceSurfaceInfo2KHR* info,
                     VkSurfaceCapabilities2KHR* out) {
     auto window = info ? findVk(info->surface) : nullptr;
-    if (window) window->apply();
+    if (window) {
+        window->followWindowSize();
+        window->apply();
+    }
     VkResult result = caps2Vk(device, info, out);
     if (result == VK_SUCCESS && out && window) reportReducedExtent(*window, out->surfaceCapabilities);
     return result;
@@ -92,12 +106,18 @@ VkResult swapchainCreated(VkDevice device, const VkSwapchainCreateInfoKHR* info,
     // An upscaled window asks for full-size images; the game still renders
     // the reduced extent it chose, into their top-left corner.
     auto window = info ? findVk(info->surface) : nullptr;
+    if (window) window->followWindowSize();
     const VkExtent2D upscaleTo = window ? window->fullVkExtent(info->imageExtent) : VkExtent2D{0, 0};
     bool upscaled = false;
     VkResult result = virtual_blur::createSwapchain(device, info, allocator, out, swapchainVk, upscaleTo, &upscaled);
-    if (result == VK_SUCCESS && window && window->gameWindow && window->width > 0)
-        observeGameSpace(int(info->imageExtent.width), int(info->imageExtent.height), window->width, window->height,
-                         window->sourceWidth, window->sourceHeight, "Vulkan swapchain");
+    if (result == VK_SUCCESS && window && window->gameWindow && window->width > 0) {
+        // A game that rotates its pictures for the display itself draws them turned.
+        const bool turned =
+            info->preTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR);
+        observeGameSpace(int(turned ? info->imageExtent.height : info->imageExtent.width),
+                         int(turned ? info->imageExtent.width : info->imageExtent.height), window->width,
+                         window->height, window->sourceWidth, window->sourceHeight, "Vulkan swapchain");
+    }
     if (result == VK_SUCCESS && info && out) {
         std::lock_guard<std::mutex> lock(registry);
         if (window && (window->frameGen || !window->gameWindow))

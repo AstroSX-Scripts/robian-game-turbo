@@ -139,6 +139,8 @@ void setWindowSize(int width, int height) {
 
 void setAndroidUiReduced(bool reduced) { androidUiReduced = reduced; }
 
+void setNativeActivity(bool value) { nativeActivity = value; }
+
 long long presentedFrames() { return presentedFrameCount.load(std::memory_order_relaxed); }
 
 void touchScale(float out[2]) {
@@ -291,6 +293,8 @@ void installVirtualPresentationHooks() {
     framegen::setOutputEffects(presenterEffects, presenterEffectsRelease);
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
     hook(android, "ANativeWindow_setBuffersGeometry", reinterpret_cast<void*>(changedGeometry), geometry);
+    hook(android, "ANativeWindow_getWidth", reinterpret_cast<void*>(gotWindowWidth), windowWidthOriginal);
+    hook(android, "ANativeWindow_getHeight", reinterpret_cast<void*>(gotWindowHeight), windowHeightOriginal);
     hook(android, "AInputQueue_getEvent", reinterpret_cast<void*>(gotInputEvent), inputQueueGetEvent);
 
     hook(android, "AInputQueue_finishEvent", reinterpret_cast<void*>(finishedInputEvent), inputQueueFinishEvent);

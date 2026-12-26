@@ -194,6 +194,11 @@ extern std::map<EGLContext, int> diagViewports;
 extern std::atomic<int> diagViewportQueries;
 int ownWidth(ANativeWindow* window);
 int ownHeight(ANativeWindow* window);
+extern std::atomic<bool> nativeActivity;
+extern decltype(&ANativeWindow_getWidth) windowWidthOriginal;
+extern decltype(&ANativeWindow_getHeight) windowHeightOriginal;
+int32_t gotWindowWidth(ANativeWindow* window);
+int32_t gotWindowHeight(ANativeWindow* window);
 bool shownAtScreenSize(int& width, int& height);
 bool coversScreen(int width, int height);
 extern decltype(&setenv) setenvOriginal;
@@ -233,7 +238,8 @@ struct Window {
     // window's own): the redirect's buffers and its EGL surface have it.
     // ANativeWindow_getWidth/getHeight keep answering with the window's own
     // size, as on Android, where they report the consumer's default size
-    // whatever buffer size was set: Unity maps touches with it.
+    // whatever buffer size was set: Unity maps touches with it. Only a
+    // NativeActivity game is told the reduced one (gotWindowWidth).
     std::atomic<int> gameWidth{0}, gameHeight{0};
     // Pixel format of the redirect's buffers for a GLES game (0 = the
     // driver's). A size set with format 0 resets a window to its default
@@ -312,12 +318,11 @@ struct Window {
         return !gameWindow && sourceWidth > 0 && sourceHeight > 0 &&
                (gameWindows.load() > 0 || !coversScreen(sourceWidth, sourceHeight));
     }
-    // A GLES window resized or rotated since it was measured (a game that
+    // A window resized or rotated since it was measured (a game that
     // creates its surface before turning to landscape, a dialog that grows):
     // the reduced size and the upscaler follow from the next frame on, and so
     // do the buffers of a redirect, which nothing else resizes.
     void followWindowSize() {
-        if (vulkan) return;
         const int ownW = ownWidth(native), ownH = ownHeight(native);
         if (ownW <= 0 || ownH <= 0 || (ownW == measuredWidth && ownH == measuredHeight)) return;
         const int oldWidth = sourceWidth, oldHeight = sourceHeight;

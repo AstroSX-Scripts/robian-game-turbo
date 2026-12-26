@@ -37,6 +37,7 @@ std::vector<Vertex> triangles(int frame);
 struct Game {
     int samples = 0;            // MSAA it asks for
     bool screenPixels = false;  // sizes its viewport by the display, as some engines do
+    bool byWindow = false;      // sizes its swapchain by the window alone, whatever its surface says
     int displayWidth = 0, displayHeight = 0;
     // Filled in by start().
     std::string gpu, vendor, version;
@@ -61,11 +62,14 @@ public:
     Screen(int width, int height);
     ~Screen();
     ANativeWindow* window() const { return window_; }
+    // Whether the window says it is turned: its width and height swapped, as before the display rotates.
+    void turn(bool turned);
     // How a color must look after the engine's color settings.
     Color (*expected)(Color) = nullptr;
 
     struct Report {
         int frames = 0, wrong = 0, width = 0, height = 0;
+        int lastWrong = 0;  // the number of the last bad frame
         int soft = 0;       // most pixels in one frame that are no color of the scene: edges the engine blended
         Color patch{};      // the textured square, where a game has one
         std::string first;  // what was wrong with the first bad frame

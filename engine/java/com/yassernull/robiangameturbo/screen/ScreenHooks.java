@@ -35,6 +35,9 @@ public final class ScreenHooks {
     // Tells the shared graphics engine the real display, as the virtual environment does.
     private static native void reportDisplay(int width, int height, float maxRefreshRate);
 
+    /** Whether the game's activity is a NativeActivity (GameActivities.drawsIntoWindow). */
+    private static native void nativeActivity(boolean value);
+
     /** {x, y}: from window pixels to the size the game draws at (the engine's touch scale). */
     static native void touchScale(float[] out);
 
@@ -276,6 +279,7 @@ public final class ScreenHooks {
                             + (game != null ? ": the launcher of " + game : ""));
         }
         profile.reduceDisplay = reduce;
+        nativeActivity(GameActivities.drawsIntoWindow(kind));
     }
 
     private static void resumed(Activity activity) {

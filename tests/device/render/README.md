@@ -16,6 +16,8 @@ tests/device/run.sh --suite=render --list
 | `gles1`, `gles2` | OpenGL ES 1.1 (fixed functions), 2.0 (shaders) |
 | `gles3.0` to `gles3.2` | off screen first, then a copy; compute shaders from 3.1 |
 | `vulkan`, `vulkan-own` | the system's loader; a second copy the game opens, as for a GPU driver of its own |
+| `gles3.0-window`, `vulkan-window` | a NativeActivity game that sizes itself by its window (`ANativeWindow_getWidth`) only |
+| `vulkan-turned` | the same, its surface made before the display rotates; the generator may show up to four frames at the old size meanwhile |
 | `cpu` | no graphics API: pixels written into the window |
 | `hwui` | Android's own drawing: launchers, dialogs, 2D games |
 | `hwui-over` | the same over a running OpenGL ES game: menus and buttons |
@@ -33,7 +35,7 @@ a line in `features()` in `main.cpp`.
 
 `hwui` needs Android 10, a JDK and the Android SDK, as `app_process` runs it.
 The upscaler is told apart by its size only; how good it looks is `framegen/`'s
-work. Not covered: a display that rotates, HDR, several windows of one game.
+work. Not covered: an OpenGL ES game when the display rotates, HDR, several windows of one game.
 
 Leave the phone alone meanwhile: cases that count frames (`generator-*`, `everything`) fail when
 something else keeps it busy. Run those again alone with `--only=… --jobs=1` before believing them.

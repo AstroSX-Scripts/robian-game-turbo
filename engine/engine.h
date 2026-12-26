@@ -47,6 +47,9 @@ void setWindowSize(int width, int height);
 // its windows then keep their size, and only the game's are reduced. Call
 // before any window is made.
 void setAndroidUiReduced(bool reduced);
+// True while the game's activity is a NativeActivity: its window then answers
+// with the reduced size too (ANativeWindow_getWidth), as its display does.
+void setNativeActivity(bool value);
 long long presentedFrames();
 // {scaleX, scaleY} from window pixels into the game's drawing size.
 void touchScale(float out[2]);

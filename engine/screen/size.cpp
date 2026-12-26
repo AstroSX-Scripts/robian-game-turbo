@@ -128,8 +128,8 @@ std::set<EGLContext> diagContexts;
 std::map<EGLContext, int> diagViewports;
 std::atomic<int> diagViewportQueries{0};
 // Sizes of a native window as the system reports them, not as the hooks below do.
-static decltype(&ANativeWindow_getWidth) windowWidthOriginal = nullptr;
-static decltype(&ANativeWindow_getHeight) windowHeightOriginal = nullptr;
+decltype(&ANativeWindow_getWidth) windowWidthOriginal = nullptr;
+decltype(&ANativeWindow_getHeight) windowHeightOriginal = nullptr;
 int ownWidth(ANativeWindow* window) {
     return windowWidthOriginal ? windowWidthOriginal(window) : ANativeWindow_getWidth(window);
 }
@@ -166,6 +166,32 @@ bool coversScreen(int width, int height) {
     if (realWidth <= 0 || realHeight <= 0) return true;
     if ((realWidth > realHeight) != (width > height)) std::swap(realWidth, realHeight);
     return width * 100 >= realWidth * 85 && height * 100 >= realHeight * 85;
+}
+std::atomic<bool> nativeActivity{false};
+static std::atomic<bool> loggedWindowSize{false};
+// A NativeActivity game may size its rendering by its window and nothing else:
+// Minecraft through Starling (wgpu) made a full-size Vulkan swapchain although
+// its surface's extent and its display were reduced. Android's own renderer and
+// the frame generation presenter, which draw on the real window, get its size.
+static bool reducedWindowSize(ANativeWindow* window, int& width, int& height) {
+    if (!nativeActivity.load() || !window || onHwuiRenderThread() || framegen::onPresenterThread()) return false;
+    const int ownW = ownWidth(window), ownH = ownHeight(window);
+    width = requestedWidth.load();
+    height = requestedHeight.load();
+    if (width <= 0 || height <= 0 || ownW <= 0 || ownH <= 0 || !coversScreen(ownW, ownH)) return false;
+    if ((ownW > ownH) != (width > height)) std::swap(width, height);
+    if (width > ownW || height > ownH || (width == ownW && height == ownH)) return false;
+    if (!loggedWindowSize.exchange(true))
+        DIAG("NativeActivity window %dx%d reported to the game as %dx%d", ownW, ownH, width, height);
+    return true;
+}
+int32_t gotWindowWidth(ANativeWindow* window) {
+    int width = 0, height = 0;
+    return reducedWindowSize(window, width, height) ? width : windowWidthOriginal(window);
+}
+int32_t gotWindowHeight(ANativeWindow* window) {
+    int width = 0, height = 0;
+    return reducedWindowSize(window, width, height) ? height : windowHeightOriginal(window);
 }
 // Set when a game is given its resolution in its launch arguments (see
 // setEnvironment): it renders at that size, but takes its touches in window
