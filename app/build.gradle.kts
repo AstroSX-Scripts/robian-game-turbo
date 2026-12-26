@@ -7,9 +7,10 @@ android {
     namespace = "com.yassernull.robiangameturbo"
     ndkVersion = "29.0.14206865"
     compileSdk {
-        version = release(36) {
-            minorApiLevel = 1
-        }
+        version =
+            release(36) {
+                minorApiLevel = 1
+            }
     }
 
     defaultConfig {
@@ -85,12 +86,28 @@ dependencies {
 val virtualBlurTestLibrary by tasks.registering(Exec::class) {
     inputs.files("src/androidTest/cpp/build.py", "src/androidTest/cpp/blur_vulkan_test.cpp")
     outputs.dir(layout.buildDirectory.dir("virtual-blur-test-jni"))
-    commandLine("python", file("src/androidTest/cpp/build.py"), "--output", layout.buildDirectory.dir("virtual-blur-test-jni").get().asFile)
+    commandLine(
+        "python",
+        file("src/androidTest/cpp/build.py"),
+        "--output",
+        layout.buildDirectory
+            .dir("virtual-blur-test-jni")
+            .get()
+            .asFile,
+    )
 }
 val tracerExecutable by tasks.registering(Exec::class) {
     inputs.dir("src/main/cpp/tracer")
     outputs.dir(layout.buildDirectory.dir("tracer-jni"))
-    commandLine("python", file("src/main/cpp/tracer/build.py"), "--output", layout.buildDirectory.dir("tracer-jni").get().asFile)
+    commandLine(
+        "python",
+        file("src/main/cpp/tracer/build.py"),
+        "--output",
+        layout.buildDirectory
+            .dir("tracer-jni")
+            .get()
+            .asFile,
+    )
 }
 
 // The engine and the classes that go into the games the app patches.

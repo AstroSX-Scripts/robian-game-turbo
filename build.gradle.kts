@@ -12,10 +12,15 @@ extra["minSdk"] = 24
 extra["hiddenApiBypass"] = "4.3"
 
 // The installed clang-format's version, or null when there is none.
-fun clangFormatVersion(): String? = runCatching {
-    val output = providers.exec { commandLine("clang-format", "--version") }.standardOutput.asText.get()
-    Regex("""clang-format version (\d+\.\d+\.\d+)""").find(output)?.groupValues?.get(1)
-}.getOrNull()
+fun clangFormatVersion(): String? =
+    runCatching {
+        val output =
+            providers
+                .exec { commandLine("clang-format", "--version") }
+                .standardOutput.asText
+                .get()
+        Regex("""clang-format version (\d+\.\d+\.\d+)""").find(output)?.groupValues?.get(1)
+    }.getOrNull()
 
 configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     kotlin {
@@ -54,11 +59,22 @@ configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     if (clangFormat != null) {
         cpp {
             target(
-                "engine/**/*.c", "engine/**/*.cpp", "engine/**/*.h",
-                "module/native/**/*.c", "module/native/**/*.cpp", "module/native/**/*.h", "module/native/**/*.hpp",
-                "app/src/**/*.c", "app/src/**/*.cpp", "app/src/**/*.h",
-                "tests/**/*.c", "tests/**/*.cpp", "tests/**/*.h",
-                "tools/apk_patch/native/**/*.c", "tools/apk_patch/native/**/*.cpp", "tools/apk_patch/native/**/*.h",
+                "engine/**/*.c",
+                "engine/**/*.cpp",
+                "engine/**/*.h",
+                "module/native/**/*.c",
+                "module/native/**/*.cpp",
+                "module/native/**/*.h",
+                "module/native/**/*.hpp",
+                "app/src/**/*.c",
+                "app/src/**/*.cpp",
+                "app/src/**/*.h",
+                "tests/**/*.c",
+                "tests/**/*.cpp",
+                "tests/**/*.h",
+                "tools/apk_patch/native/**/*.c",
+                "tools/apk_patch/native/**/*.cpp",
+                "tools/apk_patch/native/**/*.h",
             )
             targetExclude("engine/effects/*_spirv.h", "engine/effects/shaders.h", "engine/effects/smaa/**", "module/native/zygisk.hpp")
             // Given inline: Spotless passes clang-format the file on its standard input.
@@ -91,14 +107,21 @@ subprojects {
 //   ./gradlew buildModule                         release zip, arm64-v8a
 //   ./gradlew buildModule -PmoduleAbi=armeabi-v7a
 //   ./gradlew buildModuleDebug
-fun registerModuleTask(taskName: String, buildType: String) = tasks.register<Exec>(taskName) {
+fun registerModuleTask(
+    taskName: String,
+    buildType: String,
+) = tasks.register<Exec>(taskName) {
     group = "build"
     description = "Builds the Magisk module zip ($buildType) from the shared native engine"
     workingDir = layout.projectDirectory.dir("module").asFile
     val abi = providers.gradleProperty("moduleAbi").orElse("arm64-v8a").get()
-    val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
-        ?: file("local.properties").takeIf { it.isFile }?.readLines()
-            ?.firstOrNull { it.startsWith("sdk.dir=") }?.removePrefix("sdk.dir=")
+    val sdk =
+        System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+            ?: file("local.properties")
+                .takeIf { it.isFile }
+                ?.readLines()
+                ?.firstOrNull { it.startsWith("sdk.dir=") }
+                ?.removePrefix("sdk.dir=")
     if (sdk != null) environment("ANDROID_HOME", sdk)
     commandLine("python3", "build.py", "-t", buildType, "zip", "-a", abi)
 }
@@ -114,8 +137,13 @@ tasks.register<Exec>("framegenDeviceTests") {
     group = "device"
     description = "Builds and runs the frame generation tests on this phone's GPU (Termux, no app)"
     workingDir = layout.projectDirectory.asFile
-    val extra = providers.gradleProperty("deviceTestArgs").orElse("").get()
-        .split(" ").filter { it.isNotBlank() }
+    val extra =
+        providers
+            .gradleProperty("deviceTestArgs")
+            .orElse("")
+            .get()
+            .split(" ")
+            .filter { it.isNotBlank() }
     commandLine(listOf("bash", "tests/device/run.sh") + extra)
     val onPhone = java.io.File("/system/build.prop").exists()
     doFirst {
