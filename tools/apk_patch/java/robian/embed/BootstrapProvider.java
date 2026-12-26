@@ -21,29 +21,41 @@ import android.view.Display;
 public class BootstrapProvider extends ContentProvider
         implements Application.ActivityLifecycleCallbacks {
     private MenuLink menu;
+    private boolean touchesOff;
 
     @Override
     public boolean onCreate() {
         Context context = getContext();
-        try {
-            String profile = Profile.prepare(context);
-            Display display =
-                    ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE))
-                            .getDisplay(Display.DEFAULT_DISPLAY);
-            DisplayMetrics size = new DisplayMetrics();
-            display.getRealMetrics(size);
-            float fastest = display.getRefreshRate();
-            for (Display.Mode mode : display.getSupportedModes())
-                fastest = Math.max(fastest, mode.getRefreshRate());
-            System.loadLibrary("robian_embed");
-            Engine.started = Engine.start(profile, size.widthPixels, size.heightPixels, fastest);
-        } catch (Throwable error) {
-            Log.e(Engine.TAG, "The engine is not available; the game runs without it", error);
+        // Once, in the main process: the others are subclasses.
+        if (getClass() == BootstrapProvider.class && !Switches.off(context, Switches.LOGS))
+            SessionLog.start(context);
+        touchesOff = Switches.off(context, Switches.TOUCHES);
+        boolean engineOff = Switches.off(context, Switches.ENGINE);
+        if (engineOff) {
+            Log.w(Engine.TAG, "The engine is off in the in-game menu");
+        } else {
+            try {
+                String profile = Profile.prepare(context);
+                Display display =
+                        ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE))
+                                .getDisplay(Display.DEFAULT_DISPLAY);
+                DisplayMetrics size = new DisplayMetrics();
+                display.getRealMetrics(size);
+                float fastest = display.getRefreshRate();
+                for (Display.Mode mode : display.getSupportedModes())
+                    fastest = Math.max(fastest, mode.getRefreshRate());
+                System.loadLibrary("robian_embed");
+                Engine.started =
+                        Engine.start(profile, size.widthPixels, size.heightPixels, fastest);
+            } catch (Throwable error) {
+                Log.e(Engine.TAG, "The engine is not available; the game runs without it", error);
+            }
         }
         // Some games make the provider's context the application itself, which then has none yet.
         Context application =
                 context.getApplicationContext() != null ? context.getApplicationContext() : context;
-        if (Engine.started && application instanceof Application) {
+        // With the engine turned off, the menu stays to turn it on again.
+        if ((Engine.started || engineOff) && application instanceof Application) {
             menu = new MenuLink(application);
             ((Application) application).registerActivityLifecycleCallbacks(this);
         } else {
@@ -59,10 +71,12 @@ public class BootstrapProvider extends ContentProvider
 
     @Override
     public void onActivityResumed(Activity activity) {
-        try {
-            Touches.install(activity);
-        } catch (RuntimeException error) {
-            Log.e(Engine.TAG, "Touches are not scaled", error);
+        if (!touchesOff) {
+            try {
+                Touches.install(activity);
+            } catch (RuntimeException error) {
+                Log.e(Engine.TAG, "Touches are not scaled", error);
+            }
         }
         menu.resumed(activity);
     }
