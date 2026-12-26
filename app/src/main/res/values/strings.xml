@@ -297,9 +297,6 @@
     <string name="overlay_blur">Background blur</string>
     <string name="menu_apply_settings">Apply this game\'s settings</string>
     <string name="patch_game">Patch a game</string>
-    <string name="patch_warning_title">Which games it is for</string>
-    <string name="patch_warning">• Offline games\n• Games without signature protection\n• Open-source games\n• Launchers\n\nDo not use it on online games: your account can get banned. A game that checks its own signature may refuse to start.</string>
-    <string name="patch_about">Puts the graphics engine and the floating menu into a copy of the game. It then runs without this app and without root. APK, APKS, APKM and XAPK files work.</string>
     <string name="patch_choose">Choose the game\'s file</string>
     <string name="patch_sign">Sign the game</string>
     <string name="patch_sign_on">With a key made on this phone. Android installs signed games only.</string>

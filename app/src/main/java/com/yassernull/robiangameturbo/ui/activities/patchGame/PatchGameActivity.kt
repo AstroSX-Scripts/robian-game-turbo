@@ -18,11 +18,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,7 +35,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +65,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+// The choices stay one column of readable width on a wide screen.
+private val CONTENT_WIDTH = 560.dp
 
 class PatchGameActivity : ComponentActivity() {
     /** What became of the finished game: a text, and whether it is a failure. */
@@ -115,11 +117,13 @@ class PatchGameActivity : ComponentActivity() {
                     if (working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 Surface(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        about(Modifier.weight(1f))
-                        VerticalDivider()
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
+                        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = ::finish) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back)) }
+                            Text(stringResource(R.string.patch_game), style = MaterialTheme.typography.titleLarge)
+                        }
                         Column(
-                            Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(20.dp),
+                            Modifier.align(Alignment.CenterHorizontally).widthIn(max = CONTENT_WIDTH).fillMaxWidth().padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             when (state) {
@@ -145,25 +149,6 @@ class PatchGameActivity : ComponentActivity() {
         // A finished game takes a lot of room; one still in work goes on.
         if (isFinishing && PatchJob.state !is PatchState.Working) PatchJob.reset(this)
         super.onDestroy()
-    }
-
-    @Composable
-    private fun about(modifier: Modifier) {
-        Column(modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = ::finish) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back)) }
-                Text(stringResource(R.string.patch_game), style = MaterialTheme.typography.titleLarge)
-            }
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.patch_about), style = MaterialTheme.typography.bodyMedium)
-                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.large) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(R.string.patch_warning_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.patch_warning), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
     }
 
     @Composable

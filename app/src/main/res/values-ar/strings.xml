@@ -297,9 +297,6 @@
     <string name="overlay_blur">البلور خلف العدادات</string>
     <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>
     <string name="patch_game">باتش للعبة</string>
-    <string name="patch_warning_title">الألعاب المناسبة لهذه الميزة</string>
-    <string name="patch_warning">• ألعاب الأوفلاين\n• الألعاب التي بلا حماية توقيع\n• الألعاب مفتوحة المصدر\n• المشغلات\n\nلا تستخدمها على ألعاب الأونلاين: قد يُحظر حسابك. واللعبة التي تفحص توقيعها قد لا تعمل.</string>
-    <string name="patch_about">تضيف محرك الرسوميات والقائمة العائمة إلى نسخة من اللعبة، فتعمل بدون هذا التطبيق وبدون روت. تدعم ملفات APK وAPKS وAPKM وXAPK.</string>
     <string name="patch_choose">اختر ملف اللعبة</string>
     <string name="patch_sign">توقيع اللعبة</string>
     <string name="patch_sign_on">بمفتاح يُنشأ على هذا الجوال. أندرويد لا يثبّت إلا الألعاب الموقّعة.</string>
