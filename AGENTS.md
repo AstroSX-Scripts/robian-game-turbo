@@ -96,6 +96,8 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
 
 - Play starts a game in the virtual environment; a long press on Play starts it on its own, where the root module
   applies its settings. The game settings show Apply settings only when `RootModule` found the module.
+- Every screen is full width: lay it out with `appScreen` (back arrow, title, scrolling content) or, for a custom
+  layout, `screenPadding()` from `ui/components/Screen.kt`. Never pad with `safeDrawing` or a cutout inset.
 - Module settings are read when the game process starts (restart the game after changing them).
 - In-game menu: `ui/menu/` (sections, looks), shown by `FloatingControls` in a window of its own, where dialogs
   and other windows cannot open: use `MenuDialog`. A setting that needs a restart goes in `START_KEYS`.
