@@ -312,5 +312,14 @@ class MenuTest(unittest.TestCase):
             self.assertEqual(patch_apk.own_factory(after), patch_apk.FACTORY)
 
 
+class Failure(unittest.TestCase):
+    def test_errors_come_before_later_warnings(self):
+        printed = "a.cc:1:2: fatal error: 'x.h' file not found\n#include <x.h>\n^\n" + "b.cc:3: warning: old\n" * 1000
+        self.assertEqual(patch_apk.failure(printed), "a.cc:1:2: fatal error: 'x.h' file not found\n#include <x.h>\n^")
+
+    def test_without_errors_the_end_is_kept(self):
+        self.assertEqual(patch_apk.failure("x" * 5000 + "end"), "x" * 3997 + "end")
+
+
 if __name__ == "__main__":
     unittest.main()

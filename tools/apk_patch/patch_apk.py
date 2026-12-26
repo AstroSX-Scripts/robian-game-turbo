@@ -54,8 +54,17 @@ def run(command: list, env: dict | None = None) -> str:
     result = subprocess.run([str(part) for part in command], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             env={**os.environ, **(env or {})})
     if result.returncode:
-        raise PatchError(f"{Path(str(command[0])).name} failed:\n{result.stdout[-4000:]}")
+        raise PatchError(f"{Path(str(command[0])).name} failed:\n{failure(result.stdout)}")
     return result.stdout
+
+
+def failure(printed: str) -> str:
+    """The errors a compiler printed, which warnings after them would push out, or the end of the text."""
+    lines = printed.splitlines()
+    errors = [i for i, line in enumerate(lines) if "error:" in line]
+    if not errors:
+        return printed[-4000:]
+    return "\n".join("\n".join(lines[i:i + 3]) for i in errors[:10])
 
 
 def version(path: Path) -> tuple[int, ...]:
