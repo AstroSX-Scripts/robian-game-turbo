@@ -1,6 +1,6 @@
 package com.yassernull.robiangameturbo.overlay
 
-import com.yassernull.robiangameturbo.system.DeviceStats
+import com.yassernull.robiangameturbo.core.managers.DeviceStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -13,7 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.config.LocaleHelper
+import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.preferences.Preferences
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
 import com.yassernull.robiangameturbo.ui.dialogs.startupPermissionDialogs
@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
     private var currentVirtualMode = false
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
+        super.attachBaseContext(LocaleManager.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

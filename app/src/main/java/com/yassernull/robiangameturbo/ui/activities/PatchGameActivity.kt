@@ -52,7 +52,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.config.LocaleHelper
+import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.patch.GameInstaller
 import com.yassernull.robiangameturbo.patch.PatchException
 import com.yassernull.robiangameturbo.patch.PatchJob
@@ -97,7 +97,7 @@ class PatchGameActivity : ComponentActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
+        super.attachBaseContext(LocaleManager.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.system
+package com.yassernull.robiangameturbo.core.managers
 
 import android.content.ComponentName
 import android.content.Context

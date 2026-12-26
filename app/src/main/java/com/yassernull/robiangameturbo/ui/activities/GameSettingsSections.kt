@@ -33,8 +33,8 @@ import com.yassernull.robiangameturbo.config.DeviceModule
 import com.yassernull.robiangameturbo.config.GpuConfigOptions
 import com.yassernull.robiangameturbo.config.ScreenOptions
 import com.yassernull.robiangameturbo.config.selectedDeviceModule
+import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.graphics.Upscaler
-import com.yassernull.robiangameturbo.system.CpuTuning
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings

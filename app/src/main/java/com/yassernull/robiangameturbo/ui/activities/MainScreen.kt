@@ -29,6 +29,7 @@ import com.yassernull.robiangameturbo.config.customDevicePropKeys
 import com.yassernull.robiangameturbo.config.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.config.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.config.loadScreenOptions
+import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.core.preferences.readAppConfig
 import com.yassernull.robiangameturbo.core.preferences.readCpuInfo
 import com.yassernull.robiangameturbo.core.preferences.readDeviceModuleProps
@@ -36,7 +37,6 @@ import com.yassernull.robiangameturbo.core.preferences.writeAppConfig
 import com.yassernull.robiangameturbo.core.preferences.writeCpuModelConfig
 import com.yassernull.robiangameturbo.core.preferences.writeDeviceModuleConfig
 import com.yassernull.robiangameturbo.overlay.showFloatingControlsFor
-import com.yassernull.robiangameturbo.system.CpuTuning
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.home.HomeGame
 import com.yassernull.robiangameturbo.ui.home.gameHome

@@ -28,12 +28,12 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.managers.CpuTuning
+import com.yassernull.robiangameturbo.core.managers.DeviceStats
+import com.yassernull.robiangameturbo.core.managers.DeviceStatsReader
+import com.yassernull.robiangameturbo.core.managers.readGpuName
 import com.yassernull.robiangameturbo.core.preferences.readCpuInfo
 import com.yassernull.robiangameturbo.core.preferences.writeCpuModelConfig
-import com.yassernull.robiangameturbo.system.CpuTuning
-import com.yassernull.robiangameturbo.system.DeviceStats
-import com.yassernull.robiangameturbo.system.DeviceStatsReader
-import com.yassernull.robiangameturbo.system.readGpuName
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.floatingCounterText
 import com.yassernull.robiangameturbo.ui.menu.CHART_SAMPLES

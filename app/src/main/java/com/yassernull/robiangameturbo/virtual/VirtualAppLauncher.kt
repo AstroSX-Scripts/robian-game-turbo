@@ -5,8 +5,8 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.overlay.VirtualOverlayService
-import com.yassernull.robiangameturbo.system.ShizukuFileProxy
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.core.HookSwitch
 import java.io.File

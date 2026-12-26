@@ -17,7 +17,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.config.LocaleHelper
+import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.virtual.VirtualMode
 import com.yassernull.robiangameturbo.virtual.VirtualSessionLog
 import java.io.File
@@ -79,7 +79,7 @@ class VirtualOverlayService : Service() {
 
     // The floating menu, FPS counter and notification follow the app's language.
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LocaleHelper.wrap(newBase))
+        super.attachBaseContext(LocaleManager.wrap(newBase))
     }
 
     override fun onCreate() {
@@ -192,7 +192,7 @@ class VirtualOverlayService : Service() {
         override val virtualMode: Boolean get() = gamePackage == null && VirtualMode.isOn(this@VirtualOverlayService)
 
         // A window context may not carry the service's language, so the menu gets its own.
-        override fun translated(context: Context): Context = LocaleHelper.wrap(context)
+        override fun translated(context: Context): Context = LocaleManager.wrap(context)
         override fun sessionLog(): String = VirtualSessionLog.read(applicationContext)
         override fun failed() = stopSelf()
     }

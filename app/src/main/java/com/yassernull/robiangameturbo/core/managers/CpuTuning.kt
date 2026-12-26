@@ -1,5 +1,5 @@
 // CPU governor and frequencies while a game runs; needs root
-package com.yassernull.robiangameturbo.system
+package com.yassernull.robiangameturbo.core.managers
 
 import android.content.Context
 import android.util.Log

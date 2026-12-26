@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.system
+package com.yassernull.robiangameturbo.core.managers
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
