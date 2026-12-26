@@ -4,6 +4,16 @@ package com.yassernull.robiangameturbo.ui.dialogs
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.drawable.Drawable
+import android.util.LruCache
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -37,13 +48,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +69,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.robiangameturbo.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class InstalledApp(val packageName: String, val label: String, val icon: Drawable, val system: Boolean)
 
@@ -73,11 +89,16 @@ internal fun loadApps(context: Context): List<InstalledApp> {
         .sortedBy { it.label.lowercase() }
 }
 
+// How long the list takes to grow in and to shrink away.
+private const val OPEN_MS = 220
+private const val CLOSE_MS = 160
+
 /**
  * The list where games are added and removed. It is kept compact so a
  * landscape screen shows as many apps as it can: a slim search bar and the
  * three-dot menu at the top, the list filling the rest, and slim Cancel and
- * Save buttons at the bottom.
+ * Save buttons at the bottom. It grows in when it opens and shrinks away
+ * before it closes; rows fade as the search changes them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,61 +115,81 @@ internal fun appPicker(
     onDismiss: () -> Unit,
 ) {
     val ownPackage = LocalContext.current.packageName
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Shown at once and animated in; Cancel, Save and Back wait for it to shrink away.
+    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun close(then: () -> Unit) {
+        if (afterClose != null) return
+        afterClose = then
+        visible.targetState = false
+    }
+    LaunchedEffect(visible.isIdle, visible.currentState) {
+        if (visible.isIdle && !visible.currentState) afterClose?.invoke()
+    }
+    // Filtered again only when what it depends on changes, not on each frame.
+    // Games already added stay listed even when system apps are hidden.
+    val matchingApps = remember(apps, selected, search, showSystemApps) {
+        apps.filter {
+            (showSystemApps || !it.system || it.packageName in selected) &&
+                (it.label.contains(search, ignoreCase = true) || it.packageName.contains(search, ignoreCase = true))
+        }
+    }
+    Dialog(onDismissRequest = { close(onDismiss) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // No extra room around small controls; the rows are tapped as a whole.
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(.9f).fillMaxHeight(.94f),
+            AnimatedVisibility(
+                visibleState = visible,
+                enter = fadeIn(tween(OPEN_MS)) + scaleIn(tween(OPEN_MS, easing = FastOutSlowInEasing), initialScale = .92f),
+                exit = fadeOut(tween(CLOSE_MS)) + scaleOut(tween(CLOSE_MS), targetScale = .95f),
             ) {
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        compactSearchField(search, onSearchChange, Modifier.weight(1f))
-                        // The three-dot menu next to the search bar.
-                        var pickerMenu by remember { mutableStateOf(false) }
-                        Box {
-                            IconButton(onClick = { pickerMenu = true }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options))
-                            }
-                            DropdownMenu(expanded = pickerMenu, onDismissRequest = { pickerMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.system_apps)) },
-                                    leadingIcon = { Checkbox(checked = showSystemApps, onCheckedChange = null) },
-                                    onClick = { onShowSystemAppsChange(!showSystemApps) },
-                                )
-                            }
-                        }
-                    }
-                    // Games already added stay listed even when system apps are hidden.
-                    val matchingApps = apps.filter {
-                        (showSystemApps || !it.system || it.packageName in selected) &&
-                            (it.label.contains(search, ignoreCase = true) || it.packageName.contains(search, ignoreCase = true))
-                    }
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
-                        items(matchingApps, key = { it.packageName }) { app ->
-                            val toggle = { onPendingChange(if (app.packageName in pending) pending - app.packageName else pending + app.packageName) }
-                            // Robian Game Turbo itself is listed gray and cannot be picked.
-                            val pickable = app.packageName != ownPackage
-                            // Slim rows: a small icon and little space above and below.
-                            Row(
-                                Modifier.fillMaxWidth().alpha(if (pickable) 1f else .38f).clickable(enabled = pickable, onClick = toggle)
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(checked = pickable && app.packageName in pending, onCheckedChange = { toggle() }, enabled = pickable)
-                                appIcon(app, size = 30.dp)
-                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(.9f).fillMaxHeight(.94f),
+                ) {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            compactSearchField(search, onSearchChange, Modifier.weight(1f))
+                            // The three-dot menu next to the search bar.
+                            var pickerMenu by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { pickerMenu = true }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options))
+                                }
+                                DropdownMenu(expanded = pickerMenu, onDismissRequest = { pickerMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.system_apps)) },
+                                        leadingIcon = { Checkbox(checked = showSystemApps, onCheckedChange = null) },
+                                        onClick = { onShowSystemAppsChange(!showSystemApps) },
+                                    )
+                                }
                             }
                         }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        val slim = PaddingValues(horizontal = 12.dp)
-                        TextButton(onClick = onDismiss, contentPadding = slim, modifier = Modifier.height(36.dp)) {
-                            Text(stringResource(R.string.action_cancel))
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
+                            items(matchingApps, key = { it.packageName }) { app ->
+                                val toggle = { onPendingChange(if (app.packageName in pending) pending - app.packageName else pending + app.packageName) }
+                                // Robian Game Turbo itself is listed gray and cannot be picked.
+                                val pickable = app.packageName != ownPackage
+                                // Slim rows: a small icon and little space above and below.
+                                Row(
+                                    Modifier.animateItem().fillMaxWidth().alpha(if (pickable) 1f else .38f).clickable(enabled = pickable, onClick = toggle)
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = pickable && app.packageName in pending, onCheckedChange = { toggle() }, enabled = pickable)
+                                    appIcon(app, size = 30.dp)
+                                    Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+                                }
+                            }
                         }
-                        TextButton(onClick = onSave, contentPadding = slim, modifier = Modifier.height(36.dp)) {
-                            Text(stringResource(R.string.action_save))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            val slim = PaddingValues(horizontal = 12.dp)
+                            TextButton(onClick = { close(onDismiss) }, contentPadding = slim, modifier = Modifier.height(36.dp)) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
+                            TextButton(onClick = { close(onSave) }, contentPadding = slim, modifier = Modifier.height(36.dp)) {
+                                Text(stringResource(R.string.action_save))
+                            }
                         }
                     }
                 }
@@ -181,8 +222,22 @@ private fun compactSearchField(value: String, onValueChange: (String) -> Unit, m
     }
 }
 
+// Drawn app icons, kept so scrolling back does not draw them again: 96 px
+// icons take 36 KiB each, so the cache holds a few hundred.
+private val icons = object : LruCache<String, ImageBitmap>(16 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
+/** The app's icon. One not drawn yet is drawn off the main thread and fades in, so the list scrolls smoothly. */
 @Composable
 internal fun appIcon(app: InstalledApp, size: Dp = 40.dp) {
-    val icon = remember(app.packageName) { app.icon.toBitmap(96, 96).asImageBitmap() }
-    Image(bitmap = icon, contentDescription = app.label, modifier = Modifier.size(size))
+    val icon by produceState(icons.get(app.packageName), app.packageName) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) { app.icon.toBitmap(96, 96).asImageBitmap() }.also { icons.put(app.packageName, it) }
+        }
+    }
+    val shown by animateFloatAsState(if (icon != null) 1f else 0f, tween(150), label = "iconFade")
+    Box(Modifier.size(size)) {
+        icon?.let { Image(bitmap = it, contentDescription = app.label, modifier = Modifier.fillMaxSize().alpha(shown)) }
+    }
 }
