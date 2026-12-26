@@ -28,4 +28,7 @@ final class Engine {
      * {@link #start}; returns how many methods it hooked.
      */
     static native int installOverrides(Class<?> overrideHooks);
+
+    /** Copies this process's log into a new log in {@code folder}, keeping the ten newest. */
+    static native void startSessionLog(String folder);
 }

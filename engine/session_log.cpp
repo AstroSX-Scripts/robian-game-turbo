@@ -7,9 +7,13 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <dirent.h>
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <fcntl.h>
+#include <algorithm>
 #include <string>
+#include <vector>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -233,5 +237,28 @@ void copyLogTo(const char* path) {
     const int result = hooks ? 0 : -1;
     __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualDiag", "Process log copy %s: %s",
                         result ? "unavailable" : "on", path);
+}
+
+void startSessionLog(const std::string& folder) {
+    constexpr size_t kKeep = 10;
+    for (size_t slash = folder.find('/', 1);; slash = folder.find('/', slash + 1)) {
+        mkdir(folder.substr(0, slash).c_str(), 0700);
+        if (slash == std::string::npos) break;
+    }
+    std::vector<std::string> logs;
+    if (DIR* directory = opendir(folder.c_str())) {
+        while (dirent* entry = readdir(directory)) {
+            const std::string name = entry->d_name;
+            if (name.size() > 4 && name.compare(name.size() - 4, 4, ".log") == 0) logs.push_back(name);
+        }
+        closedir(directory);
+    }
+    // Names are start times in milliseconds, all of one length: the oldest sort first.
+    std::sort(logs.begin(), logs.end());
+    for (size_t i = 0; logs.size() - i >= kKeep && i < logs.size(); ++i) unlink((folder + "/" + logs[i]).c_str());
+    timespec now{};
+    clock_gettime(CLOCK_REALTIME, &now);
+    const long long started = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    copyLogTo((folder + "/" + std::to_string(started) + ".log").c_str());
 }
 }  // namespace robian::engine

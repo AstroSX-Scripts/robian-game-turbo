@@ -16,6 +16,8 @@ import android.view.Display;
 import com.yassernull.robiangameturbo.overrides.OverrideHooks;
 import com.yassernull.robiangameturbo.screen.ScreenHooks;
 
+import java.io.File;
+
 /**
  * Android creates providers before the game's own code runs, so the engine is in place before the
  * first frame. A provider belongs to one process: Processes has a subclass for each other process
@@ -28,14 +30,27 @@ public class BootstrapProvider extends ContentProvider
     @Override
     public boolean onCreate() {
         Context context = getContext();
-        // Once, in the main process: the others are subclasses.
-        if (getClass() == BootstrapProvider.class && !Switches.off(context, Switches.LOGS))
-            SessionLog.start(context);
+        // The log once, in the main process: the others are subclasses.
+        boolean logs =
+                getClass() == BootstrapProvider.class && !Switches.off(context, Switches.LOGS);
         boolean touchesOff = Switches.off(context, Switches.TOUCHES);
         boolean engineOff = Switches.off(context, Switches.ENGINE);
+        boolean loaded = false;
+        if (logs || !engineOff) {
+            try {
+                System.loadLibrary("robian_embed");
+                loaded = true;
+            } catch (Throwable error) {
+                Log.e(Engine.TAG, "The engine's library is not available", error);
+            }
+        }
+        if (loaded && logs) {
+            File folder = new File(new File(context.getFilesDir(), "robian"), "logs");
+            Engine.startSessionLog(folder.getPath());
+        }
         if (engineOff) {
             Log.w(Engine.TAG, "The engine is off in the in-game menu");
-        } else {
+        } else if (loaded) {
             try {
                 String profile = Profile.prepare(context);
                 Display display =
@@ -46,7 +61,6 @@ public class BootstrapProvider extends ContentProvider
                 float fastest = display.getRefreshRate();
                 for (Display.Mode mode : display.getSupportedModes())
                     fastest = Math.max(fastest, mode.getRefreshRate());
-                System.loadLibrary("robian_embed");
                 boolean javaLayer = installJavaLayer(profile, touchesOff);
                 Engine.started =
                         Engine.start(

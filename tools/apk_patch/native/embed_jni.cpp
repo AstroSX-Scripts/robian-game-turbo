@@ -5,12 +5,20 @@
 #include "engine/art/art_hooks.h"
 #include "engine/device/device.h"
 #include "engine/engine.h"
+#include "engine/session_log.h"
 
 namespace engine = robian::engine;
 
 extern "C" {
 JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_hookJava(JNIEnv* env, jclass, jclass screenHooks) {
     return robian::art::init(env) && robian::art::registerScreenNatives(env, screenHooks) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_robian_embed_Engine_startSessionLog(JNIEnv* env, jclass, jstring folder) {
+    const char* chars = env->GetStringUTFChars(folder, nullptr);
+    if (!chars) return;
+    engine::startSessionLog(chars);
+    env->ReleaseStringUTFChars(folder, chars);
 }
 
 JNIEXPORT jint JNICALL Java_robian_embed_Engine_installOverrides(JNIEnv* env, jclass, jclass overrideHooks) {

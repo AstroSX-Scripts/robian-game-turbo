@@ -51,7 +51,7 @@ private const val SHARED_TEXT_BYTES = 256 * 1024
 
 /**
  * What a patched game can turn off, each from its next start, then the logs
- * it recorded (robian.embed.SessionLog), each with Share.
+ * it recorded (engine::startSessionLog), each with Share.
  */
 @Composable
 internal fun patchedDebugSettings() {
