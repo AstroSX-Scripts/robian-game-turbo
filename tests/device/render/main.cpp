@@ -98,6 +98,10 @@ const std::vector<Feature>& features() {
         add("generator-game-first", x2 + "2,VIRTUAL_FRAMEGEN_MODE=gamefirst").generated = true;
         add("generator-half-scale", x2 + "2,VIRTUAL_FRAMEGEN_SCALE=50").generated = true;
         add("generator-hw-motion", x2 + "2,VIRTUAL_FRAMEGEN_HW_MOTION=true").generated = true;
+        add("generator-scene", x2 + "2,VIRTUAL_FRAMEGEN_SCENE=true").generated = true;
+        add("generator-scene-hw-motion", x2 + "2,VIRTUAL_FRAMEGEN_SCENE=true,VIRTUAL_FRAMEGEN_HW_MOTION=true").generated = true;
+        add("render-log", "VIRTUAL_RENDER_LOG=true");
+        add("render-log-generator", x2 + "2,VIRTUAL_RENDER_LOG=true").generated = true;
         {
             Feature& g = add("generator-ahead", x2 + "4,VIRTUAL_FRAMEGEN_AHEAD=true");
             g.generated = g.guessed = true;
