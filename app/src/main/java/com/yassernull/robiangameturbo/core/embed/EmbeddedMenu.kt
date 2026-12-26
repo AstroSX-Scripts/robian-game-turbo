@@ -54,6 +54,7 @@ class EmbeddedMenu(private val host: Context, archive: String) {
         if (controls != null && shownOn == token) return
         hide()
         shownOn = token
+        followScreen()
         controls = FloatingControls(context, Owner(token))
         handler.post(refresher)
     }
@@ -68,8 +69,13 @@ class EmbeddedMenu(private val host: Context, archive: String) {
 
     @Keep
     fun screenTurned() {
+        followScreen()
         controls?.screenTurned()
     }
+
+    // Android updates the game's resources when the screen turns, not those of an archive.
+    @Suppress("DEPRECATION")
+    private fun followScreen() = context.resources.updateConfiguration(host.resources.configuration, host.resources.displayMetrics)
 
     // Once: a refusal stands, and the menu then stays a window of the game.
     private fun askForOverlay() {
