@@ -1,17 +1,8 @@
 package com.yassernull.robiangameturbo.core.virtual
 
-import android.util.Log
-import java.io.File
 
 internal object VirtualCpuInfo {
     private val fields = setOf("processor", "CPU implementer", "CPU architecture", "CPU variant", "CPU part", "CPU revision")
-
-    fun prepare(source: File): File? = runCatching {
-        val normalized = normalize(source.readText())
-        val target = File(source.parentFile, "${source.name}.normalized")
-        if (!target.isFile || target.readText() != normalized) target.writeText(normalized)
-        target
-    }.onFailure { Log.w("VirtualCpuInfo", "Using system cpuinfo: ${it.message}") }.getOrNull()
 
     /** Kernel layout ("key\t: value"); throws when the processor records are unusable. */
     fun normalize(text: String): String {

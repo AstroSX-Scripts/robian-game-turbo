@@ -10,12 +10,10 @@ import android.util.Log
 import android.view.Display
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
-import com.yassernull.robiangameturbo.core.virtual.VirtualCpuInfo
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration
 import top.niunaijun.blackbox.core.HookSwitch
-import top.niunaijun.blackbox.core.IOCore
 import top.niunaijun.blackbox.core.NativeCore
 import top.niunaijun.blackbox.core.VirtualScreen
 import java.io.File
@@ -47,6 +45,8 @@ class App : Application() {
                         file.absolutePath,
                         display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f,
                     )
+                    // Build was filled by the host before the property hooks.
+                    NativeCore.applyVirtualBuildFields()
                     if (file.isFile) file.inputStream().use(config::load)
                     VirtualScreen.configure(
                         config.getProperty("SCREEN_RESOLUTION", ""),
@@ -56,15 +56,6 @@ class App : Application() {
                         config.getProperty("VIRTUAL_FRAMEGEN_LEVEL", "2").toIntOrNull() ?: 2,
                     )
                     VirtualScreen.applyResources(context)
-                    val deviceKeys = config.stringPropertyNames().filter { it.startsWith("prop>ro.product.") || it == "prop>ro.soc.model" || it == "prop>ro.soc.manufacturer" }.sorted()
-                    NativeCore.setVirtualDeviceProperties(
-                        deviceKeys.map { it.removePrefix("prop>") }.toTypedArray(),
-                        deviceKeys.map { config.getProperty(it) }.toTypedArray(),
-                    )
-                    val cpuInfo = File(configDirectory, "cpuinfo_$packageName")
-                    if (!config.getProperty("prop>ro.soc.model").isNullOrBlank() && cpuInfo.isFile && cpuInfo.length() > 0) {
-                        VirtualCpuInfo.prepare(cpuInfo)?.let { IOCore.get().addRedirect("/proc/cpuinfo", it.absolutePath) }
-                    }
                     top.niunaijun.blackbox.core.Arm32Bridge.activate(packageName, context)
                 }
 

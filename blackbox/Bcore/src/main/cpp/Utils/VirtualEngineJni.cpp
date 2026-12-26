@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "engine/device/device.h"
 #include "engine/engine.h"
 
 namespace {
@@ -67,6 +68,11 @@ Java_top_niunaijun_blackbox_core_NativeCore_startVirtualEngine(JNIEnv* env, jcla
     robian::engine::Host host;
     host.displayMaxRefreshRate = displayMaxRefreshRate;
     robian::engine::startFromFile(text(env, path), host);
+}
+
+JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_applyVirtualBuildFields(JNIEnv* env, jclass) {
+    robian::device::applyBuildFields(env);
 }
 
 JNIEXPORT void JNICALL

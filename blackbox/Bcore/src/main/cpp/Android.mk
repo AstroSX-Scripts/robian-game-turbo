@@ -35,7 +35,6 @@ IO.cpp \
 Utils/elf_util.cpp \
 Hook/DexFileHook.cpp \
 Hook/FileSystemHook.cpp \
-Utils/VirtualSpoof.cpp \
 Utils/VirtualEngineJni.cpp \
 Utils/FrameGenTestScene.cpp \
 Utils/SandboxPaths.cpp \

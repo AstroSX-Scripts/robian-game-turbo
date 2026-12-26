@@ -126,7 +126,8 @@ public class NativeCore {
     public static native void setVirtualMotionBlur(boolean enabled);
     public static native void setVirtualMotionBlurSettings(float strength, float exposureMs, int historyScale, int timeoutMs, int memoryMb, boolean debug, boolean log);
 
-    public static native void setVirtualDeviceProperties(String[] keys, String[] values);
+    /** android.os.Build's fields from the profile's prop> overrides, after startVirtualEngine. */
+    public static native void applyVirtualBuildFields();
 
     public static native void enableIO();
 
