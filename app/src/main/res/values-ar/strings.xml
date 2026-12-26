@@ -84,17 +84,17 @@
     <string name="settings_shizuku_permission_summary">الزران فوق يحتاجونها. شغّل شيزيكو، ثم امنحها من هنا.</string>
     <string name="settings_shizuku_granted">ممنوحة</string>
     <string name="settings_shizuku_stopped">غير شغال</string>
-    <string name="settings_diagnostics_title">التشخيص</string>
+    <string name="settings_logs_debug">السجلات والتصحيح</string>
+    <string name="settings_session_logs">سجلات الجلسة</string>
+    <string name="settings_session_logs_summary">يسجل كل تشغيل للعبة: سجلها وأحداثها وأي انهيار. إيقافه يوقف التسجيل في الألعاب الشغالة.</string>
+    <string name="settings_repatch_log">سجل إعادة توجيه المسارات</string>
+    <string name="settings_repatch_log_summary">مسارات Android/data و Android/obb اللي حوّلها شيزيكو في آخر تشغيل للعبة.</string>
+    <string name="settings_repatch_log_empty">ما تحوّل أي مسار في آخر تشغيل للعبة.</string>
+    <string name="settings_disable_hooks_summary">للاختبار: تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الانهيار من الحقن. من التشغيل التالي.</string>
+    <string name="settings_tracer">المتتبع: نقاط التوقف والمراقبة</string>
+    <string name="settings_tracer_summary">يرتبط باللعبة، بالروت إن وجد، ويسجل إصابات القواعد بالأسفل في breakpoints.txt داخل ملف zip للجلسة. من التشغيل التالي.</string>
     <string name="settings_disable_hooks">تعطيل كل الحقن (Disable all hooks)</string>
-    <string name="settings_disable_hooks_off">متوقف: تعمل الألعاب بكل الحقن وإعداداتها (الشاشة، توليد الإطارات، الرفع، الخامات، MSAA، ضبابية الحركة، انتحال GPU والجهاز، تحويل المسارات).</string>
-    <string name="settings_disable_hooks_on">مفعّل (للاختبار): تبدأ الألعاب بلا أي حقن أصلي ولا إعدادات، لمعرفة هل الانهيار بسبب الحقن. يُطبَّق من تشغيل اللعبة التالي.</string>
-    <string name="settings_logs">السجلات</string>
-    <string name="settings_logs_on">مفعّل: يتم تسجيل سجل الجلسة وأحداث كل لعبة.</string>
-    <string name="settings_logs_off">متوقف: لا يتم تسجيل شيء. يُطبَّق فورًا، وتتوقف الألعاب العاملة عن التسجيل.</string>
     <string name="settings_shizuku_grant">منح الإذن</string>
-    <string name="settings_path_log_title">سجل إعادة توجيه المسارات</string>
-    <string name="settings_path_log_summary">عرض المسارات التي أعيد توجيهها عبر شيزيكو في آخر جلسة افتراضية.</string>
-    <string name="settings_path_log_empty">لا توجد مسارات أعيد توجيهها في آخر جلسة افتراضية.</string>
     <string name="upscaler_title">رفع الدقة</string>
     <string name="upscaler_needs_lower_resolution">. اخفض الدقة لاستخدامه.</string>
     <string name="upscaler_supported_games">. يعمل مع ألعاب OpenGL ES 3 وVulkan.</string>
@@ -209,9 +209,6 @@
     <string name="screen_fps_short">الإطارات</string>
     <string name="add_apps">إضافة تطبيقات</string>
     <string name="search_apps">البحث في التطبيقات</string>
-    <string name="settings_trace_watch_break">وضع التتبع: + المراقبة/التوقف</string>
-    <string name="settings_trace_watch_break_off">متوقف: لا يرتبط المتتبع بالألعاب.</string>
-    <string name="settings_trace_watch_break_on">مفعّل: يرتبط المتتبع باللعبة (بصلاحيات الروت إن وجدت، وإلا بنفس مستخدم التطبيق) ويسجل الإصابات في breakpoints.txt داخل ملف zip للجلسة. يُطبق من تشغيل اللعبة التالي.</string>
     <string name="settings_trace_rules_label">القواعد، واحدة في كل سطر</string>
     <string name="settings_trace_rules_help">break &lt;loc&gt; [log|dump|snapshot|count] [count=N]\nwatch &lt;loc|[loc]+off&gt; [w|rw] [len=1|2|4|8] [action] [count=N]\non &lt;loc&gt; watch [&lt;reg&gt;+&lt;off&gt;] [w|rw] [len=N] [action] [count=N]\n&lt;loc&gt;: 0xADDR أو module+0xOFF أو mapping+0xOFF</string>
     <string name="settings_trace_rules_ok">%1$d قاعدة صالحة</string>

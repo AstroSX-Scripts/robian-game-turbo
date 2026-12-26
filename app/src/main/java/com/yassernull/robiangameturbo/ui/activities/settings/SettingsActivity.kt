@@ -159,44 +159,32 @@ class SettingsActivity : ComponentActivity() {
                             },
                             modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
                         )
+                        Text(stringResource(R.string.settings_logs_debug), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
-                            headlineContent = { Text(stringResource(R.string.settings_path_log_title)) },
-                            supportingContent = { Text(stringResource(R.string.settings_path_log_summary)) },
+                            headlineContent = { Text(stringResource(R.string.settings_session_logs)) },
+                            supportingContent = { Text(stringResource(R.string.settings_session_logs_summary)) },
+                            trailingContent = {
+                                Switch(checked = logsEnabled, onCheckedChange = { enabled ->
+                                    VirtualSessionLog.setLogsEnabled(this@SettingsActivity, enabled)
+                                    logsEnabled = enabled
+                                })
+                            },
+                        )
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_repatch_log)) },
+                            supportingContent = { Text(stringResource(R.string.settings_repatch_log_summary)) },
                             leadingContent = { Icon(Icons.Default.FolderOpen, null) },
                             modifier = Modifier.clickable {
                                 pathLog = VirtualSessionLog.readPathRedirectLog(this@SettingsActivity)
                                 showPathLog = true
                             },
                         )
-                        Text(stringResource(R.string.settings_diagnostics_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_disable_hooks)) },
-                            supportingContent = {
-                                Text(
-                                    stringResource(
-                                        if (hooksDisabled) {
-                                            R.string.settings_disable_hooks_on
-                                        } else {
-                                            R.string.settings_disable_hooks_off
-                                        },
-                                    ),
-                                )
-                            },
+                            supportingContent = { Text(stringResource(R.string.settings_disable_hooks_summary)) },
                             trailingContent = {
                                 Switch(checked = hooksDisabled, onCheckedChange = { disabled ->
                                     hooksDisabled = setHooksDisabled(disabled)
-                                })
-                            },
-                        )
-                        ListItem(
-                            headlineContent = { Text(stringResource(R.string.settings_logs)) },
-                            supportingContent = {
-                                Text(stringResource(if (logsEnabled) R.string.settings_logs_on else R.string.settings_logs_off))
-                            },
-                            trailingContent = {
-                                Switch(checked = logsEnabled, onCheckedChange = { enabled ->
-                                    VirtualSessionLog.setLogsEnabled(this@SettingsActivity, enabled)
-                                    logsEnabled = enabled
                                 })
                             },
                         )
@@ -225,8 +213,8 @@ class SettingsActivity : ComponentActivity() {
                 if (showPathLog) {
                     appDialog(
                         onDismissRequest = { showPathLog = false },
-                        title = { Text(stringResource(R.string.settings_path_log_title)) },
-                        text = { DiagnosticText(pathLog.ifBlank { stringResource(R.string.settings_path_log_empty) }) },
+                        title = { Text(stringResource(R.string.settings_repatch_log)) },
+                        text = { DiagnosticText(pathLog.ifBlank { stringResource(R.string.settings_repatch_log_empty) }) },
                         confirmButton = { TextButton(onClick = { showPathLog = false }) { Text(stringResource(R.string.action_close)) } },
                     )
                 }

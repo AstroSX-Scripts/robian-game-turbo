@@ -45,10 +45,8 @@ fun traceRulesSettings() {
     val parsed = remember(text) { TraceRules.parse(text) }
     val slots = remember(enabled) { Tracer.slots(context) }
     ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_trace_watch_break)) },
-        supportingContent = {
-            Text(stringResource(if (enabled) R.string.settings_trace_watch_break_on else R.string.settings_trace_watch_break_off))
-        },
+        headlineContent = { Text(stringResource(R.string.settings_tracer)) },
+        supportingContent = { Text(stringResource(R.string.settings_tracer_summary)) },
         leadingContent = { Icon(Icons.Default.BugReport, null) },
         trailingContent = {
             Switch(checked = enabled, onCheckedChange = {

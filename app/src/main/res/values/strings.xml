@@ -86,16 +86,16 @@
     <string name="settings_shizuku_permission_summary">Both switches above need it. Start Shizuku, then grant it here.</string>
     <string name="settings_shizuku_granted">Granted</string>
     <string name="settings_shizuku_stopped">Not running</string>
-    <string name="settings_diagnostics_title">Diagnostics</string>
+    <string name="settings_logs_debug">Logs &amp; debug</string>
+    <string name="settings_session_logs">Session logs</string>
+    <string name="settings_session_logs_summary">Records each game launch: its log, its events and any crash. Turning it off stops the games that are recording.</string>
+    <string name="settings_repatch_log">Repatch log</string>
+    <string name="settings_repatch_log_summary">The Android/data and Android/obb paths that Shizuku redirected during the last game launch.</string>
+    <string name="settings_repatch_log_empty">No path was redirected during the last game launch.</string>
+    <string name="settings_disable_hooks_summary">For testing: games start with no native hooks and none of their settings, to find out whether a crash comes from the hooks. From the next launch.</string>
+    <string name="settings_tracer">Tracer: breakpoints and watchpoints</string>
+    <string name="settings_tracer_summary">Attaches to the game, with root where there is root, and records the hits of the rules below in breakpoints.txt in the session zip. From the next launch.</string>
     <string name="settings_disable_hooks">Disable all hooks</string>
-    <string name="settings_disable_hooks_off">Off: games run with every hook and their settings (screen, frame generation, upscaler, textures, MSAA, motion blur, GPU and device spoofing, path redirection).</string>
-    <string name="settings_disable_hooks_on">On (testing): games start with no native hooks and none of their settings, to find out whether a crash comes from the hooks. Takes effect from the next game launch.</string>
-    <string name="settings_logs">Logs</string>
-    <string name="settings_logs_on">On: the session log and per-game event journal are recorded.</string>
-    <string name="settings_logs_off">Off: nothing is recorded. Takes effect now; running games stop recording.</string>
-    <string name="settings_trace_watch_break">Trace mode: + watch/break</string>
-    <string name="settings_trace_watch_break_off">Off: the tracer does not attach to games.</string>
-    <string name="settings_trace_watch_break_on">On: the tracer attaches to the game (root if present, otherwise as the same app user) and records hits in breakpoints.txt in the session zip. Takes effect from the next game launch.</string>
     <string name="settings_trace_rules_label">Rules, one per line</string>
     <string name="settings_trace_rules_help">break &lt;loc&gt; [log|dump|snapshot|count] [count=N]\nwatch &lt;loc|[loc]+off&gt; [w|rw] [len=1|2|4|8] [action] [count=N]\non &lt;loc&gt; watch [&lt;reg&gt;+&lt;off&gt;] [w|rw] [len=N] [action] [count=N]\n&lt;loc&gt;: 0xADDR, module+0xOFF or mapping+0xOFF</string>
     <string name="settings_trace_rules_ok">%1$d valid rules</string>
@@ -114,9 +114,6 @@
     <string name="trace_error_unaligned">Line %1$d: \"%2$s\" crosses an 8-byte boundary for this length</string>
     <string name="trace_error_duplicate_option">Line %1$d: \"%2$s\" is given twice</string>
     <string name="settings_shizuku_grant">Grant</string>
-    <string name="settings_path_log_title">Path redirection log</string>
-    <string name="settings_path_log_summary">View accesses redirected through Shizuku during the last virtual session.</string>
-    <string name="settings_path_log_empty">No redirected paths recorded in the latest virtual session.</string>
     <string name="upscaler_title">Upscaler</string>
     <string name="upscaler_needs_lower_resolution">. Lower the resolution to use it.</string>
     <string name="upscaler_supported_games">. Works with OpenGL ES 3 and Vulkan games.</string>
