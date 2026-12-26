@@ -32,7 +32,6 @@
 - **Touch Sensitivity**: Faster or slower touch movement in the game.
 - **In-game Menu**: A floating icon over the game opens the same settings, with live FPS, frame time and temperature.
 - **ARM32 Games**: 32-bit ARM games run in the virtual environment through a translation runtime, on phones without 32-bit support.
-- **Languages**: English and Arabic.
 
 ## Screenshots
 <p align="center">
