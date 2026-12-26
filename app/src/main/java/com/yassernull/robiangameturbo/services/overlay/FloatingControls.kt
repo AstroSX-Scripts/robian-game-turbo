@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -57,6 +58,11 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     private var panel: Dialog? = null
     private var panelLifecycleOwner: OverlayLifecycleOwner? = null
     private var panelBlurListener: Consumer<Boolean>? = null
+
+    // While the menu's background blurs the game, the menu draws a frame at
+    // every vsync. The system keeps a window that has not drawn for a moment
+    // as a still picture, and the blur behind it then follows the game late.
+    private var panelRedraw: Choreographer.FrameCallback? = null
     private val bubbleParams: WindowManager.LayoutParams
     private val panelParams: WindowManager.LayoutParams
     private val counter: CounterWindow
@@ -244,8 +250,22 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             panelBlurListener?.let { window.removeCrossWindowBlurEnabledListener(it) }
         }
         panelBlurListener = null
+        redrawPanel(null)
         panelLifecycleOwner?.destroy()
         panelLifecycleOwner = null
+    }
+
+    // Redraws [view] at every vsync until called again with null.
+    private fun redrawPanel(view: View?) {
+        panelRedraw?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        panelRedraw = view?.let {
+            object : Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    view.invalidate()
+                    Choreographer.getInstance().postFrameCallback(this)
+                }
+            }.also { Choreographer.getInstance().postFrameCallback(it) }
+        }
     }
 
     private fun nearestRight(): Boolean = bubbleParams.x + dp(BUBBLE_SIZE_DP) / 2 > resources.displayMetrics.widthPixels / 2
@@ -388,6 +408,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
                         if (panel === dialog) {
                             panelWindow.setBackgroundBlurRadius(if (enabled) panelBlurRadius() else 0)
                             blurred.value = enabled
+                            redrawPanel(if (enabled) panelWindow.decorView else null)
                         }
                     }
                     runCatching { window.addCrossWindowBlurEnabledListener(mainExecutor, blurListener) }
