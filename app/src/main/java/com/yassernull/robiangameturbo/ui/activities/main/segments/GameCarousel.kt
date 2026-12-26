@@ -62,9 +62,6 @@ private const val MAX_FLING_PAGES = 30
 // How the carousel settles on a game: smooth, without bouncing past it.
 private val SETTLE = spring<Float>(dampingRatio = .9f, stiffness = Spring.StiffnessLow)
 
-// How far a game one place from the middle turns toward it.
-private const val TURN_DEGREES = 22f
-
 @Composable
 internal fun BoxWithConstraintsScope.gameCarousel(
     games: List<HomeGame>,
@@ -135,9 +132,6 @@ internal fun BoxWithConstraintsScope.gameCarousel(
                     val scale = (.55f + .45f * near) * (1f + LAUNCH_ZOOM * opening)
                     scaleX = scale
                     scaleY = scale
-                    // The games turn to face the middle as they pass, like cards on a wheel.
-                    rotationY = (offset.coerceIn(-2f, 2f) * -TURN_DEGREES) * (1f - opening)
-                    cameraDistance = 12f * density
                     alpha = (.3f + .7f * near) * (1f - entering() * (1f - near))
                 },
                 contentAlignment = Alignment.Center,
