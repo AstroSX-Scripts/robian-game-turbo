@@ -57,6 +57,22 @@ You can download and install *Robian Game Turbo* via one of the following method
 ## License
 *Robian Game Turbo* is licensed under the [GNU General Public License v3.0](LICENSE).
 
+The projects it includes keep their own licenses, in their folders:
+
+| Folder | Project | License |
+| --- | --- | --- |
+| `blackbox/` | BlackBox Reborn | [Apache-2.0](blackbox/LICENSE) |
+| `blackbox/Bcore/src/main/cpp/xdl/` | xDL | [MIT](blackbox/Bcore/src/main/cpp/xdl/LICENSE) |
+| `dobby/` | Dobby | [Apache-2.0](dobby/LICENSE) |
+| `lsplant/` | LSPlant | [LGPL-3.0](lsplant/LICENSE) |
+| `arm32-runtime/` | translator | [AGPL-3.0](arm32-runtime/LICENSE), Dynarmic [0BSD](arm32-runtime/Dynarmic-LICENSE.txt) |
+| `engine/effects/` | Snapdragon GSR | [BSD-3-Clause](engine/effects/SGSR-LICENSE) |
+| `engine/effects/` | SMAA | [MIT](engine/effects/SMAA-LICENSE) |
+| `engine/effects/` | skia-motion-blur | [GPL-3.0](engine/effects/SKIA-LICENSE) |
+| `module/native/` | Zygisk API | [0BSD](module/native/zygisk-LICENSE) |
+
+The libraries it is built with (AndroidX, Jetpack Compose, Kotlin, libsu, Shizuku, Backdrop, apksig and the NDK's libc++) are under Apache-2.0 or MIT.
+
 ## Credits and Third-party projects
 
 - [BlackBox Reborn](https://github.com/fdavids77/BlackBoxReborn) by fdavids77, the virtual environment
