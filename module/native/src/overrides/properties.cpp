@@ -18,7 +18,7 @@ const Rule* property(const char* name) {
     if (rule) {
         auto index = size_t(rule - config().data());
         uint64_t bit = uint64_t(1) << index;
-        if (!(logged.fetch_or(bit) & bit)) RTX_INFO("[PropSpoof] read key=%s", name);
+        if (!(logged.fetch_or(bit) & bit)) MODULE_INFO("[PropSpoof] read key=%s", name);
     }
     return rule;
 }
@@ -77,7 +77,7 @@ int read(const prop_info* info, char* name, char* value) {
 void registerPropertyHooks() {
     auto size = count(Kind::Property);
     if (!size) return;
-    RTX_INFO("[PropSpoof] configured properties=%zu", size);
+    MODULE_INFO("[PropSpoof] configured properties=%zu", size);
     addHook(hook("libc.so", "__system_property_get", get, originalGet));
     addHook(hook("libc.so", "__system_property_read", read, originalRead));
     addHook(hook("libc.so", "__system_property_read_callback", readCallback, originalReadCallback));

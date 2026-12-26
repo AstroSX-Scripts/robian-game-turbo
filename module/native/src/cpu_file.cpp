@@ -114,10 +114,10 @@ int redirected(int directory, const char* path, int flags) {
         int result = openSnapshot(flags);
         int error = errno;
         if (result >= 0 && !logged.exchange(true))
-            RTX_INFO("[CpuFile] redirected /proc/cpuinfo -> /sdcard/cpuinfo snapshot bytes=%zu", snapshot.size());
+            MODULE_INFO("[CpuFile] redirected /proc/cpuinfo -> /sdcard/cpuinfo snapshot bytes=%zu", snapshot.size());
         if (result < 0 && !failureLogged.exchange(true))
-            RTX_WARN("[CpuFile] snapshot open failed errno=%d (%s); original cpuinfo retained", error,
-                     std::strerror(error));
+            MODULE_WARN("[CpuFile] snapshot open failed errno=%d (%s); original cpuinfo retained", error,
+                        std::strerror(error));
         inHook = false;
         if (result >= 0) {
             errno = saved;
@@ -206,8 +206,8 @@ bool readContent(uint32_t user, std::string& content) {
     if (user == 0 && readFile("/sdcard/cpuinfo", content, error)) return true;
     std::string path = "/data/media/" + std::to_string(user) + "/cpuinfo";
     if (readFile(path, content, error)) return true;
-    RTX_WARN("[CpuFile] cannot read cpuinfo for user=%u errno=%d (%s); original cpuinfo retained", user, error,
-             std::strerror(error));
+    MODULE_WARN("[CpuFile] cannot read cpuinfo for user=%u errno=%d (%s); original cpuinfo retained", user, error,
+                std::strerror(error));
     return false;
 }
 bool readPath(const std::string& path, std::string& content) {
@@ -215,7 +215,7 @@ bool readPath(const std::string& path, std::string& content) {
     int error = 0;
     if (readFile(path, content, error) && !content.empty()) return true;
     if (error && error != ENOENT)
-        RTX_WARN("[CpuFile] cannot read %s errno=%d (%s)", path.c_str(), error, std::strerror(error));
+        MODULE_WARN("[CpuFile] cannot read %s errno=%d (%s)", path.c_str(), error, std::strerror(error));
     content.clear();
     return false;
 }
@@ -226,10 +226,11 @@ void setContent(std::string content, bool ready) {
 void registerHooks() {
     if (!settings().cpuFile) return;
     if (!snapshotReady) {
-        RTX_WARN("[CpuFile] CPU_FILE=true but no readable snapshot; original cpuinfo retained");
+        MODULE_WARN("[CpuFile] CPU_FILE=true but no readable snapshot; original cpuinfo retained");
         return;
     }
-    RTX_INFO("[CpuFile] prepared /sdcard/cpuinfo snapshot bytes=%zu; libc file redirection requested", snapshot.size());
+    MODULE_INFO("[CpuFile] prepared /sdcard/cpuinfo snapshot bytes=%zu; libc file redirection requested",
+                snapshot.size());
     addHook(hook("libc.so", "open", openFile, originalOpen));
     addHook(hook("libc.so", "openat", openAt, originalOpenAt));
     addHook(hook("libc.so", "__open_2", open2, originalOpen2));

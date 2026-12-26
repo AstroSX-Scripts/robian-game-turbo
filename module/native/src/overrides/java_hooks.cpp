@@ -86,10 +86,10 @@ int applyBuildFields(JNIEnv* env) {
                 env->SetStaticObjectField(build, id, value);
             if (id && !env->ExceptionCheck()) {
                 ++applied;
-                RTX_INFO("[PropSpoof] Build.%s set", field[1]);
+                MODULE_INFO("[PropSpoof] Build.%s set", field[1]);
             } else {
                 env->ExceptionClear();
-                RTX_WARN("[PropSpoof] Build.%s unavailable on this Android version", field[1]);
+                MODULE_WARN("[PropSpoof] Build.%s unavailable on this Android version", field[1]);
             }
         }
     }
@@ -106,7 +106,7 @@ int installJavaHooks(JNIEnv* env, jobject loader, jmethodID load, const JNINativ
     if (env->ExceptionCheck()) {
         env->ExceptionDescribe();
         env->ExceptionClear();
-        RTX_WARN("[Overrides] Java setup failed; native property hooks remain independent");
+        MODULE_WARN("[Overrides] Java setup failed; native property hooks remain independent");
         result = 0;
     }
     env->PopLocalFrame(nullptr);

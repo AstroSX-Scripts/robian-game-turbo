@@ -21,7 +21,7 @@ bool checked(JNIEnv* env, bool valid, const char* stage) {
         env->ExceptionDescribe();
         env->ExceptionClear();
     }
-    RTX_WARN("[Screen] Java setup failed: %s", stage);
+    MODULE_WARN("[Screen] Java setup failed: %s", stage);
     return false;
 }
 int findArt(dl_phdr_info* info, size_t, void*) {
@@ -33,7 +33,7 @@ int findArt(dl_phdr_info* info, size_t, void*) {
 void* inlineHook(void* target, void* replacement) {
     dobby_dummy_func_t backup = nullptr;
     if (DobbyHook(target, reinterpret_cast<dobby_dummy_func_t>(replacement), &backup) != 0) {
-        RTX_WARN("[Screen] ART inline hook rejected target=%p", target);
+        MODULE_WARN("[Screen] ART inline hook rejected target=%p", target);
         return nullptr;
     }
     return reinterpret_cast<void*>(backup);

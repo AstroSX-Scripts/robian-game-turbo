@@ -127,8 +127,8 @@ void parseProperties(const std::string& content, Settings& s, overrides::Config*
         } else if (value.empty() || !screen::parseProperty(key, value, s.screen))
             continue;
         if (!valid)
-            RTX_WARN("[Settings] invalid %s; retaining supported value or disabling an invalid ENABLED field",
-                     key.c_str());
+            MODULE_WARN("[Settings] invalid %s; retaining supported value or disabling an invalid ENABLED field",
+                        key.c_str());
     }
 }
 }  // namespace rtx

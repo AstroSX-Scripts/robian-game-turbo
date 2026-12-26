@@ -52,13 +52,13 @@ bool parseLine(std::string_view line, Config& rules) {
         kind = Kind::Secure;
     else {
         if (prefix.compare(0, 9, "settings.") != 0) return false;
-        RTX_WARN("[Overrides] unsupported settings namespace");
+        MODULE_WARN("[Overrides] unsupported settings namespace");
         return true;
     }
     line.remove_prefix(arrow + 1);
     auto equal = line.find('=');
     if (equal == line.npos) {
-        RTX_WARN("[Overrides] missing assignment");
+        MODULE_WARN("[Overrides] missing assignment");
         return true;
     }
     auto value = trim(line.substr(equal + 1));
@@ -67,7 +67,7 @@ bool parseLine(std::string_view line, Config& rules) {
         value = value.substr(1, value.size() - 2);
     Rule rule{kind, std::string(trim(line.substr(0, equal))), std::string(value)};
     if (!valid(rule)) {
-        RTX_WARN("[Overrides] invalid name or oversized value; rule skipped");
+        MODULE_WARN("[Overrides] invalid name or oversized value; rule skipped");
         return true;
     }
     auto found = std::find_if(rules.begin(), rules.end(), [&](const Rule& existing) {
@@ -78,7 +78,7 @@ bool parseLine(std::string_view line, Config& rules) {
     else if (rules.size() < maxRules)
         rules.push_back(std::move(rule));
     else
-        RTX_WARN("[Overrides] rule limit reached; rule skipped");
+        MODULE_WARN("[Overrides] rule limit reached; rule skipped");
     return true;
 }
 std::string encode(const Config& rules) {

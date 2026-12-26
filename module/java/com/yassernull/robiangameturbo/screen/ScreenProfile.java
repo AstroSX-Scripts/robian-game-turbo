@@ -6,7 +6,7 @@ import java.lang.reflect.Field;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class ScreenProfile {
-    static final String TAG = "RTX_SPOOF_ZN";
+    static final String TAG = "RobianModule";
     final int width, height, dpi;
     final float fps;
     private static final ConcurrentHashMap<String, Field> fields = new ConcurrentHashMap<>();

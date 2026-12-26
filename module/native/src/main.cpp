@@ -40,12 +40,12 @@ public:
             package = package.substr(0, package.find(':'));
         }
         target_ = rtx::loadSettings(api_, package.c_str(), uint32_t(args->uid));
-        if (target_) RTX_INFO("[Zygisk] preAppSpecialize target=%s", rtx::packageName());
+        if (target_) MODULE_INFO("[Zygisk] preAppSpecialize target=%s", rtx::packageName());
         if (!target_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
     }
     void postAppSpecialize(const zygisk::AppSpecializeArgs*) override {
         if (!target_) return;
-        RTX_INFO("[Zygisk] postAppSpecialize target=%s", rtx::packageName());
+        MODULE_INFO("[Zygisk] postAppSpecialize target=%s", rtx::packageName());
         rtx::initializeDobby();
         rtx::overrides::registerPropertyHooks();
         rtx::cpu::registerHooks();

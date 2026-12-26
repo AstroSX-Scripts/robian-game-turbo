@@ -69,7 +69,7 @@ bool parseProperty(const std::string& key, const std::string& value, Config& out
         parsed.fields |= field;
         out = parsed;
     } else
-        RTX_WARN("[ScreenConfig] invalid %s; keeping previous value or device default", key.c_str());
+        MODULE_WARN("[ScreenConfig] invalid %s; keeping previous value or device default", key.c_str());
     return true;
 }
 }  // namespace rtx::screen

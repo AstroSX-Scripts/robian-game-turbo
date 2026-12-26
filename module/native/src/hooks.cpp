@@ -24,7 +24,7 @@ std::mutex routingMutex;
 void addHook(HookSpec spec) {
     for (const auto& existing : hook_detail::specs) {
         if (!strcmp(existing.library, spec.library) && !strcmp(existing.symbol, spec.symbol)) {
-            RTX_WARN("[Hook] duplicate registration skipped: %s!%s", spec.library, spec.symbol);
+            MODULE_WARN("[Hook] duplicate registration skipped: %s!%s", spec.library, spec.symbol);
             return;
         }
     }
@@ -33,7 +33,7 @@ void addHook(HookSpec spec) {
 void initializeDobby() {
 #if defined(__aarch64__)
     dobby_enable_near_branch_trampoline();
-    RTX_INFO("[Install] ARM64 hooks require a four-byte entry branch; wide fallbacks rejected");
+    MODULE_INFO("[Install] ARM64 hooks require a four-byte entry branch; wide fallbacks rejected");
 #endif
 }
 void* findSymbol(const char* library, const char* symbol) {
@@ -69,11 +69,11 @@ size_t installHooks() {
         const auto& spec = specs[index];
         void* address = addresses[index];
         if (!address) {
-            RTX_WARN("[Hook] unavailable %s!%s", spec.library, spec.symbol);
+            MODULE_WARN("[Hook] unavailable %s!%s", spec.library, spec.symbol);
             continue;
         }
         if (blocked.count(address)) {
-            RTX_WARN("[Hook] unsafe shared stub skipped: %s", spec.symbol);
+            MODULE_WARN("[Hook] unsafe shared stub skipped: %s", spec.symbol);
             continue;
         }
         auto existing = installed.find(address);
@@ -86,16 +86,16 @@ size_t installHooks() {
         dobby_dummy_func_t backup = nullptr;
         int result = DobbyHook(address, reinterpret_cast<dobby_dummy_func_t>(spec.replacement), &backup);
         if (result || !backup) {
-            RTX_WARN("[Hook] FAILED %s!%s rc=%d", spec.library, spec.symbol, result);
+            MODULE_WARN("[Hook] FAILED %s!%s rc=%d", spec.library, spec.symbol, result);
             continue;
         }
         spec.save(spec.slot, reinterpret_cast<void*>(backup));
         installed.emplace(address, Installed{spec.replacement, reinterpret_cast<void*>(backup)});
         ++count;
-        RTX_INFO("[Hook] OK %s!%s target=%p replacement=%p original=%p", spec.library, spec.symbol, address,
-                 spec.replacement, reinterpret_cast<void*>(backup));
+        MODULE_INFO("[Hook] OK %s!%s target=%p replacement=%p original=%p", spec.library, spec.symbol, address,
+                    spec.replacement, reinterpret_cast<void*>(backup));
     }
-    RTX_INFO("[Install] Hook setup finished: %zu/%zu exports active", count, specs.size());
+    MODULE_INFO("[Install] Hook setup finished: %zu/%zu exports active", count, specs.size());
     return count;
 }
 }  // namespace rtx

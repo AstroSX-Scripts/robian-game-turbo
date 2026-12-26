@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class OverrideHooks {
-    static final String TAG = "RTX_SPOOF_ZN";
+    static final String TAG = "RobianModule";
     private static final ArrayList<Callback> callbacks = new ArrayList<>();
     private static final Set<Method> installed = new HashSet<>();
     private static final Set<String> observed = ConcurrentHashMap.newKeySet();
