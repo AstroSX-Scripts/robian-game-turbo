@@ -1,11 +1,7 @@
 // Patches a game's file on the phone: what it is for on one side, the file and the buttons on the other
 package com.yassernull.robiangameturbo.ui.activities.patchGame
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -21,7 +17,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -33,18 +28,14 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
-import com.yassernull.robiangameturbo.core.patch.GameInstaller
 import com.yassernull.robiangameturbo.core.patch.PatchException
 import com.yassernull.robiangameturbo.core.patch.PatchJob
 import com.yassernull.robiangameturbo.core.patch.PatchState
@@ -66,28 +57,6 @@ class PatchGameActivity : ComponentActivity() {
     /** The step that hands the finished game on, or 0. */
     private var busy by mutableIntStateOf(0)
 
-    // Counts the returns to this screen: a game may have been uninstalled meanwhile.
-    private var visits by mutableIntStateOf(0)
-
-    private val answers = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-                PackageInstaller.STATUS_PENDING_USER_ACTION ->
-                    IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let(::startActivity)
-
-                PackageInstaller.STATUS_SUCCESS -> {
-                    outcome = getString(R.string.patch_installed) to false
-                    visits++
-                }
-
-                // The user said no.
-                PackageInstaller.STATUS_FAILURE_ABORTED -> outcome = null
-
-                else -> outcome = getString(R.string.patch_error_install, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: status.toString()) to true
-            }
-        }
-    }
-
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))
     }
@@ -96,7 +65,6 @@ class PatchGameActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Files of a game that was in work when Android ended the app.
         if (PatchJob.state == PatchState.Idle) PatchJob.reset(this)
-        ContextCompat.registerReceiver(this, answers, IntentFilter(GameInstaller.ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent {
             robianGameTurboTheme {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
@@ -120,13 +88,7 @@ class PatchGameActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        visits++
-    }
-
     override fun onDestroy() {
-        unregisterReceiver(answers)
         // A finished game takes a lot of room; one still in work goes on.
         if (isFinishing && PatchJob.state !is PatchState.Working) PatchJob.reset(this)
         super.onDestroy()
@@ -140,12 +102,7 @@ class PatchGameActivity : ComponentActivity() {
                 PatchJob.start(this@PatchGameActivity, file, sign)
             }
         }
-        switchRow(
-            stringResource(R.string.patch_sign),
-            sign,
-            note = stringResource(if (sign) R.string.patch_sign_on else R.string.patch_sign_off),
-            onCheckedChange = onSign,
-        )
+        switchRow(stringResource(R.string.patch_sign), sign, onCheckedChange = onSign)
         // A plain row like the ones in App settings, its text at the start. File apps
         // know no type for split games, so it asks for any file.
         ListItem(
@@ -167,39 +124,14 @@ class PatchGameActivity : ComponentActivity() {
     @Composable
     private fun ColumnScope.finished(name: String, game: PatchedGame) {
         val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { file -> if (file != null) save(game, file) }
-        val conflict = remember(game, visits) { game.key?.let { GameInstaller.conflicts(this@PatchGameActivity, game.packageName, it) } ?: false }
         Text(stringResource(R.string.patch_done), style = MaterialTheme.typography.titleMedium)
         Text("$name\n${game.packageName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (conflict) {
-            Text(stringResource(R.string.patch_conflict), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(
-                onClick = { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${game.packageName}"))) },
-                enabled = busy == 0,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.patch_uninstall)) }
-        }
-        if (game.key != null) {
-            Button(onClick = { install(game) }, enabled = busy == 0 && !conflict, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.patch_install)) }
-        }
         OutlinedButton(onClick = { save.launch(outputName(name)) }, enabled = busy == 0, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.patch_save)) }
-        OutlinedButton(
-            onClick = {
-                outcome = null
-                PatchJob.reset(this@PatchGameActivity)
-            },
-            enabled = busy == 0,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.patch_another)) }
         if (busy != 0) {
             Text(stringResource(busy), style = MaterialTheme.typography.bodyMedium)
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         outcome?.let { (text, failed) -> Text(text, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
-    }
-
-    private fun install(game: PatchedGame) = handOn(R.string.patch_installing) { alive ->
-        GameInstaller.install(this, game, alive)
-        null
     }
 
     private fun save(game: PatchedGame, file: Uri) = handOn(R.string.patch_saving) { alive ->

@@ -5,7 +5,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -97,8 +96,6 @@ class GamePatcherTest {
         }
         return file
     }
-
-    private fun part(manifest: String, vararg names: String) = GamePart(File(manifest), listOf("AndroidManifest.xml", *names), raw(manifest))
 
     private fun refusal(work: () -> Unit): Int? = try {
         work()
@@ -207,7 +204,6 @@ class GamePatcherTest {
             assertTrue("assets/robian/menu.gz" in first && "lib/arm64-v8a/librobian_embed.so" !in first)
             assertTrue("assets/robian/menu.gz" !in second && "lib/arm64-v8a/librobian_embed.so" in second)
         }
-        assertEquals(listOf("", "config.arm64_v8a"), GameInstaller.choose(done.sets, 34, listOf("arm64-v8a")).map { it.split })
     }
 
     @Test
@@ -219,15 +215,5 @@ class GamePatcherTest {
         assertEquals(R.string.patch_error_one_part, refusal { patch(game("split"), null) })
         assertEquals(R.string.patch_error_not_apk, refusal { patch(zip("y.zip", mapOf("a.txt" to byteArrayOf(1))), null) })
         assertEquals(R.string.patch_error_not_apk, refusal { patch(File(folder.root, "z.apk").also { it.writeText("no archive at all") }, null) })
-    }
-
-    @Test
-    fun theSplitGameIsPreferredOverCompleteCopies() {
-        val (base, split, whole) = listOf(part("plain"), part("split", "lib/arm64-v8a/a.so"), part("plain", "lib/arm64-v8a/a.so"))
-        val sets = GamePatcher.sets(mapOf("standalones/a.apk" to whole, "splits/a.apk" to base, "splits/b.apk" to split))
-        assertEquals(listOf(base, split), GameInstaller.choose(sets, 34, listOf("arm64-v8a", "armeabi-v7a")))
-        assertEquals("a split for another ABI stays out", listOf(base), GameInstaller.choose(sets, 34, listOf("armeabi-v7a")))
-        assertSame(whole, GameInstaller.choose(sets.take(1), 34, listOf("arm64-v8a")).single())
-        assertEquals(R.string.patch_error_android, refusal { GameInstaller.choose(sets.take(1), 34, listOf("x86_64")) })
     }
 }
