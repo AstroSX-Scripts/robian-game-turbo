@@ -11,7 +11,7 @@ from argparse import ArgumentParser
 
 MODULE_ID = "robiangameturbo"
 MODULE_NAME = "Robian Game Turbo"
-VER_NAME = "42"
+VER_NAME = "1.0.0"
 
 def initialize(args):
     global ANDROID_HOME, ANDROID_NDK_HOME, PLATFORM, CMAKE_TOOLCHAIN_FILE, ROOT_DIR, \
@@ -285,7 +285,7 @@ def build_zip(args):
     expand_text_file(module_path / 'module.prop', {
         'moduleId': MODULE_ID,
         'moduleName': MODULE_NAME,
-        'versionName': f"{RELEASE_NAME} ({GIT_COMMIT_COUNT}-{GIT_COMMIT_HASH}-{build_type})", # TODO
+        'versionName': f"{RELEASE_NAME} ({GIT_COMMIT_COUNT}-{GIT_COMMIT_HASH}-{build_type})",
         'versionCode': str(GIT_COMMIT_COUNT)
     })
     script_vars = {
