@@ -4,12 +4,14 @@
 #include "cpu_file.h"
 #include "engine/device/device.h"
 #include "engine/device/overrides.h"
+#include "engine/session_log.h"
 #include "settings.h"
 #include "fps_limiter.h"
 #include "profile_config.h"
 #include "engine_host.h"
 #include "screen/screen.h"
 #include <string>
+#include <unistd.h>
 #include "log.h"
 
 // Zygisk host for the shared graphics engine. The engine installs its own
@@ -34,6 +36,7 @@ public:
         };
         std::string package = read(args->app_data_dir);
         while (!package.empty() && package.back() == '/') package.pop_back();
+        dataDir_ = package;
         if (!package.empty()) package = package.substr(package.find_last_of('/') + 1);
         if (!game_module::validPackage(package)) {
             package = read(args->nice_name);
@@ -46,7 +49,16 @@ public:
     void postAppSpecialize(const zygisk::AppSpecializeArgs*) override {
         if (!target_) return;
         MODULE_INFO("[Zygisk] postAppSpecialize target=%s", game_module::packageName());
+        // The parts the game menu turns off, as in a patched game: a file of
+        // each name in the game's files/robian, read as the game starts.
+        const std::string folder = dataDir_ + "/files/robian/";
+        auto off = [&folder](const char* name) { return access((folder + name).c_str(), F_OK) == 0; };
         game_module::initializeDobby();
+        if (!dataDir_.empty() && !off("off_logs")) robian::engine::startSessionLog(folder + "logs");
+        if (!dataDir_.empty() && off("off_engine")) {
+            MODULE_WARN("[Zygisk] the engine is off in the game menu");
+            return;
+        }
         robian::device::hookProperties();
         game_module::cpu::registerHooks();
         game_module::installHooks();
@@ -54,7 +66,7 @@ public:
         (void)robian::device::applyBuildFields(env_);
         if (game_module::settings().screen.fields || game_module::frameIntervalNs() ||
             !robian::device::config().empty() || game_module::host::wantsDisplayInfo()) {
-            (void)game_module::screen::installJavaHooks(env_);
+            (void)game_module::screen::installJavaHooks(env_, !off("off_touches"));
         }
         game_module::host::startEngine();
     }
@@ -66,6 +78,7 @@ private:
     zygisk::Api* api_ = nullptr;
     JNIEnv* env_ = nullptr;
     bool target_ = false;
+    std::string dataDir_;
 };
 REGISTER_ZYGISK_MODULE(GameModule)
 REGISTER_ZYGISK_COMPANION(game_module::settingsCompanion)

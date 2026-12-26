@@ -52,7 +52,7 @@ bool trustPayload(JNIEnv* env, jobject loader) {
     }
     return checked(env, trusted, "embedded DEX trust");
 }
-bool setup(JNIEnv* env) {
+bool setup(JNIEnv* env, bool touches) {
     if (!checked(env, robian::art::init(env), "LSPlant initialization")) return false;
     jclass classLoader = env->FindClass("java/lang/ClassLoader");
     if (!checked(env, classLoader, "ClassLoader")) return false;
@@ -82,6 +82,9 @@ bool setup(JNIEnv* env) {
     int overrideCount = checked(env, overrides, "overrides class") ? robian::art::installOverrides(env, overrides) : 0;
     if (!settings().screen.fields && !frameIntervalNs() && !host::wantsDisplayInfo()) return overrideCount > 0;
     if (!checked(env, robian::art::registerScreenNatives(env, helper), "screen native bridge")) return false;
+    jmethodID setTouches = env->GetStaticMethodID(helper, "setTouches", "(Z)V");
+    if (!checked(env, setTouches, "touch switch")) return false;
+    env->CallStaticVoidMethod(helper, setTouches, touches ? JNI_TRUE : JNI_FALSE);
     jmethodID install = env->GetStaticMethodID(helper, "installFromProfile", "(Ljava/lang/String;)I");
     if (!checked(env, install, "screen installer")) return false;
     jstring profile = env->NewStringUTF(profileText().c_str());
@@ -90,12 +93,12 @@ bool setup(JNIEnv* env) {
     return checked(env, active > 0 || overrideCount > 0, "screen Java hooks");
 }
 }  // namespace
-bool installJavaHooks(JNIEnv* env) {
+bool installJavaHooks(JNIEnv* env, bool touches) {
     if (!settings().screen.fields && !frameIntervalNs() && robian::device::config().empty() &&
         !host::wantsDisplayInfo())
         return false;
     if (!checked(env, env->PushLocalFrame(192) == JNI_OK, "screen local frame")) return false;
-    bool result = setup(env);
+    bool result = setup(env, touches);
     env->PopLocalFrame(nullptr);
     return result;
 }
