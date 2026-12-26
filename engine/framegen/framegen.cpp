@@ -12,7 +12,7 @@ namespace {
 std::atomic<int> gMultiplier{1};
 std::atomic<float> gDisplayHz{0.f};
 std::atomic<int64_t> gSourceCapNs{0};
-std::atomic<float> gOutputCapFps{120.f};
+std::atomic<float> gGeneratedCapFps{120.f};
 std::atomic<int> gMode{0};
 std::atomic<bool> gHardwareMotion{false};
 std::atomic<bool> gForce{false};
@@ -71,7 +71,7 @@ Pacing pacing() {
     return {gMultiplier.load(std::memory_order_relaxed),
             gDisplayHz.load(std::memory_order_relaxed),
             gSourceCapNs.load(std::memory_order_relaxed),
-            gOutputCapFps.load(std::memory_order_relaxed),
+            gGeneratedCapFps.load(std::memory_order_relaxed),
             gMode.load(std::memory_order_relaxed),
             gHardwareMotion.load(std::memory_order_relaxed),
             gForce.load(std::memory_order_relaxed),
@@ -122,13 +122,13 @@ void setPacing(float displayHz, int64_t sourceCapNs) {
     gSourceCapNs.store(sourceCapNs > 0 ? sourceCapNs : 0, std::memory_order_relaxed);
 }
 
-void setOutputCap(float fps) {
+void setGeneratedCap(float fps) {
     const float value = fps > 0.f && fps <= 1000.f ? fps : 0.f;
-    if (gOutputCapFps.exchange(value) != value) {
+    if (gGeneratedCapFps.exchange(value) != value) {
         if (value > 0.f)
-            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output cap %.0f fps (real + generated)", value);
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Generated cap %.0f fps", value);
         else
-            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Output cap off");
+            FRAMEGEN_LOG(ANDROID_LOG_INFO, "Generated cap off");
     }
 }
 

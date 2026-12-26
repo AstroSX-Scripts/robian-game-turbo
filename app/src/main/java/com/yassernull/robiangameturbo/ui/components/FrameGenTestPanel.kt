@@ -136,7 +136,7 @@ fun frameGenTestPanel(
                     onChange(settings.copy(blending = !settings.blending))
                 }
             }
-            frameGenCapSlider(settings.cap) { onChange(settings.copy(cap = it)) }
+            maxGeneratedSlider(settings.maxGenerated) { onChange(settings.copy(maxGenerated = it)) }
             if (settings.blending) {
                 var shutter by remember(settings.shutter) { mutableFloatStateOf(settings.shutter.toFloat()) }
                 testSlider(

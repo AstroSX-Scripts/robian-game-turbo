@@ -156,7 +156,7 @@ void Session::run() {
             const Pacing current = pacing();
             FRAMEGEN_LOG(
                 ANDROID_LOG_INFO,
-                "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s%s (keep up level %d, cap %s, none under the cap %.1f fps), "
+                "real %.1f fps, generated %.1f fps, skipped %.1f fps, x%d%s%s (keep up level %d, generated cap %s, pairs with none left %.1f fps), "
                 "display %.0f Hz",
                 framesIn_ / seconds, framesGenerated_ / seconds, framesSkipped_ / seconds, current.multiplier,
                 current.force ? " forced" : "",
@@ -164,7 +164,8 @@ void Session::run() {
                     ? (" guessing ahead in " + std::to_string(pairs_ ? 100 * pairsGuessed_ / pairs_ : 0) + "% of pairs")
                           .c_str()
                     : "",
-                keepUp_.level, current.outputCapFps > 0.f ? std::to_string(int(current.outputCapFps)).c_str() : "off",
+                keepUp_.level,
+                current.generatedCapFps > 0.f ? std::to_string(int(current.generatedCapFps)).c_str() : "off",
                 framesCapped_ / seconds, displayRate_.limit(current.displayHz > 0.f ? current.displayHz : 60.f));
             FRAMEGEN_LOG(
                 ANDROID_LOG_INFO,

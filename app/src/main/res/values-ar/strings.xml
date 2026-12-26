@@ -42,10 +42,10 @@
     <string name="frame_generation_enable_note">يضيف إطارات بين إطارات اللعبة لحركة أكثر سلاسة.</string>
     <string name="frame_generation_level">مستوى التوليد</string>
     <string name="frame_generation_level_note">عدد الإطارات المعروضة مقابل كل إطار من اللعبة.</string>
-    <string name="frame_generation_max_fps">أقصى إطارات مع المولّد</string>
-    <string name="frame_generation_max_fps_default">افتراضي (120)</string>
-    <string name="frame_generation_max_fps_unlimited">Max (بلا حد)</string>
-    <string name="frame_generation_max_fps_note">أقصى عدد للإطارات في الثانية، الأصلية والمولّدة معًا.</string>
+    <string name="frame_generation_max_generated">أقصى عدد للإطارات المولّدة</string>
+    <string name="frame_generation_max_generated_default">افتراضي (120)</string>
+    <string name="frame_generation_max_generated_unlimited">Max (بلا حد)</string>
+    <string name="frame_generation_max_generated_note">أقصى عدد للإطارات المولّدة في الثانية.</string>
     <string name="frame_generation_resolution">دقة الإطار المولّد</string>
     <string name="frame_generation_resolution_note" formatted="false">القيمة الأقل أسرع وأقل وضوحًا.</string>
     <string name="frame_generation_mode">الوضع</string>

@@ -396,14 +396,47 @@ int main() {
     PhaseBudget two;
     for (int i = 0; i < 100; ++i) assert(two.update(2, 1) == 2);
 
-    // Output cap: the game's rate first, in-between frames fill the rest.
+    // Generated cap: only the in-between frames count, whatever the game's rate.
+    {
+        // In-between frames a second of a game at |fps|, |wanted| phases at most.
+        auto generated = [](double fps, float capFps, int wanted, double jitter = 0.0) {
+            GeneratedCap cap;
+            std::mt19937 random(5);
+            std::uniform_real_distribution<double> uneven(-jitter, jitter);
+            const double period = 1e9 / fps;
+            int total = 0;
+            for (int i = 0; i < int(fps * 60); ++i) {
+                const int most = cap.phases(capFps, period);
+                const int phases = most > 0 ? std::min(wanted, most) : wanted;
+                const int frames = std::min(phases - 1, cap.earn(int64_t(period * (1.0 + uneven(random))), period));
+                cap.spend(frames);
+                total += frames;
+            }
+            return total / 60.0;
+        };
+        auto near = [](double got, double want) { return std::fabs(got - want) <= want * 0.01 + 0.05; };
+        assert(near(generated(30, 30, 2), 30));    // x2, not none
+        assert(near(generated(30, 10, 2), 10));    // every third pair
+        assert(near(generated(30, 10, 16), 10));   // whatever the multiplier
+        assert(near(generated(30, 60, 4), 60));
+        assert(near(generated(60, 30, 2), 30));    // every second pair
+        assert(near(generated(90, 60, 2), 60));
+        assert(near(generated(60, 120, 2), 60));   // the multiplier is the limit
+        assert(near(generated(30, 0, 4), 90));     // no cap
+        assert(near(generated(30, 30, 2, 0.3), 30));
+        assert(near(generated(30.8, 30, 2), 30.8));  // no gap for a game a little faster
+        for (double fps = 20; fps <= 144; fps += 3.7)
+            for (float cap : {10.f, 30.f, 45.f, 60.f, 120.f})
+                assert(generated(fps, cap, 16) <= cap * kCapSlack + 0.1);
+    }
+    // Frames per real frame within a rate.
     const double fps60 = 1e9 / 60.0, fps32 = 1e9 / 32.0;
     assert(capPhases(0, 0.f, fps60) == 0);            // no cap
     assert(capPhases(0, 120.f, 0.0) == 0);            // no period yet
     assert(capPhases(0, 120.f, fps60) == 2);          // 60 + 60
     assert(capPhases(0, 120.f, fps32) == 3);          // 32 + 64
     assert(capPhases(0, 120.f, 1e9 / 20.0) == 6);     // 20 + 100
-    assert(capPhases(0, 120.f, 1e9 / 130.0) == 1);    // already above the cap: none
+    assert(capPhases(0, 120.f, 1e9 / 130.0) == 1);    // already above it: its own frame only
     assert(capPhases(0, 240.f, fps60) == 4);
     // Hysteresis at a boundary (120 / 60 = 2 phases).
     assert(capPhases(2, 120.f, 1e9 / 62.0) == 2);     // 1.94: stays at 2

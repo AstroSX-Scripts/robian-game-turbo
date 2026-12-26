@@ -198,10 +198,9 @@ struct GameFirst {
     }
 };
 
-// Phases per real frame that keep the game's frames plus the in-between
-// frames within capFps (0 = no cap): the game's own rate always comes first,
-// the in-between frames fill what is left. A game at 60 fps under a 120 cap
-// gets x2, at 32 fps x3, at 120 fps or more none. Up to kCapSlack over the cap
+// Frames per real frame that stay within capFps (0 = no cap), at least one: at
+// 120, a game at 60 fps has room for two, at 32 fps for three. Used for the
+// display's rate and by GeneratedCap. Up to kCapSlack over the cap
 // is allowed: a game at 60 fps runs at 61-63 between frames, which counted as
 // over 120 with x2 and turned generation off, and it stayed off until the game
 // fell below 57 fps (Minecraft through Starling: 60 fps, 9 generated). The
@@ -218,8 +217,37 @@ inline int capPhases(int previous, float capFps, double periodNs) {
     return phases;
 }
 
-// Frames beyond one per refresh, drawn when the output cap is above both this
-// and the display's rate, or off.
+// The most in-between frames a second. The game's own frames do not count: a
+// game at 30 fps under a cap of 30 gets one in-between frame for each of its
+// own, under a cap of 10 one for every third. Whole frames per pair are the
+// same for every pair, so the cadence is even.
+struct GeneratedCap {
+    int count = 0;          // in-between frames a pair, at least one; 0 = no cap
+    double perFrame = 0.0;  // earned by each game frame
+    double credit = 0.0;    // earned and not drawn yet
+
+    // The phases the cap leaves for a game frame, 0 = no cap.
+    int phases(float capFps, double periodNs) {
+        count = capPhases(count, capFps, periodNs);
+        if (count == 0) return 0;
+        const double raw = double(capFps) * periodNs / 1e9;
+        perFrame = std::max(raw, std::floor(raw * kCapSlack + 1e-9));
+        return count + 1;
+    }
+    // In-between frames this pair may have; |spanNs|: between its game frames.
+    int earn(int64_t spanNs, double periodNs) {
+        if (count == 0) return 1 << 20;
+        const double frames = periodNs > 0.0 ? std::max(1.0, std::round(double(spanNs) / periodNs)) : 1.0;
+        credit = std::min(credit, 1.0) + perFrame * frames;
+        return int(credit + 1e-6);
+    }
+    void spend(int frames) { credit = count == 0 ? 0.0 : credit - frames; }
+    // Whether the next pair gets one, after |frames| more for this one.
+    bool nextPair(int frames) const { return count == 0 || credit - frames + perFrame + 1e-6 >= 1.0; }
+};
+
+// Frames beyond one per refresh, drawn when the generated cap is above both
+// this and the display's rate, or off.
 constexpr float kDefaultCapFps = 120.f;
 
 // Keeps the presenter up with the game, also with Force generation. Behind it,
@@ -349,7 +377,7 @@ struct KeepUp {
     }
 };
 
-// Frames beyond one per refresh, drawn when the output cap is above the
+// Frames beyond one per refresh, drawn when the generated cap is above the
 // display's rate. The display shows none of them, so KeepUp allows them only
 // while no game frame is lost for them.
 struct Extras {
@@ -374,7 +402,7 @@ struct Extras {
 };
 
 // Keeps frame generation from slowing the game it runs over. In-between
-// frames share the GPU with the game; when the output cap lets more of them
+// frames share the GPU with the game; when the generated cap lets more of them
 // in as the game slows down, they can slow it further, and so on: Minecraft
 // through Starling went from 58 to 8 real frames a second at x8, shown as
 // 60-90 frames a second that moved like 8. Each time the phases rise, the

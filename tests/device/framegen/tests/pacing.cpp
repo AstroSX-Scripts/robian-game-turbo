@@ -60,7 +60,7 @@ struct Result {
 };
 
 // gameFps real frames a second for |seconds|, multiplier requested, display
-// at hz with the output capped at the display rate (the app's default).
+// at hz, no more frames than it has refreshes.
 // Frames are timed as the presenter times them (batchStart, vsyncTarget, a
 // present aimed half a refresh before its vsync) and shown at the first
 // vsync at or after both that aim and the moment the frame is drawn, one

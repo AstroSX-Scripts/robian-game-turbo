@@ -178,13 +178,12 @@ These open-source frame generators were compared for use on Android:
      share the GPU, a 60 fps game that needs 3 ms a frame goes from 17 frames
      taken in a second to 33 and from 194 ms of delay to 62. The log says
      `Keep up:` at every change.
-   - Output cap ("Max generated fps", `VIRTUAL_FRAMEGEN_MAX_FPS`): real and
-     generated frames together stay within it, 120 by default, 30 to 244,
-     or no cap (`max`). The game's own rate is never limited; in-between
-     frames fill what is left. A game at 60 fps under 120 gets x2, at 32 fps
-     x3, at 120 fps or more none, and the analysis is then skipped. The phase
-     count changes only once the rate is 0.1 of a phase past a boundary
-     (`capPhases`).
+   - Generated cap ("Max generated frames", `VIRTUAL_FRAMEGEN_MAX_GENERATED`):
+     the most generated frames a second, 120 by default, 10 to 244, or no cap
+     (`max`). The game's own frames do not count (`GeneratedCap`): a game at
+     30 fps under 30 gets x2, under 60 x3, and under 10 every third pair gets
+     one. A pair without one skips the analysis, and its real frame keeps its
+     place in the same timeline. The display's rate still limits both together.
    - The presenter asks for a high-priority GPU context
      (`EGL_IMG_context_priority`), so its short passes run ahead of a
      game's long frame on a saturated GPU. The driver may grant less; the

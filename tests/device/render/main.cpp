@@ -50,6 +50,7 @@ struct Feature {
     bool guessed = false;       // the last of them past the game's newest one
     bool unguessed = false;     // asked for, but nothing to guess from: the camera stands still
     int cap = 0;                // frames per second allowed
+    int mostGenerated = 0;      // generated frames per second allowed, fewer than the game draws
     bool soft = false;          // blends edges
     int samples = 0;            // MSAA the game asks for
     int most = 0;               // MSAA it may get
@@ -107,6 +108,11 @@ const std::vector<Feature>& features() {
         {
             Feature& g = add("generator-reopen", x2 + "2");
             g.generated = g.reopen = true;
+        }
+        for (const auto& [name, most] : {std::pair{"generator-most-10", 10}, {"generator-most-30", 30}}) {
+            Feature& g = add(name, x2 + "4,VIRTUAL_FRAMEGEN_MAX_GENERATED=" + std::to_string(most));
+            g.generated = true;
+            g.mostGenerated = most;
         }
         small("generator-resolution", x2 + "2").generated = true;
         {
@@ -257,7 +263,14 @@ struct Run {
             bad.push_back(std::to_string(shown.wrong) + " of " + std::to_string(shown.frames) +
                           " frames wrong: " + shown.first);
         const bool generatesMore = applies && feature->generated;
-        if (generatesMore)
+        if (generatesMore && feature->mostGenerated) {
+            const double rate = (shown.frames - drawn) / spent;
+            // A game slower than the cap has one for each of its frames; a window that turns costs some.
+            const double wanted = std::min<double>(feature->mostGenerated, drawn / spent);
+            expect(rate < feature->mostGenerated * 1.15 && rate > wanted * (draw == "vulkan-turned" ? .4 : .7),
+                   std::to_string(int(rate)) + " generated fps under a cap of " +
+                       std::to_string(feature->mostGenerated) + ", the game at " + std::to_string(int(drawn / spent)));
+        } else if (generatesMore)
             expect(shown.frames > drawn * 1.3, "no generated frames: " + std::to_string(drawn) + " drawn, " +
                                                    std::to_string(shown.frames) + " shown");
         else if (!feature->fast)

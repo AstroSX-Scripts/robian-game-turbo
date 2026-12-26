@@ -28,10 +28,9 @@ int multiplier();
 // (0 = none). The presenter derives the number of phases from these.
 void setPacing(float displayHz, int64_t sourceCapNs);
 
-// Most frames a second, real and generated together (0 = no cap; default
-// 120). The game's own rate is never limited: in-between frames fill what is
-// left under the cap.
-void setOutputCap(float fps);
+// Most generated frames a second (0 = no cap; default 120). The game's own
+// frames neither count nor are limited.
+void setGeneratedCap(float fps);
 
 // Frame generation mode: 0 Quality (default), 1 Game first (Mode in
 // pacing.h). Applies live to running sessions.
@@ -43,7 +42,7 @@ void setMode(int mode);
 void setHardwareMotion(bool on);
 
 // Force generation: every real frame gets the full multiplier (within the
-// output cap) even when generation slows the game, up to the display's rate:
+// generated cap) even when generation slows the game, up to the display's rate:
 // the load guard and Game first's steps are skipped, and KeepUp never goes
 // below a frame for every refresh, unless the game itself is faster than that.
 // Takes in fewer game frames where that makes room for more generated ones.

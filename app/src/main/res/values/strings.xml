@@ -44,10 +44,10 @@
     <string name="frame_generation_enable_note">Adds frames between the game\'s frames for smoother motion.</string>
     <string name="frame_generation_level">Generation level</string>
     <string name="frame_generation_level_note">How many frames show for each game frame.</string>
-    <string name="frame_generation_max_fps">Max generated fps</string>
-    <string name="frame_generation_max_fps_default">Default (120)</string>
-    <string name="frame_generation_max_fps_unlimited">Max (no limit)</string>
-    <string name="frame_generation_max_fps_note">The most frames a second, the game\'s and the generated ones together.</string>
+    <string name="frame_generation_max_generated">Max generated frames</string>
+    <string name="frame_generation_max_generated_default">Default (120)</string>
+    <string name="frame_generation_max_generated_unlimited">Max (no limit)</string>
+    <string name="frame_generation_max_generated_note">The most generated frames a second.</string>
     <string name="frame_generation_resolution">Generated frame resolution</string>
     <string name="frame_generation_resolution_note" formatted="false">Lower is faster and less sharp.</string>
     <string name="frame_generation_mode">Mode</string>

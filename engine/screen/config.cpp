@@ -121,7 +121,7 @@ void applyConfig(std::istream& input) {
     int frameGenLevel = 2;
     // Real + generated frames a second: 0 (or absent) = the default 120,
     // "max" = no cap.
-    float frameGenCap = 120.f;
+    float generatedCap = 120.f;
     // Frame generation mode: quality (or absent, or a retired mode), gamefirst.
     int frameGenMode = 0;
     bool hardwareMotion = false, forceGeneration = false, guessAhead = false;
@@ -169,12 +169,12 @@ void applyConfig(std::istream& input) {
         else if (key == "VIRTUAL_FRAMEGEN_SCALE") {
             const int percent = std::atoi(value.c_str());
             frameGenScale = percent > 0 ? percent : 100;
-        } else if (key == "VIRTUAL_FRAMEGEN_MAX_FPS") {
+        } else if (key == "VIRTUAL_FRAMEGEN_MAX_GENERATED") {
             if (value == "max" || value == "Max")
-                frameGenCap = 0.f;
+                generatedCap = 0.f;
             else {
                 const int cap = std::atoi(value.c_str());
-                frameGenCap = cap > 0 ? float(std::clamp(cap, 30, 1000)) : 120.f;
+                generatedCap = cap > 0 ? float(std::clamp(cap, 10, 1000)) : 120.f;
             }
         } else if (key == "VIRTUAL_FPS_OVERLAY")
             showFps = value == "true";
@@ -257,7 +257,7 @@ void applyConfig(std::istream& input) {
     if (virtual_blur::enabled() != blur) virtual_blur::configure(blur);
     framegen::configure(frameGen ? frameGenLevel : 1);
     framegen::setPacing(displayCeilingHz(), interval.load());
-    framegen::setOutputCap(frameGenCap);
+    framegen::setGeneratedCap(generatedCap);
     framegen::setMode(frameGenMode);
     framegen::setHardwareMotion(hardwareMotion);
     framegen::setForceGeneration(forceGeneration);

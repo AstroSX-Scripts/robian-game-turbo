@@ -65,7 +65,7 @@ struct Pacing {
     int multiplier;
     float displayHz;
     int64_t sourceCapNs;
-    float outputCapFps;               // real + generated frames a second, 0 = no cap
+    float generatedCapFps;            // most generated frames a second, 0 = no cap
     int mode;                         // Mode in pacing.h
     bool hardwareMotion;              // setHardwareMotion
     bool force;                       // setForceGeneration
@@ -447,10 +447,10 @@ private:
     uint64_t pairs_ = 0, pairsGuessed_ = 0;  // since the last report
     int64_t leadNs_ = 0;                     // of all of them
     Backlog backlog_;
-    int capPhases_ = 0;
-    int displayPhases_ = 0;  // capPhases_ for the display's own rate
+    GeneratedCap generatedCap_;
+    int displayPhases_ = 0;  // capPhases for the display's own rate
     uint64_t framesCrossFaded_ = 0, lastQueued_ = 0;
-    uint64_t framesCapped_ = 0;  // real frames the output cap left without in-between frames
+    uint64_t framesCapped_ = 0;  // pairs the generated cap left without in-between frames
     // Frames queued for a refresh of their own that came on it, later, never.
     uint64_t framesOnTime_ = 0, framesLate_ = 0, framesLost_ = 0, framesCaughtUp_ = 0;
     std::vector<Import> imports_;
