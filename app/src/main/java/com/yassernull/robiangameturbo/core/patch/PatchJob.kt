@@ -1,4 +1,4 @@
-// The game being patched. It goes on when its screen is left
+// The game being patched and saved beside its file. It goes on when its screen is left
 package com.yassernull.robiangameturbo.core.patch
 
 import android.content.Context
@@ -29,8 +29,6 @@ internal sealed interface PatchState {
 
     /** [progress] from 0 to 1, or null while it is not known. */
     data class Working(val name: String, val title: Int, val progress: Float? = null) : PatchState
-    data class Done(val name: String, val game: PatchedGame) : PatchState
-    data class Failed(val error: Throwable) : PatchState
 }
 
 internal object PatchJob {
@@ -43,7 +41,8 @@ internal object PatchJob {
     // Not the cache: Android may empty that to make room for the very game being installed.
     private fun folder(context: Context) = File(context.noBackupFilesDir, "apk_patch")
 
-    fun start(context: Context, source: Uri, sign: Boolean) {
+    /** Patches [source] and saves the copy in [target]; how it ended goes in [PatchHistory]. */
+    fun start(context: Context, source: Uri, sign: Boolean, target: PatchTarget) {
         val app = context.applicationContext
         val before = job
         job = scope.launch {
@@ -51,9 +50,11 @@ internal object PatchJob {
             before?.cancel()
             before?.join()
             var name = ""
+            var packageName: String? = null
+            var output: PatchOutputFile? = null
             state = PatchState.Working(name, PatchStep.COPYING.title)
-            state = try {
-                val game = withContext(Dispatchers.IO) {
+            try {
+                val label = withContext(Dispatchers.IO) {
                     val alive = { ensureActive() }
                     fun show(title: Int, progress: Float? = null) = post(own, PatchState.Working(name, title, progress))
                     val work = folder(app)
@@ -74,22 +75,47 @@ internal object PatchJob {
                     checkSpace(work, copy.length(), if (GameArchive.apks(copy).isEmpty()) 1 else 3)
                     fun asset(path: String) = app.assets.open("patch/$path").use { it.readBytes() }
                     val parts = PatchParts({ asset("classes.dex") }, { asset("$it/librobian_embed.so") }, File(app.applicationInfo.sourceDir))
-                    GamePatcher(parts, work, alive) { show(it.title) }.patch(copy, if (sign) ApkKey.of(File(app.filesDir, "patched_games.key")) else null)
+                    val game = GamePatcher(parts, work, alive) { show(it.title) }.patch(copy, if (sign) ApkKey.of(File(app.filesDir, "patched_games.key")) else null)
+                    packageName = game.packageName
+                    show(PatchStep.SAVING.title)
+                    val file = PatchOutput.create(app, target, outputName(name)).also { output = it }
+                    file.open(app).use { game.save(it, alive) }
+                    file.finish(app)
+                    output = null
+                    gameLabel(app, game.sets.first().base.file)
                 }
-                PatchState.Done(name, game)
+                PatchHistory.add(app, PatchRecord(ok = true, name = label ?: name, packageName = packageName, at = System.currentTimeMillis()))
             } catch (error: CancellationException) {
-                withContext(NonCancellable + Dispatchers.IO) { folder(app).deleteRecursively() }
+                end(app, output)
+                PatchHistory.add(app, PatchRecord(ok = false, name = name.ifEmpty { source.lastPathSegment.orEmpty() }, packageName = packageName, at = System.currentTimeMillis(), reason = app.getString(R.string.patch_cancelled)))
                 state = PatchState.Idle
                 throw error
             } catch (error: Throwable) {
                 Log.e(TAG, "The game cannot be patched", error)
-                withContext(Dispatchers.IO) { folder(app).deleteRecursively() }
-                PatchState.Failed(error)
+                end(app, output)
+                PatchHistory.add(app, PatchRecord(ok = false, name = name.ifEmpty { source.lastPathSegment.orEmpty() }, packageName = packageName, at = System.currentTimeMillis(), reason = message(app, error)))
             }
+            withContext(Dispatchers.IO) { folder(app).deleteRecursively() }
+            state = PatchState.Idle
         }
     }
 
-    /** Stops what is being done, or forgets the finished game and its files. */
+    // A copy that was not finished goes, with the work folder.
+    private suspend fun end(app: Context, output: PatchOutputFile?) = withContext(NonCancellable + Dispatchers.IO) {
+        output?.delete(app)
+        folder(app).deleteRecursively()
+    }
+
+    /** The name the game shows on the phone, read from its base APK; null if it cannot be read. */
+    private fun gameLabel(context: Context, apk: File): String? = runCatching {
+        val manager = context.packageManager
+        val info = manager.getPackageArchiveInfo(apk.path, 0)?.applicationInfo ?: return null
+        info.sourceDir = apk.path
+        info.publicSourceDir = apk.path
+        info.loadLabel(manager).toString().ifBlank { null }
+    }.getOrNull()
+
+    /** Stops what is being done, and deletes its files. */
     fun reset(context: Context) {
         val app = context.applicationContext
         val before = job

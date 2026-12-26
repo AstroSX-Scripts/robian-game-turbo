@@ -26,6 +26,7 @@ internal enum class PatchStep(val title: Int) {
     READING(R.string.patch_step_reading),
     WRITING(R.string.patch_step_writing),
     SIGNING(R.string.patch_step_signing),
+    SAVING(R.string.patch_saving),
 }
 
 /** [parts] are the finished APKs by their names in [archive], which is null for a game that is one APK. */

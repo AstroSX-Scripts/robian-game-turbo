@@ -1,10 +1,11 @@
-// Patches a game's file on the phone: what it is for on one side, the file and the buttons on the other
+// Patches a game's file on the phone and saves the copy beside it, with a list of the games patched before
 package com.yassernull.robiangameturbo.ui.activities.patchGame
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.util.Log
+import android.text.format.DateFormat
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,7 +16,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -26,37 +30,32 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
-import com.yassernull.robiangameturbo.core.patch.PatchException
+import com.yassernull.robiangameturbo.core.patch.PatchHistory
 import com.yassernull.robiangameturbo.core.patch.PatchJob
+import com.yassernull.robiangameturbo.core.patch.PatchOutput
+import com.yassernull.robiangameturbo.core.patch.PatchRecord
 import com.yassernull.robiangameturbo.core.patch.PatchState
-import com.yassernull.robiangameturbo.core.patch.PatchedGame
+import com.yassernull.robiangameturbo.core.patch.PatchTarget
+import com.yassernull.robiangameturbo.ui.components.DISABLED_ALPHA
 import com.yassernull.robiangameturbo.ui.components.appScreen
 import com.yassernull.robiangameturbo.ui.components.applyStatusBarColor
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.util.Date
+
+private val DONE_GREEN = Color(0xFF43A047)
 
 class PatchGameActivity : ComponentActivity() {
-    /** What became of the finished game: a text, and whether it is a failure. */
-    private var outcome by mutableStateOf<Pair<String, Boolean>?>(null)
-
-    /** The step that hands the finished game on, or 0. */
-    private var busy by mutableIntStateOf(0)
-
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))
     }
@@ -65,22 +64,22 @@ class PatchGameActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Files of a game that was in work when Android ended the app.
         if (PatchJob.state == PatchState.Idle) PatchJob.reset(this)
+        PatchHistory.load(this)
         setContent {
             robianGameTurboTheme {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
                 val state = PatchJob.state
                 var sign by rememberSaveable { mutableStateOf(true) }
-                val working = state is PatchState.Working || busy != 0
                 SideEffect {
-                    if (working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (state is PatchState.Working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 appScreen(stringResource(R.string.patch_game), onBack = ::finish) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        switchRow(stringResource(R.string.patch_sign), sign, enabled = state !is PatchState.Working) { sign = it }
+                        chooser(sign, enabled = state !is PatchState.Working)
                         when (state) {
                             is PatchState.Working -> progress(state.name, stringResource(state.title), state.progress) { PatchJob.reset(this@PatchGameActivity) }
-                            is PatchState.Done -> finished(state.name, state.game)
-                            is PatchState.Failed -> choice(sign, { sign = it }, PatchJob.message(this@PatchGameActivity, state.error))
-                            PatchState.Idle -> choice(sign, { sign = it }, null)
+                            PatchState.Idle -> history(PatchHistory.records.orEmpty())
                         }
                     }
                 }
@@ -89,28 +88,51 @@ class PatchGameActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // A finished game takes a lot of room; one still in work goes on.
         if (isFinishing && PatchJob.state !is PatchState.Working) PatchJob.reset(this)
         super.onDestroy()
     }
 
+    /**
+     * The row that picks the game's file. The copy is saved in the same folder,
+     * which Android lets this app write in only once the user allowed it: when
+     * it has not, the folder picker opens on it. Without that, the copy goes
+     * in Download.
+     */
     @Composable
-    private fun ColumnScope.choice(sign: Boolean, onSign: (Boolean) -> Unit, error: String?) {
+    private fun ColumnScope.chooser(sign: Boolean, enabled: Boolean) {
+        var waiting by rememberSaveable { mutableStateOf<Uri?>(null) }
+        val allowFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            val file = waiting ?: return@rememberLauncherForActivityResult
+            waiting = null
+            if (tree != null) {
+                runCatching { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            }
+            start(file, sign, PatchOutput.target(this@PatchGameActivity, file) ?: PatchOutput.fallback())
+        }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
-            if (file != null) {
-                outcome = null
-                PatchJob.start(this@PatchGameActivity, file, sign)
+            if (file == null) return@rememberLauncherForActivityResult
+            val target = PatchOutput.target(this@PatchGameActivity, file)
+            if (target != null) {
+                start(file, sign, target)
+            } else {
+                waiting = file
+                allowFolder.launch(PatchOutput.folderOf(file))
             }
         }
-        switchRow(stringResource(R.string.patch_sign), sign, onCheckedChange = onSign)
-        // A plain row like the ones in App settings, its text at the start. File apps
-        // know no type for split games, so it asks for any file.
+        // File apps know no type for split games, so it asks for any file.
         ListItem(
             headlineContent = { Text(stringResource(R.string.patch_choose)) },
             leadingContent = { Icon(Icons.Default.FileOpen, contentDescription = null) },
-            modifier = Modifier.fillMaxWidth().clickable { pick.launch(arrayOf("*/*")) },
+            modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else DISABLED_ALPHA).clickable(enabled = enabled) { pick.launch(arrayOf("*/*")) },
         )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+    }
+
+    private fun start(file: Uri, sign: Boolean, target: PatchTarget?) {
+        if (target == null) {
+            PatchHistory.add(this, PatchRecord(ok = false, name = file.lastPathSegment.orEmpty(), packageName = null, at = System.currentTimeMillis(), reason = getString(R.string.patch_error_no_folder)))
+            return
+        }
+        PatchJob.start(this, file, sign, target)
     }
 
     @Composable
@@ -122,46 +144,26 @@ class PatchGameActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ColumnScope.finished(name: String, game: PatchedGame) {
-        val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { file -> if (file != null) save(game, file) }
-        Text(stringResource(R.string.patch_done), style = MaterialTheme.typography.titleMedium)
-        Text("$name\n${game.packageName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = { save.launch(outputName(name)) }, enabled = busy == 0, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.patch_save)) }
-        if (busy != 0) {
-            Text(stringResource(busy), style = MaterialTheme.typography.bodyMedium)
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        outcome?.let { (text, failed) -> Text(text, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
-    }
-
-    private fun save(game: PatchedGame, file: Uri) = handOn(R.string.patch_saving) { alive ->
-        // "wt": a file that is replaced may have been longer.
-        (contentResolver.openOutputStream(file, "wt") ?: throw PatchException(R.string.patch_error_write)).use { game.save(it, alive) }
-        getString(R.string.patch_saved)
-    }
-
-    /** Runs [work] off the main thread; the text it gives is shown when it is done. */
-    private fun handOn(title: Int, work: (alive: () -> Unit) -> String?) {
-        if (busy != 0) return
-        busy = title
-        outcome = null
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) { work { ensureActive() } }?.let { outcome = it to false }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                Log.e("PatchGameActivity", "The patched game cannot be handed on", error)
-                outcome = PatchJob.message(this@PatchGameActivity, error) to true
-            } finally {
-                busy = 0
-            }
+    private fun ColumnScope.history(records: List<PatchRecord>) {
+        if (records.isEmpty()) return
+        Text(stringResource(R.string.patch_history), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+        val dateFormat = DateFormat.getMediumDateFormat(this@PatchGameActivity)
+        val timeFormat = DateFormat.getTimeFormat(this@PatchGameActivity)
+        records.forEach { record ->
+            val time = Date(record.at).let { "${dateFormat.format(it)} ${timeFormat.format(it)}" }
+            ListItem(
+                headlineContent = { Text(record.name) },
+                supportingContent = {
+                    Text(listOfNotNull(record.packageName, time, record.reason).joinToString("\n"))
+                },
+                leadingContent = {
+                    if (record.ok) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = stringResource(R.string.patch_history_done), tint = DONE_GREEN)
+                    } else {
+                        Icon(Icons.Default.Error, contentDescription = stringResource(R.string.patch_history_failed), tint = MaterialTheme.colorScheme.error)
+                    }
+                },
+            )
         }
     }
-}
-
-/** The name of the patched copy of a file: of the same kind, as Android and installers go by it. */
-internal fun outputName(name: String): String {
-    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: return "${name}_turbo.apk"
-    return name.substring(0, dot) + "_turbo" + name.substring(dot)
 }
