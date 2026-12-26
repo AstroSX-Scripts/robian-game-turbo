@@ -134,15 +134,7 @@ Reply readProfile(const Request& request, std::string& cpuContent, std::string& 
     }
     Settings parsed;
     robian::device::Config rules;
-    parsed.enabled = 1;
-    std::string global;
-    bool found = request.user == 0 && readProperties("/sdcard/settings.prop", global);
-    if (!found) found = readProperties("/data/media/" + std::to_string(request.user) + "/settings.prop", global);
-    if (found) parseProperties(global, parsed, &rules);
-    uint32_t master = parsed.enabled;
-    parsed.enabled = 0;
     parseProperties(profile, parsed, &rules);
-    parsed.enabled = master && parsed.enabled;
     // The CPU model chosen in the app: same rule as the virtual environment
     // (a SoC model in the profile and a non-empty cpuinfo_<package> beside it).
     bool appCpuInfo =

@@ -296,7 +296,6 @@ def build_zip(args):
     }
     expand_text_file(module_path / 'customize.sh', script_vars)
     expand_text_file(module_path / 'post-fs-data.sh', script_vars)
-    expand_text_file(module_path / 'service.sh', script_vars)
     expand_text_file(module_path / 'uninstall.sh', script_vars)
     expand_text_file(module_path / 'cleanup.sh', script_vars)
 
