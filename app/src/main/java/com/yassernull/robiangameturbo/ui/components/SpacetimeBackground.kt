@@ -20,29 +20,24 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.sin
 
 // One full loop of the background's slow motion, in milliseconds.
 private const val LOOP_MS = 32_000
 
-// The fabric, in grid cells: how far it reaches to each side, behind the
-// camera and ahead of it. The far edge is lost in the fog.
-private const val HALF_WIDTH = 30
-private const val NEAR_EDGE = -6
-private const val FAR_EDGE = 24
+// The fabric, in grid cells, around its center: how far it reaches to each
+// side and up and down. Enough to fill a landscape screen while it turns.
+private const val HALF_WIDTH = 14
+private const val HALF_DEPTH = 10
 
 // Points per grid cell along each line, so lines can bend smoothly.
 private const val SAMPLES_PER_CELL = 4
 
-// The camera sits above and behind the center of the fabric, looking down at
-// it; the center lands in the middle of the screen, under the selected game.
-private const val CAMERA_HEIGHT = 3.4f
-private const val CAMERA_DISTANCE = 6.5f
-private const val NEAR_PLANE = .35f
+// The camera sits straight above the center of the fabric, looking down at
+// it, this many cells away; the center lands under the selected game.
+private const val CAMERA_HEIGHT = 7.3f
 
 // Gentle turn of the fabric around its center, in degrees.
 private const val SWAY_DEGREES = 7f
@@ -53,16 +48,16 @@ private const val WELL_DEPTH = 2.2f
 private const val WELL_RADIUS = 1.5f
 
 /**
- * The home screen's background: a spacetime fabric, a grid drawn in 3D
- * perspective that reaches out in every direction and fades into the
- * distance. It turns slowly and drifts toward the viewer, and it slides
- * sideways with the carousel ([scroll], in pages). Drawn in code from the
- * theme: the background color behind lines in the text color.
+ * The home screen's background: a spacetime fabric, a grid seen from straight
+ * above that fades out toward the screen's edges. It turns slowly and drifts,
+ * and it slides sideways with the carousel ([scroll], in pages). Drawn in code
+ * from the theme: the background color behind lines in the text color.
  *
  * The fabric's center sits under [focus], the middle of the selected game's
  * icon in this background's coordinates (the screen's middle when unknown).
  * There the fabric sinks into a gravity well, as deep as [gravity] says:
- * 0 is flat, 1 is a full well.
+ * 0 is flat, 1 is a full well. Seen from above, the well draws the lines in
+ * toward the game.
  */
 @Composable
 fun spacetimeBackground(
@@ -91,32 +86,23 @@ fun spacetimeBackground(
         val cy = if (center.isSpecified) center.y else size.height / 2f
         val pull = gravity().coerceIn(0f, 1.5f)
         val well = pull * WELL_DEPTH
-        val pitch = atan2(CAMERA_HEIGHT, CAMERA_DISTANCE)
-        val cameraRange = hypot(CAMERA_HEIGHT, CAMERA_DISTANCE)
-        val cameraHeight = cameraRange * sin(pitch)
-        val cameraDistance = cameraRange * cos(pitch)
-        val sinPitch = sin(pitch)
-        val cosPitch = cos(pitch)
         val yaw = sin(time * 2f * PI.toFloat()) * SWAY_DEGREES * PI.toFloat() / 180f
         val sinYaw = sin(yaw)
         val cosYaw = cos(yaw)
-        // The grid slides one cell sideways per game in the carousel, and drifts toward the viewer.
+        // The grid slides one cell sideways per game in the carousel, and drifts slowly.
         val pages = scroll()
         val slideX = pages - floor(pages)
         val drift = (time * 8f) - floor(time * 8f)
         val stroke = Stroke(width = 1.dp.toPx())
 
-        // Projects a point of the fabric (x across, z ahead, y up) to the screen,
-        // or returns null when it is behind the camera.
-        fun project(x: Float, z: Float, y: Float): Offset? {
+        // Projects a point of the fabric (x across, z up the screen, y toward the
+        // camera) to the screen. A point that sinks is farther, so it draws nearer
+        // the center.
+        fun project(x: Float, z: Float, y: Float): Offset {
             val rx = x * cosYaw - z * sinYaw
             val rz = x * sinYaw + z * cosYaw
-            val py = y - cameraHeight
-            val pz = rz + cameraDistance
-            val depth = pz * cosPitch - py * sinPitch
-            if (depth < NEAR_PLANE) return null
-            val up = py * cosPitch + pz * sinPitch
-            return Offset(cx + focal * rx / depth, cy - focal * up / depth)
+            val depth = CAMERA_HEIGHT - y
+            return Offset(cx + focal * rx / depth, cy - focal * rz / depth)
         }
 
         // How far the fabric sinks at a point, pulled down by the selected game.
@@ -125,27 +111,21 @@ fun spacetimeBackground(
             return -well / (1f + r * r)
         }
 
-        fun strokeLine(points: Int, point: (Int) -> Offset?) {
+        fun strokeLine(points: Int, point: (Int) -> Offset) {
             path.reset()
-            var open = false
-            for (i in 0 until points) {
+            val first = point(0)
+            path.moveTo(first.x, first.y)
+            for (i in 1 until points) {
                 val p = point(i)
-                if (p == null) {
-                    open = false
-                } else if (!open) {
-                    path.moveTo(p.x, p.y)
-                    open = true
-                } else {
-                    path.lineTo(p.x, p.y)
-                }
+                path.lineTo(p.x, p.y)
             }
             drawPath(path, lineColor.copy(alpha = .5f), style = stroke)
         }
 
         // A soft light at the bottom of the well, under the grid.
         if (pull > 0f) {
-            project(0f, 0f, -well * .6f)?.let { bottom ->
-                val reach = focal * WELL_RADIUS * 1.6f / (CAMERA_DISTANCE * 1.1f)
+            project(0f, 0f, -well * .6f).let { bottom ->
+                val reach = focal * WELL_RADIUS * 1.6f / CAMERA_HEIGHT
                 drawCircle(
                     Brush.radialGradient(
                         listOf(glow.copy(alpha = .3f * pull.coerceAtMost(1f)), Color.Transparent),
@@ -161,40 +141,31 @@ fun spacetimeBackground(
         val step = 1f / SAMPLES_PER_CELL
         // Lines that run across, one per row of cells.
         val acrossPoints = HALF_WIDTH * 2 * SAMPLES_PER_CELL + 1
-        for (row in NEAR_EDGE..FAR_EDGE) {
+        for (row in -HALF_DEPTH..HALF_DEPTH) {
             val z = row - drift
             strokeLine(acrossPoints) { i ->
                 val x = -HALF_WIDTH + i * step
                 project(x, z, sink(x, z))
             }
         }
-        // Lines that run ahead, toward the horizon.
-        val aheadPoints = (FAR_EDGE - NEAR_EDGE) * SAMPLES_PER_CELL + 1
+        // Lines that run up and down, one per column of cells.
+        val upPoints = HALF_DEPTH * 2 * SAMPLES_PER_CELL + 1
         for (column in -HALF_WIDTH..HALF_WIDTH) {
             val x = column - slideX
-            strokeLine(aheadPoints) { i ->
-                val z = NEAR_EDGE + i * step
+            strokeLine(upPoints) { i ->
+                val z = -HALF_DEPTH + i * step
                 project(x, z, sink(x, z))
             }
         }
 
-        // Fog: the far part of the fabric fades into the background.
+        // The fabric fades into the background toward the screen's edges.
         drawRect(
-            Brush.verticalGradient(
-                0f to base,
-                .3f to base.copy(alpha = .7f),
-                1f to base.copy(alpha = 0f),
-                startY = 0f,
-                endY = size.height * .55f,
-            ),
-        )
-        // The near edge darkens a little too, so the fabric seems to float.
-        drawRect(
-            Brush.verticalGradient(
+            Brush.radialGradient(
                 0f to base.copy(alpha = 0f),
-                1f to base.copy(alpha = .6f),
-                startY = size.height * .75f,
-                endY = size.height,
+                .55f to base.copy(alpha = .15f),
+                1f to base.copy(alpha = .8f),
+                center = Offset(cx, cy),
+                radius = maxOf(size.width, size.height) * .6f,
             ),
         )
     }
