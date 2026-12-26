@@ -59,17 +59,17 @@ You can download and install *Robian Game Turbo* via one of the following method
 
 ## Credits and Third-party projects
 
-- BlackBox Reborn by [fdavids77](https://github.com/fdavids77/BlackBoxReborn), the virtual environment
+- [BlackBox Reborn](https://github.com/fdavids77/BlackBoxReborn) by fdavids77, the virtual environment
 - [Dobby](https://github.com/jmpews/Dobby) by jmpews, native hooks
 - [LSPlant](https://github.com/LSPosed/LSPlant) by LSPosed, Java hooks in the Magisk module
-- Zygisk API by [topjohnwu](https://github.com/topjohnwu/zygisk-module-sample)
-- ARM32 translation runtime based on [translator](https://github.com/Chucny/translator) by Chucny
+- [Zygisk API](https://github.com/topjohnwu/zygisk-module-sample) by topjohnwu
+- [translator](https://github.com/Chucny/translator) by Chucny, the ARM32 translation runtime, with [Dynarmic](https://github.com/azahar-emu/dynarmic)
 - [Snapdragon GSR](https://github.com/SnapdragonStudios/snapdragon-gsr) by Snapdragon Studios, the upscaler
-- SMAA by Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez
-- skia-motion-blur, the motion estimation shaders of the motion blur
-- AMD FidelityFX Optical Flow and Frame Interpolation, the basis of frame generation
-- Shizuku by RikkaApps
-- Backdrop by Kyant, the in-game menu's glass look
+- [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez
+- [skia-motion-blur](https://github.com/YasserNull/skia-motion-blur) by YasserNull, the motion estimation shaders of the motion blur
+- [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK), its optical flow and frame interpolation are the basis of frame generation
+- [Shizuku](https://github.com/RikkaApps/Shizuku) by RikkaApps
+- [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) by Kyant, the in-game menu's glass look
 
 Special thanks to all the developers involved in these projects.
 
