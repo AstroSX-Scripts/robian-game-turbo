@@ -241,35 +241,34 @@ fun gameHome(
                     )
                 }
             }
-            // App settings in the bottom left corner in either language, and Patch a game
-            // beside it, as close to the corner as Add is to the top one: 8dp from the
-            // side and from the bottom, clear of the side system bars only.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.align(Alignment.BottomStart)
-                        .screenPadding(WindowInsetsSides.Horizontal)
-                        .padding(start = TOP_BAR_MARGIN, bottom = TOP_BAR_MARGIN)
-                        .graphicsLayer { alpha = 1f - entering },
+            // App settings in the bottom corner that reading starts from, and Patch a game
+            // after it: on the left in English, on the right in Arabic. As close to the
+            // corner as Add is to the top one: 8dp from the side and from the bottom, clear
+            // of the side system bars only.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.align(Alignment.BottomStart)
+                    .screenPadding(WindowInsetsSides.Horizontal)
+                    .padding(start = TOP_BAR_MARGIN, bottom = TOP_BAR_MARGIN)
+                    .graphicsLayer { alpha = 1f - entering },
+            ) {
+                val appSettingsPress = remember { MutableInteractionSource() }
+                blurButton(
+                    onClick = onAppSettings,
+                    enabled = launching == null,
+                    size = CORNER_BUTTON_SIZE,
+                    interactionSource = appSettingsPress,
+                    modifier = Modifier.pressBounce(appSettingsPress),
                 ) {
-                    val appSettingsPress = remember { MutableInteractionSource() }
-                    blurButton(
-                        onClick = onAppSettings,
-                        enabled = launching == null,
-                        size = CORNER_BUTTON_SIZE,
-                        interactionSource = appSettingsPress,
-                        modifier = Modifier.pressBounce(appSettingsPress),
-                    ) {
-                        Icon(
-                            Icons.Default.Settings,
-                            contentDescription = stringResource(R.string.home_app_settings),
-                            modifier = Modifier.pressTurn(appSettingsPress),
-                        )
-                    }
-                    if (onPatchGame != null) {
-                        blurButton(onClick = onPatchGame, enabled = launching == null, size = CORNER_BUTTON_SIZE) {
-                            Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
-                        }
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.home_app_settings),
+                        modifier = Modifier.pressTurn(appSettingsPress),
+                    )
+                }
+                if (onPatchGame != null) {
+                    blurButton(onClick = onPatchGame, enabled = launching == null, size = CORNER_BUTTON_SIZE) {
+                        Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
                     }
                 }
             }
