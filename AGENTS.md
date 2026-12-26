@@ -55,9 +55,12 @@ Tests that must run on the phone itself live in `tests/device/` (CMake, label `d
 ## Architecture
 
 - **App**: module `:app` (Compose UI). Settings are written to `files/config/<package>` as Java `Properties`.
-  Packages under `com.yassernull.robiangameturbo`: `config` (saved settings, locale), `graphics` (AA, MSAA,
-  upscaler, texture, frame blending options), `framegen` (test screen settings), `virtual` (virtual environment),
-  `system` (root, sysfs, Shizuku), `trace` (Tracer), `overlay` (floating controls), `patch`, `embed`, `ipc`, `ui`.
+  Packages under `com.yassernull.robiangameturbo`, laid out as in the Shappky project: `App.kt`;
+  `core/` (logic: `preferences` saved settings, `managers` root, sysfs, Shizuku and locale, `graphics` AA, MSAA,
+  upscaler, texture and frame blending options, `framegen` test screen settings, `virtual` virtual environment,
+  `patch`, `embed`, `trace` Tracer); `data/models`; `services/` (overlay service, Shizuku user services and their
+  AIDL) with `services/overlay` (floating controls, counter); `ui/activities/<screen>/` (`events`, `sections`,
+  `segments`), `ui/components`, `ui/dialogs`, `ui/menu` (in-game menu), `ui/theme`.
 - **Vendored trees** sit at the top of the repo, next to `app/` (no `third_party/`): `blackbox/`, `arm32-runtime/`,
   `dobby/`, `lsplant/`, each with its `UPSTREAM.md`.
 - **Virtual environment**: `blackbox/Bcore` (ndk-build, `Android.mk`), defines `ENGINE_TARGET_VIRTUAL=1`.
@@ -96,9 +99,9 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
 - Module settings are read when the game process starts (restart the game after changing them).
 - In-game menu: `ui/menu/` (sections, looks), shown by `FloatingControls` in a window of its own, where dialogs
   and other windows cannot open: use `MenuDialog`. A setting that needs a restart goes in `START_KEYS`.
-- `FloatingControls` serves two hosts: `VirtualOverlayService`, and `embed/EmbeddedMenu` in games patched by
+- `FloatingControls` serves two hosts: `VirtualOverlayService`, and `core/embed/EmbeddedMenu` in games patched by
   `tools/apk_patch`, which loads the app's APK. What a patched game cannot do is greyed out with `GameMenuHost.patched`.
-- `patch/` is the same tool in the app ("Patch a game" on the home screen). A change to what a patched game gets goes into
+- `core/patch/` is the same tool in the app ("Patch a game" on the home screen). A change to what a patched game gets goes into
   both it and `tools/apk_patch`; `GamePatcherTest` compares their output.
 - The floating counter and the menu read `files/config/<pkg>.fps.<pid>`, published only while `VIRTUAL_FPS_OVERLAY` or
   `VIRTUAL_FPS_REPORT` (set while the menu is open) is on.
