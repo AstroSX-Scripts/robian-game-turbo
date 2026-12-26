@@ -24,7 +24,7 @@ import top.niunaijun.blackbox.core.VirtualScreen
 import java.io.File
 import java.util.Properties
 
-class RobianGameTurboApplication : Application() {
+class App : Application() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
