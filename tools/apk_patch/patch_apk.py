@@ -116,9 +116,9 @@ def choose_abis(names: list[str]) -> list[str]:
     return usable
 
 
-def inspect(names: list[str], manifest: axml.Manifest, has_splits: bool = False) -> None:
-    if any(name.rpartition("/")[2] in OTHER_COPIES for name in names):
-        raise PatchError("This APK already has the engine in it: use the game's original APK")
+def inspect(names: list[str], manifest: axml.Manifest, has_splits: bool = False, replace_engine: bool = False) -> None:
+    if not replace_engine and has_engine(names):
+        raise PatchError("This APK already has the engine in it: use the game's original APK, or pass --replace-engine")
     top, application = manifest.first("manifest"), manifest.first(APPLICATION)
     if top is None or application is None:
         raise PatchError("The manifest has no application")
@@ -132,6 +132,24 @@ def inspect(names: list[str], manifest: axml.Manifest, has_splits: bool = False)
             splits = splits or manifest.value(position, "value")
     if splits:
         raise PatchError("This is one part of a game split into several APKs: pass the .apks, .apkm or .xapk file with all parts")
+
+
+def has_engine(names: list[str]) -> bool:
+    return any(name.rpartition("/")[2] in OTHER_COPIES for name in names)
+
+
+def earlier_engine(base: Part) -> tuple[str, str]:
+    """The dex an earlier patch put the engine in, and the game's own component factory it kept."""
+    wanted = ("L" + PROVIDER.replace(".", "/") + ";").encode()
+    with zipfile.ZipFile(base.path) as apk:
+        try:
+            factory = apk.read(BUILT).decode().split("\n")[0].strip()
+        except KeyError:
+            raise PatchError("The engine in this APK cannot be found to replace it: use the game's original APK") from None
+        for name in base.names:
+            if re.fullmatch(r"classes\d*\.dex", name) and wanted in apk.read(name):
+                return name, factory
+    raise PatchError("The engine in this APK cannot be found to replace it: use the game's original APK")
 
 
 def game_processes(manifest: axml.Manifest, splits: list[axml.Manifest] = ()) -> list[str]:
@@ -286,22 +304,19 @@ def app_menu(given: Path | None, tools: Tools) -> bytes:
     return menu.pack(app)
 
 
-def add_engine(found: list[tuple[Part, list[Part]]], tools: Tools, work: Path, packed: bytes) -> None:
-    """Fills in the files each part gets."""
+def add_engine(found: list[tuple[Part, list[Part]]], tools: Tools, work: Path, packed: bytes, replace_engine: bool = False) -> None:
+    """Fills in the files each part gets. A game patched before, with replace_engine, keeps its manifest and gets the
+    new engine in the place of the old one."""
+    earlier = {}
     for base, splits in found:
-        inspect([name for part in (base, *splits) for name in part.names], base.manifest, bool(splits))
+        names = [name for part in (base, *splits) for name in part.names]
+        inspect(names, base.manifest, bool(splits), replace_engine)
+        if has_engine(names):
+            earlier[id(base)] = earlier_engine(base)
     places = [library_places(base, splits) for base, splits in found]
     dex = compile_java(tools, work)
     for number, (base, splits) in enumerate(found):
-        manifest = base.manifest
-        patched, processes = patch_manifest(base.raw, [part.manifest for part in splits])
-        print(f"Game: {manifest.value(manifest.first('manifest'), 'package')}, {', '.join(places[number])}, "
-              f"processes: {', '.join(p or 'main' for p in processes)}" + (f", {len(splits)} splits" if splits else ""))
-        free = 1
-        while f"classes{free if free > 1 else ''}.dex" in base.names:
-            free += 1
-        base.files.update({"AndroidManifest.xml": patched, f"classes{free if free > 1 else ''}.dex": dex, MENU: packed,
-                           BUILT: built(own_factory(manifest), packed)})
+        engine_files(base, splits, dex, packed, earlier.get(id(base)), ", ".join(places[number]))
     print("Building the engine (minutes the first time)")
     libraries = build_engine(tools, [abi for abi in ABIS if any(abi in place for place in places)])
     for place in places:
@@ -310,7 +325,27 @@ def add_engine(found: list[tuple[Part, list[Part]]], tools: Tools, work: Path, p
                 part.files[f"lib/{abi}/{LIBRARY}"] = libraries[abi]
 
 
-def patch(source: Path, output: Path, tools: Tools, app: Path | None, keystore: Path, alias: str, password: str) -> None:
+def engine_files(base: Part, splits: list[Part], dex: bytes, packed: bytes, earlier: tuple[str, str] | None, abis: str = "") -> None:
+    """The base's files: the engine's dex, menu and manifest, or for a game patched before (earlier: its old dex and
+    the game's own factory) the new dex and menu in the place of the old ones."""
+    manifest = base.manifest
+    package = manifest.value(manifest.first("manifest"), "package")
+    if earlier:
+        name, factory = earlier
+        print(f"Game: {package}, {abis}, replacing its engine in {name}")
+        base.files.update({name: dex, MENU: packed, BUILT: built(factory, packed)})
+        return
+    patched, processes = patch_manifest(base.raw, [part.manifest for part in splits])
+    print(f"Game: {package}, {abis}, processes: {', '.join(p or 'main' for p in processes)}" + (f", {len(splits)} splits" if splits else ""))
+    free = 1
+    while f"classes{free if free > 1 else ''}.dex" in base.names:
+        free += 1
+    base.files.update({"AndroidManifest.xml": patched, f"classes{free if free > 1 else ''}.dex": dex, MENU: packed,
+                       BUILT: built(own_factory(manifest), packed)})
+
+
+def patch(source: Path, output: Path, tools: Tools, app: Path | None, keystore: Path, alias: str, password: str,
+          replace_engine: bool = False) -> None:
     inner = apks_in(source)
     needed = source.stat().st_size * (4 if inner else 2) + (128 << 20)
     free = shutil.disk_usage(output.parent).free
@@ -322,7 +357,7 @@ def patch(source: Path, output: Path, tools: Tools, app: Path | None, keystore: 
         paths = bundle.extract(source, inner, work) if inner else {source.name: source}
         parts = {name: read_part(path, name) for name, path in paths.items()}
         found = games(parts) if inner else [(next(iter(parts.values())), [])]
-        add_engine(found, tools, work, app_menu(app, tools))
+        add_engine(found, tools, work, app_menu(app, tools), replace_engine)
         before = signer(tools, found[0][0].path)
         print("Writing and signing")
         finished, after = work / "finished", None
@@ -361,6 +396,7 @@ def main() -> int:
     parser.add_argument("--keystore", type=Path, help="default: ~/.android/debug.keystore")
     parser.add_argument("--alias", default="androiddebugkey")
     parser.add_argument("--force", action="store_true", help="replace the output if it exists")
+    parser.add_argument("--replace-engine", action="store_true", help="patch an APK that already has the engine in it: its engine and menu are replaced with these")
     arguments = parser.parse_args()
     source = arguments.apk.expanduser().resolve()
     if not source.is_file():
@@ -378,7 +414,8 @@ def main() -> int:
         raise PatchError(f"No such folder: {output.parent}")
     if arguments.app and not arguments.app.is_file():
         raise PatchError(f"No such file: {arguments.app}")
-    patch(source, output, Tools(arguments.sdk), arguments.app, find_key(arguments.keystore), arguments.alias, os.environ.get("ROBIAN_KEY_PASSWORD", "android"))
+    patch(source, output, Tools(arguments.sdk), arguments.app, find_key(arguments.keystore), arguments.alias, os.environ.get("ROBIAN_KEY_PASSWORD", "android"),
+          arguments.replace_engine)
     return 0
 
 

@@ -12,6 +12,7 @@ patched game needs neither the app, nor the virtual environment, nor root.
 tools/apk_patch/patch_apk.py game.apk               # writes game_turbo.apk beside it
 tools/apk_patch/patch_apk.py game.apk other.apk --force
 tools/apk_patch/patch_apk.py game.apks              # writes game_turbo.apks beside it
+tools/apk_patch/patch_apk.py game_turbo.apk new.apk --replace-engine   # a patched game with this engine instead
 python3 tools/apk_patch/test_patch.py               # tests, no Android tools needed
 ```
 

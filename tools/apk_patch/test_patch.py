@@ -112,6 +112,30 @@ class RefusalTest(unittest.TestCase):
         with self.assertRaisesRegex(patch_apk.PatchError, "split"):
             patch_apk.inspect([], axml.Manifest(split))
 
+    def test_a_patched_game_gets_a_new_engine_when_asked(self):
+        plain = axml.Manifest(manifest(True, [""]))
+        patch_apk.inspect(["lib/arm64-v8a/librobian_embed.so"], plain, replace_engine=True)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "patched.apk"
+            raw = manifest(True, [""])
+            engine = b"dex\n" + ("L" + patch_apk.PROVIDER.replace(".", "/") + ";").encode()
+            with zipfile.ZipFile(path, "w") as apk:
+                apk.writestr("AndroidManifest.xml", raw)
+                apk.writestr("classes.dex", b"dex\ngame")
+                apk.writestr("classes2.dex", engine)
+                apk.writestr(patch_apk.BUILT, b"com.example.Parts\n0123456789abcdef\n")
+                apk.writestr("lib/arm64-v8a/librobian_embed.so", b"old")
+            base = patch_apk.read_part(path, path.name)
+            self.assertEqual(patch_apk.earlier_engine(base), ("classes2.dex", "com.example.Parts"))
+            patch_apk.engine_files(base, [], b"new dex", b"menu", patch_apk.earlier_engine(base))
+            self.assertEqual(set(base.files), {"classes2.dex", patch_apk.MENU, patch_apk.BUILT}, "the manifest stays")
+            self.assertEqual(base.files["classes2.dex"], b"new dex")
+            self.assertTrue(base.files[patch_apk.BUILT].startswith(b"com.example.Parts\n"))
+            with zipfile.ZipFile(path, "a") as apk:
+                apk.writestr("classes2.dex", b"dex\nother")
+            with self.assertRaisesRegex(patch_apk.PatchError, "cannot be found"):
+                patch_apk.earlier_engine(patch_apk.read_part(path, path.name))
+
     def test_abis_are_the_games_own(self):
         choose = patch_apk.choose_abis
         self.assertEqual(choose(["lib/armeabi-v7a/libgame.so"]), ["armeabi-v7a"])
