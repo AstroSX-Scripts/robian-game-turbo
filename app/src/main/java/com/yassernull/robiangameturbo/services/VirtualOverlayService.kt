@@ -18,11 +18,14 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.files.GameFiles
+import com.yassernull.robiangameturbo.core.files.LocalGameFiles
 import com.yassernull.robiangameturbo.core.files.RootGameFiles
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.services.overlay.FloatingControls
 import com.yassernull.robiangameturbo.services.overlay.FloatingControlsOwner
+import top.niunaijun.blackbox.core.GameSwitch
 import java.io.File
 
 // Set by the home screen when it opened a game itself, outside the virtual space.
@@ -237,8 +240,13 @@ class VirtualOverlayService : Service() {
         override fun translated(context: Context): Context = LocaleManager.wrap(context)
         override fun sessionLog(): String = VirtualSessionLog.read(applicationContext)
 
-        // A game the module runs keeps its switches and logs in its own files, reached as root.
-        override fun gameFiles() = gamePackage?.let { RootGameFiles(it, Process.myUid() / 100000) }
+        // A game the module runs keeps its switches and logs in its own files, reached as root;
+        // a virtual game keeps its switches in its virtual data, which the app reaches itself.
+        override fun gameFiles(): GameFiles? {
+            gamePackage?.let { return RootGameFiles(it, Process.myUid() / 100000) }
+            val virtual = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null) ?: return null
+            return LocalGameFiles(GameSwitch.folder(virtual, 0))
+        }
         override fun failed() = stopSelf()
     }
 

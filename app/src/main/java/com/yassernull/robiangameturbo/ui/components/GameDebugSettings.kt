@@ -56,11 +56,12 @@ private val gameParts = listOf(
 private const val SHARED_TEXT_BYTES = 256 * 1024
 
 /**
- * What a patched game or a module game can turn off, each from its next start,
- * then the logs it recorded (engine::startSessionLog), each with Share.
+ * What a game can turn off, each from its next start, then, [withLogs], the logs
+ * it recorded (engine::startSessionLog), each with Share. A virtual game keeps
+ * its logs in the virtual environment's session logs instead.
  */
 @Composable
-internal fun gameDebugSettings(files: GameFiles) {
+internal fun gameDebugSettings(files: GameFiles, withLogs: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var off by remember { mutableStateOf(emptySet<String>()) }
@@ -98,6 +99,7 @@ internal fun gameDebugSettings(files: GameFiles) {
             },
         )
     }
+    if (!withLogs) return
     Text(stringResource(R.string.section_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
     val saved = logs ?: return
     if (saved.isEmpty()) {

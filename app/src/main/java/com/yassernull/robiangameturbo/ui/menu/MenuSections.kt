@@ -208,15 +208,18 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
 }
 
 /**
- * The switches of Logs & debug in App settings, then the saved session logs. A
- * patched game's menu runs in the game, away from the app: it has the game's own.
+ * A patched game and a module game: what the game can turn off and the logs it
+ * keeps. A virtual game: what it can turn off, then the switches of Logs & debug
+ * in App settings for every virtual game, then the saved session logs.
  */
 @Composable
 internal fun logsSection(menu: MenuActions) {
-    menu.host.gameFiles?.let {
-        gameDebugSettings(it)
+    val files = menu.host.gameFiles
+    if (files != null && !menu.host.virtualMode) {
+        gameDebugSettings(files)
         return
     }
+    if (files != null) gameDebugSettings(files, withLogs = false)
     val repatchLog = stringResource(R.string.settings_repatch_log)
     val empty = stringResource(R.string.settings_repatch_log_empty)
     debugSettings { log -> menu.ask(MenuDialog(repatchLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
