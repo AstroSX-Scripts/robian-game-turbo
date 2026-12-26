@@ -63,7 +63,7 @@ class SettingsActivity : ComponentActivity() {
                 val themeMode = ThemeSetting.mode(this)
                 var showPathLog by remember { mutableStateOf(false) }
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
-                var repatchEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepatchEnabled(this)) }
+                var repathEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepathEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
                 appScreen(stringResource(R.string.menu_settings), onBack = ::finish) {
                     Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
@@ -94,12 +94,12 @@ class SettingsActivity : ComponentActivity() {
                     )
                     // Shown with Shizuku off too, grayed, so the screen does not jump.
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_shizuku_repatch)) },
-                        supportingContent = { Text(stringResource(R.string.settings_shizuku_repatch_summary)) },
+                        headlineContent = { Text(stringResource(R.string.settings_shizuku_repath)) },
+                        supportingContent = { Text(stringResource(R.string.settings_shizuku_repath_summary)) },
                         trailingContent = {
-                            Switch(checked = repatchEnabled, enabled = shizukuEnabled, onCheckedChange = { enabled ->
-                                repatchEnabled = enabled
-                                ShizukuFileProxy.setRepatchEnabled(this@SettingsActivity, enabled)
+                            Switch(checked = repathEnabled, enabled = shizukuEnabled, onCheckedChange = { enabled ->
+                                repathEnabled = enabled
+                                ShizukuFileProxy.setRepathEnabled(this@SettingsActivity, enabled)
                             })
                         },
                         modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
@@ -133,8 +133,8 @@ class SettingsActivity : ComponentActivity() {
                 if (showPathLog) {
                     appDialog(
                         onDismissRequest = { showPathLog = false },
-                        title = { Text(stringResource(R.string.settings_repatch_log)) },
-                        text = { DiagnosticText(pathLog.ifBlank { stringResource(R.string.settings_repatch_log_empty) }) },
+                        title = { Text(stringResource(R.string.settings_repath_log)) },
+                        text = { DiagnosticText(pathLog.ifBlank { stringResource(R.string.settings_repath_log_empty) }) },
                         confirmButton = { TextButton(onClick = { showPathLog = false }) { Text(stringResource(R.string.action_close)) } },
                     )
                 }

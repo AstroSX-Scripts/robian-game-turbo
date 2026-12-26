@@ -219,9 +219,9 @@ internal fun logsSection(menu: MenuActions) {
         gameDebugSettings(files)
         if (!menu.host.virtualMode) return
     }
-    val repatchLog = stringResource(R.string.settings_repatch_log)
-    val empty = stringResource(R.string.settings_repatch_log_empty)
-    debugSettings { log -> menu.ask(MenuDialog(repatchLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
+    val repathLog = stringResource(R.string.settings_repath_log)
+    val empty = stringResource(R.string.settings_repath_log_empty)
+    debugSettings { log -> menu.ask(MenuDialog(repathLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
     Text(stringResource(R.string.settings_session_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
     sessionLogs()
 }

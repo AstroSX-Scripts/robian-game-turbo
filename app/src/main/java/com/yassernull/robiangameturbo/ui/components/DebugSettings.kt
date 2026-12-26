@@ -34,11 +34,11 @@ private val injectionParts = listOf(
 )
 
 /**
- * The session log switch, the path repatch log and the injection switches.
- * [showRepatchLog] gets the log's text, as each screen shows it its own way.
+ * The session log switch, the repath log and the injection switches.
+ * [showRepathLog] gets the log's text, as each screen shows it its own way.
  */
 @Composable
-internal fun debugSettings(showRepatchLog: (String) -> Unit) {
+internal fun debugSettings(showRepathLog: (String) -> Unit) {
     val context = LocalContext.current
     var logsEnabled by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(context)) }
     var partsOff by remember { mutableStateOf(HookSwitch.Part.entries.filter(HookSwitch::isOff).toSet()) }
@@ -53,10 +53,10 @@ internal fun debugSettings(showRepatchLog: (String) -> Unit) {
         },
     )
     ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_repatch_log)) },
-        supportingContent = { Text(stringResource(R.string.settings_repatch_log_summary)) },
+        headlineContent = { Text(stringResource(R.string.settings_repath_log)) },
+        supportingContent = { Text(stringResource(R.string.settings_repath_log_summary)) },
         leadingContent = { Icon(Icons.Default.FolderOpen, null) },
-        modifier = Modifier.clickable { showRepatchLog(VirtualSessionLog.readPathRedirectLog(context)) },
+        modifier = Modifier.clickable { showRepathLog(VirtualSessionLog.readPathRedirectLog(context)) },
     )
     // What a game gets injected, part by part: turn one off at a time to
     // find which one a crash comes from.

@@ -26,7 +26,7 @@ internal object ShizukuFileProxy {
     private const val CONNECT_TIMEOUT_SECONDS = 5L
     private const val PREFERENCES = "app_prefs"
     private const val ENABLED_KEY = "shizuku_enabled"
-    private const val REPATCH_KEY = "shizuku_repatch_enabled"
+    private const val REPATH_KEY = "shizuku_repath_enabled"
 
     private val lock = Any()
     private var appContext: Context? = null
@@ -107,15 +107,15 @@ internal object ShizukuFileProxy {
     }
 
     /**
-     * Whether games' Android/data and Android/obb paths are repatched to the
+     * Whether games' Android/data and Android/obb paths are repathed to the
      * real folders through Shizuku; on by default. Off keeps Shizuku for the
      * full logcat only.
      */
-    fun isRepatchEnabled(context: Context): Boolean = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(REPATCH_KEY, true)
+    fun isRepathEnabled(context: Context): Boolean = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(REPATH_KEY, true)
 
-    fun setRepatchEnabled(context: Context, enabled: Boolean) {
+    fun setRepathEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-            .edit().putBoolean(REPATCH_KEY, enabled).apply()
+            .edit().putBoolean(REPATH_KEY, enabled).apply()
         if (!enabled) stop(context)
     }
 
@@ -161,9 +161,9 @@ internal object ShizukuFileProxy {
             lastError = "Shizuku is turned off in Settings"
             return false
         }
-        if (!isRepatchEnabled(ctx)) {
+        if (!isRepathEnabled(ctx)) {
             stop(ctx)
-            lastError = "Path repatch is turned off in Settings (Shizuku is used for logcat only)"
+            lastError = "Repath is turned off in Settings (Shizuku is used for logcat only)"
             return false
         }
         if (!isAvailable()) {
