@@ -110,8 +110,8 @@ private const val LAUNCH_DELAY_MS = 200L
 /**
  * Home screen: a moving background, the selected games in a horizontal
  * carousel where the centered game is large and the others shrink and fade with
- * distance, and under it Game settings, Play and Exit. Patch a game and App
- * settings sit at the bottom left.
+ * distance, and under it Game settings, Play and Exit. App settings and Patch
+ * a game sit at the bottom left.
  */
 @Composable
 fun gameHome(
@@ -241,8 +241,8 @@ fun gameHome(
                     )
                 }
             }
-            // Patch a game and App settings in the bottom left corner in either
-            // language, as close to the corner as Add is to the top one: 8dp from the
+            // App settings in the bottom left corner in either language, and Patch a game
+            // beside it, as close to the corner as Add is to the top one: 8dp from the
             // side and from the bottom, clear of the side system bars only.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
@@ -252,11 +252,6 @@ fun gameHome(
                         .padding(start = TOP_BAR_MARGIN, bottom = TOP_BAR_MARGIN)
                         .graphicsLayer { alpha = 1f - entering },
                 ) {
-                    if (onPatchGame != null) {
-                        blurButton(onClick = onPatchGame, enabled = launching == null, size = CORNER_BUTTON_SIZE) {
-                            Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
-                        }
-                    }
                     val appSettingsPress = remember { MutableInteractionSource() }
                     blurButton(
                         onClick = onAppSettings,
@@ -270,6 +265,11 @@ fun gameHome(
                             contentDescription = stringResource(R.string.home_app_settings),
                             modifier = Modifier.pressTurn(appSettingsPress),
                         )
+                    }
+                    if (onPatchGame != null) {
+                        blurButton(onClick = onPatchGame, enabled = launching == null, size = CORNER_BUTTON_SIZE) {
+                            Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
+                        }
                     }
                 }
             }
