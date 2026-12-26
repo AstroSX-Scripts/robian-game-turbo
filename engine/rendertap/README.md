@@ -52,7 +52,7 @@ Then start the game and read the log in Termux:
 
 ```sh
 su -c logcat -s RenderTap
-su -c logcat -s RenderTap > /sdcard/rendertap.txt   # keep it in a file
+su -c "logcat -s RenderTap > /data/local/tmp/rendertap.txt"   # keep it in a file
 ```
 
 Profile keys:
