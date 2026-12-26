@@ -4,6 +4,8 @@
 #include "scenetap/scenetap.h"
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -122,4 +124,50 @@ void applyLaunchText(const std::string& profile) {
     render_tap::configure(render_tap::optionsFromProfile(profile));
     scene_tap::configure(scene_tap::wantedBy(profile));
 }
+
+namespace {
+// SCREEN_RESOLUTION as the app writes it ("792x360"), or 0x0 for the game's own size.
+void reducedSize(const std::string& profile, int& width, int& height) {
+    width = height = 0;
+    const std::string value = profileValue(profile, "SCREEN_RESOLUTION");
+    const size_t x = value.find_first_of("xX");
+    if (x == std::string::npos) return;
+    auto number = [](std::string text) {
+        while (!text.empty() && text.back() == ' ') text.pop_back();
+        while (!text.empty() && text.front() == ' ') text.erase(0, 1);
+        if (text.empty() || text.size() > 5) return 0;
+        for (char c : text)
+            if (c < '0' || c > '9') return 0;
+        const int parsed = std::atoi(text.c_str());
+        return parsed <= 16384 ? parsed : 0;
+    };
+    const int w = number(value.substr(0, x)), h = number(value.substr(x + 1));
+    if (w > 0 && h > 0) {
+        width = w;
+        height = h;
+    }
+}
+}  // namespace
+
+void start(const std::string& profile, const Host& host) {
+    applyLaunchText(profile);
+    // A host may report the display before or after the start.
+    if (host.displayMaxRefreshRate > 0.f) setDisplayMaxRefreshRate(host.displayMaxRefreshRate);
+    if (host.displayWidth > 0 && host.displayHeight > 0) setWindowSize(host.displayWidth, host.displayHeight);
+    setAndroidUiReduced(host.scalesAndroidUi);
+    int width, height;
+    reducedSize(profile, width, height);
+    setScreen(width, height, 0.f);
+    applyConfigText(profile);
+    installHooks();
+}
+
+#if ENGINE_HAS_LIVE_CONFIG_FILE
+void startFromFile(const std::string& path, const Host& host) {
+    std::ifstream input(path, std::ios::binary);
+    const std::string profile((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    start(profile, host);
+    setLiveConfigPath(path);
+}
+#endif
 }  // namespace robian::engine

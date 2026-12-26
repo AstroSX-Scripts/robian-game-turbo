@@ -9,6 +9,24 @@
 // its own host glue: JNI in the virtual environment, Zygisk in the module.
 namespace robian::engine {
 
+// What the environment running the game knows when it starts the engine.
+struct Host {
+    // The real display, so reduced windows can be shown at its size; 0 when not known yet.
+    int displayWidth = 0, displayHeight = 0;
+    float displayMaxRefreshRate = 0.f;
+    // False for a host that does not scale Android's own drawing (WindowRaster).
+    bool scalesAndroidUi = true;
+};
+// Starts the engine for a game from its profile text (key=value lines as the
+// app writes them) and installs its hooks. Every environment starts it this
+// way, so a profile means the same in each. Call after loadGraphicsLibraries
+// where the host needs it, and before the game draws.
+void start(const std::string& profile, const Host& host);
+#if ENGINE_HAS_LIVE_CONFIG_FILE
+// The same from the profile file, then follows the file's changes.
+void startFromFile(const std::string& path, const Host& host);
+#endif
+
 // Receives native, generated and displayed frames per second once a second
 // (displayed is -1 when unknown). Without one the engine writes the counter
 // file beside the profile, which only the virtual target can do.
