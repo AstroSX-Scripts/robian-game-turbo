@@ -6,14 +6,11 @@ import android.view.Display
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import kotlin.math.roundToInt
 
@@ -106,24 +102,27 @@ fun gameFpsSlider(
     onUnlockValueChange: ((String) -> Unit)? = null,
     onValueChange: (String) -> Unit,
 ) {
-    val configured = storedValue.toIntOrNull()?.coerceIn(0, MAX_FPS) ?: 0
-    var fps by remember(storedValue) { mutableFloatStateOf(configured.toFloat()) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.game_fps_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text(
-                if (fps.roundToInt() == 0) stringResource(R.string.screen_fps_default) else stringResource(R.string.unit_fps, fps.roundToInt()),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
+    val rate = when {
+        storedValue.equals("max", ignoreCase = true) -> FrameRate.Max
+        else -> storedValue.toIntOrNull()?.takeIf { it > 0 }?.let { FrameRate.Fixed(it.coerceAtMost(MAX_FRAME_RATE)) } ?: FrameRate.Default
+    }
+    Column(Modifier.fillMaxWidth()) {
+        frameRateSlider(
+            title = stringResource(R.string.game_fps_title),
+            rate = rate,
+            unit = R.string.unit_fps,
+            maxLabel = R.string.frame_rate_unlimited,
+            minFps = MIN_GAME_FPS,
+            enabled = enabled,
+        ) { chosen ->
+            onValueChange(
+                when (chosen) {
+                    FrameRate.Default -> "0"
+                    FrameRate.Max -> "max"
+                    is FrameRate.Fixed -> chosen.fps.toString()
+                },
             )
         }
-        Slider(
-            value = fps,
-            onValueChange = { fps = it.roundToInt().toFloat() },
-            onValueChangeFinished = { onValueChange(fps.roundToInt().toString()) },
-            valueRange = 0f..MAX_FPS.toFloat(),
-            enabled = enabled,
-        )
         settingNote(
             stringResource(R.string.game_fps_note),
         )
@@ -140,4 +139,5 @@ fun gameFpsSlider(
     }
 }
 
-private const val MAX_FPS = 240
+// The module reads a game frame cap from 10 fps up.
+private const val MIN_GAME_FPS = 10

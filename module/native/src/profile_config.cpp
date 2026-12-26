@@ -115,7 +115,11 @@ void parseProperties(const std::string& content, Settings& s, overrides::Config*
             valid = boolean(value, number);
             s.enabled = valid ? number : 0;
         } else if (key == "GAME_FPS") {
-            valid = integer(value, 10, 240, number);
+            // "max" and 0 leave the game uncapped.
+            if (value == "max" || value == "Max")
+                number = 0;
+            else
+                valid = integer(value, 10, 244, number);
             if (valid) s.gameFps = int32_t(number);
         } else if (key == "CPU_FILE") {
             valid = boolean(value, number);
