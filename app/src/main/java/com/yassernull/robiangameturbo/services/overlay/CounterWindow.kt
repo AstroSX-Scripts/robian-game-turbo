@@ -1,5 +1,5 @@
 // The counters over a game, in a small window that can be dragged and remembers where it was left
-package com.yassernull.robiangameturbo.overlay
+package com.yassernull.robiangameturbo.services.overlay
 
 import android.app.Dialog
 import android.content.Context

@@ -1,5 +1,5 @@
 // A lifecycle for Compose in a window that no activity owns
-package com.yassernull.robiangameturbo.overlay
+package com.yassernull.robiangameturbo.services.overlay
 
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner

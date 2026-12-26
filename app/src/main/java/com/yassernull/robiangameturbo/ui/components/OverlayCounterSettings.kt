@@ -25,8 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.overlay.OverlayItem
-import com.yassernull.robiangameturbo.overlay.OverlayItems
+import com.yassernull.robiangameturbo.services.overlay.OverlayItem
+import com.yassernull.robiangameturbo.services.overlay.OverlayItems
 import kotlin.math.roundToInt
 
 internal val OverlayItem.title: Int

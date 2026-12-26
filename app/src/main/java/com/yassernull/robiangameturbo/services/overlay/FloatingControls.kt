@@ -1,6 +1,6 @@
 // The floating icon, the in-game menu and the counters over a game: the app's own and, the same
 // ones, those of a patched game (embed/EmbeddedMenu)
-package com.yassernull.robiangameturbo.overlay
+package com.yassernull.robiangameturbo.services.overlay
 
 import android.animation.ValueAnimator
 import android.app.Dialog

@@ -20,8 +20,8 @@ import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.virtual.VirtualMode
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
-import com.yassernull.robiangameturbo.overlay.FloatingControls
-import com.yassernull.robiangameturbo.overlay.FloatingControlsOwner
+import com.yassernull.robiangameturbo.services.overlay.FloatingControls
+import com.yassernull.robiangameturbo.services.overlay.FloatingControlsOwner
 import java.io.File
 
 // Set by the home screen when it opened a game itself, outside the virtual space.

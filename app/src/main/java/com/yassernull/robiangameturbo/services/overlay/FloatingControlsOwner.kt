@@ -1,5 +1,5 @@
 // What FloatingControls needs from the app or the patched game that shows it
-package com.yassernull.robiangameturbo.overlay
+package com.yassernull.robiangameturbo.services.overlay
 
 import android.content.Context
 import android.os.IBinder

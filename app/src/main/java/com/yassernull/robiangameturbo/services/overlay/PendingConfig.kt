@@ -1,5 +1,5 @@
 // A game's settings file, with changes held back until they are written
-package com.yassernull.robiangameturbo.overlay
+package com.yassernull.robiangameturbo.services.overlay
 
 import java.io.File
 import java.util.Properties

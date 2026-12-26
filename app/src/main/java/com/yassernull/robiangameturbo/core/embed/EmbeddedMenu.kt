@@ -15,8 +15,8 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.annotation.Keep
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.overlay.FloatingControls
-import com.yassernull.robiangameturbo.overlay.FloatingControlsOwner
+import com.yassernull.robiangameturbo.services.overlay.FloatingControls
+import com.yassernull.robiangameturbo.services.overlay.FloatingControlsOwner
 
 private const val TAG = "EmbeddedMenu"
 private const val REFRESH_MS = 500L

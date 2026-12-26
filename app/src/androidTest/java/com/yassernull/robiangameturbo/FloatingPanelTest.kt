@@ -15,7 +15,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yassernull.robiangameturbo.core.managers.DeviceStats
-import com.yassernull.robiangameturbo.overlay.OverlayItem
+import com.yassernull.robiangameturbo.services.overlay.OverlayItem
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.floatingCounterText
 import com.yassernull.robiangameturbo.ui.menu.GameMenuHost

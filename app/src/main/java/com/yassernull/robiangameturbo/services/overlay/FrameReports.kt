@@ -1,5 +1,5 @@
 // The frame figures the engine writes next to a game's settings
-package com.yassernull.robiangameturbo.overlay
+package com.yassernull.robiangameturbo.services.overlay
 
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import java.io.File
