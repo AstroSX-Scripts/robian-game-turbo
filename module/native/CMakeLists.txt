@@ -29,21 +29,8 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lsplant/lsplant/src/main/jni
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(SURFACE_SDK_ROOT "${ANDROID_NDK}/../.." ABSOLUTE)
 set(SCREEN_DEX_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/screen_hooks_dex.h")
-set(SCREEN_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/screen")
-set(SCREEN_JAVA
-    "${SCREEN_JAVA_DIR}/WindowRaster.java"
-    "${SCREEN_JAVA_DIR}/ScreenHooks.java"
-    "${SCREEN_JAVA_DIR}/ScreenProfile.java"
-    "${SCREEN_JAVA_DIR}/ScreenMetrics.java"
-    "${SCREEN_JAVA_DIR}/ScreenModes.java"
-    "${SCREEN_JAVA_DIR}/SurfaceResolution.java"
-    "${SCREEN_JAVA_DIR}/SurfaceFrameRate.java"
-    "${SCREEN_JAVA_DIR}/WindowFrameRate.java"
-    "${SCREEN_JAVA_DIR}/UiFrameLimiter.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/overrides/OverrideHooks.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/overrides/PropertyOverrides.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/overrides/SettingsOverrides.java"
-)
+# All of the shared Java layer, as the patched game takes it: its classes use one another.
+file(GLOB_RECURSE SCREEN_JAVA CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/*.java")
 add_custom_command(OUTPUT "${SCREEN_DEX_HEADER}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build_surface_hook.py"
             --sdk "${SURFACE_SDK_ROOT}" --source ${SCREEN_JAVA} --output "${SCREEN_DEX_HEADER}" --symbol kScreenHookDex
