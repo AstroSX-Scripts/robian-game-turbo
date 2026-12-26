@@ -11,6 +11,12 @@ extra["targetSdkVersion"] = 28
 extra["minSdk"] = 24
 extra["hiddenApiBypass"] = "4.3"
 
+// The installed clang-format's version, or null when there is none.
+fun clangFormatVersion(): String? = runCatching {
+    val output = providers.exec { commandLine("clang-format", "--version") }.standardOutput.asText.get()
+    Regex("""clang-format version (\d+\.\d+\.\d+)""").find(output)?.groupValues?.get(1)
+}.getOrNull()
+
 configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     kotlin {
         target("app/src/**/*.kt")
@@ -39,6 +45,28 @@ configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     java {
         target("app/src/**/*.java", "engine/java/**/*.java", "module/java/**/*.java", "tools/apk_patch/java/**/*.java")
         googleJavaFormat("1.24.0").aosp().reorderImports(true)
+    }
+
+    // Our own C and C++ with the style in .clang-format, when clang-format is installed: its
+    // version is the one Spotless asks for. Generated shader headers, SMAA's tables and the
+    // Zygisk header are left as they are, like the vendored trees.
+    val clangFormat = clangFormatVersion()
+    if (clangFormat != null) {
+        cpp {
+            target(
+                "engine/**/*.c", "engine/**/*.cpp", "engine/**/*.h",
+                "module/native/**/*.c", "module/native/**/*.cpp", "module/native/**/*.h", "module/native/**/*.hpp",
+                "app/src/**/*.c", "app/src/**/*.cpp", "app/src/**/*.h",
+                "tests/**/*.c", "tests/**/*.cpp", "tests/**/*.h",
+                "tools/apk_patch/native/**/*.c", "tools/apk_patch/native/**/*.cpp", "tools/apk_patch/native/**/*.h",
+            )
+            targetExclude("engine/effects/*_spirv.h", "engine/effects/shaders.h", "engine/effects/smaa/**", "module/native/zygisk.hpp")
+            // Given inline: Spotless passes clang-format the file on its standard input.
+            val style = file(".clang-format").readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+            clangFormat(clangFormat).style(style.joinToString(", ", "{", "}"))
+        }
+    } else {
+        logger.warn("clang-format is not installed: C and C++ files are not formatted")
     }
 
     format("xml") {
