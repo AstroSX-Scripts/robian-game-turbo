@@ -63,6 +63,13 @@ Java_top_niunaijun_blackbox_core_NativeCore_setVirtualUpscaler(JNIEnv*, jclass, 
 }
 
 JNIEXPORT void JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_startVirtualEngine(JNIEnv* env, jclass, jstring path, jfloat displayMaxRefreshRate) {
+    robian::engine::Host host;
+    host.displayMaxRefreshRate = displayMaxRefreshRate;
+    robian::engine::startFromFile(text(env, path), host);
+}
+
+JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_setVirtualLiveConfig(JNIEnv* env, jclass, jstring path) {
     robian::engine::setLiveConfigPath(text(env, path));
 }

@@ -8,9 +8,6 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Display
-import com.yassernull.robiangameturbo.core.graphics.Msaa
-import com.yassernull.robiangameturbo.core.graphics.TextureQuality
-import com.yassernull.robiangameturbo.core.graphics.Upscaler
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.core.virtual.VirtualCpuInfo
@@ -44,10 +41,10 @@ class App : Application() {
                     }
                     val config = Properties()
                     val file = File(configDirectory, packageName)
-                    NativeCore.setVirtualLiveConfig(file.absolutePath)
                     val display = (base.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
                         ?.getDisplay(Display.DEFAULT_DISPLAY)
-                    NativeCore.setVirtualDisplayMaxRefreshRate(
+                    NativeCore.startVirtualEngine(
+                        file.absolutePath,
                         display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f,
                     )
                     if (file.isFile) file.inputStream().use(config::load)
@@ -58,27 +55,7 @@ class App : Application() {
                         config.getProperty("VIRTUAL_FRAMEGEN_X2", "false").toBoolean(),
                         config.getProperty("VIRTUAL_FRAMEGEN_LEVEL", "2").toIntOrNull() ?: 2,
                     )
-                    NativeCore.setVirtualUpscaler(Upscaler.mode(config.getProperty(Upscaler.KEY)))
-                    NativeCore.setVirtualTextureSettings(
-                        TextureQuality.lodBias(config.getProperty(TextureQuality.LOD_BIAS_KEY)),
-                        TextureQuality.filtering(config.getProperty(TextureQuality.FILTERING_KEY)),
-                        TextureQuality.anisotropy(config.getProperty(TextureQuality.ANISOTROPY_KEY)),
-                    )
-                    NativeCore.setVirtualMsaa(Msaa.samples(config.getProperty(Msaa.KEY)))
-                    VirtualScreen.configureRenderer()
-                    NativeCore.setVirtualMotionBlurSettings(
-                        config.getProperty("VIRTUAL_MOTION_BLUR_STRENGTH", "4").toFloatOrNull() ?: 4f,
-                        config.getProperty("VIRTUAL_MOTION_BLUR_EXPOSURE_MS", "16.667").toFloatOrNull() ?: 16.667f,
-                        config.getProperty("VIRTUAL_MOTION_BLUR_HISTORY_SCALE", "1").toIntOrNull() ?: 1,
-                        config.getProperty("VIRTUAL_MOTION_BLUR_TIMEOUT_MS", "150").toIntOrNull() ?: 150,
-                        config.getProperty("VIRTUAL_MOTION_BLUR_MEMORY_MB", "128").toIntOrNull() ?: 128,
-                        config.getProperty("VIRTUAL_MOTION_BLUR_DEBUG", "false").toBoolean(),
-                        config.getProperty("VIRTUAL_MOTION_BLUR_LOG", "false").toBoolean(),
-                    )
-                    NativeCore.setVirtualMotionBlur(config.getProperty("VIRTUAL_MOTION_BLUR", "false").toBoolean())
                     VirtualScreen.applyResources(context)
-                    val gpuKeys = listOf("GPU_NAME", "GPU_VENDOR", "GPU_TYPE", "VENDOR_ID", "DEVICE_ID", "OPENGL_ES_VERSION", "VULKAN_VERSION", "GLSL_VERSION", "EGL_VERSION", "DRIVER_VERSION", "DRIVER_NAME", "DRIVER_INFO")
-                    NativeCore.setVirtualGpuConfig(gpuKeys.toTypedArray(), gpuKeys.map { config.getProperty(it, "") }.toTypedArray())
                     val deviceKeys = config.stringPropertyNames().filter { it.startsWith("prop>ro.product.") || it == "prop>ro.soc.model" || it == "prop>ro.soc.manufacturer" }.sorted()
                     NativeCore.setVirtualDeviceProperties(
                         deviceKeys.map { it.removePrefix("prop>") }.toTypedArray(),

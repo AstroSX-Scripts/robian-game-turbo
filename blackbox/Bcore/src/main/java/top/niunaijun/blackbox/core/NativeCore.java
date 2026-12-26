@@ -105,6 +105,11 @@ public class NativeCore {
     /** Most MSAA samples for OpenGL ES and Vulkan rendering, read once at launch: 0 = the game's, 1 = off, 2 or 4. */
     public static native void setVirtualMsaa(int maxSamples);
     public static native void setVirtualDisplayMaxRefreshRate(float fps);
+    /**
+     * Starts the graphics engine for the game from its profile file, as the patched game and
+     * the module start it, and follows the file's changes.
+     */
+    public static native void startVirtualEngine(String profilePath, float displayMaxRefreshRate);
     public static native void setVirtualLiveConfig(String path);
     /** Profile text (key=value lines) applied at once, without a file. */
     public static native void applyVirtualConfig(String text);

@@ -42,11 +42,6 @@ public final class VirtualScreen {
         return width > 0 || density > 0 || refreshRate > 0;
     }
 
-    public static void configureRenderer() {
-        NativeCore.setVirtualScreen(width, height, refreshRate);
-        if (realWidth > 0) NativeCore.setVirtualWindowSize(realWidth, realHeight);
-    }
-
     private static int dimension(String value) {
         try {
             int parsed = Integer.parseInt(value);
