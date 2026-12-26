@@ -251,12 +251,22 @@ internal fun mainContent(
                         deviceSettings(
                             values = settingValues,
                             modules = gpuConfigOptions.deviceModules,
+                            cpuModels = gpuConfigOptions.cpuModels,
                             onCustomClick = {
                                 val currentProps = activeApp?.let { readDeviceModuleProps(context, it.packageName) }.orEmpty()
                                 customDeviceValues = customDevicePropKeys.associateWith { currentProps[it].orEmpty() }
                                 showCustomDeviceDialog = true
                             },
                             onModuleChange = { saveDeviceModule(it) },
+                            onCustomCpuClick = { storedSocModel, knownModel ->
+                                customCpuModel = storedSocModel.takeUnless { it.isBlank() || knownModel != null }.orEmpty()
+                                customCpuManufacturer = settingValues["prop>ro.soc.manufacturer"].orEmpty().ifBlank { knownModel?.socManufacturer.orEmpty() }
+                                customCpuInfo = activeApp?.let { readCpuInfo(context, it.packageName) }.orEmpty()
+                                showCustomCpuDialog = true
+                            },
+                            onCpuModelChange = { model ->
+                                if (model == null) saveCpuModel(null, null, "") else saveCpuModel(model.socModel, model.socManufacturer, model.cpuInfo)
+                            },
                         )
                         gpuSettings(
                             values = settingValues,
@@ -284,18 +294,8 @@ internal fun mainContent(
 
                     GameSettingsSection.CPU -> cpuSettings(
                         values = settingValues,
-                        models = gpuConfigOptions.cpuModels,
                         tuning = cpuTuningOptions,
                         rooted = rooted,
-                        onCustomClick = { storedSocModel, knownModel ->
-                            customCpuModel = storedSocModel.takeUnless { it.isBlank() || knownModel != null }.orEmpty()
-                            customCpuManufacturer = settingValues["prop>ro.soc.manufacturer"].orEmpty().ifBlank { knownModel?.socManufacturer.orEmpty() }
-                            customCpuInfo = activeApp?.let { readCpuInfo(context, it.packageName) }.orEmpty()
-                            showCustomCpuDialog = true
-                        },
-                        onModelChange = { model ->
-                            if (model == null) saveCpuModel(null, null, "") else saveCpuModel(model.socModel, model.socManufacturer, model.cpuInfo)
-                        },
                         onSettingChange = { key, value -> saveSetting(key, value) },
                     )
 

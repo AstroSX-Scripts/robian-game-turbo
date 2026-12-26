@@ -51,12 +51,19 @@ import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
 import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.robiangameturbo.ui.components.upscalerSettings
 
+/**
+ * The phone and its CPU model. [onCpuModelChange] gets null for Default.
+ * [onCustomCpuClick] gets the stored SoC model and the bundled model that has it, if any.
+ */
 @Composable
 internal fun deviceSettings(
     values: Map<String, String>,
     modules: List<DeviceModule>,
+    cpuModels: List<CpuModel>,
     onCustomClick: () -> Unit,
     onModuleChange: (Map<String, String>) -> Unit,
+    onCustomCpuClick: (storedSocModel: String, knownModel: CpuModel?) -> Unit,
+    onCpuModelChange: (CpuModel?) -> Unit,
 ) {
     configDropdownRow(
         label = stringResource(R.string.device_module),
@@ -72,39 +79,36 @@ internal fun deviceSettings(
             }
         },
     )
-}
-
-/** [onModelChange] gets null for Default. [onCustomClick] gets the stored SoC model and the bundled model that has it, if any. */
-@Composable
-internal fun cpuSettings(
-    values: Map<String, String>,
-    models: List<CpuModel>,
-    tuning: CpuTuningOptions,
-    rooted: Boolean,
-    onCustomClick: (storedSocModel: String, knownModel: CpuModel?) -> Unit,
-    onModelChange: (CpuModel?) -> Unit,
-    onSettingChange: (String, String) -> Unit,
-) {
     val storedSocModel = values["prop>ro.soc.model"].orEmpty()
     val selectedCpuModel = when {
         storedSocModel.isBlank() -> "Default"
-        models.any { it.socModel == storedSocModel } -> models.first { it.socModel == storedSocModel }.name
+        cpuModels.any { it.socModel == storedSocModel } -> cpuModels.first { it.socModel == storedSocModel }.name
         else -> "Custom"
     }
     configDropdownRow(
         label = stringResource(R.string.cpu_model),
         value = selectedCpuModel,
-        options = listOf("Default", "Custom") + models.map { it.name },
+        options = listOf("Default", "Custom") + cpuModels.map { it.name },
         dividerAfterFirst = true,
-        onCustomOptionClick = { onCustomClick(storedSocModel, models.firstOrNull { it.socModel == storedSocModel }) },
+        onCustomOptionClick = { onCustomCpuClick(storedSocModel, cpuModels.firstOrNull { it.socModel == storedSocModel }) },
         onSelect = { modelName ->
             if (modelName == "Default") {
-                onModelChange(null)
+                onCpuModelChange(null)
             } else {
-                models.firstOrNull { it.name == modelName }?.let { onModelChange(it) }
+                cpuModels.firstOrNull { it.name == modelName }?.let { onCpuModelChange(it) }
             }
         },
     )
+}
+
+/** Performance mode, governor and frequencies; they need root. */
+@Composable
+internal fun cpuSettings(
+    values: Map<String, String>,
+    tuning: CpuTuningOptions,
+    rooted: Boolean,
+    onSettingChange: (String, String) -> Unit,
+) {
     switchRow(
         title = stringResource(R.string.menu_performance_mode),
         checked = values[CpuTuning.PERFORMANCE_KEY].toBoolean() && rooted,
