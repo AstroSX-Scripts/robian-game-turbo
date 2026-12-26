@@ -4,7 +4,6 @@
 #include "cpu_file.h"
 #include "engine/device/device.h"
 #include "engine/device/overrides.h"
-#include "overrides/java_hooks.h"
 #include "settings.h"
 #include "fps_limiter.h"
 #include "profile_config.h"

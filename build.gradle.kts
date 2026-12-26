@@ -48,7 +48,7 @@ configure<com.diffplug.gradle.spotless.SpotlessExtension> {
 
     // Our own Java only; vendored trees (blackbox, lsplant, arm32-runtime) keep their upstream style.
     java {
-        target("app/src/**/*.java", "engine/java/**/*.java", "module/java/**/*.java", "tools/apk_patch/java/**/*.java")
+        target("app/src/**/*.java", "engine/java/**/*.java", "tools/apk_patch/java/**/*.java")
         googleJavaFormat("1.24.0").aosp().reorderImports(true)
     }
 

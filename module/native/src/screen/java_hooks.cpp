@@ -4,7 +4,6 @@
 #include "../fps_limiter.h"
 #include "../engine_host.h"
 #include "engine/device/overrides.h"
-#include "../overrides/java_hooks.h"
 #include "screen_hooks_dex.h"
 #include "engine/art/art_hooks.h"
 #include <lsplant.hpp>
@@ -77,7 +76,10 @@ bool setup(JNIEnv* env) {
     if (!checked(env, name, "helper class name")) return false;
     auto helper = static_cast<jclass>(env->CallObjectMethod(loader, load, name));
     if (!checked(env, helper, "screen helper class")) return false;
-    int overrideCount = overrides::installJavaHooks(env, loader, load, robian::art::hookNatives());
+    jstring overridesName = env->NewStringUTF("com.yassernull.robiangameturbo.overrides.OverrideHooks");
+    if (!checked(env, overridesName, "overrides class name")) return false;
+    auto overrides = static_cast<jclass>(env->CallObjectMethod(loader, load, overridesName));
+    int overrideCount = checked(env, overrides, "overrides class") ? robian::art::installOverrides(env, overrides) : 0;
     if (!settings().screen.fields && !frameIntervalNs() && !host::wantsDisplayInfo()) return overrideCount > 0;
     if (!checked(env, robian::art::registerScreenNatives(env, helper), "screen native bridge")) return false;
     jmethodID install = env->GetStaticMethodID(helper, "installFromProfile", "(Ljava/lang/String;)I");

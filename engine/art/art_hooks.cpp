@@ -1,6 +1,7 @@
 // LSPlant set up on the loaded ART, with Dobby as its inline hooker.
 #include "art_hooks.h"
 #include "elf_symbols.h"
+#include "../device/overrides.h"
 #include "../engine.h"
 #include "../hook.h"
 #include <android/log.h>
@@ -8,6 +9,7 @@
 #include <link.h>
 #include <lsplant.hpp>
 #include <cstring>
+#include <string>
 #include <mutex>
 
 namespace robian::art {
@@ -43,6 +45,23 @@ void touchScale(JNIEnv* env, jclass, jfloatArray out) {
     env->SetFloatArrayRegion(out, 0, 2, scale);
 }
 jboolean lowLatency(JNIEnv*, jclass) { return engine::lowLatencyWanted() ? JNI_TRUE : JNI_FALSE; }
+jboolean setStaticString(JNIEnv* env, jclass, jclass type, jstring name, jstring value) {
+    const char* fieldName = env->GetStringUTFChars(name, nullptr);
+    if (!fieldName) return false;
+    jfieldID field = env->GetStaticFieldID(type, fieldName, "Ljava/lang/String;");
+    env->ReleaseStringUTFChars(name, fieldName);
+    if (!field || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return false;
+    }
+    env->SetStaticObjectField(type, field, value);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return false;
+    }
+    return true;
+}
+constexpr int kHookNativeCount = 2;
 const JNINativeMethod kHooks[] = {
     {"hook", "(Ljava/lang/reflect/Method;Ljava/lang/Object;Ljava/lang/reflect/Method;)Ljava/lang/reflect/Method;",
      reinterpret_cast<void*>(hook)},
@@ -77,8 +96,6 @@ bool init(JNIEnv* env) {
     return ready;
 }
 
-const JNINativeMethod* hookNatives() { return kHooks; }
-
 bool registerScreenNatives(JNIEnv* env, jclass screenHooks) {
     const bool registered = env->RegisterNatives(screenHooks, kHooks, kHookNativeCount) == JNI_OK &&
                             env->RegisterNatives(screenHooks, kScreen, 3) == JNI_OK;
@@ -88,5 +105,34 @@ bool registerScreenNatives(JNIEnv* env, jclass screenHooks) {
         return false;
     }
     return registered;
+}
+int installOverrides(JNIEnv* env, jclass overrideHooks) {
+    if (device::config().empty()) return 0;
+    if (env->PushLocalFrame(32) != JNI_OK) {
+        env->ExceptionClear();
+        return 0;
+    }
+    static const JNINativeMethod kFields[] = {{"setStaticString",
+                                               "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;)Z",
+                                               reinterpret_cast<void*>(setStaticString)}};
+    int hooked = 0;
+    jmethodID install = nullptr;
+    jbyteArray bytes = nullptr;
+    const std::string payload = device::encode(device::config());
+    if (env->RegisterNatives(overrideHooks, kHooks, kHookNativeCount) == JNI_OK &&
+        env->RegisterNatives(overrideHooks, kFields, 1) == JNI_OK &&
+        (install = env->GetStaticMethodID(overrideHooks, "install", "([B)I")) &&
+        (bytes = env->NewByteArray(jsize(payload.size())))) {
+        env->SetByteArrayRegion(bytes, 0, jsize(payload.size()), reinterpret_cast<const jbyte*>(payload.data()));
+        if (!env->ExceptionCheck()) hooked = env->CallStaticIntMethod(overrideHooks, install, bytes);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        __android_log_print(ANDROID_LOG_WARN, kTag, "Java overrides not installed; the native ones still apply");
+        hooked = 0;
+    }
+    env->PopLocalFrame(nullptr);
+    return hooked;
 }
 }  // namespace robian::art

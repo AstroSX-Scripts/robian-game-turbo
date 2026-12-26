@@ -40,9 +40,9 @@ set(SCREEN_JAVA
     "${SCREEN_JAVA_DIR}/SurfaceFrameRate.java"
     "${SCREEN_JAVA_DIR}/WindowFrameRate.java"
     "${SCREEN_JAVA_DIR}/UiFrameLimiter.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/overrides/OverrideHooks.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/overrides/PropertyOverrides.java"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/overrides/SettingsOverrides.java"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/overrides/OverrideHooks.java"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/overrides/PropertyOverrides.java"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/overrides/SettingsOverrides.java"
 )
 add_custom_command(OUTPUT "${SCREEN_DEX_HEADER}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build_surface_hook.py"
@@ -65,7 +65,6 @@ add_library(${MODULE_NAME} SHARED
     src/main.cpp
     src/hooks.cpp
     src/cpu_file.cpp
-    src/overrides/java_hooks.cpp
     src/settings.cpp
     src/profile_config.cpp
     src/fps_limiter.cpp
