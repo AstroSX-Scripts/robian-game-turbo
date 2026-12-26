@@ -9,9 +9,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -82,10 +86,13 @@ class SettingsActivity : ComponentActivity() {
                 var logsEnabled by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
                 LaunchedEffect(Unit) { refreshShizukuStatus = { shizukuStatus = shizukuStatus() } }
-                Scaffold(topBar = {
+                // Edge to edge like the home screen: clear of the system bars only, not
+                // of a camera cutout, so the settings take the whole width.
+                Scaffold(contentWindowInsets = WindowInsets.systemBars, topBar = {
                     TopAppBar(
                         title = { Text(stringResource(R.string.menu_settings)) },
                         navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
+                        windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     )
                 }) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
