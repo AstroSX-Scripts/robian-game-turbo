@@ -2,6 +2,7 @@
 // HUD (Gpu::ingestScene), against the same frames without them and against
 // the truth. No scene may lose by it.
 #include "cpu_scenes.h"
+#include "engine_stubs.h"
 #include "env.h"
 #include "fgtest.h"
 #include "pipeline.h"
@@ -223,7 +224,11 @@ std::vector<Image> generate(Context& ctx, const Case& c, const Pictures (&pair)[
     return out;
 }
 
-void run(Context& ctx, const std::string& name) {
+void run(Context& ctx, const std::string& name, bool hardwareMotion) {
+    Env& env = ctx.gl();
+    if (hardwareMotion && !env.hasGl("GL_QCOM_motion_estimation"))
+        ctx.skip("the GPU has no GL_QCOM_motion_estimation");
+    gHardwareMotion = hardwareMotion;
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     Case c;
     for (Case& each : cases(W, H))
@@ -232,6 +237,7 @@ void run(Context& ctx, const std::string& name) {
     bool flip = false;
     const auto plain = generate(ctx, c, pair, {false, false}, W, H, &flip);
     const auto known = generate(ctx, c, pair, {true, true}, W, H, &flip);
+    gHardwareMotion = false;
     double sum[2] = {}, objects[2] = {};
     int seen = 0;
     for (int p = 1; p < 4; ++p) {
@@ -266,7 +272,9 @@ const bool registered = [] {
                 std::isalnum(static_cast<unsigned char>(ch)) ? char(std::tolower(static_cast<unsigned char>(ch))) : '_';
         const std::string name = c.name;
         add("scene", id, "\"" + name + "\" with the game's depth and HUD-free picture",
-            [name](Context& ctx) { run(ctx, name); });
+            [name](Context& ctx) { run(ctx, name, false); });
+        add("scene", "hw_motion_" + id, "the same with the GPU's hardware motion estimation",
+            [name](Context& ctx) { run(ctx, name, true); });
     }
     return true;
 }();

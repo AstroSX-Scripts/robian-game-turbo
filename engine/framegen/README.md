@@ -624,6 +624,12 @@ from turns. No picture loses more than 0.03 dB; the objects of one scene lose
 0.41. The scenes are synthetic and their captures exact; a game's are not
 measured.
 
+It works with the hardware motion search too, which reads the same picture without
+the HUD (`scene.hw_motion_*`, Adreno 750): a pan under glass 27.78 to 30.31 dB, a
+6 degree turn 33.29 to 40.91. In fast motion the hardware's vectors are the
+limit, with or without the scene: a 20 degree turn is 15.74 dB, 26.70 with our own
+search.
+
 Cost: 0.8 ms of GPU time per real frame at 1320x600 and 2.1 to 2.3 at 2400x1080,
 besides SceneTap's own copy.
 
