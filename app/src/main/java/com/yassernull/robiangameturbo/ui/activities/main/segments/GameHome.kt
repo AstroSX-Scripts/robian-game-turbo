@@ -62,7 +62,6 @@ import com.yassernull.robiangameturbo.ui.components.blurButton
 import com.yassernull.robiangameturbo.ui.components.onScreenLeft
 import com.yassernull.robiangameturbo.ui.components.pressBounce
 import com.yassernull.robiangameturbo.ui.components.pressTurn
-import com.yassernull.robiangameturbo.ui.components.rememberDeviceTilt
 import com.yassernull.robiangameturbo.ui.components.rememberTapRippleState
 import com.yassernull.robiangameturbo.ui.components.screenPadding
 import com.yassernull.robiangameturbo.ui.components.spacetimeBackground
@@ -165,8 +164,6 @@ fun gameHome(
         launching = null
         homeScope.launch { entrance.snapTo(0f) }
     }
-    // The background turns a little as the phone moves.
-    val tilt by rememberDeviceTilt()
     // Where the home screen and the carousel are laid out, to put the fabric's
     // gravity well right under the selected game.
     var homeArea by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -198,7 +195,6 @@ fun gameHome(
                         val between = ((scroll - round(scroll)).absoluteValue * 2f).coerceAtMost(1f)
                         (1f - between) * hasGames * (1f + .4f * entering)
                     },
-                    tilt = { tilt },
                 )
                 // The room dims as the game opens.
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
