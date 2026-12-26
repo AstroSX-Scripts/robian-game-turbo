@@ -15,14 +15,24 @@ class JitCodeCache {
         }
     }
 
+    static void MoveObsoleteMethods(JitCodeCache *thiz) {
+        auto movements = GetJitMovements();
+        LOGD("Before jit cache gc, moving %zu hooked methods", movements.size());
+        for (auto [target, backup] : movements) {
+            MoveObsoleteMethod(thiz, target, backup);
+        }
+    }
+
     CREATE_MEM_HOOK_STUB_ENTRY("_ZN3art3jit12JitCodeCache19GarbageCollectCacheEPNS_6ThreadE", void,
                                GarbageCollectCache, (JitCodeCache * thiz, Thread *self), {
-                                   auto movements = GetJitMovements();
-                                   LOGD("Before jit cache gc, moving %zu hooked methods",
-                                        movements.size());
-                                   for (auto [target, backup] : movements) {
-                                       MoveObsoleteMethod(thiz, target, backup);
-                                   }
+                                   MoveObsoleteMethods(thiz);
+                                   backup(thiz, self);
+                               });
+
+    // Newer ART has no GarbageCollectCache; its collection is here.
+    CREATE_MEM_HOOK_STUB_ENTRY("_ZN3art3jit12JitCodeCache12DoCollectionEPNS_6ThreadE", void,
+                               DoCollection, (JitCodeCache * thiz, Thread *self), {
+                                   MoveObsoleteMethods(thiz);
                                    backup(thiz, self);
                                });
 
@@ -38,7 +48,7 @@ public:
             }
         }
         if (sdk_int >= __ANDROID_API_N__) [[likely]] {
-            if (!HookSyms(handler, GarbageCollectCache)) [[unlikely]] {
+            if (!HookSyms(handler, GarbageCollectCache, DoCollection)) [[unlikely]] {
                 return false;
             }
         }
