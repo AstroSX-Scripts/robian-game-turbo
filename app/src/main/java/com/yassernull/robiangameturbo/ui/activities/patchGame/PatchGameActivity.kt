@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -73,7 +79,7 @@ class PatchGameActivity : ComponentActivity() {
                 SideEffect {
                     if (state is PatchState.Working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
-                appScreen(stringResource(R.string.patch_game), onBack = ::finish) {
+                appScreen(stringResource(R.string.patch_game), onBack = ::finish, actions = { historyMenu(PatchHistory.records.orEmpty().isNotEmpty()) }) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         switchRow(stringResource(R.string.patch_sign), sign, enabled = state !is PatchState.Working) { sign = it }
                         chooser(sign, enabled = state !is PatchState.Working)
@@ -133,6 +139,25 @@ class PatchGameActivity : ComponentActivity() {
             return
         }
         PatchJob.start(this, file, sign, target)
+    }
+
+    // The three dots at the end of the title bar.
+    @Composable
+    private fun historyMenu(hasHistory: Boolean) {
+        var open by remember { mutableStateOf(false) }
+        Box {
+            IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options)) }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.patch_clear_history)) },
+                    enabled = hasHistory,
+                    onClick = {
+                        open = false
+                        PatchHistory.clear(this@PatchGameActivity)
+                    },
+                )
+            }
+        }
     }
 
     @Composable

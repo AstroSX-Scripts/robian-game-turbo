@@ -304,6 +304,7 @@
     <string name="patch_history">الألعاب المعدّلة</string>
     <string name="patch_history_done">تمت</string>
     <string name="patch_history_failed">فشلت أو أُلغيت</string>
+    <string name="patch_clear_history">مسح السجل</string>
     <string name="patch_error_not_apk">هذا ليس ملف لعبة يستطيع التطبيق قراءته (APK أو APKS أو APKM أو XAPK).</string>
     <string name="patch_error_manifest">تعذرت قراءة ملف manifest الخاص باللعبة.</string>
     <string name="patch_error_already">المحرك موجود في هذه اللعبة. اختر الملف الأصلي.</string>

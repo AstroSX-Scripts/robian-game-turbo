@@ -304,6 +304,7 @@
     <string name="patch_history">Patched games</string>
     <string name="patch_history_done">Done</string>
     <string name="patch_history_failed">Failed or cancelled</string>
+    <string name="patch_clear_history">Clear history</string>
     <string name="patch_error_not_apk">This is not a game file this app can read (APK, APKS, APKM or XAPK).</string>
     <string name="patch_error_manifest">The game\'s manifest cannot be read.</string>
     <string name="patch_error_already">This game already has the engine in it. Choose the original file.</string>
