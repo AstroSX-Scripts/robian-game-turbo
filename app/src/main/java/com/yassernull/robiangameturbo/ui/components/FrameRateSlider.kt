@@ -1,19 +1,16 @@
-// One slider for every frame rate and refresh rate setting: Default, Max or a number up to 244
+// One slider for every frame rate and refresh rate setting: Default, a number up to 244, then Max
 package com.yassernull.robiangameturbo.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,12 +33,11 @@ internal sealed interface FrameRate {
 }
 
 /**
- * A frame rate or refresh rate setting: Default and Max (labeled [maxLabel],
- * such as Unlimited) as two buttons, Default chosen when nothing is saved, and
- * a slider for a number from [minFps] to [MAX_FRAME_RATE]. [defaultLabel] can
- * say what Default means, such as Default (120). Moving the slider
- * chooses its number; a button puts the slider back at its end. [unit] shows a
- * number, as "%1$d Hz" or "%1$d fps".
+ * A frame rate or refresh rate setting on one slider: its first step is
+ * Default (labeled [defaultLabel], such as Default (120)), then the numbers
+ * from [minFps] to [MAX_FRAME_RATE], and its last step past them is Max
+ * (labeled [maxLabel], such as Unlimited). [unit] shows a number, as
+ * "%1$d Hz" or "%1$d fps".
  */
 @Composable
 internal fun frameRateSlider(
@@ -54,30 +50,27 @@ internal fun frameRateSlider(
     enabled: Boolean = true,
     onChange: (FrameRate) -> Unit,
 ) {
-    var shown by remember(rate) { mutableStateOf(rate) }
+    val defaultPosition = minFps - 1
+    val maxPosition = MAX_FRAME_RATE + 1
+    fun rateAt(position: Int): FrameRate = when {
+        position <= defaultPosition -> FrameRate.Default
+        position >= maxPosition -> FrameRate.Max
+        else -> FrameRate.Fixed(position)
+    }
     var position by remember(rate) {
         mutableFloatStateOf(
             when (rate) {
-                FrameRate.Default -> minFps
-                FrameRate.Max -> MAX_FRAME_RATE
+                FrameRate.Default -> defaultPosition
+                FrameRate.Max -> maxPosition
                 is FrameRate.Fixed -> rate.fps.coerceIn(minFps, MAX_FRAME_RATE)
             }.toFloat(),
         )
-    }
-    fun choose(next: FrameRate) {
-        shown = next
-        position = when (next) {
-            FrameRate.Default -> minFps
-            FrameRate.Max -> MAX_FRAME_RATE
-            is FrameRate.Fixed -> next.fps
-        }.toFloat()
-        onChange(next)
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
-                when (val now = shown) {
+                when (val now = rateAt(position.roundToInt())) {
                     FrameRate.Default -> stringResource(defaultLabel)
                     FrameRate.Max -> stringResource(maxLabel)
                     is FrameRate.Fixed -> stringResource(unit, now.fps)
@@ -86,28 +79,11 @@ internal fun frameRateSlider(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = shown == FrameRate.Default,
-                onClick = { choose(FrameRate.Default) },
-                enabled = enabled,
-                label = { Text(stringResource(defaultLabel)) },
-            )
-            FilterChip(
-                selected = shown == FrameRate.Max,
-                onClick = { choose(FrameRate.Max) },
-                enabled = enabled,
-                label = { Text(stringResource(maxLabel)) },
-            )
-        }
         Slider(
             value = position,
-            onValueChange = {
-                position = it.roundToInt().coerceIn(minFps, MAX_FRAME_RATE).toFloat()
-                shown = FrameRate.Fixed(position.roundToInt())
-            },
-            onValueChangeFinished = { onChange(FrameRate.Fixed(position.roundToInt())) },
-            valueRange = minFps.toFloat()..MAX_FRAME_RATE.toFloat(),
+            onValueChange = { position = it.roundToInt().coerceIn(defaultPosition, maxPosition).toFloat() },
+            onValueChangeFinished = { onChange(rateAt(position.roundToInt())) },
+            valueRange = defaultPosition.toFloat()..maxPosition.toFloat(),
             enabled = enabled,
         )
     }
