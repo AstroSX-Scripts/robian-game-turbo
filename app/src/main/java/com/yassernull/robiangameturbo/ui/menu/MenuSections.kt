@@ -120,7 +120,6 @@ internal fun screenSection(menu: MenuActions) {
     screenFpsSlider(storedValue = values["SCREEN_FPS"].orEmpty()) { menu.save("SCREEN_FPS", it) }
     dpiSlider(
         storedValue = values["SCREEN_DPI"].orEmpty(),
-        enabled = !menu.host.patched,
         onCustomClick = { menu.askText(dpi, values["SCREEN_DPI"].custom()) { menu.save("SCREEN_DPI", it.ifBlank { "Default" }) } },
     ) { menu.save("SCREEN_DPI", it) }
 }
@@ -150,7 +149,6 @@ internal fun deviceSection(menu: MenuActions) {
         label = stringResource(R.string.device_module),
         value = selectedDeviceModule(values, options.deviceModules),
         options = listOf("Default", "Custom") + options.deviceModules.map { it.name },
-        enabled = !host.patched,
         dividerAfterFirst = true,
         onCustomOptionClick = {
             menu.askTexts(customDevice, customDevicePropKeys, customDevicePropKeys.map { values["prop>$it"].orEmpty() }) { texts ->
@@ -163,7 +161,6 @@ internal fun deviceSection(menu: MenuActions) {
         label = stringResource(R.string.cpu_model),
         value = if (soc.isBlank()) "Default" else options.cpuModels.firstOrNull { it.socModel == soc }?.name ?: soc,
         options = listOf("Default", "Custom") + options.cpuModels.map { it.name },
-        enabled = !host.patched,
         dividerAfterFirst = true,
         onCustomOptionClick = {
             menu.askTexts(customCpu, cpuFields, listOf(soc, values["prop>ro.soc.manufacturer"].orEmpty(), host.cpuInfo())) { (model, maker, info) ->
