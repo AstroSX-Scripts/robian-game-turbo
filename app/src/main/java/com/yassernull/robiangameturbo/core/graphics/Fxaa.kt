@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.graphics
+package com.yassernull.robiangameturbo.core.graphics
 
 /**
  * FXAA settings for virtual apps, used when [AntiAliasing] is FXAA.

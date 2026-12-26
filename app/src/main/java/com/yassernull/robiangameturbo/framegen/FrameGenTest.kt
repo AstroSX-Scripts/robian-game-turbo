@@ -1,7 +1,7 @@
 // Settings of the frame generation test screen and the profile text they become
 package com.yassernull.robiangameturbo.framegen
 
-import com.yassernull.robiangameturbo.graphics.FrameBlending
+import com.yassernull.robiangameturbo.core.graphics.FrameBlending
 import top.niunaijun.blackbox.core.NativeCore
 
 const val TEST_FPS_MAX = 125

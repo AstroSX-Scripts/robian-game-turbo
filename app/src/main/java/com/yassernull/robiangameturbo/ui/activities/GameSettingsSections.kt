@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.graphics.Upscaler
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.data.models.CpuModel
 import com.yassernull.robiangameturbo.data.models.CpuTuningOptions
@@ -34,7 +35,6 @@ import com.yassernull.robiangameturbo.data.models.DeviceModule
 import com.yassernull.robiangameturbo.data.models.GpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.ScreenOptions
 import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
-import com.yassernull.robiangameturbo.graphics.Upscaler
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings

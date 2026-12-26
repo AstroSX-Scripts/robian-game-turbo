@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.graphics
+package com.yassernull.robiangameturbo.core.graphics
 
 import com.yassernull.robiangameturbo.R
 

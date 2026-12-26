@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.graphics
+package com.yassernull.robiangameturbo.core.graphics
 
 /**
  * Frame blending for virtual apps: frames that arrive faster than the screen

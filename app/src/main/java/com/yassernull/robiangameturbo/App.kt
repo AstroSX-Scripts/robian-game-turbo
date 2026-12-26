@@ -8,11 +8,11 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Display
+import com.yassernull.robiangameturbo.core.graphics.Msaa
+import com.yassernull.robiangameturbo.core.graphics.TextureQuality
+import com.yassernull.robiangameturbo.core.graphics.Upscaler
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
-import com.yassernull.robiangameturbo.graphics.Msaa
-import com.yassernull.robiangameturbo.graphics.TextureQuality
-import com.yassernull.robiangameturbo.graphics.Upscaler
 import com.yassernull.robiangameturbo.virtual.VirtualCpuInfo
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback

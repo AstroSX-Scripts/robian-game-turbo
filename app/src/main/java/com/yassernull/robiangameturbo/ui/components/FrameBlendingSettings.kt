@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.graphics.FrameBlending
+import com.yassernull.robiangameturbo.core.graphics.FrameBlending
 import kotlin.math.roundToInt
 
 /**
