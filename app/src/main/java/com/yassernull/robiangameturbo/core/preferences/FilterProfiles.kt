@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.config
+package com.yassernull.robiangameturbo.core.preferences
 
 import java.net.URLDecoder
 import java.net.URLEncoder

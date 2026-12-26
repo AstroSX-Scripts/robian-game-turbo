@@ -14,7 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.LocaleHelper
-import com.yassernull.robiangameturbo.config.Preferences
+import com.yassernull.robiangameturbo.core.preferences.Preferences
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
 import com.yassernull.robiangameturbo.ui.dialogs.startupPermissionDialogs
 import com.yassernull.robiangameturbo.ui.home.appEntrance

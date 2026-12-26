@@ -1,5 +1,5 @@
 // A game's saved settings, shared by the app's settings screen and the in-game menu
-package com.yassernull.robiangameturbo.config
+package com.yassernull.robiangameturbo.core.preferences
 
 import android.content.Context
 import com.yassernull.robiangameturbo.virtual.VirtualCpuInfo

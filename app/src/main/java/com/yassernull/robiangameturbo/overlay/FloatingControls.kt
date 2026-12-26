@@ -28,8 +28,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.config.readCpuInfo
-import com.yassernull.robiangameturbo.config.writeCpuModelConfig
+import com.yassernull.robiangameturbo.core.preferences.readCpuInfo
+import com.yassernull.robiangameturbo.core.preferences.writeCpuModelConfig
 import com.yassernull.robiangameturbo.system.CpuTuning
 import com.yassernull.robiangameturbo.system.DeviceStats
 import com.yassernull.robiangameturbo.system.DeviceStatsReader
@@ -41,13 +41,13 @@ import com.yassernull.robiangameturbo.ui.menu.GameMenuHost
 import com.yassernull.robiangameturbo.ui.menu.MENU_BLUR_DP
 import com.yassernull.robiangameturbo.ui.menu.MenuStyle
 import com.yassernull.robiangameturbo.ui.menu.gameMenu
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import kotlin.math.abs
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal class FloatingControls(context: Context, private val owner: FloatingControlsOwner) : ContextWrapper(context) {
     private val window: WindowManager

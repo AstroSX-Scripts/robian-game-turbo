@@ -44,7 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.config.LocaleHelper
-import com.yassernull.robiangameturbo.config.Preferences
+import com.yassernull.robiangameturbo.core.preferences.Preferences
 import com.yassernull.robiangameturbo.system.ShizukuFileProxy
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings

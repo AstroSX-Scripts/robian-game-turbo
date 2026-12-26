@@ -61,10 +61,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import kotlin.math.absoluteValue
-import kotlin.math.round
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
+import kotlin.math.round
 
 data class HomeGame(val packageName: String, val label: String, val icon: ImageBitmap)
 

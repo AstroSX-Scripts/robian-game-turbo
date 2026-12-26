@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowInsetsControllerCompat
-import com.yassernull.robiangameturbo.config.Preferences
+import com.yassernull.robiangameturbo.core.preferences.Preferences
 
 private val DarkColorScheme =
     darkColorScheme(

@@ -56,8 +56,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.config.FilterProfile
-import com.yassernull.robiangameturbo.config.FilterProfiles
+import com.yassernull.robiangameturbo.core.preferences.FilterProfile
+import com.yassernull.robiangameturbo.core.preferences.FilterProfiles
 import kotlin.math.roundToInt
 
 /**
