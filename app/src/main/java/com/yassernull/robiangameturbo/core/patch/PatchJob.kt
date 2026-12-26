@@ -42,7 +42,7 @@ internal object PatchJob {
     private fun folder(context: Context) = File(context.noBackupFilesDir, "apk_patch")
 
     /** Patches [source] and saves the copy in [target]; how it ended goes in [PatchHistory]. */
-    fun start(context: Context, source: Uri, sign: Boolean, target: PatchTarget) {
+    fun start(context: Context, source: Uri, sign: Boolean, replaceEngine: Boolean, target: PatchTarget) {
         val app = context.applicationContext
         val before = job
         job = scope.launch {
@@ -75,7 +75,7 @@ internal object PatchJob {
                     checkSpace(work, copy.length(), if (GameArchive.apks(copy).isEmpty()) 1 else 3)
                     fun asset(path: String) = app.assets.open("patch/$path").use { it.readBytes() }
                     val parts = PatchParts({ asset("classes.dex") }, { asset("$it/librobian_embed.so") }, File(app.applicationInfo.sourceDir))
-                    val game = GamePatcher(parts, work, alive) { show(it.title) }.patch(copy, if (sign) ApkKey.of(File(app.filesDir, "patched_games.key")) else null)
+                    val game = GamePatcher(parts, work, alive) { show(it.title) }.patch(copy, if (sign) ApkKey.of(File(app.filesDir, "patched_games.key")) else null, replaceEngine)
                     packageName = game.packageName
                     show(PatchStep.SAVING.title)
                     val file = PatchOutput.create(app, target, outputName(name)).also { output = it }

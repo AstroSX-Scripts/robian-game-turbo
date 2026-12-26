@@ -294,6 +294,9 @@
     <string name="patch_game">باتش للعبة</string>
     <string name="patch_choose">اختيار (APK, APKS, APKM, XAPK)</string>
     <string name="patch_sign">توقيع APK</string>
+    <string name="patch_force_replace">استبدال إجباري</string>
+    <string name="patch_force_replace_note">لو الملف فيه المحرك من قبل، يستبدل المحرك والقائمة بنسخة هذا الإصدار. وبدونه يُرفض الملف.</string>
+    <string name="patch_error_replace">ما لقيت المحرك في هذا الملف عشان أستبدله. اختر ملف اللعبة الأصلي.</string>
     <string name="patch_step_copying">جارٍ نسخ الملف…</string>
     <string name="patch_step_reading">جارٍ قراءة اللعبة…</string>
     <string name="patch_step_writing">جارٍ إضافة المحرك والقائمة…</string>
@@ -307,7 +310,7 @@
     <string name="patch_clear_history">مسح السجل</string>
     <string name="patch_error_not_apk">هذا ليس ملف لعبة يستطيع التطبيق قراءته (APK أو APKS أو APKM أو XAPK).</string>
     <string name="patch_error_manifest">تعذرت قراءة ملف manifest الخاص باللعبة.</string>
-    <string name="patch_error_already">المحرك موجود في هذه اللعبة. اختر الملف الأصلي.</string>
+    <string name="patch_error_already">المحرك موجود في هذه اللعبة. اختر الملف الأصلي، أو شغّل الاستبدال الإجباري.</string>
     <string name="patch_error_one_part">هذا جزء واحد من لعبة مقسّمة. اختر ملف APKS أو APKM أو XAPK الذي فيه كل الأجزاء.</string>
     <string name="patch_error_abi">المحرك لمعالجات ARM، وهذه اللعبة فيها فقط: %1$s</string>
     <string name="patch_error_processes">اللعبة تستخدم عمليات أكثر مما يدعمه التطبيق.</string>

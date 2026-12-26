@@ -17,6 +17,8 @@ private const val APPLICATION = "manifest/application"
 private const val SPLITS_REQUIRED = "com.android.vending.splits.required"
 private val ABIS = listOf("arm64-v8a", "armeabi-v7a")
 private val NATIVE = Regex("lib/([^/]+)/[^/]+\\.so")
+private val DEX = Regex("classes\\d*\\.dex")
+private const val BUILT = "assets/robian/built"
 
 /** What every game gets. The app's build makes the first two (tools/apk_patch/build_parts.py); [app] is its own APK, with the menu. */
 internal class PatchParts(val dex: () -> ByteArray, val library: (abi: String) -> ByteArray, val app: File)
@@ -47,14 +49,18 @@ internal class GameSet(val base: GamePart, val splits: List<GamePart>) {
 }
 
 internal class GamePatcher(private val parts: PatchParts, private val work: File, private val alive: () -> Unit, private val step: (PatchStep) -> Unit) {
-    /** Patches [source], which goes, into files in [work]. Without a [key] they stay unsigned. */
-    fun patch(source: File, key: ApkKey?): PatchedGame {
+    /**
+     * Patches [source], which goes, into files in [work]. Without a [key] they
+     * stay unsigned. A game that already has the engine is refused, unless
+     * [replaceEngine]: then its engine, menu and their files are replaced.
+     */
+    fun patch(source: File, key: ApkKey?, replaceEngine: Boolean = false): PatchedGame {
         step(PatchStep.READING)
         val inner = GameArchive.apks(source)
         val files = if (inner.isEmpty()) mapOf(source.name to source) else GameArchive.extract(source, inner, work, alive)
         val found = files.mapValues { GamePart.read(it.value) }
         val sets = sets(found)
-        addEngine(sets)
+        addEngine(sets, replaceEngine)
         // Android installs the parts of a game only when one key signed them all, so those that do not change are signed too.
         for (part in found.values) {
             step(PatchStep.WRITING)
@@ -76,21 +82,32 @@ internal class GamePatcher(private val parts: PatchParts, private val work: File
     }
 
     /** Fills in the files each part gets. */
-    private fun addEngine(sets: List<GameSet>) {
+    private fun addEngine(sets: List<GameSet>, replaceEngine: Boolean) {
         val places = sets.map { set ->
-            inspect(set.all.flatMap { it.names }, set.base.manifest, set.splits.isNotEmpty())
+            inspect(set.all.flatMap { it.names }, set.base.manifest, set.splits.isNotEmpty(), replaceEngine)
             libraryPlaces(set)
         }
+        // A game patched before keeps its manifest, which has the engine already,
+        // and gets the new engine in the place of the old one.
+        val earlier = sets.associateWith { set -> if (set.all.any { part -> part.names.any { it.substringAfterLast('/') == LIBRARY } }) EarlierEngine.of(set.base) else null }
         val menu = File(work, "menu.gz")
         val version = MenuPack.pack(parts.app, menu, alive)
         val packed = Payload.of(menu)
         val dex = Payload.of(parts.dex())
         for (set in sets) {
-            val free = generateSequence(1) { it + 1 }.map { if (it == 1) "classes.dex" else "classes$it.dex" }.first { it !in set.base.names }
-            set.base.files["AndroidManifest.xml"] = Payload.of(patchManifest(set.base.raw, set.splits.map { it.manifest }))
-            set.base.files[free] = dex
+            val old = earlier[set]
+            if (old == null) {
+                val free = generateSequence(1) { it + 1 }.map { if (it == 1) "classes.dex" else "classes$it.dex" }.first { it !in set.base.names }
+                set.base.files["AndroidManifest.xml"] = Payload.of(patchManifest(set.base.raw, set.splits.map { it.manifest }))
+                set.base.files[free] = dex
+            } else {
+                set.base.files[old.dex] = dex
+            }
             set.base.files["assets/robian/menu.gz"] = packed
-            set.base.files["assets/robian/built"] = Payload.of("${ownFactory(set.base.manifest)}\n$version\n".toByteArray())
+            // The game's own component factory, which the engine's passes on to: the
+            // manifest of a game patched before names the engine's instead.
+            val factory = old?.factory ?: ownFactory(set.base.manifest)
+            set.base.files[BUILT] = Payload.of("$factory\n$version\n".toByteArray())
         }
         for (abi in ABIS) {
             val having = places.flatMap { it[abi].orEmpty() }
@@ -107,9 +124,9 @@ internal class GamePatcher(private val parts: PatchParts, private val work: File
             bases.map { GameSet(it, splits) }
         }.ifEmpty { throw PatchException(R.string.patch_error_one_part) }
 
-        /** Refuses the games this cannot patch. */
-        fun inspect(names: List<String>, manifest: BinaryManifest, hasSplits: Boolean) {
-            if (names.any { it.substringAfterLast('/') == LIBRARY }) throw PatchException(R.string.patch_error_already)
+        /** Refuses the games this cannot patch; one with the engine already, unless [replaceEngine]. */
+        fun inspect(names: List<String>, manifest: BinaryManifest, hasSplits: Boolean, replaceEngine: Boolean = false) {
+            if (!replaceEngine && names.any { it.substringAfterLast('/') == LIBRARY }) throw PatchException(R.string.patch_error_already)
             val top = manifest.first("manifest")
             if (top == null || manifest.first(APPLICATION) == null) throw PatchException(R.string.patch_error_manifest)
             if (hasSplits) return
@@ -183,6 +200,42 @@ internal class GamePatcher(private val parts: PatchParts, private val work: File
                 manifest.addElement(manifest.first("manifest")!!, "uses-permission", mapOf("name" to OVERLAY))
             }
             return manifest.pack()
+        }
+    }
+}
+
+/**
+ * The engine a game was patched with before: the [dex] that holds it, and the
+ * game's own component [factory] it recorded ("" when the game has none).
+ */
+internal class EarlierEngine(val dex: String, val factory: String) {
+    companion object {
+        private val CLASS = "L${PROVIDER.replace('.', '/')};".toByteArray()
+
+        fun of(base: GamePart): EarlierEngine = openZip(base.file) { apk ->
+            val built = apk.getEntry(BUILT)?.let { entry -> apk.getInputStream(entry).use { String(it.readBytes()) } }
+                ?: throw PatchException(R.string.patch_error_replace)
+            val dex = base.names.filter { DEX.matches(it) }.firstOrNull { name ->
+                apk.getInputStream(apk.getEntry(name)).use { holds(it, CLASS) }
+            } ?: throw PatchException(R.string.patch_error_replace)
+            EarlierEngine(dex, built.lineSequence().firstOrNull().orEmpty().trim())
+        }
+
+        // Reads [input] in blocks that overlap by the length of [wanted], so a match across two is found.
+        private fun holds(input: java.io.InputStream, wanted: ByteArray): Boolean {
+            val block = ByteArray(1 shl 16)
+            var kept = 0
+            while (true) {
+                val read = input.read(block, kept, block.size - kept)
+                if (read < 0) return false
+                val end = kept + read
+                outer@ for (at in 0..end - wanted.size) {
+                    for (i in wanted.indices) if (block[at + i] != wanted[i]) continue@outer
+                    return true
+                }
+                kept = minOf(wanted.size - 1, end)
+                System.arraycopy(block, end - kept, block, 0, kept)
+            }
         }
     }
 }

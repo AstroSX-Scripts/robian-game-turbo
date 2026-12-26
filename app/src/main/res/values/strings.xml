@@ -294,6 +294,9 @@
     <string name="patch_game">Patch a game</string>
     <string name="patch_choose">Choose (APK, APKS, APKM, XAPK)</string>
     <string name="patch_sign">Sign APK</string>
+    <string name="patch_force_replace">Force replace</string>
+    <string name="patch_force_replace_note">If the file already has the engine in it, its engine and menu are replaced with this version\'s. Without it, such a file is refused.</string>
+    <string name="patch_error_replace">The engine in this file cannot be found to replace it. Choose the game\'s original file.</string>
     <string name="patch_step_copying">Copying the file…</string>
     <string name="patch_step_reading">Reading the game…</string>
     <string name="patch_step_writing">Adding the engine and the menu…</string>
@@ -307,7 +310,7 @@
     <string name="patch_clear_history">Clear history</string>
     <string name="patch_error_not_apk">This is not a game file this app can read (APK, APKS, APKM or XAPK).</string>
     <string name="patch_error_manifest">The game\'s manifest cannot be read.</string>
-    <string name="patch_error_already">This game already has the engine in it. Choose the original file.</string>
+    <string name="patch_error_already">This game already has the engine in it. Choose the original file, or turn on Force replace.</string>
     <string name="patch_error_one_part">This is one part of a split game. Choose the APKS, APKM or XAPK file with all its parts.</string>
     <string name="patch_error_abi">The engine is for ARM; this game has only: %1$s</string>
     <string name="patch_error_processes">The game uses more processes than this app can handle.</string>

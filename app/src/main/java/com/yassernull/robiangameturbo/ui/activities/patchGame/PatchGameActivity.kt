@@ -76,13 +76,20 @@ class PatchGameActivity : ComponentActivity() {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
                 val state = PatchJob.state
                 var sign by rememberSaveable { mutableStateOf(true) }
+                var replaceEngine by rememberSaveable { mutableStateOf(false) }
                 SideEffect {
                     if (state is PatchState.Working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 appScreen(stringResource(R.string.patch_game), onBack = ::finish, actions = { historyMenu(PatchHistory.records.orEmpty().isNotEmpty()) }) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         switchRow(stringResource(R.string.patch_sign), sign, enabled = state !is PatchState.Working) { sign = it }
-                        chooser(sign, enabled = state !is PatchState.Working)
+                        switchRow(
+                            stringResource(R.string.patch_force_replace),
+                            replaceEngine,
+                            enabled = state !is PatchState.Working,
+                            note = stringResource(R.string.patch_force_replace_note),
+                        ) { replaceEngine = it }
+                        chooser(sign, replaceEngine, enabled = state !is PatchState.Working)
                         when (state) {
                             is PatchState.Working -> progress(state.name, stringResource(state.title), state.progress) { PatchJob.reset(this@PatchGameActivity) }
                             PatchState.Idle -> history(PatchHistory.records.orEmpty())
@@ -105,7 +112,7 @@ class PatchGameActivity : ComponentActivity() {
      * chosen there. Without one, it goes in Download.
      */
     @Composable
-    private fun ColumnScope.chooser(sign: Boolean, enabled: Boolean) {
+    private fun ColumnScope.chooser(sign: Boolean, replaceEngine: Boolean, enabled: Boolean) {
         var waiting by rememberSaveable { mutableStateOf<Uri?>(null) }
         val allowFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
             val file = waiting ?: return@rememberLauncherForActivityResult
@@ -115,14 +122,14 @@ class PatchGameActivity : ComponentActivity() {
                 PatchOutput.chosen(it)
             }
             val folder = PatchOutput.folderOf(this@PatchGameActivity, file)
-            start(file, sign, folder?.let { PatchOutput.target(this@PatchGameActivity, it) } ?: chosen ?: PatchOutput.fallback())
+            start(file, sign, replaceEngine, folder?.let { PatchOutput.target(this@PatchGameActivity, it) } ?: chosen ?: PatchOutput.fallback())
         }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
             if (file == null) return@rememberLauncherForActivityResult
             val folder = PatchOutput.folderOf(this@PatchGameActivity, file)
             val target = folder?.let { PatchOutput.target(this@PatchGameActivity, it) }
             if (target != null) {
-                start(file, sign, target)
+                start(file, sign, replaceEngine, target)
             } else {
                 waiting = file
                 allowFolder.launch(folder?.let(PatchOutput::folderUri))
@@ -136,12 +143,12 @@ class PatchGameActivity : ComponentActivity() {
         )
     }
 
-    private fun start(file: Uri, sign: Boolean, target: PatchTarget?) {
+    private fun start(file: Uri, sign: Boolean, replaceEngine: Boolean, target: PatchTarget?) {
         if (target == null) {
             PatchHistory.add(this, PatchRecord(ok = false, name = file.lastPathSegment.orEmpty(), packageName = null, at = System.currentTimeMillis(), reason = getString(R.string.patch_error_no_folder)))
             return
         }
-        PatchJob.start(this, file, sign, target)
+        PatchJob.start(this, file, sign, replaceEngine, target)
     }
 
     // The three dots at the end of the title bar.
