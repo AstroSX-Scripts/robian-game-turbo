@@ -22,7 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.config.customDevicePropKeys
+import com.yassernull.robiangameturbo.data.models.customDevicePropKeys
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 
 @Composable
