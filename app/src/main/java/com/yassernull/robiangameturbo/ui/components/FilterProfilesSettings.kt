@@ -1,4 +1,5 @@
-package com.yassernull.robiangameturbo.ui.menu
+// The game's filter profiles and their filters, shared by the game settings and the in-game menu
+package com.yassernull.robiangameturbo.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -61,16 +63,22 @@ import com.yassernull.robiangameturbo.core.preferences.FilterProfiles
 import kotlin.math.roundToInt
 
 /**
- * The game's filter profiles. Opening one makes it the active one and shows
- * its filters. The last profile cannot be deleted, so one is always active.
+ * The game's filter profiles, from its settings [values]. Opening one makes it
+ * the active one and shows its filters. The last profile cannot be deleted, so
+ * one is always active. [onSave] gets the settings to change (null removes
+ * one), and [askName] asks for a profile's new name: the game settings and the
+ * in-game menu each do these their own way, and keep the same settings.
  */
 @Composable
-internal fun filtersSection(menu: MenuActions) {
-    val values = menu.host.values
+internal fun filterProfilesSettings(
+    values: Map<String, String>,
+    onSave: (Map<String, String?>) -> Unit,
+    askName: (title: String, current: String, onDone: (String) -> Unit) -> Unit,
+) {
     val profiles = FilterProfiles.read(values)
     val active = FilterProfiles.active(values, profiles.size)
     var open by remember { mutableStateOf(false) }
-    fun save(list: List<FilterProfile>, chosen: Int) = menu.save(FilterProfiles.changes(list, chosen))
+    fun save(list: List<FilterProfile>, chosen: Int) = onSave(FilterProfiles.changes(list, chosen))
 
     if (open) {
         profileFilters(profileName(profiles[active], active), profiles[active], onBack = { open = false }) { changes ->
@@ -90,7 +98,7 @@ internal fun filtersSection(menu: MenuActions) {
                 open = true
             },
             onRename = {
-                menu.askText(renameTitle, name) { typed ->
+                askName(renameTitle, name) { typed ->
                     if (typed.isNotEmpty()) save(profiles.toMutableList().also { it[index] = profile.copy(name = typed) }, active)
                 }
             },
@@ -106,10 +114,13 @@ internal fun filtersSection(menu: MenuActions) {
     }
     Spacer(Modifier.height(8.dp))
     val newName = stringResource(R.string.filter_profile_number, profiles.size + 1)
-    menuButton(stringResource(R.string.filter_profile_new)) {
-        save(profiles + FilterProfile(newName), profiles.size)
-        open = true
-    }
+    OutlinedButton(
+        onClick = {
+            save(profiles + FilterProfile(newName), profiles.size)
+            open = true
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(stringResource(R.string.filter_profile_new)) }
 }
 
 @Composable
@@ -174,7 +185,7 @@ private fun profileFilters(name: String, profile: FilterProfile, onBack: () -> U
     if (open == null) {
         filterGrid(profile) { filter = it }
         Spacer(Modifier.height(8.dp))
-        menuButton(stringResource(R.string.action_reset)) { onChange(FilterProfiles.DEFAULTS.keys.associateWith { null }) }
+        OutlinedButton(onClick = { onChange(FilterProfiles.DEFAULTS.keys.associateWith { null }) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_reset)) }
         return
     }
     fun number(key: String) = profile.value(key).toIntOrNull() ?: FilterProfiles.DEFAULTS.getValue(key).toInt()
@@ -190,7 +201,7 @@ private fun profileFilters(name: String, profile: FilterProfile, onBack: () -> U
         else -> open.keys.single().let { key -> filterSlider(stringResource(open.label), number(key), -100..100, signedText) { onChange(mapOf(key to it.toString())) } }
     }
     Spacer(Modifier.height(8.dp))
-    menuButton(stringResource(R.string.action_reset)) { onChange(open.keys.associateWith { null }) }
+    OutlinedButton(onClick = { onChange(open.keys.associateWith { null }) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_reset)) }
 }
 
 /** Every filter as a button, as many to a row as fit; a filter in use is tinted. */
