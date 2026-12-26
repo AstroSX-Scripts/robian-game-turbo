@@ -14,12 +14,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -141,8 +146,13 @@ class PatchGameActivity : ComponentActivity() {
             note = stringResource(if (sign) R.string.patch_sign_on else R.string.patch_sign_off),
             onCheckedChange = onSign,
         )
-        // File apps know no type for split games.
-        OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.patch_choose)) }
+        // A plain row like the ones in App settings, its text at the start. File apps
+        // know no type for split games, so it asks for any file.
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.patch_choose)) },
+            leadingContent = { Icon(Icons.Default.FileOpen, contentDescription = null) },
+            modifier = Modifier.fillMaxWidth().clickable { pick.launch(arrayOf("*/*")) },
+        )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
     }
 
