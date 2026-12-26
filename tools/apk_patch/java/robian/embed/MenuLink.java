@@ -15,7 +15,10 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-/** Keeps the menu's process bound while an activity of the game is on screen, and tells it which window is in front. */
+/**
+ * Keeps the menu's process bound while an activity of the game is on screen, and tells it which
+ * window is in front.
+ */
 final class MenuLink implements ServiceConnection {
     private final Context context;
     private final Set<Activity> onScreen = Collections.newSetFromMap(new WeakHashMap<>());
@@ -44,15 +47,17 @@ final class MenuLink implements ServiceConnection {
             inFront(root);
             return;
         }
-        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override
-            public void onViewAttachedToWindow(View view) {
-                view.removeOnAttachStateChangeListener(this);
-                inFront(view);
-            }
+        root.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                    @Override
+                    public void onViewAttachedToWindow(View view) {
+                        view.removeOnAttachStateChangeListener(this);
+                        inFront(view);
+                    }
 
-            @Override public void onViewDetachedFromWindow(View view) {}
-        });
+                    @Override
+                    public void onViewDetachedFromWindow(View view) {}
+                });
     }
 
     private void inFront(View root) {
@@ -77,7 +82,8 @@ final class MenuLink implements ServiceConnection {
         if (bound) return;
         // Bound even when this fails: Android asks for the unbinding either way.
         bound = true;
-        if (!context.bindService(new Intent(context, MenuService.class), this, Context.BIND_AUTO_CREATE)) {
+        if (!context.bindService(
+                new Intent(context, MenuService.class), this, Context.BIND_AUTO_CREATE)) {
             Log.e(Engine.TAG, "The menu's service cannot be started");
             unbind();
         }

@@ -18,7 +18,8 @@ import android.view.Display;
  * first frame. A provider belongs to one process: Processes has a subclass for each other process
  * the game has activities in.
  */
-public class BootstrapProvider extends ContentProvider implements Application.ActivityLifecycleCallbacks {
+public class BootstrapProvider extends ContentProvider
+        implements Application.ActivityLifecycleCallbacks {
     private MenuLink menu;
 
     @Override
@@ -26,18 +27,22 @@ public class BootstrapProvider extends ContentProvider implements Application.Ac
         Context context = getContext();
         try {
             String profile = Profile.prepare(context);
-            Display display = ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
+            Display display =
+                    ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE))
+                            .getDisplay(Display.DEFAULT_DISPLAY);
             DisplayMetrics size = new DisplayMetrics();
             display.getRealMetrics(size);
             float fastest = display.getRefreshRate();
-            for (Display.Mode mode : display.getSupportedModes()) fastest = Math.max(fastest, mode.getRefreshRate());
+            for (Display.Mode mode : display.getSupportedModes())
+                fastest = Math.max(fastest, mode.getRefreshRate());
             System.loadLibrary("robian_embed");
             Engine.started = Engine.start(profile, size.widthPixels, size.heightPixels, fastest);
         } catch (Throwable error) {
             Log.e(Engine.TAG, "The engine is not available; the game runs without it", error);
         }
         // Some games make the provider's context the application itself, which then has none yet.
-        Context application = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        Context application =
+                context.getApplicationContext() != null ? context.getApplicationContext() : context;
         if (Engine.started && application instanceof Application) {
             menu = new MenuLink(application);
             ((Application) application).registerActivityLifecycleCallbacks(this);
@@ -67,14 +72,41 @@ public class BootstrapProvider extends ContentProvider implements Application.Ac
         menu.stopped(activity);
     }
 
-    @Override public void onActivityPaused(Activity activity) {}
-    @Override public void onActivityCreated(Activity activity, Bundle state) {}
-    @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
-    @Override public void onActivityDestroyed(Activity activity) {}
+    @Override
+    public void onActivityPaused(Activity activity) {}
 
-    @Override public Cursor query(Uri uri, String[] projection, String selection, String[] arguments, String order) { return null; }
-    @Override public String getType(Uri uri) { return null; }
-    @Override public Uri insert(Uri uri, ContentValues values) { return null; }
-    @Override public int delete(Uri uri, String selection, String[] arguments) { return 0; }
-    @Override public int update(Uri uri, ContentValues values, String selection, String[] arguments) { return 0; }
+    @Override
+    public void onActivityCreated(Activity activity, Bundle state) {}
+
+    @Override
+    public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
+
+    @Override
+    public void onActivityDestroyed(Activity activity) {}
+
+    @Override
+    public Cursor query(
+            Uri uri, String[] projection, String selection, String[] arguments, String order) {
+        return null;
+    }
+
+    @Override
+    public String getType(Uri uri) {
+        return null;
+    }
+
+    @Override
+    public Uri insert(Uri uri, ContentValues values) {
+        return null;
+    }
+
+    @Override
+    public int delete(Uri uri, String selection, String[] arguments) {
+        return 0;
+    }
+
+    @Override
+    public int update(Uri uri, ContentValues values, String selection, String[] arguments) {
+        return 0;
+    }
 }

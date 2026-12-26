@@ -1,6 +1,7 @@
 package com.yassernull.robiangameturbo.screen;
 
 import android.util.Log;
+
 import java.lang.reflect.Field;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -12,14 +13,22 @@ final class ScreenProfile {
     private static final ConcurrentHashMap<String, Boolean> absent = new ConcurrentHashMap<>();
 
     ScreenProfile(int width, int height, float fps, int dpi) {
-        this.width = width; this.height = height; this.fps = fps; this.dpi = dpi;
+        this.width = width;
+        this.height = height;
+        this.fps = fps;
+        this.dpi = dpi;
     }
 
-    boolean resolution() { return width > 0 && height > 0; }
-    boolean modes() { return fps > 0 || resolution(); }
+    boolean resolution() {
+        return width > 0 && height > 0;
+    }
+
+    boolean modes() {
+        return fps > 0 || resolution();
+    }
 
     int[] size(boolean rotated) {
-        return rotated ? new int[]{height, width} : new int[]{width, height};
+        return rotated ? new int[] {height, width} : new int[] {width, height};
     }
 
     static Field field(Class<?> type, String name) {

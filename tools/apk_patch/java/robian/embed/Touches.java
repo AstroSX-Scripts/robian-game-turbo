@@ -39,13 +39,21 @@ final class Touches implements InvocationHandler {
         Window window = activity.getWindow();
         if (window == null || window.getCallback() == null || !INSTALLED.add(window)) return;
         Touches touches = new Touches(window);
-        window.setCallback((Window.Callback) Proxy.newProxyInstance(Touches.class.getClassLoader(), new Class<?>[]{Window.Callback.class}, touches));
+        window.setCallback(
+                (Window.Callback)
+                        Proxy.newProxyInstance(
+                                Touches.class.getClassLoader(),
+                                new Class<?>[] {Window.Callback.class},
+                                touches));
     }
 
     @Override
     public Object invoke(Object proxy, Method method, Object[] arguments) throws Throwable {
-        if ("onWindowFocusChanged".equals(method.getName()) && Boolean.TRUE.equals(arguments[0])) applyLowLatency(null);
-        if (failed || !"dispatchTouchEvent".equals(method.getName()) || !(arguments[0] instanceof MotionEvent)) return call(method, arguments);
+        if ("onWindowFocusChanged".equals(method.getName()) && Boolean.TRUE.equals(arguments[0]))
+            applyLowLatency(null);
+        if (failed
+                || !"dispatchTouchEvent".equals(method.getName())
+                || !(arguments[0] instanceof MotionEvent)) return call(method, arguments);
         MotionEvent event = (MotionEvent) arguments[0];
         boolean first = event.getActionMasked() == MotionEvent.ACTION_DOWN;
         if (first) applyLowLatency(event);
@@ -62,7 +70,7 @@ final class Touches implements InvocationHandler {
             Matrix matrix = new Matrix();
             matrix.setScale(scale[0], scale[1]);
             scaled.transform(matrix);
-            return call(method, new Object[]{scaled});
+            return call(method, new Object[] {scaled});
         } finally {
             scaled.recycle();
         }
@@ -71,7 +79,11 @@ final class Touches implements InvocationHandler {
     private void applyLowLatency(MotionEvent first) {
         try {
             boolean on = Engine.lowLatency();
-            if (unbuffered.apply(window, first, on)) Log.i(Engine.TAG, "Touches reach the game " + (on ? "as they come" : "once for each display frame"));
+            if (unbuffered.apply(window, first, on))
+                Log.i(
+                        Engine.TAG,
+                        "Touches reach the game "
+                                + (on ? "as they come" : "once for each display frame"));
         } catch (Throwable error) {
             Log.w(Engine.TAG, "Touches stay as Android sends them", error);
         }

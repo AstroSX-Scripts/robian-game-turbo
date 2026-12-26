@@ -13,7 +13,12 @@ final class WindowFrameRate {
         if (Math.abs(parameters.preferredRefreshRate - rate) < 0.001f) return;
         parameters.preferredRefreshRate = rate;
         window.setAttributes(parameters);
-        Log.i(ScreenProfile.TAG, "[ScreenFPS] window requestedHz=" + rate +
-            " preferredModeId=" + parameters.preferredDisplayModeId + "; actual refresh depends on hardware and system policy");
+        Log.i(
+                ScreenProfile.TAG,
+                "[ScreenFPS] window requestedHz="
+                        + rate
+                        + " preferredModeId="
+                        + parameters.preferredDisplayModeId
+                        + "; actual refresh depends on hardware and system policy");
     }
 }

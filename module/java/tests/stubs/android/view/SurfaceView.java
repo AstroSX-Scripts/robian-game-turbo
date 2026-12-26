@@ -1,4 +1,5 @@
 package android.view;
+
 import android.graphics.Rect;
 
 /** Model buffer resize/original-update behavior without an Android runtime. */
@@ -11,15 +12,23 @@ public final class SurfaceView {
     public boolean rejectResize;
     public RuntimeException originalFailure;
     private final Rect frame = new Rect();
-    private final SurfaceHolder holder = new SurfaceHolder() {
-        public void setFixedSize(int width, int height) {
-            if (rejectResize) throw new IllegalStateException("resize not allowed");
-            requestedWidth = width;
-            requestedHeight = height;
-        }
-        public Rect getSurfaceFrame() { return frame; }
-    };
-    public SurfaceHolder getHolder() { return holder; }
+    private final SurfaceHolder holder =
+            new SurfaceHolder() {
+                public void setFixedSize(int width, int height) {
+                    if (rejectResize) throw new IllegalStateException("resize not allowed");
+                    requestedWidth = width;
+                    requestedHeight = height;
+                }
+
+                public Rect getSurfaceFrame() {
+                    return frame;
+                }
+            };
+
+    public SurfaceHolder getHolder() {
+        return holder;
+    }
+
     public void updateSurface() {
         ++originalCalls;
         if (originalFailure != null) throw originalFailure;

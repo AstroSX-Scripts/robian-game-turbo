@@ -2,6 +2,7 @@ package com.yassernull.robiangameturbo.overrides;
 
 import android.content.ContentResolver;
 import android.provider.Settings;
+
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Map;
@@ -16,18 +17,23 @@ final class SettingsOverrides {
                 for (Method method : types[i].getDeclaredMethods()) {
                     Class<?>[] args = method.getParameterTypes();
                     String name = method.getName();
-                    if (!Modifier.isStatic(method.getModifiers()) || args.length < 2 ||
-                        args[0] != ContentResolver.class || args[1] != String.class) continue;
-                    String base = name.endsWith("ForUser") ? name.substring(0, name.length() - 7) : name;
+                    if (!Modifier.isStatic(method.getModifiers())
+                            || args.length < 2
+                            || args[0] != ContentResolver.class
+                            || args[1] != String.class) continue;
+                    String base =
+                            name.endsWith("ForUser") ? name.substring(0, name.length() - 7) : name;
                     Class<?> result = method.getReturnType();
-                    if ((base.equals("getString") && result == String.class) ||
-                        (base.equals("getInt") && result == int.class) ||
-                        (base.equals("getLong") && result == long.class) ||
-                        (base.equals("getFloat") && result == float.class))
+                    if ((base.equals("getString") && result == String.class)
+                            || (base.equals("getInt") && result == int.class)
+                            || (base.equals("getLong") && result == long.class)
+                            || (base.equals("getFloat") && result == float.class))
                         OverrideHooks.add(method, new Reader(method, rules[i + 1], groups[i]));
                 }
                 OverrideHooks.deoptimizeGetters(types[i]);
-            } catch (RuntimeException failure) { OverrideHooks.failed("Settings." + groups[i], failure); }
+            } catch (RuntimeException failure) {
+                OverrideHooks.failed("Settings." + groups[i], failure);
+            }
         }
     }
 
@@ -36,10 +42,17 @@ final class SettingsOverrides {
         private final String group;
         private final Class<?> resultType;
         private final boolean hasDefault;
+
         Reader(Method method, Map<String, String> rules, String group) {
-            super(method); this.rules = rules; this.group = group; resultType = method.getReturnType();
-            hasDefault = method.getParameterTypes().length == (method.getName().endsWith("ForUser") ? 4 : 3);
+            super(method);
+            this.rules = rules;
+            this.group = group;
+            resultType = method.getReturnType();
+            hasDefault =
+                    method.getParameterTypes().length
+                            == (method.getName().endsWith("ForUser") ? 4 : 3);
         }
+
         Object read(Object[] args) throws Throwable {
             String value = rules.get(args[1]);
             if (value == null) return invokeOriginal(args);

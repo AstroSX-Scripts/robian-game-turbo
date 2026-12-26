@@ -10,12 +10,14 @@ public final class WindowRaster {
                 Field field = type.getDeclaredField(name);
                 field.setAccessible(true);
                 return field.get(owner);
-            } catch (NoSuchFieldException ignored) {}
+            } catch (NoSuchFieldException ignored) {
+            }
         }
         throw new NoSuchFieldException(name);
     }
 
-    public static void applyRenderer(Object renderer, int width, int height) throws ReflectiveOperationException {
+    public static void applyRenderer(Object renderer, int width, int height)
+            throws ReflectiveOperationException {
         int sourceWidth = (Integer) field(renderer, "mSurfaceWidth");
         int sourceHeight = (Integer) field(renderer, "mSurfaceHeight");
         boolean landscape = sourceWidth > sourceHeight;
@@ -24,7 +26,8 @@ public final class WindowRaster {
         scaleRoot(renderer, sourceWidth, sourceHeight, targetWidth, targetHeight);
     }
 
-    public static void scaleRoot(Object renderer, int sourceWidth, int sourceHeight, int width, int height)
+    public static void scaleRoot(
+            Object renderer, int sourceWidth, int sourceHeight, int width, int height)
             throws ReflectiveOperationException {
         if (sourceWidth <= 0 || sourceHeight <= 0 || width <= 0 || height <= 0) return;
         Object node = field(renderer, "mRootNode");
@@ -40,7 +43,8 @@ public final class WindowRaster {
         return root == null ? null : field(field(root, "mAttachInfo"), "mThreadedRenderer");
     }
 
-    public static boolean applyView(Object view, int width, int height) throws ReflectiveOperationException {
+    public static boolean applyView(Object view, int width, int height)
+            throws ReflectiveOperationException {
         Object renderer = viewRenderer(view);
         if (renderer == null) return false;
         applyRenderer(renderer, width, height);

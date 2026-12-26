@@ -4,7 +4,10 @@ import android.content.Context;
 
 import java.io.File;
 
-/** This game's settings, in its own private files and laid out as the app's: the menu is the app's own. */
+/**
+ * This game's settings, in its own private files and laid out as the app's: the menu is the app's
+ * own.
+ */
 final class Profile {
     private Profile() {}
 
@@ -20,7 +23,8 @@ final class Profile {
         File[] counters = folder.listFiles((parent, name) -> name.contains(".fps."));
         if (counters != null) {
             for (File counter : counters) {
-                if (!new File("/proc/" + counter.getName().replaceAll(".*\\.fps\\.(\\d+).*", "$1")).exists()) counter.delete();
+                if (!new File("/proc/" + counter.getName().replaceAll(".*\\.fps\\.(\\d+).*", "$1"))
+                        .exists()) counter.delete();
             }
         }
         return file.getAbsolutePath();

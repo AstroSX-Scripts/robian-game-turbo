@@ -7,13 +7,16 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 
-/** Low latency: a window's touches reach the game as they come, not in one batch for each display frame. */
+/**
+ * Low latency: a window's touches reach the game as they come, not in one batch for each display
+ * frame.
+ */
 public final class UnbufferedTouches {
     private View asking;
 
     /**
-     * Call when the window gets the focus, and with a gesture's first touch, as the setting may have changed since.
-     * Returns whether this changed how the window gets its touches.
+     * Call when the window gets the focus, and with a gesture's first touch, as the setting may
+     * have changed since. Returns whether this changed how the window gets its touches.
      */
     public boolean apply(Window window, MotionEvent first, boolean on) {
         View view = window == null ? null : window.peekDecorView();
@@ -30,9 +33,13 @@ public final class UnbufferedTouches {
         return true;
     }
 
-    /** A group drops its own request when the focus moves inside it, and then has only its children's. */
+    /**
+     * A group drops its own request when the focus moves inside it, and then has only its
+     * children's.
+     */
     private static View firstWithoutChildren(View view) {
-        while (view instanceof ViewGroup && ((ViewGroup) view).getChildCount() > 0) view = ((ViewGroup) view).getChildAt(0);
+        while (view instanceof ViewGroup && ((ViewGroup) view).getChildCount() > 0)
+            view = ((ViewGroup) view).getChildAt(0);
         return view;
     }
 }

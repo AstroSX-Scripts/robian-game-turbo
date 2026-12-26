@@ -1,6 +1,7 @@
 package com.yassernull.robiangameturbo.screen;
 
 import android.view.Display;
+
 import java.lang.reflect.Constructor;
 import java.util.Arrays;
 
@@ -13,14 +14,20 @@ final class ScreenModes {
         final int sourceHash, sourceId;
         final Display.Mode[] modes;
         final Display.Mode active;
+
         Snapshot(int hash, int id, Display.Mode[] modes, Display.Mode active) {
-            sourceHash = hash; sourceId = id; this.modes = modes; this.active = active;
+            sourceHash = hash;
+            sourceId = id;
+            this.modes = modes;
+            this.active = active;
         }
     }
 
     ScreenModes(ScreenProfile profile) throws ReflectiveOperationException {
         this.profile = profile;
-        constructor = Display.Mode.class.getDeclaredConstructor(int.class, int.class, int.class, float.class);
+        constructor =
+                Display.Mode.class.getDeclaredConstructor(
+                        int.class, int.class, int.class, float.class);
         constructor.setAccessible(true);
     }
 
@@ -30,17 +37,24 @@ final class ScreenModes {
         int activeId = ScreenProfile.integer(info, "modeId", real[0].getModeId());
         int hash = Arrays.hashCode(real);
         Snapshot previous = cached;
-        if (previous != null && previous.sourceHash == hash && previous.sourceId == activeId) return previous;
+        if (previous != null && previous.sourceHash == hash && previous.sourceId == activeId)
+            return previous;
         Display.Mode nativeMode = real[0];
         for (Display.Mode mode : real) if (mode.getModeId() == activeId) nativeMode = mode;
         // The chosen resolution and refresh rate are the only mode the game sees.
         boolean wide = nativeMode.getPhysicalWidth() >= nativeMode.getPhysicalHeight();
         boolean same = wide == (profile.width >= profile.height);
-        Display.Mode active = constructor.newInstance(nativeMode.getModeId(),
-            !profile.resolution() ? nativeMode.getPhysicalWidth() : same ? profile.width : profile.height,
-            !profile.resolution() ? nativeMode.getPhysicalHeight() : same ? profile.height : profile.width,
-            profile.fps > 0 ? profile.fps : nativeMode.getRefreshRate());
-        Snapshot value = new Snapshot(hash, activeId, new Display.Mode[]{active}, active);
+        Display.Mode active =
+                constructor.newInstance(
+                        nativeMode.getModeId(),
+                        !profile.resolution()
+                                ? nativeMode.getPhysicalWidth()
+                                : same ? profile.width : profile.height,
+                        !profile.resolution()
+                                ? nativeMode.getPhysicalHeight()
+                                : same ? profile.height : profile.width,
+                        profile.fps > 0 ? profile.fps : nativeMode.getRefreshRate());
+        Snapshot value = new Snapshot(hash, activeId, new Display.Mode[] {active}, active);
         cached = value;
         return value;
     }
@@ -55,6 +69,7 @@ final class ScreenModes {
         ScreenProfile.set(info, "userPreferredModeId", value.active.getModeId());
         ScreenProfile.set(info, "renderFrameRate", value.active.getRefreshRate());
         ScreenProfile.set(info, "refreshRateOverride", value.active.getRefreshRate());
-        ScreenProfile.set(info, "supportedRefreshRates", new float[]{value.active.getRefreshRate()});
+        ScreenProfile.set(
+                info, "supportedRefreshRates", new float[] {value.active.getRefreshRate()});
     }
 }

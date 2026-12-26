@@ -13,8 +13,8 @@ import android.util.Log;
 import java.io.IOException;
 
 /**
- * Keeps the game's own Application out of the menu's process: games start their engine, services and
- * downloads there. Everywhere else the game's own factory, if it has one, does all the work.
+ * Keeps the game's own Application out of the menu's process: games start their engine, services
+ * and downloads there. Everywhere else the game's own factory, if it has one, does all the work.
  */
 public final class Components extends AppComponentFactory {
     private AppComponentFactory game;
@@ -28,9 +28,17 @@ public final class Components extends AppComponentFactory {
     private static AppComponentFactory own(ClassLoader loader) {
         try {
             String name = Built.read(loader).factory;
-            if (!name.isEmpty()) return (AppComponentFactory) loader.loadClass(name).getDeclaredConstructor().newInstance();
-        } catch (IOException | ReflectiveOperationException | LinkageError | ClassCastException error) {
-            Log.w(Engine.TAG, "The game's component factory cannot be created; Android's own is used", error);
+            if (!name.isEmpty())
+                return (AppComponentFactory)
+                        loader.loadClass(name).getDeclaredConstructor().newInstance();
+        } catch (IOException
+                | ReflectiveOperationException
+                | LinkageError
+                | ClassCastException error) {
+            Log.w(
+                    Engine.TAG,
+                    "The game's component factory cannot be created; Android's own is used",
+                    error);
         }
         return new AppComponentFactory();
     }
@@ -46,27 +54,32 @@ public final class Components extends AppComponentFactory {
     }
 
     @Override
-    public Application instantiateApplication(ClassLoader loader, String name) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+    public Application instantiateApplication(ClassLoader loader, String name)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         return inMenu() ? new Application() : game(loader).instantiateApplication(loader, name);
     }
 
     @Override
-    public Activity instantiateActivity(ClassLoader loader, String name, Intent intent) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+    public Activity instantiateActivity(ClassLoader loader, String name, Intent intent)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         return game(loader).instantiateActivity(loader, name, intent);
     }
 
     @Override
-    public Service instantiateService(ClassLoader loader, String name, Intent intent) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+    public Service instantiateService(ClassLoader loader, String name, Intent intent)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         return game(loader).instantiateService(loader, name, intent);
     }
 
     @Override
-    public BroadcastReceiver instantiateReceiver(ClassLoader loader, String name, Intent intent) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+    public BroadcastReceiver instantiateReceiver(ClassLoader loader, String name, Intent intent)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         return game(loader).instantiateReceiver(loader, name, intent);
     }
 
     @Override
-    public ContentProvider instantiateProvider(ClassLoader loader, String name) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+    public ContentProvider instantiateProvider(ClassLoader loader, String name)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         return game(loader).instantiateProvider(loader, name);
     }
 }
