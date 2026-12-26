@@ -11,7 +11,7 @@
     <string name="virtual_permission_all_files_message">تحتاج التطبيقات الافتراضية إلى الوصول لكل الملفات. في الشاشة التالية اسمح لتطبيق Robian Game Turbo بإدارة كل الملفات، ثم ارجع إلى التطبيق.</string>
     <string name="virtual_permission_missing">التطبيق المضيف لا يعلن الصلاحية المطلوبة: %1$s</string>
     <string name="virtual_permission_request_busy">لا يزال طلب صلاحيات آخر مفتوحًا.</string>
-    <string name="menu_source_code">الكود المصدري</string>
+    <string name="menu_source_code">Source code</string>
     <string name="action_back">رجوع</string>
     <string name="action_save">حفظ</string>
     <string name="action_cancel">إلغاء</string>
@@ -32,7 +32,7 @@
     <string name="virtual_motion_blur">Motion Blur (ضبابية الحركة)</string>
     <string name="motion_blur_note">يضيف ضبابية إلى الصورة عند الحركة.</string>
     <string name="frame_generation_title">توليد الإطارات</string>
-    <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d هرتز</string>
+    <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d Hz</string>
     <string name="screen_fps_default">افتراضي</string>
     <string name="screen_fps_max_note">لا يضع التطبيق أي حد.</string>
     <string name="touch_sensitivity_title">حساسية اللمس</string>
@@ -42,11 +42,11 @@
     <string name="frame_generation_enable_note">يضيف إطارات بين إطارات اللعبة لحركة أكثر سلاسة.</string>
     <string name="frame_generation_level">مستوى التوليد</string>
     <string name="frame_generation_level_note">عدد الإطارات المعروضة مقابل كل إطار من اللعبة.</string>
-    <string name="frame_generation_max_fps">أقصى فريمات مع المولّد</string>
+    <string name="frame_generation_max_fps">أقصى إطارات مع المولّد</string>
     <string name="frame_generation_max_fps_default">افتراضي (120)</string>
     <string name="frame_generation_max_fps_unlimited">Max (بلا حد)</string>
     <string name="frame_generation_max_fps_note">أقصى عدد للإطارات في الثانية، الأصلية والمولّدة معًا.</string>
-    <string name="frame_generation_resolution">دقة الفريم المولد</string>
+    <string name="frame_generation_resolution">دقة الإطار المولّد</string>
     <string name="frame_generation_resolution_note" formatted="false">القيمة الأقل أسرع وأقل وضوحًا.</string>
     <string name="frame_generation_mode">الوضع</string>
     <string name="frame_generation_mode_quality">الجودة</string>
@@ -59,19 +59,19 @@
     <string name="frame_generation_ahead_note">تجريبي. استجابة أسرع، لكن الصورة أقل نقاءً في الحركة السريعة.</string>
     <string name="frame_generation_mode_note">الجودة: أكثر سلاسة. اللعبة أولًا: يقلل الإطارات المولّدة إذا تباطأت اللعبة.</string>
     <string name="motion_blur_strength">قوة التأثير (0–8)</string>
-    <string name="motion_blur_exposure">التعريض (1–50 مللي ثانية)</string>
+    <string name="motion_blur_exposure">التعريض (1–50 ms)</string>
     <string name="motion_blur_quality">مقياس صور الحركة</string>
     <string name="motion_blur_quality_hint">1 هو الأوضح. القيم الأعلى أسرع.</string>
-    <string name="motion_blur_timeout">مهلة السجل (16–250 مللي ثانية)</string>
-    <string name="motion_blur_memory">حد الذاكرة (8–128 ميجابايت)</string>
+    <string name="motion_blur_timeout">مهلة السجل (16–250 ms)</string>
+    <string name="motion_blur_memory">حد الذاكرة (8–128 MB)</string>
     <string name="motion_blur_debug">معاينة خريطة الحركة</string>
     <string name="blur_log">سجل الضبابية</string>
     <string name="virtual_crash_title">توقف التطبيق الافتراضي بشكل غير متوقع</string>
     <string name="copy_diagnostics">نسخ التشخيص</string>
     <string name="share_files">مشاركة الملفات</string>
     <string name="virtual_session_log">سجل الجلسة</string>
-    <string name="settings_shizuku_title">صلاحية شيزيكو</string>
-    <string name="settings_shizuku_toggle">استخدام شيزيكو</string>
+    <string name="settings_shizuku_title">صلاحية Shizuku</string>
+    <string name="settings_shizuku_toggle">استخدام Shizuku</string>
     <string name="settings_shizuku_repath">إعادة توجيه المسارات (Repath)</string>
     <string name="settings_shizuku_toggle_summary">يضيف سجل logcat الكامل إلى سجل الجلسة.</string>
     <string name="settings_shizuku_repath_summary">تستخدم الألعاب مجلدات Android/data و Android/obb الحقيقية.</string>
@@ -86,7 +86,7 @@
     <string name="settings_injection_summary">أطفئ واحدًا في كل مرة لمعرفة سبب الانهيار. يُطبَّق من التشغيل التالي.</string>
     <string name="settings_native_hooks">الحقن الأصلي (Native)</string>
     <string name="settings_native_hooks_summary">حقن في شيفرة اللعبة الأصلية. تحتاجه معظم الإعدادات.</string>
-    <string name="settings_java_hooks">حقن جافا (Java)</string>
+    <string name="settings_java_hooks">حقن Java</string>
     <string name="settings_java_hooks_summary">حقن في دوال Java التي تستخدمها اللعبة.</string>
     <string name="settings_game_settings">إعدادات اللعبة</string>
     <string name="settings_game_settings_summary">يطبّق إعدادات اللعبة عند بدئها.</string>
@@ -154,12 +154,12 @@
     <string name="game_touches_summary">يصحح مواضع اللمس عند خفض الدقة.</string>
     <string name="game_logs_empty">لا توجد سجلات بعد.</string>
     <string name="action_share">مشاركة</string>
-    <string name="section_filters">الفلاتر</string>
+    <string name="section_filters">Filters</string>
     <string name="filter_profile_default">افتراضي</string>
-    <string name="filter_profile_number">بروفايل %1$d</string>
-    <string name="filter_profile_new">بروفايل جديد</string>
-    <string name="filter_profile_rename">تعديل اسم البروفايل</string>
-    <string name="filter_profile_delete">حذف البروفايل</string>
+    <string name="filter_profile_number">Profile %1$d</string>
+    <string name="filter_profile_new">Profile جديد</string>
+    <string name="filter_profile_rename">تعديل اسم Profile</string>
+    <string name="filter_profile_delete">حذف Profile</string>
     <string name="filter_exposure">الإضاءة</string>
     <string name="filter_contrast">التباين</string>
     <string name="filter_saturation">التشبّع</string>
@@ -201,7 +201,7 @@
     <string name="gpu_driver_version">إصدار التعريف</string>
     <string name="gpu_driver_name">اسم التعريف</string>
     <string name="gpu_driver_info">معلومات التعريف</string>
-    <string name="screen_dpi">كثافة البكسل (DPI)</string>
+    <string name="screen_dpi">كثافة الشاشة (DPI)</string>
     <string name="custom_cpu_model">طراز معالج مخصص</string>
     <string name="custom_gpu_name">اسم معالج رسومي مخصص</string>
     <string name="custom_gpu_vendor">شركة معالج رسومي مخصصة</string>
@@ -227,7 +227,7 @@
     <string name="trace_error_bad_register">السطر %1$d: مسجل غير معروف \"%2$s\" (استخدم x0 إلى x30 أو fp أو lr أو sp أو pc)</string>
     <string name="trace_error_bad_expression">السطر %1$d: تعبير غير صالح \"%2$s\"</string>
     <string name="trace_error_missing_watch">السطر %1$d: يُتوقع \"watch\" بعد الموقع، لكن وُجد \"%2$s\"</string>
-    <string name="trace_error_unaligned">السطر %1$d: \"%2$s\" يتجاوز حد 8 بايت لهذا الطول</string>
+    <string name="trace_error_unaligned">السطر %1$d: \"%2$s\" يتجاوز حد 8 bytes لهذا الطول</string>
     <string name="trace_error_duplicate_option">السطر %1$d: \"%2$s\" مذكور مرتين</string>
     <string name="home_empty">أضف الألعاب التي تريد تسريعها</string>
     <string name="home_play">تشغيل</string>
@@ -259,7 +259,7 @@
     <string name="frame_test_benchmark_note" formatted="false">يقارن السرعة فقط وليس جودة الصورة. كل خيار يعمل 5 ثوان عند ضغط معالج 0% و50% و100%.</string>
     <string name="frame_test_benchmark_row" formatted="false">%1$s: %2$d FPS (حقيقي %3$d)</string>
     <string name="frame_test_benchmark_load" formatted="false">ضغط المعالج %d%%</string>
-    <string name="frame_test_variant_off">بدون مولد فريمات</string>
+    <string name="frame_test_variant_off">بدون مولّد الإطارات</string>
     <string name="frame_test_variant_default">الخيارات الافتراضية</string>
     <string name="frame_test_variant_on" formatted="false">%s: تشغيل</string>
     <string name="frame_test_variant_option_off" formatted="false">%s: إيقاف</string>
@@ -284,24 +284,24 @@
     <string name="overlay_device_temperature">حرارة الجهاز</string>
     <string name="overlay_ram">الذاكرة (RAM)</string>
     <string name="overlay_ping">زمن الاستجابة (Ping)</string>
-    <string name="overlay_graph">رسم بياني للفريمات</string>
+    <string name="overlay_graph">رسم بياني للإطارات</string>
     <string name="overlay_colors">ألوان حسب الاستهلاك (أخضر، أصفر، أحمر)</string>
     <string name="overlay_corner">تنعيم الحواف</string>
-    <string name="overlay_blur">البلور خلف العدادات</string>
+    <string name="overlay_blur">Blur خلف العدادات</string>
     <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>
-    <string name="patch_game">باتش للعبة</string>
+    <string name="patch_game">Patch للعبة</string>
     <string name="patch_choose">اختيار (APK, APKS, APKM, XAPK)</string>
     <string name="patch_sign">توقيع APK</string>
     <string name="patch_force_replace">استبدال إجباري</string>
     <string name="patch_force_replace_note">يستبدل المحرك إن كان موجودًا في الملف.</string>
-    <string name="patch_error_replace">ما لقيت المحرك في هذا الملف عشان أستبدله. اختر ملف اللعبة الأصلي.</string>
+    <string name="patch_error_replace">تعذّر العثور على المحرك في هذا الملف لاستبداله. اختر ملف اللعبة الأصلي.</string>
     <string name="patch_step_copying">جارٍ نسخ الملف…</string>
     <string name="patch_step_reading">جارٍ قراءة اللعبة…</string>
     <string name="patch_step_writing">جارٍ إضافة المحرك والقائمة…</string>
     <string name="patch_step_signing">جارٍ التوقيع…</string>
     <string name="patch_saving">جارٍ الحفظ…</string>
     <string name="patch_cancelled">أُلغيت</string>
-    <string name="patch_error_no_folder">ما فيه مجلد للحفظ: اسمح بمجلد الملف لما يطلبه أندرويد.</string>
+    <string name="patch_error_no_folder">لا يوجد مجلد للحفظ: اسمح بمجلد الملف حين يطلبه Android.</string>
     <string name="patch_history">السجل</string>
     <string name="patch_history_done">تمت</string>
     <string name="patch_history_failed">فشلت أو أُلغيت</string>
@@ -312,8 +312,8 @@
     <string name="patch_error_one_part">هذا جزء واحد من لعبة مقسّمة. اختر ملف APKS أو APKM أو XAPK الذي فيه كل الأجزاء.</string>
     <string name="patch_error_abi">المحرك لمعالجات ARM، وهذه اللعبة فيها فقط: %1$s</string>
     <string name="patch_error_processes">اللعبة تستخدم عمليات أكثر مما يدعمه التطبيق.</string>
-    <string name="patch_error_too_large">ستتجاوز اللعبة المعدّلة 4 غيغابايت، وهو أقصى حجم لملف APK.</string>
-    <string name="patch_error_space">المساحة لا تكفي: المطلوب %1$d ميغابايت، والمتاح %2$d ميغابايت.</string>
+    <string name="patch_error_too_large">ستتجاوز اللعبة المعدّلة 4 GB، وهو أقصى حجم لملف APK.</string>
+    <string name="patch_error_space">المساحة لا تكفي: المطلوب %1$d MB، والمتاح %2$d MB.</string>
     <string name="patch_error_other">لم تنجح العملية: %1$s</string>
     <string name="option_default">افتراضي</string>
     <string name="option_custom">مخصص</string>
@@ -324,8 +324,8 @@
     <string name="option_medium">متوسط</string>
     <string name="option_high">عالٍ</string>
     <string name="option_ultra">فائق</string>
-    <string name="option_nearest">أقرب بكسل</string>
-    <string name="menu_look_material">ماتيريال</string>
+    <string name="option_nearest">الأقرب</string>
+    <string name="menu_look_material">Material</string>
     <string name="menu_look_blur">ضبابي</string>
     <string name="menu_look_glass">زجاجي</string>
     <string name="select_value">اختيار %1$s</string>
@@ -338,16 +338,16 @@
     <string name="patch_error_write">تعذّرت كتابة الملف.</string>
     <string name="patch_error_key">تعذّر حفظ مفتاح التوقيع.</string>
     <string name="patch_error_check">في اللعبة المعدّلة ملفات غير متوقعة.</string>
-    <string name="virtual_error_android">الوضع الافتراضي يحتاج أندرويد 7 أو أحدث.</string>
+    <string name="virtual_error_android">الوضع الافتراضي يحتاج Android 7 أو أحدث.</string>
     <string name="virtual_error_service">خدمة الحزم الافتراضية غير متاحة.</string>
-    <string name="virtual_error_google_install">تعذّر تثبيت خدمة جوجل %1$s: %2$s</string>
-    <string name="virtual_error_google_missing">لم تُسجَّل خدمة جوجل %1$s.</string>
+    <string name="virtual_error_google_install">تعذّر تثبيت خدمة Google %1$s: %2$s</string>
+    <string name="virtual_error_google_missing">لم تُسجَّل خدمة Google %1$s.</string>
     <string name="virtual_error_unknown">خطأ غير معروف</string>
     <string name="virtual_error_install">لم ينجح التثبيت.</string>
     <string name="virtual_error_not_installed">لم يكتمل التثبيت الافتراضي.</string>
     <string name="virtual_error_no_launch">ليس للعبة شاشة بدء.</string>
     <string name="virtual_error_launch_missing">شاشة البدء مفقودة من التثبيت الافتراضي.</string>
     <string name="virtual_error_start">تعذّر بدء اللعبة (الرمز %1$d).</string>
-    <string name="unit_hz">%1$d هرتز</string>
+    <string name="unit_hz">%1$d Hz</string>
     <string name="resolution_custom_size">مخصص · %1$d×%2$d</string>
 </resources>
