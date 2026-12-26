@@ -1,5 +1,5 @@
 // Runs the root tracer against guest processes and collects breakpoints.txt
-package com.yassernull.robiangameturbo.trace
+package com.yassernull.robiangameturbo.core.trace
 
 import android.content.Context
 import android.util.Log

@@ -1,11 +1,11 @@
 // Tests Tracer rule parsing, validation and encoding
-package com.yassernull.robiangameturbo.trace
+package com.yassernull.robiangameturbo.core.trace
 
-import com.yassernull.robiangameturbo.trace.TraceRules.Access
-import com.yassernull.robiangameturbo.trace.TraceRules.Action
-import com.yassernull.robiangameturbo.trace.TraceRules.ErrorKind
-import com.yassernull.robiangameturbo.trace.TraceRules.Kind
-import com.yassernull.robiangameturbo.trace.TraceRules.Location
+import com.yassernull.robiangameturbo.core.trace.TraceRules.Access
+import com.yassernull.robiangameturbo.core.trace.TraceRules.Action
+import com.yassernull.robiangameturbo.core.trace.TraceRules.ErrorKind
+import com.yassernull.robiangameturbo.core.trace.TraceRules.Kind
+import com.yassernull.robiangameturbo.core.trace.TraceRules.Location
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

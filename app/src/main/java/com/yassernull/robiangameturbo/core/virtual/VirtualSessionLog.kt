@@ -8,7 +8,7 @@ import android.os.SystemClock
 import android.util.AtomicFile
 import android.util.Log
 import com.yassernull.robiangameturbo.core.managers.ShizukuLogcat
-import com.yassernull.robiangameturbo.trace.Tracer
+import com.yassernull.robiangameturbo.core.trace.Tracer
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
