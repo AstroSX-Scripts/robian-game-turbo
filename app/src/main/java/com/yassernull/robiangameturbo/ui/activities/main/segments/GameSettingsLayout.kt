@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -48,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.screenPadding
 
 /** Grouped like the in-game menu, so a setting is found under the same name in both. */
 internal enum class GameSettingsSection(val title: Int, val icon: ImageVector) {
@@ -75,7 +75,7 @@ internal fun gameSettingsLayout(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Row(Modifier.fillMaxSize().screenPadding()) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 gameHeader(name, packageName, icon)
                 // Sets the game's name apart from the buttons below it.
