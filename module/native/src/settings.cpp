@@ -137,13 +137,14 @@ Reply readProfile(const Request& request, std::string& cpuContent, std::string& 
     parseProperties(profile, parsed, &rules);
     // The CPU model chosen in the app: same rule as the virtual environment
     // (a SoC model in the profile and a non-empty cpuinfo_<package> beside it).
-    bool appCpuInfo =
-        parsed.enabled && profileSetsSocModel(profile) && cpu::readPath(directory + "cpuinfo_" + package, cpuContent);
-    if (appCpuInfo)
-        parsed.cpuFile = 1;
-    else if (parsed.enabled && !parsed.cpuFile && profileSetsSocModel(profile))
-        MODULE_INFO("[CpuFile] %s sets ro.soc.model but %scpuinfo_%s is missing or empty; /proc/cpuinfo unchanged",
-                    package.c_str(), directory.c_str(), package.c_str());
+    parsed.cpuFile = 0;
+    if (parsed.enabled && profileSetsSocModel(profile)) {
+        if (cpu::readPath(directory + "cpuinfo_" + package, cpuContent))
+            parsed.cpuFile = 1;
+        else
+            MODULE_INFO("[CpuFile] %s sets ro.soc.model but %scpuinfo_%s is missing or empty; /proc/cpuinfo unchanged",
+                        package.c_str(), directory.c_str(), package.c_str());
+    }
     reply.configured = 1;
     reply.value = parsed;
     if (parsed.enabled) {
@@ -156,7 +157,7 @@ Reply readProfile(const Request& request, std::string& cpuContent, std::string& 
         reply.keepOpen = 1;
     } else
         profile.clear();
-    if (parsed.enabled && parsed.cpuFile && (appCpuInfo || cpu::readContent(request.user, cpuContent))) {
+    if (parsed.cpuFile) {
         reply.cpuInfoReady = 1;
         reply.cpuInfoBytes = uint32_t(cpuContent.size());
     }
@@ -522,8 +523,8 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
     cpu::setContent(std::move(cpuContent), reply.cpuInfoReady == 1);
     robian::device::setConfig(std::move(rules));
     MODULE_INFO(
-        "[Settings] package=%s ENABLED=%s GAME_FPS=%d CPU_FILE=%s profileBytes=%zu; changes apply after app restart",
-        packageName(), current.enabled ? "true" : "false", current.gameFps, current.cpuFile ? "true" : "false",
+        "[Settings] package=%s ENABLED=%s GAME_FPS=%d cpuinfo=%s profileBytes=%zu; changes apply after app restart",
+        packageName(), current.enabled ? "true" : "false", current.gameFps, current.cpuFile ? "app" : "original",
         currentProfile.size());
     if (!robian::device::config().empty())
         MODULE_INFO(

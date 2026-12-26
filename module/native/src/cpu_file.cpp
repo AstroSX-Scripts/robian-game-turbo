@@ -45,16 +45,6 @@ bool readFile(const std::string& path, std::string& content, int& error) {
     return !error;
 }
 }  // namespace
-bool readContent(uint32_t user, std::string& content) {
-    content.clear();
-    int error = 0;
-    if (user == 0 && readFile("/sdcard/cpuinfo", content, error)) return true;
-    std::string path = "/data/media/" + std::to_string(user) + "/cpuinfo";
-    if (readFile(path, content, error)) return true;
-    MODULE_WARN("[CpuFile] cannot read cpuinfo for user=%u errno=%d (%s); original cpuinfo retained", user, error,
-                std::strerror(error));
-    return false;
-}
 bool readPath(const std::string& path, std::string& content) {
     content.clear();
     int error = 0;
@@ -71,7 +61,7 @@ void setContent(std::string content, bool ready) {
 void registerHooks() {
     if (!settings().cpuFile) return;
     if (!snapshotReady) {
-        MODULE_WARN("[CpuFile] CPU_FILE=true but no readable snapshot; original cpuinfo retained");
+        MODULE_WARN("[CpuFile] the chosen CPU has no readable snapshot; original cpuinfo retained");
         return;
     }
     robian::device::serveCpuInfo(snapshot);

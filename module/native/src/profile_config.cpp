@@ -121,9 +121,6 @@ void parseProperties(const std::string& content, Settings& s, robian::device::Co
             else
                 valid = integer(value, 10, 244, number);
             if (valid) s.gameFps = int32_t(number);
-        } else if (key == "CPU_FILE") {
-            valid = boolean(value, number);
-            if (valid) s.cpuFile = number;
         } else if (value.empty() || !screen::parseProperty(key, value, s.screen))
             continue;
         if (!valid)
