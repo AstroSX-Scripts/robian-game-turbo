@@ -35,6 +35,17 @@ public final class ScreenHooks {
 
     private static final AtomicBoolean displayReported = new AtomicBoolean();
 
+    /** {@link #install} from the screen keys of a game's profile text. */
+    public static int installFromProfile(String profileText) {
+        ScreenSettings settings = ScreenSettings.parse(profileText);
+        return install(
+                settings.width,
+                settings.height,
+                settings.fps,
+                settings.dpi,
+                settings.frameInterval);
+    }
+
     public static int install(int width, int height, float fps, int dpi, long frameInterval) {
         profile = new ScreenProfile(width, height, fps, dpi);
         metrics = new ScreenMetrics(profile);
