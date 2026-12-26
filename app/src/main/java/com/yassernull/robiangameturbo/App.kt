@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.Display
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
+import com.yassernull.robiangameturbo.overrides.SettingsCalls
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration
@@ -47,6 +48,7 @@ class App : Application() {
                     )
                     // Build was filled by the host before the property hooks.
                     NativeCore.applyVirtualBuildFields()
+                    SettingsCalls.load(NativeCore.virtualDeviceOverrides())
                     if (file.isFile) file.inputStream().use(config::load)
                     VirtualScreen.configure(
                         config.getProperty("SCREEN_RESOLUTION", ""),

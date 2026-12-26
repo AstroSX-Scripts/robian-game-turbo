@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include "engine/device/device.h"
+#include "engine/device/overrides.h"
 #include "engine/engine.h"
 
 namespace {
@@ -73,6 +74,15 @@ Java_top_niunaijun_blackbox_core_NativeCore_startVirtualEngine(JNIEnv* env, jcla
 JNIEXPORT void JNICALL
 Java_top_niunaijun_blackbox_core_NativeCore_applyVirtualBuildFields(JNIEnv* env, jclass) {
     robian::device::applyBuildFields(env);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_top_niunaijun_blackbox_core_NativeCore_virtualDeviceOverrides(JNIEnv* env, jclass) {
+    const std::string payload = robian::device::encode(robian::device::config());
+    jbyteArray result = env->NewByteArray(jsize(payload.size()));
+    if (result && !payload.empty())
+        env->SetByteArrayRegion(result, 0, jsize(payload.size()), reinterpret_cast<const jbyte*>(payload.data()));
+    return result;
 }
 
 JNIEXPORT void JNICALL

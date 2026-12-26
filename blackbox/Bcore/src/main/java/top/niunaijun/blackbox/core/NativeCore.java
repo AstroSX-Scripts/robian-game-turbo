@@ -129,6 +129,9 @@ public class NativeCore {
     /** android.os.Build's fields from the profile's prop> overrides, after startVirtualEngine. */
     public static native void applyVirtualBuildFields();
 
+    /** The profile's overrides as the engine encodes them, after startVirtualEngine. */
+    public static native byte[] virtualDeviceOverrides();
+
     public static native void enableIO();
 
     public static native void addIORule(String targetPath, String relocatePath);
