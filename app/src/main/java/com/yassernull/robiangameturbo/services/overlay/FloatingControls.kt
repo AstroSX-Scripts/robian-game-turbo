@@ -164,7 +164,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             counter.hide()
             return
         }
-        counter.show(floatingCounterText(this, items, menu.frames, menu.stats), OverlayItems.cornerDp(values), OverlayItems.blur(values), frameRates.takeIf { graph })
+        counter.show(floatingCounterText(this, items, menu.frames, menu.stats, OverlayItems.colored(values)), OverlayItems.cornerDp(values), OverlayItems.blur(values), frameRates.takeIf { graph })
     }
 
     private fun readStats(now: Long, withPing: Boolean) {

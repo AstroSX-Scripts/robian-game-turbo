@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.text.Spanned
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -57,11 +58,11 @@ internal class CounterWindow(context: Context, private val window: WindowManager
      * Shows [text], kept on screen, with corners [cornerDp] round, a background
      * [blur] percent strong and, unless null, a graph of [frameRates].
      */
-    fun show(text: String, cornerDp: Int, blur: Int, frameRates: List<Int>?) {
+    fun show(text: CharSequence, cornerDp: Int, blur: Int, frameRates: List<Int>?) {
         graph.visibility = if (frameRates == null) View.GONE else View.VISIBLE
         frameRates?.let(graph::show)
         val shown = dialog
-        if (shown != null && cornerDp == this.cornerDp && blur == this.blur && label.text.toString() == text && graph.visibility == shownGraph) return
+        if (shown != null && cornerDp == this.cornerDp && blur == this.blur && label.text.toString() == text.toString() && (label.text is Spanned) == (text is Spanned) && graph.visibility == shownGraph) return
         label.text = text
         label.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         shownGraph = graph.visibility

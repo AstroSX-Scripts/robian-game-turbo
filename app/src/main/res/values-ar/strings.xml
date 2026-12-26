@@ -287,6 +287,7 @@
     <string name="overlay_ram">الذاكرة (RAM)</string>
     <string name="overlay_ping">زمن الاستجابة (Ping)</string>
     <string name="overlay_graph">رسم بياني للفريمات</string>
+    <string name="overlay_colors">ألوان حسب الاستهلاك (أخضر، أصفر، أحمر)</string>
     <string name="overlay_corner">تنعيم الحواف</string>
     <string name="overlay_blur">البلور خلف العدادات</string>
     <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>

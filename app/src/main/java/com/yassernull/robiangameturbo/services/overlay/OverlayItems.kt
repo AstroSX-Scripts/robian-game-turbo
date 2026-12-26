@@ -12,6 +12,7 @@ package com.yassernull.robiangameturbo.services.overlay
  *   game behind it, 0 (no background) to 100.
  * - VIRTUAL_OVERLAY_GRAPH: a graph of the frame rate under the figures. It
  *   needs the engine's figures too.
+ * - VIRTUAL_OVERLAY_COLORS: each figure green, yellow or red for how heavy it is.
  */
 enum class OverlayItem(val id: String, val key: String, val default: Boolean, val fromEngine: Boolean) {
     FPS("fps", "VIRTUAL_OVERLAY_FPS", true, true),
@@ -29,6 +30,7 @@ object OverlayItems {
     const val CORNER_KEY = "VIRTUAL_OVERLAY_CORNER"
     const val GRAPH_KEY = "VIRTUAL_OVERLAY_GRAPH"
     const val BLUR_KEY = "VIRTUAL_OVERLAY_BLUR"
+    const val COLORS_KEY = "VIRTUAL_OVERLAY_COLORS"
     const val DEFAULT_BLUR = 50
     const val DEFAULT_CORNER_DP = 8
     const val MAX_CORNER_DP = 24
@@ -49,6 +51,8 @@ object OverlayItems {
     fun shown(values: Map<String, String>): List<OverlayItem> = order(values).filter { isOn(it, values) }
 
     fun blur(values: Map<String, String>): Int = values[BLUR_KEY]?.toIntOrNull()?.coerceIn(0, 100) ?: DEFAULT_BLUR
+
+    fun colored(values: Map<String, String>): Boolean = values[COLORS_KEY].toBoolean()
 
     fun graph(values: Map<String, String>): Boolean = values[GRAPH_KEY].toBoolean() && values[ENGINE_KEY].toBoolean()
 

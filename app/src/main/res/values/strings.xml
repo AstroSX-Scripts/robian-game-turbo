@@ -287,6 +287,7 @@
     <string name="overlay_ram">RAM</string>
     <string name="overlay_ping">Ping</string>
     <string name="overlay_graph">Frame rate graph</string>
+    <string name="overlay_colors">Color by load (green, yellow, red)</string>
     <string name="overlay_corner">Rounded corners</string>
     <string name="overlay_blur">Background blur</string>
     <string name="menu_apply_settings">Apply this game\'s settings</string>
