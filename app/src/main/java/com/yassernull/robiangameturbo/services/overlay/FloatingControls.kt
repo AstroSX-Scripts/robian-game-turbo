@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.files.GameFiles
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.core.managers.DeviceStats
 import com.yassernull.robiangameturbo.core.managers.DeviceStatsReader
@@ -454,6 +455,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             private set
         override val virtualMode: Boolean get() = owner.virtualMode
         override val patched: Boolean get() = owner.patched
+        override val gameFiles: GameFiles? get() = runCatching { owner.gameFiles() }.getOrNull()
 
         fun open() {
             values = savedValues()

@@ -38,7 +38,7 @@ import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
 import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
 import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
 import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
-import com.yassernull.robiangameturbo.ui.components.patchedDebugSettings
+import com.yassernull.robiangameturbo.ui.components.gameDebugSettings
 import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
@@ -216,8 +216,8 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
  */
 @Composable
 internal fun logsSection(menu: MenuActions) {
-    if (menu.host.patched) {
-        patchedDebugSettings()
+    menu.host.gameFiles?.let {
+        gameDebugSettings(it)
         return
     }
     val repatchLog = stringResource(R.string.settings_repatch_log)

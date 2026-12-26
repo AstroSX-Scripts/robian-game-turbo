@@ -1,4 +1,4 @@
-// Logs & debug of a patched game's own menu: the parts it can turn off and its saved logs
+// Logs & debug of a patched game or a module game: the parts it can turn off and its saved logs
 package com.yassernull.robiangameturbo.ui.components
 
 import android.content.ContentValues
@@ -28,68 +28,82 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import java.io.File
+import com.yassernull.robiangameturbo.core.files.GameFiles
+import com.yassernull.robiangameturbo.core.files.GameLog
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-// The switches robian.embed.Switches reads when the game starts: a file of each name turns its part off.
-private val patchedParts = listOf(
-    Triple("off_engine", R.string.patched_engine, R.string.patched_engine_summary),
-    Triple("off_touches", R.string.patched_touches, R.string.patched_touches_summary),
-    Triple("off_logs", R.string.settings_session_logs, R.string.patched_logs_summary),
+// The parts the engine reads when the game starts: a file of each name turns its part off.
+private val gameParts = listOf(
+    Triple("off_engine", R.string.game_engine, R.string.game_engine_summary),
+    Triple("off_touches", R.string.game_touches, R.string.game_touches_summary),
+    Triple("off_logs", R.string.settings_session_logs, R.string.game_logs_summary),
 )
 
 // The game's own copy of the text of a shared log, when the media store cannot take the file.
 private const val SHARED_TEXT_BYTES = 256 * 1024
 
 /**
- * What a patched game can turn off, each from its next start, then the logs
- * it recorded (engine::startSessionLog), each with Share.
+ * What a patched game or a module game can turn off, each from its next start,
+ * then the logs it recorded (engine::startSessionLog), each with Share.
  */
 @Composable
-internal fun patchedDebugSettings() {
+internal fun gameDebugSettings(files: GameFiles) {
     val context = LocalContext.current
-    // The game's files/robian: the menu's context (ArchiveContext) keeps its own files there already.
-    val folder = context.filesDir.let { if (it.name == "robian") it else File(it, "robian") }
-    var off by remember { mutableStateOf(patchedParts.map { it.first }.filter { File(folder, it).exists() }.toSet()) }
+    val scope = rememberCoroutineScope()
+    var off by remember { mutableStateOf(emptySet<String>()) }
+    var logs by remember { mutableStateOf<List<GameLog>?>(null) }
+    LaunchedEffect(files) {
+        val (parts, saved) = withContext(Dispatchers.IO) {
+            runCatching { gameParts.map { it.first }.filter(files::isOff).toSet() to files.logs() }
+                .getOrDefault(emptySet<String>() to emptyList())
+        }
+        off = parts
+        logs = saved
+    }
     Text(
         stringResource(R.string.settings_injection_summary),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
-    for ((name, title, summary) in patchedParts) {
+    for ((name, title, summary) in gameParts) {
         ListItem(
             headlineContent = { Text(stringResource(title)) },
             supportingContent = { Text(stringResource(summary)) },
             trailingContent = {
                 Switch(checked = name !in off, onCheckedChange = { on ->
-                    val flag = File(folder, name)
-                    runCatching {
-                        if (on) {
-                            flag.delete()
-                        } else {
-                            folder.mkdirs()
-                            flag.createNewFile()
+                    scope.launch {
+                        val now = withContext(Dispatchers.IO) {
+                            runCatching {
+                                files.setOff(name, !on)
+                                files.isOff(name)
+                            }.getOrDefault(name in off)
                         }
+                        off = if (now) off + name else off - name
                     }
-                    off = if (flag.exists()) off + name else off - name
                 })
             },
         )
     }
     Text(stringResource(R.string.section_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-    val logs = remember { File(folder, "logs").listFiles { file -> file.name.endsWith(".log") }.orEmpty().sortedByDescending { it.name } }
-    if (logs.isEmpty()) {
+    val saved = logs ?: return
+    if (saved.isEmpty()) {
         Text(
-            stringResource(R.string.patched_logs_empty),
+            stringResource(R.string.game_logs_empty),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),
@@ -97,17 +111,19 @@ internal fun patchedDebugSettings() {
         return
     }
     var open by remember { mutableStateOf<String?>(null) }
-    logs.forEach { log ->
-        val startedAt = log.name.removeSuffix(".log").toLongOrNull() ?: log.lastModified()
+    saved.forEach { log ->
         Column(Modifier.fillMaxWidth()) {
             ListItem(
-                headlineContent = { Text(DateUtils.formatDateTime(context, startedAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)) },
-                supportingContent = { Text(Formatter.formatShortFileSize(context, log.length())) },
+                headlineContent = { Text(DateUtils.formatDateTime(context, log.startedAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)) },
+                supportingContent = { Text(Formatter.formatShortFileSize(context, log.bytes)) },
                 leadingContent = { Icon(Icons.Default.Description, contentDescription = null) },
                 modifier = Modifier.clickable { open = if (open == log.name) null else log.name },
             )
             AnimatedVisibility(open == log.name, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                OutlinedButton(onClick = { shareLog(context, log, startedAt) }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                OutlinedButton(
+                    onClick = { scope.launch(Dispatchers.IO) { shareLog(context, files, log) } },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                     Text(stringResource(R.string.action_share))
                 }
@@ -117,26 +133,26 @@ internal fun patchedDebugSettings() {
 }
 
 /**
- * Shares [log] through the share sheet. The game has no provider for its own
- * files, so the log is copied to Download through the media store first; before
- * Android 10, its last part goes as text.
+ * Shares [log] through the share sheet. The game's files have no provider, so
+ * the log is copied to Download through the media store first; before Android
+ * 10, its last part goes as text.
  */
-private fun shareLog(context: Context, log: File, startedAt: Long) {
+private fun shareLog(context: Context, files: GameFiles, log: GameLog) {
     val send = Intent(Intent.ACTION_SEND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "${context.packageName}_$startedAt.log")
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "${context.packageName}_${log.startedAt}.log")
                 put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
             }
             val copy = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("no copy")
-            context.contentResolver.openOutputStream(copy)?.use { out -> log.inputStream().use { it.copyTo(out) } }
+            context.contentResolver.openOutputStream(copy)?.use { out -> files.copyLog(log, out) }
             send.setType("text/plain").putExtra(Intent.EXTRA_STREAM, copy).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } else {
-            val bytes = log.readBytes()
+            val bytes = ByteArrayOutputStream().also { files.copyLog(log, it) }.toByteArray()
             val text = String(bytes, (bytes.size - SHARED_TEXT_BYTES).coerceAtLeast(0), bytes.size.coerceAtMost(SHARED_TEXT_BYTES))
             send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         }
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.onFailure { Log.w("PatchedLogs", "The log cannot be shared", it) }
+    }.onFailure { Log.w("GameLogs", "The log cannot be shared", it) }
 }

@@ -13,10 +13,12 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.files.RootGameFiles
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.services.overlay.FloatingControls
@@ -234,6 +236,9 @@ class VirtualOverlayService : Service() {
         // A window context may not carry the service's language, so the menu gets its own.
         override fun translated(context: Context): Context = LocaleManager.wrap(context)
         override fun sessionLog(): String = VirtualSessionLog.read(applicationContext)
+
+        // A game the module runs keeps its switches and logs in its own files, reached as root.
+        override fun gameFiles() = gamePackage?.let { RootGameFiles(it, Process.myUid() / 100000) }
         override fun failed() = stopSelf()
     }
 

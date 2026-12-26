@@ -1,0 +1,84 @@
+// A game's files/robian folder: the parts it turns off as it starts and the logs it keeps
+package com.yassernull.robiangameturbo.core.files
+
+import java.io.File
+import java.io.OutputStream
+
+/** One saved log; its name is the time its game started, in milliseconds. */
+internal data class GameLog(val name: String, val bytes: Long) {
+    val startedAt: Long get() = name.removeSuffix(".log").toLongOrNull() ?: 0L
+}
+
+/**
+ * The folder the engine reads in a patched game and in a game the Magisk module runs: a file
+ * off_engine, off_touches or off_logs turns that part off from the game's next start, and logs
+ * holds the session logs. Calls may block: make them off the main thread.
+ */
+internal interface GameFiles {
+    fun isOff(name: String): Boolean
+    fun setOff(name: String, off: Boolean)
+    fun logs(): List<GameLog>
+    fun copyLog(log: GameLog, out: OutputStream)
+}
+
+/** The folder of the game this process runs in (a patched game's own menu). */
+internal data class LocalGameFiles(private val folder: File) : GameFiles {
+    override fun isOff(name: String) = File(folder, name).exists()
+
+    override fun setOff(name: String, off: Boolean) {
+        val flag = File(folder, name)
+        if (off) {
+            folder.mkdirs()
+            flag.createNewFile()
+        } else {
+            flag.delete()
+        }
+    }
+
+    override fun logs() = File(folder, "logs").listFiles { file -> file.name.endsWith(".log") }.orEmpty()
+        .map { GameLog(it.name, it.length()) }.sortedByDescending { it.name }
+
+    override fun copyLog(log: GameLog, out: OutputStream) {
+        File(File(folder, "logs"), log.name).inputStream().use { it.copyTo(out) }
+    }
+}
+
+/**
+ * The folder of a game the Magisk module runs, reached as root: the app cannot open another
+ * app's files itself. Equal for one game, so a screen keyed on it reads the folder once.
+ */
+internal data class RootGameFiles(private val packageName: String, private val user: Int) : GameFiles {
+    private val folder = "/data/user/$user/$packageName/files/robian"
+
+    init {
+        require(packageName.matches(Regex("[A-Za-z0-9_.]+"))) { "Not a package name: $packageName" }
+    }
+
+    private fun su(command: String): Process = ProcessBuilder("su", "-c", command).start()
+
+    override fun isOff(name: String) = su("test -e '$folder/${checked(name)}'").waitFor() == 0
+
+    override fun setOff(name: String, off: Boolean) {
+        val flag = "$folder/${checked(name)}"
+        su(if (off) "mkdir -p '$folder' && touch '$flag'" else "rm -f '$flag'").waitFor()
+    }
+
+    override fun logs(): List<GameLog> {
+        val process = su("for f in '$folder'/logs/*.log; do [ -f \"\$f\" ] && echo \"\${f##*/} \$(stat -c %s \"\$f\")\"; done")
+        val lines = process.inputStream.bufferedReader().readLines()
+        process.waitFor()
+        return lines.mapNotNull { line ->
+            val (name, size) = line.split(' ').takeIf { it.size == 2 } ?: return@mapNotNull null
+            GameLog(checked(name), size.toLongOrNull() ?: 0L)
+        }.sortedByDescending { it.name }
+    }
+
+    override fun copyLog(log: GameLog, out: OutputStream) {
+        val process = su("cat '$folder/logs/${checked(log.name)}'")
+        process.inputStream.use { it.copyTo(out) }
+        process.waitFor()
+    }
+
+    // Only the names the engine writes reach a command.
+    private fun checked(name: String) = name.also { require(it.matches(Regex("[A-Za-z0-9_.]+"))) { "Not a file name: $it" } }
+}

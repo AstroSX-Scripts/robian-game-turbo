@@ -73,6 +73,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.files.GameFiles
 import com.yassernull.robiangameturbo.core.managers.DeviceStats
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.LocalShowSettingNotes
@@ -109,6 +110,9 @@ internal interface GameMenuHost {
 
     /** The game carries the engine itself: nothing outside its own process can be changed. */
     val patched: Boolean
+
+    /** The game's switches and logs (a patched or module game), null in the virtual environment. */
+    val gameFiles: GameFiles?
 
     /** Saves the values; null removes a key. */
     fun save(changes: Map<String, String?>)

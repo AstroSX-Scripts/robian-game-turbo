@@ -3,6 +3,7 @@ package com.yassernull.robiangameturbo.services.overlay
 
 import android.content.Context
 import android.os.IBinder
+import com.yassernull.robiangameturbo.core.files.GameFiles
 
 /** Where the controls are shown, and for which game. */
 internal interface FloatingControlsOwner {
@@ -19,6 +20,9 @@ internal interface FloatingControlsOwner {
     val patched: Boolean
     fun translated(context: Context): Context
     fun sessionLog(): String
+
+    /** The game's switches and logs (a patched or module game), null in the virtual environment. */
+    fun gameFiles(): GameFiles?
 
     /** The icon could not be shown. */
     fun failed()

@@ -15,8 +15,10 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.annotation.Keep
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.files.LocalGameFiles
 import com.yassernull.robiangameturbo.services.overlay.FloatingControls
 import com.yassernull.robiangameturbo.services.overlay.FloatingControlsOwner
+import java.io.File
 
 private const val TAG = "EmbeddedMenu"
 private const val REFRESH_MS = 500L
@@ -94,6 +96,9 @@ class EmbeddedMenu(private val host: Context, archive: String) {
         // In the phone's language already: the game has no setting for another one.
         override fun translated(context: Context) = context
         override fun sessionLog() = ""
+
+        // The game's files/robian: the archive context keeps its own files there already.
+        override fun gameFiles() = LocalGameFiles(context.filesDir.let { if (it.name == "robian") it else File(it, "robian") })
 
         // The window of the activity went away; the next one brings the icon back.
         override fun failed() = hide()
