@@ -167,7 +167,7 @@
     <string name="frame_rate_max">Max</string>
     <string name="frame_rate_unlimited">Unlimited</string>
     <string name="game_fps_title">Game Fps</string>
-    <string name="game_fps_note">Limits the game\'s original frames. Generated frames can go higher, up to the Screen refresh rate. Unlimited also lets the game\'s own frames go past the screen\'s refresh rate.</string>
+    <string name="game_fps_note">Limits the game\'s original frames.</string>
     <string name="section_graphics">Graphics</string>
     <string name="section_screen">Screen</string>
     <string name="section_hud">HUD</string>
