@@ -110,7 +110,10 @@ object VirtualSessionLog {
                     appendTail(sessionFile, "Log source: Shizuku (all processes)\n")
                     capture.input
                 } else {
-                    val child = ProcessBuilder(listOf("logcat") + buffers + listOf("-T", "1"))
+                    // Without Shizuku the app reads its own log, which needs no permission: every
+                    // line of its own processes, the virtual games' included, as they run as this app.
+                    // It starts from the session start too.
+                    val child = ProcessBuilder(listOf("logcat") + buffers + listOf("-T", since))
                         .redirectErrorStream(true).start()
                     synchronized(this) {
                         if (generation == token) process = child else child.destroy()
