@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.ui.components.pressBounce
 import com.yassernull.robiangameturbo.ui.components.pressSlide
-import com.yassernull.robiangameturbo.ui.components.pressTurn
 
 internal val PLAY_SIZE = 68.dp
 
@@ -71,11 +70,7 @@ internal fun homeButtons(
             interactionSource = gameSettingsPress,
             modifier = Modifier.size(52.dp).pressBounce(gameSettingsPress),
         ) {
-            Icon(
-                Icons.Default.Settings,
-                contentDescription = stringResource(R.string.home_game_settings),
-                modifier = Modifier.pressTurn(gameSettingsPress),
-            )
+            Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.home_game_settings))
         }
         FilledIconButton(
             onClick = { selected?.let(onPlay) },

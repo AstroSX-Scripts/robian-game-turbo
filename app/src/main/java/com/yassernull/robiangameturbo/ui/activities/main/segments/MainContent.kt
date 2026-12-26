@@ -226,6 +226,7 @@ internal fun mainContent(
             onTestScreen = { context.startActivity(Intent(context, FrameGenTestActivity::class.java)) },
             // The library that signs games needs Android 8.
             onPatchGame = if (Build.VERSION.SDK_INT >= 26) ({ context.startActivity(Intent(context, PatchGameActivity::class.java)) }) else null,
+            onAppSettings = onSettings,
         )
     } else {
         // Without a selected game the game settings are shown grayed and cannot be

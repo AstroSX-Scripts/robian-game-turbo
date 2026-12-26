@@ -8,6 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -29,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.ui.components.backgroundTaps
 import com.yassernull.robiangameturbo.ui.components.onScreenLeft
+import com.yassernull.robiangameturbo.ui.components.pressBounce
+import com.yassernull.robiangameturbo.ui.components.pressTurn
 import com.yassernull.robiangameturbo.ui.components.rememberDeviceTilt
 import com.yassernull.robiangameturbo.ui.components.rememberTapRippleState
 import com.yassernull.robiangameturbo.ui.components.spacetimeBackground
@@ -91,7 +96,7 @@ internal val CAROUSEL_LIFT = 36.dp
 
 // Gap between the top bar and the screen's sides.
 private val TOP_BAR_MARGIN = 8.dp
-private val PATCH_SIZE = 48.dp
+private val CORNER_BUTTON_SIZE = 48.dp
 
 private const val TEST_TAPS = 3
 private const val TEST_TAP_WINDOW_MS = 700L
@@ -110,8 +115,8 @@ private const val LAUNCH_DELAY_MS = 200L
 /**
  * Home screen: a moving background, the selected games in a horizontal
  * carousel where the centered game is large and the others shrink and fade with
- * distance, and under it Game settings, Play and Exit. The app's own settings
- * are in the menu of the game settings screen.
+ * distance, and under it Game settings, Play and Exit. Patch a game and App
+ * settings sit at the bottom left.
  */
 @Composable
 fun gameHome(
@@ -127,6 +132,7 @@ fun gameHome(
     onTestScreen: () -> Unit,
     /** Null where this phone cannot patch games. */
     onPatchGame: (() -> Unit)?,
+    onAppSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var scroll by remember { mutableFloatStateOf(0f) }
@@ -237,20 +243,38 @@ fun gameHome(
                 )
             }
         }
-        // Patch game at the bottom left in either language, level with the
-        // middle of Play.
-        if (onPatchGame != null) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        // Patch a game and App settings at the bottom left in either language,
+        // level with the middle of Play.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.align(Alignment.BottomStart).safeDrawingPadding()
+                    .padding(start = TOP_BAR_MARGIN, bottom = BUTTONS_BOTTOM_MARGIN + (PLAY_SIZE - CORNER_BUTTON_SIZE) / 2)
+                    .graphicsLayer { alpha = 1f - entering },
+            ) {
+                if (onPatchGame != null) {
+                    FilledTonalIconButton(
+                        onClick = onPatchGame,
+                        enabled = launching == null,
+                        shape = CircleShape,
+                        modifier = Modifier.size(CORNER_BUTTON_SIZE),
+                    ) {
+                        Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
+                    }
+                }
+                val appSettingsPress = remember { MutableInteractionSource() }
                 FilledTonalIconButton(
-                    onClick = onPatchGame,
+                    onClick = onAppSettings,
                     enabled = launching == null,
                     shape = CircleShape,
-                    modifier = Modifier.align(Alignment.BottomStart).safeDrawingPadding()
-                        .padding(start = TOP_BAR_MARGIN, bottom = BUTTONS_BOTTOM_MARGIN + (PLAY_SIZE - PATCH_SIZE) / 2)
-                        .size(PATCH_SIZE)
-                        .graphicsLayer { alpha = 1f - entering },
+                    interactionSource = appSettingsPress,
+                    modifier = Modifier.size(CORNER_BUTTON_SIZE).pressBounce(appSettingsPress),
                 ) {
-                    Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.home_app_settings),
+                        modifier = Modifier.pressTurn(appSettingsPress),
+                    )
                 }
             }
         }

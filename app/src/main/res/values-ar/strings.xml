@@ -248,6 +248,7 @@
     <string name="home_empty">أضف الألعاب التي تريد تسريعها</string>
     <string name="home_play">تشغيل</string>
     <string name="home_game_settings">إعدادات اللعبة</string>
+    <string name="home_app_settings">إعدادات التطبيق</string>
     <string name="home_exit">خروج</string>
     <string name="home_cannot_launch">تعذر فتح هذه اللعبة</string>
     <string name="more_options">خيارات أخرى</string>
