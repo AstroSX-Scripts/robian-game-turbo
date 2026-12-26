@@ -29,9 +29,9 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lsplant/lsplant/src/main/jni
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(SURFACE_SDK_ROOT "${ANDROID_NDK}/../.." ABSOLUTE)
 set(SCREEN_DEX_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/screen_hooks_dex.h")
-set(SCREEN_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../java/com/yassernull/robiangameturbo/screen")
+set(SCREEN_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/screen")
 set(SCREEN_JAVA
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../engine/java/com/yassernull/robiangameturbo/screen/WindowRaster.java"
+    "${SCREEN_JAVA_DIR}/WindowRaster.java"
     "${SCREEN_JAVA_DIR}/ScreenHooks.java"
     "${SCREEN_JAVA_DIR}/ScreenProfile.java"
     "${SCREEN_JAVA_DIR}/ScreenMetrics.java"
