@@ -16,7 +16,6 @@ import com.yassernull.robiangameturbo.core.virtual.shareVirtualDiagnostics
 import com.yassernull.robiangameturbo.ui.activities.main.MainActivity
 import com.yassernull.robiangameturbo.ui.activities.main.segments.mainContent
 import com.yassernull.robiangameturbo.ui.activities.settings.SettingsActivity
-import com.yassernull.robiangameturbo.ui.activities.virtualApps.VirtualAppsActivity
 import com.yassernull.robiangameturbo.ui.components.appEntrance
 import com.yassernull.robiangameturbo.ui.components.applyStatusBarColor
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
@@ -37,7 +36,6 @@ internal fun MainActivity.handleOnCreate() {
             appEntrance { entered ->
                 mainContent(
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-                    onVirtualApps = { startActivity(Intent(this, VirtualAppsActivity::class.java)) },
                     onLaunchVirtualApp = { packageName, onReady, onError ->
                         virtualPermissionGate.request(packageName, onReady, onError)
                     },

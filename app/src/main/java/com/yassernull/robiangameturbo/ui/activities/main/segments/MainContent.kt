@@ -9,7 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +61,6 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun mainContent(
     onSettings: () -> Unit,
-    onVirtualApps: () -> Unit,
     onLaunchVirtualApp: (String, () -> Unit, (String) -> Unit) -> Unit,
     onShareFiles: () -> Unit,
     onExit: () -> Unit,
@@ -339,7 +337,6 @@ internal fun mainContent(
             }
             if (settingsSection == GameSettingsSection.MORE) {
                 // Open without a game too.
-                settingsAction(Icons.Default.PlayArrow, stringResource(R.string.menu_virtual_apps), onVirtualApps)
                 settingsAction(Icons.Default.Code, stringResource(R.string.menu_source_code)) { openUrl(context, R.string.url_source_code) }
                 settingsAction(Icons.Default.Favorite, stringResource(R.string.menu_donate)) { openUrl(context, R.string.url_donate) }
             }

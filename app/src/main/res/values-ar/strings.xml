@@ -1,13 +1,9 @@
 <resources>
     <string name="app_name">Robian Game Turbo</string>
     <string name="menu_settings">الإعدادات</string>
-    <string name="menu_virtual_apps">التطبيقات الافتراضية</string>
-    <string name="virtual_apps_title">البيئة الافتراضية</string>
     <string name="virtual_mode_title">الوضع الافتراضي</string>
     <string name="virtual_mode_summary">شغّل التطبيقات المحددة داخل البيئة الافتراضية دون وحدة Magisk.</string>
     <string name="virtual_mode_locked">يبقى مفعّلًا ما دامت الوحدة غير مثبتة.</string>
-    <string name="virtual_apps_note">تُنسخ التطبيقات إلى BlackBox وتُشغّل ضمن عمليته الافتراضية.</string>
-    <string name="virtual_app_start">نسخ وتشغيل</string>
     <string name="virtual_app_launch">بدأ</string>
     <string name="virtual_app_starting">جارٍ تجهيز التطبيق الافتراضي…</string>
     <string name="virtual_app_error">تعذر تشغيل التطبيق: %1$s</string>
@@ -20,7 +16,6 @@
     <string name="virtual_permission_all_files_message">تحتاج التطبيقات الافتراضية إلى الوصول لكل الملفات. في الشاشة التالية اسمح لتطبيق Robian Game Turbo بإدارة كل الملفات، ثم ارجع إلى التطبيق.</string>
     <string name="virtual_permission_missing">التطبيق المضيف لا يعلن الصلاحية المطلوبة: %1$s</string>
     <string name="virtual_permission_request_busy">لا يزال طلب صلاحيات آخر مفتوحًا.</string>
-    <string name="virtual_mode_unavailable">يتطلب الوضع الافتراضي Android 7.0 أو أحدث.</string>
     <string name="menu_source_code">الكود المصدري</string>
     <string name="action_back">رجوع</string>
     <string name="action_save">حفظ</string>
@@ -188,10 +183,7 @@
     <string name="filter_color_blue">أزرق</string>
     <string name="filter_color_magenta">أرجواني</string>
     <string name="section_touch">اللمس</string>
-    <string name="virtual_session_log_title">سجل جلسة التطبيق الافتراضي</string>
     <string name="action_copy">نسخ</string>
-    <string name="action_stop_capture">إيقاف التسجيل</string>
-    <string name="floating_controls">التحكم العائم</string>
     <string name="session_log_empty">لا يوجد سجل جلسة بعد.</string>
     <string name="section_device">الجهاز</string>
     <string name="device_module">وحدة الجهاز</string>

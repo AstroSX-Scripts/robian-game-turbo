@@ -162,12 +162,6 @@
             android:label="@string/menu_settings"
             android:theme="@style/Theme.RobianGameTurbo" />
         <activity
-            android:name=".ui.activities.virtualApps.VirtualAppsActivity"
-            android:screenOrientation="sensorLandscape"
-            android:exported="false"
-            android:label="@string/virtual_apps_title"
-            android:theme="@style/Theme.RobianGameTurbo" />
-        <activity
             android:name=".ui.activities.patchGame.PatchGameActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="false"
