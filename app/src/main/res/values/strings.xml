@@ -301,7 +301,7 @@
     <string name="patch_saving">Saving…</string>
     <string name="patch_cancelled">Cancelled</string>
     <string name="patch_error_no_folder">No folder to save in: allow the file\'s folder when Android asks.</string>
-    <string name="patch_history">Patched games</string>
+    <string name="patch_history">History</string>
     <string name="patch_history_done">Done</string>
     <string name="patch_history_failed">Failed or cancelled</string>
     <string name="patch_clear_history">Clear history</string>

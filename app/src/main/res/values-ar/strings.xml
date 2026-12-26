@@ -301,7 +301,7 @@
     <string name="patch_saving">جارٍ الحفظ…</string>
     <string name="patch_cancelled">أُلغيت</string>
     <string name="patch_error_no_folder">ما فيه مجلد للحفظ: اسمح بمجلد الملف لما يطلبه أندرويد.</string>
-    <string name="patch_history">الألعاب المعدّلة</string>
+    <string name="patch_history">السجل</string>
     <string name="patch_history_done">تمت</string>
     <string name="patch_history_failed">فشلت أو أُلغيت</string>
     <string name="patch_clear_history">مسح السجل</string>
