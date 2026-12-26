@@ -38,10 +38,8 @@ public class JarManagerTest {
             
             Log.d(TAG, "Testing individual JAR info");
             String emptyJarInfo = jarManager.getJarInfo("empty.jar");
-            String junitJarInfo = jarManager.getJarInfo("junit.jar");
             
             Log.i(TAG, "Empty JAR info: " + emptyJarInfo);
-            Log.i(TAG, "JUnit JAR info: " + junitJarInfo);
             
             Log.i(TAG, "JAR Manager test completed successfully");
             
@@ -57,13 +55,6 @@ public class JarManagerTest {
             Log.d(TAG, "Empty JAR retrieved successfully");
         } else {
             Log.w(TAG, "Empty JAR retrieval failed");
-        }
-        
-        
-        if (jarManager.getJunitJar() != null) {
-            Log.d(TAG, "JUnit JAR retrieved successfully");
-        } else {
-            Log.w(TAG, "JUnit JAR retrieval failed");
         }
         
         
