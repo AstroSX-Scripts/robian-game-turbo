@@ -76,7 +76,7 @@ class PatchGameActivity : ComponentActivity() {
                 applyStatusBarColor(MaterialTheme.colorScheme.surface)
                 val state = PatchJob.state
                 var sign by rememberSaveable { mutableStateOf(true) }
-                var replaceEngine by rememberSaveable { mutableStateOf(false) }
+                var replaceEngine by rememberSaveable { mutableStateOf(true) }
                 SideEffect {
                     if (state is PatchState.Working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
