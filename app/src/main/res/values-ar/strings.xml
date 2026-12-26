@@ -286,7 +286,7 @@
     <string name="overlay_ping">زمن الاستجابة (Ping)</string>
     <string name="overlay_graph">رسم بياني للإطارات</string>
     <string name="overlay_colors">ألوان حسب الاستهلاك (أخضر، أصفر، أحمر)</string>
-    <string name="overlay_corner">تنعيم الحواف</string>
+    <string name="overlay_corner">زوايا مستديرة</string>
     <string name="overlay_blur">Blur خلف العدادات</string>
     <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>
     <string name="patch_game">Patch للعبة</string>
