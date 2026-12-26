@@ -38,6 +38,7 @@ import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
 import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
 import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
 import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
+import com.yassernull.robiangameturbo.ui.components.patchedDebugSettings
 import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
@@ -209,9 +210,16 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
     )
 }
 
-/** The switches of Logs & debug in App settings, then the saved session logs. */
+/**
+ * The switches of Logs & debug in App settings, then the saved session logs. A
+ * patched game's menu runs in the game, away from the app: it has the game's own.
+ */
 @Composable
 internal fun logsSection(menu: MenuActions) {
+    if (menu.host.patched) {
+        patchedDebugSettings()
+        return
+    }
     val repatchLog = stringResource(R.string.settings_repatch_log)
     val empty = stringResource(R.string.settings_repatch_log_empty)
     debugSettings { log -> menu.ask(MenuDialog(repatchLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }

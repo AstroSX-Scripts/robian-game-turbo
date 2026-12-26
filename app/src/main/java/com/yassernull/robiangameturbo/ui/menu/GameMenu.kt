@@ -138,9 +138,8 @@ internal fun gameMenu(host: GameMenuHost, style: MenuStyle, blurred: Boolean) {
             MenuLook.BLUR -> colors.surface.copy(alpha = if (blurred) BLURRED_TINT_ALPHA else UNBLURRED_TINT_ALPHA)
             MenuLook.GLASS -> colors.surface.copy(alpha = if (blurred) GLASS_TINT_ALPHA else UNBLURRED_TINT_ALPHA)
         }
-        // A patched game's menu runs in the game, away from the app's logs and switches.
-        val tabs = MenuTab.entries.filter { it != MenuTab.LOGS || !host.patched }
-        val tab = style.tab.takeIf { it in tabs } ?: MenuTab.OVERVIEW
+        val tabs = MenuTab.entries
+        val tab = style.tab
         val glass = backdrop.takeIf { style.look == MenuLook.GLASS }
         var dialog by remember { mutableStateOf<MenuDialog?>(null) }
         var notices by remember { mutableStateOf(0) }

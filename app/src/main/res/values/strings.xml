@@ -173,6 +173,12 @@
     <string name="section_hud">HUD</string>
     <string name="section_logs">Logs</string>
     <string name="logs_empty">No session logs yet. Each game launch saves one while Session logs is on in App settings.</string>
+    <string name="patched_engine">Graphics engine</string>
+    <string name="patched_engine_summary">Its effects, frame rates, resolution and counters. Off, the game runs as it came, and this menu stays.</string>
+    <string name="patched_touches">Touch scaling</string>
+    <string name="patched_touches_summary">Maps touches when the game draws at a lower resolution.</string>
+    <string name="patched_logs_summary">Records the game\'s own log from each start, the ten newest kept.</string>
+    <string name="patched_logs_empty">No logs yet. The game records one at each start while its log is on.</string>
     <string name="action_share">Share</string>
     <string name="section_filters">Filters</string>
     <string name="filter_profile_default">Default</string>

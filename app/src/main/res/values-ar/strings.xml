@@ -154,6 +154,12 @@
     <string name="section_hud">HUD</string>
     <string name="section_logs">السجلات</string>
     <string name="logs_empty">ما فيه سجلات جلسات بعد. كل تشغيل للعبة يحفظ سجل لما يكون \"سجلات الجلسة\" شغال في إعدادات التطبيق.</string>
+    <string name="patched_engine">محرك الرسوميات</string>
+    <string name="patched_engine_summary">تأثيراته والفريمات والدقة والعدادات. لو طفيته تشتغل اللعبة مثل ما كانت، وتبقى هذه القائمة.</string>
+    <string name="patched_touches">تحجيم اللمس</string>
+    <string name="patched_touches_summary">يضبط اللمس لما ترسم اللعبة بدقة أقل.</string>
+    <string name="patched_logs_summary">يسجّل سجل اللعبة نفسها من كل تشغيل، ويحتفظ بآخر عشرة.</string>
+    <string name="patched_logs_empty">ما فيه سجلات للحين. اللعبة تسجّل واحد مع كل تشغيل طول ما سجلها شغال.</string>
     <string name="action_share">مشاركة</string>
     <string name="section_filters">الفلاتر</string>
     <string name="filter_profile_default">افتراضي</string>
