@@ -28,8 +28,31 @@ public final class OverrideHooks {
 
     static native boolean setStaticString(Class<?> type, String name, String value);
 
-    @SuppressWarnings("unchecked")
     public static int install(byte[] payload) {
+        Map<String, String>[] rules = decode(payload);
+        if (!rules[0].isEmpty()) PropertyOverrides.install(rules[0]);
+        SettingsOverrides.install(rules);
+        Log.i(
+                TAG,
+                "[Overrides] Java hooks="
+                        + callbacks.size()
+                        + " prop="
+                        + rules[0].size()
+                        + " system="
+                        + rules[1].size()
+                        + " global="
+                        + rules[2].size()
+                        + " secure="
+                        + rules[3].size());
+        return callbacks.size();
+    }
+
+    /**
+     * The overrides the engine encodes (robian::device::encode), by kind: properties, then
+     * settings.system, settings.global and settings.secure.
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, String>[] decode(byte[] payload) {
         Map<String, String>[] rules = new Map[4];
         for (int i = 0; i < rules.length; ++i) rules[i] = new HashMap<>();
         ByteBuffer bytes = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN);
@@ -51,21 +74,7 @@ public final class OverrideHooks {
                     new String(key, StandardCharsets.UTF_8),
                     new String(value, StandardCharsets.UTF_8));
         }
-        if (!rules[0].isEmpty()) PropertyOverrides.install(rules[0]);
-        SettingsOverrides.install(rules);
-        Log.i(
-                TAG,
-                "[Overrides] Java hooks="
-                        + callbacks.size()
-                        + " prop="
-                        + rules[0].size()
-                        + " system="
-                        + rules[1].size()
-                        + " global="
-                        + rules[2].size()
-                        + " secure="
-                        + rules[3].size());
-        return callbacks.size();
+        return rules;
     }
 
     static void add(Method target, Callback owner) {
