@@ -1,5 +1,5 @@
 // Benchmark of the test screen: every option at several CPU loads, five seconds each
-package com.yassernull.robiangameturbo.framegen
+package com.yassernull.robiangameturbo.core.framegen
 
 import com.yassernull.robiangameturbo.R
 import kotlinx.coroutines.delay

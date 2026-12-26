@@ -47,12 +47,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.framegen.FrameGenTestSettings
+import com.yassernull.robiangameturbo.core.framegen.TEST_FPS_MAX
+import com.yassernull.robiangameturbo.core.framegen.TEST_SCENE_BLACK_HOLE
+import com.yassernull.robiangameturbo.core.framegen.TEST_SCENE_LOOK_AROUND
+import com.yassernull.robiangameturbo.core.framegen.TEST_SCENE_SQUARES
 import com.yassernull.robiangameturbo.core.graphics.FrameBlending
-import com.yassernull.robiangameturbo.framegen.FrameGenTestSettings
-import com.yassernull.robiangameturbo.framegen.TEST_FPS_MAX
-import com.yassernull.robiangameturbo.framegen.TEST_SCENE_BLACK_HOLE
-import com.yassernull.robiangameturbo.framegen.TEST_SCENE_LOOK_AROUND
-import com.yassernull.robiangameturbo.framegen.TEST_SCENE_SQUARES
 import kotlin.math.roundToInt
 
 private const val FPS_MIN = 10f

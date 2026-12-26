@@ -75,11 +75,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.framegen.BenchmarkRun
-import com.yassernull.robiangameturbo.framegen.BenchmarkVariant
-import com.yassernull.robiangameturbo.framegen.FrameGenBenchmark
-import com.yassernull.robiangameturbo.framegen.FrameGenTest
-import com.yassernull.robiangameturbo.framegen.FrameGenTestSettings
+import com.yassernull.robiangameturbo.core.framegen.BenchmarkRun
+import com.yassernull.robiangameturbo.core.framegen.BenchmarkVariant
+import com.yassernull.robiangameturbo.core.framegen.FrameGenBenchmark
+import com.yassernull.robiangameturbo.core.framegen.FrameGenTest
+import com.yassernull.robiangameturbo.core.framegen.FrameGenTestSettings
 import com.yassernull.robiangameturbo.ui.components.capValue
 import com.yassernull.robiangameturbo.ui.components.frameGenTestPanel
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
