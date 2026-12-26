@@ -39,7 +39,7 @@ hooks (`screen/`, `java/`), the counterparts of the virtual environment's
 ## Features
 
 Everything the virtual screen offers: Device Module, CPU model/governor/frequency,
-GPU identity, Game FPS (and unlock), resolution, upscaler, screen FPS, FPS counter,
+GPU identity, Game FPS, resolution, upscaler, screen FPS, FPS counter,
 DPI, screen modes, touch scaling, frame generation and Motion Blur. The settings
 are the app's `VIRTUAL_*` keys, read from the profile
 `/data/data/com.yassernull.robiangameturbo/files/config/<package>`.

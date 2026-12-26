@@ -150,8 +150,7 @@
     <string name="frame_rate_max">الأقصى</string>
     <string name="frame_rate_unlimited">بلا حد</string>
     <string name="game_fps_title">إطارات اللعبة</string>
-    <string name="game_fps_note">يحد إطارات اللعبة الأصلية. الإطارات المولدة يمكن أن تتجاوزه حتى معدل تحديث الشاشة.</string>
-    <string name="game_fps_unlock">السماح بإطارات لعبة غير متزامنة</string>
+    <string name="game_fps_note">يحد إطارات اللعبة الأصلية. الإطارات المولدة يمكن أن تتجاوزه حتى معدل تحديث الشاشة. وخيار بلا حد يسمح لإطارات اللعبة نفسها بتجاوز معدل تحديث الشاشة.</string>
     <string name="section_graphics">الرسوميات</string>
     <string name="section_screen">الشاشة</string>
     <string name="section_hud">HUD</string>

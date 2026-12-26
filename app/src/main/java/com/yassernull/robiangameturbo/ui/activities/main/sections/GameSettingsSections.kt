@@ -186,8 +186,6 @@ internal fun framesSettings(values: Map<String, String>, enabled: Boolean, onSet
     gameFpsSlider(
         storedValue = values["GAME_FPS"].orEmpty(),
         enabled = enabled,
-        unlockValue = values["VIRTUAL_UNLOCK_FPS"].orEmpty(),
-        onUnlockValueChange = { onSettingChange("VIRTUAL_UNLOCK_FPS", it) },
     ) { onSettingChange("GAME_FPS", it) }
     frameGenerationSettings(
         values = values,

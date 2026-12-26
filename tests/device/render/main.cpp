@@ -77,7 +77,7 @@ const std::vector<Feature>& features() {
         }
         add("display-rate", "SCREEN_FPS=60");
         add("game-fps", "GAME_FPS=30").cap = 30;
-        add("unlock-fps", "VIRTUAL_UNLOCK_FPS=true");
+        add("game-fps-unlimited", "GAME_FPS=max");
         add("low-latency", "VIRTUAL_LOW_LATENCY=true");
         add("generator-x2", x2 + "2").generated = true;
         add("generator-x4", x2 + "4").generated = true;

@@ -98,8 +98,6 @@ fun screenFpsSlider(
 fun gameFpsSlider(
     storedValue: String,
     enabled: Boolean = true,
-    unlockValue: String? = null,
-    onUnlockValueChange: ((String) -> Unit)? = null,
     onValueChange: (String) -> Unit,
 ) {
     val rate = when {
@@ -126,16 +124,6 @@ fun gameFpsSlider(
         settingNote(
             stringResource(R.string.game_fps_note),
         )
-        if (onUnlockValueChange != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.game_fps_unlock), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = unlockValue.toBoolean(),
-                    enabled = enabled,
-                    onCheckedChange = { onUnlockValueChange(it.toString()) },
-                )
-            }
-        }
     }
 }
 

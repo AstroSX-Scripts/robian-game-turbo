@@ -144,8 +144,11 @@ void applyConfig(std::istream& input) {
             if (key == "SCREEN_FPS") {
                 screenHz = rate;
                 maxFps = value == "Max" || value == "max";
-            } else
+            } else {
                 fps = rate;
+                // Unlimited game FPS also lets the game's frames past vsync.
+                unlockFps = value == "max" || value == "Max";
+            }
         } else if (key == "VIRTUAL_MOTION_BLUR")
             blur = value == "true";
         else if (key == "VIRTUAL_FRAMEGEN_X2")
@@ -179,8 +182,6 @@ void applyConfig(std::istream& input) {
             upscaler = parseUpscalerMode(value);
         else if (key == "VIRTUAL_LOW_LATENCY")
             holdGame = value == "true";
-        else if (key == "VIRTUAL_UNLOCK_FPS")
-            unlockFps = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_DEBUG")
             options.debug = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_LOG")
