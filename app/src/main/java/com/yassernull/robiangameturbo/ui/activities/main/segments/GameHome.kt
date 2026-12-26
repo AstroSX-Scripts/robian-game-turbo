@@ -14,17 +14,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -69,6 +64,7 @@ import com.yassernull.robiangameturbo.ui.components.pressBounce
 import com.yassernull.robiangameturbo.ui.components.pressTurn
 import com.yassernull.robiangameturbo.ui.components.rememberDeviceTilt
 import com.yassernull.robiangameturbo.ui.components.rememberTapRippleState
+import com.yassernull.robiangameturbo.ui.components.screenPadding
 import com.yassernull.robiangameturbo.ui.components.spacetimeBackground
 import com.yassernull.robiangameturbo.ui.components.tapRipples
 import kotlinx.coroutines.delay
@@ -215,7 +211,7 @@ fun gameHome(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .screenPadding(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                         .padding(horizontal = TOP_BAR_MARGIN)
                         .graphicsLayer { alpha = 1f - entering },
                     verticalAlignment = Alignment.CenterVertically,
@@ -234,7 +230,7 @@ fun gameHome(
                     )
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            BoxWithConstraints(Modifier.fillMaxSize().screenPadding()) {
                 val tile = ((maxHeight - HOME_CHROME_HEIGHT) / (1f + LAUNCH_ZOOM)).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
                 // The games sit a little above the middle of the screen, their name below
                 // them and the buttons at the bottom.
@@ -256,7 +252,7 @@ fun gameHome(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.align(Alignment.BottomStart)
-                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+                        .screenPadding(WindowInsetsSides.Horizontal)
                         .padding(start = TOP_BAR_MARGIN, bottom = TOP_BAR_MARGIN)
                         .graphicsLayer { alpha = 1f - entering },
                 ) {
