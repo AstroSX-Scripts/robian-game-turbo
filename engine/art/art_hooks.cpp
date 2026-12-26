@@ -23,6 +23,11 @@ int findArt(dl_phdr_info* info, size_t, void*) {
     name = name ? name + 1 : info->dlpi_name;
     return !std::strcmp(name, "libart.so") && art.load(info->dlpi_name, info->dlpi_addr) ? 1 : 0;
 }
+bool loadArt() {
+    static const bool loaded = dl_iterate_phdr(findArt, nullptr) == 1;
+    if (!loaded) __android_log_print(ANDROID_LOG_WARN, kTag, "ART symbols not found; no Java hooks");
+    return loaded;
+}
 void* inlineHook(void* target, void* replacement) {
     void* backup = nullptr;
     if (engine::hookFunction(target, replacement, &backup, "art") != 0) {
@@ -75,14 +80,39 @@ const JNINativeMethod kScreen[] = {{"reportDisplay", "(IIF)V", reinterpret_cast<
                                    {"touchSensitivity", "()I", reinterpret_cast<void*>(touchSensitivity)}};
 }  // namespace
 
+bool allowHiddenApi(JNIEnv* env) {
+    if (android_get_device_api_level() < 28) return true;
+    if (!loadArt()) return false;
+    using SetExemptions = void (*)(JNIEnv*, jclass, jobjectArray);
+    // By prefix: newer builds of ART add a suffix to the names of static functions.
+    const auto set = reinterpret_cast<SetExemptions>(
+        art.find("_ZN3artL32VMRuntime_setHiddenApiExemptionsEP7_JNIEnvP7_jclassP13_jobjectArray", true));
+    if (!set) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "Hidden API exemptions not found; Java hooks may not start");
+        return false;
+    }
+    // What LSPlant and the hooks look up is in these packages.
+    constexpr const char* kPackages[] = {"Landroid/", "Ldalvik/"};
+    if (env->PushLocalFrame(4) != JNI_OK) {
+        env->ExceptionClear();
+        return false;
+    }
+    jclass string = env->FindClass("java/lang/String");
+    jobjectArray packages = string ? env->NewObjectArray(2, string, nullptr) : nullptr;
+    for (jsize i = 0; packages && i < 2; ++i) env->SetObjectArrayElement(packages, i, env->NewStringUTF(kPackages[i]));
+    const bool ready = packages && !env->ExceptionCheck();
+    if (ready) set(env, nullptr, packages);
+    const bool failed = !ready || env->ExceptionCheck();
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+    return !failed;
+}
+
 bool init(JNIEnv* env) {
     static std::once_flag once;
     static bool ready = false;
     std::call_once(once, [env] {
-        if (dl_iterate_phdr(findArt, nullptr) != 1) {
-            __android_log_print(ANDROID_LOG_WARN, kTag, "ART symbols not found; no Java hooks");
-            return;
-        }
+        if (!loadArt()) return;
         lsplant::InitInfo info;
         info.inline_hooker = inlineHook;
         info.inline_unhooker = [](void* target) { return DobbyDestroy(target) == 0; };

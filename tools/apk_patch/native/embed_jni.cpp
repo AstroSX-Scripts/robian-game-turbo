@@ -11,6 +11,7 @@ namespace engine = robian::engine;
 
 extern "C" {
 JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_hookJava(JNIEnv* env, jclass, jclass screenHooks) {
+    robian::art::allowHiddenApi(env);
     return robian::art::init(env) && robian::art::registerScreenNatives(env, screenHooks) ? JNI_TRUE : JNI_FALSE;
 }
 

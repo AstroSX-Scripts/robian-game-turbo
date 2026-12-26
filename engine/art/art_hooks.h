@@ -6,6 +6,9 @@
 // Not part of engine/SOURCES.txt: the virtual environment hooks Java its own
 // way and does not link LSPlant.
 namespace robian::art {
+// Lets an app's own classes use the hidden Android methods the hooks need; call before init. The
+// Magisk module does not need it: its classes are trusted (MakeDexFileTrusted).
+bool allowHiddenApi(JNIEnv* env);
 // Prepares LSPlant once per process; false when ART cannot be hooked.
 bool init(JNIEnv* env);
 // Registers ScreenHooks' natives: "hook" and "deoptimize", "reportDisplay", which hands
