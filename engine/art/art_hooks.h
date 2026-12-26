@@ -12,7 +12,8 @@ bool init(JNIEnv* env);
 // (ScreenHooks, OverrideHooks).
 inline constexpr int kHookNativeCount = 2;
 const JNINativeMethod* hookNatives();
-// Registers ScreenHooks' natives: the two above and "reportDisplay", which
-// hands the real display to the engine.
+// Registers ScreenHooks' natives: the two above, "reportDisplay", which hands
+// the real display to the engine, and "touchScale" and "lowLatency", which
+// JavaTouches reads.
 bool registerScreenNatives(JNIEnv* env, jclass screenHooks);
 }  // namespace robian::art

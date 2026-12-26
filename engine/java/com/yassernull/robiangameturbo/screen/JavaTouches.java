@@ -1,12 +1,10 @@
-package robian.embed;
+package com.yassernull.robiangameturbo.screen;
 
 import android.app.Activity;
 import android.graphics.Matrix;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.Window;
-
-import com.yassernull.robiangameturbo.screen.UnbufferedTouches;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -17,34 +15,37 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Touches of games that take them from their views: scales them for a game that draws at a reduced
- * resolution. NativeActivity games read an input queue instead, which the engine hooks by itself.
- * With low latency both get each touch as it comes.
+ * Touches of games that take them from their views, for the hosts that hook Java with ScreenHooks
+ * (the Magisk module and the patched game): mapped into a smaller game surface (TouchSpace), and
+ * with low latency each touch as it comes. NativeActivity games read an input queue instead, which
+ * the engine hooks by itself.
  */
-final class Touches implements InvocationHandler {
+final class JavaTouches implements InvocationHandler {
     private static final Set<Window> INSTALLED = Collections.newSetFromMap(new WeakHashMap<>());
 
     private final Window window;
     private final Window.Callback game;
     private final UnbufferedTouches unbuffered = new UnbufferedTouches();
-    private final float[] scale = {1f, 1f};
-    private boolean failed;
+    private float[] space;
+    private boolean loggedSpace, failed;
 
-    private Touches(Window window) {
+    private JavaTouches(Window window) {
         this.window = window;
         game = window.getCallback();
     }
 
     static void install(Activity activity) {
         Window window = activity.getWindow();
-        if (window == null || window.getCallback() == null || !INSTALLED.add(window)) return;
-        Touches touches = new Touches(window);
+        if (window == null || window.getCallback() == null) return;
+        synchronized (INSTALLED) {
+            if (!INSTALLED.add(window)) return;
+        }
         window.setCallback(
                 (Window.Callback)
                         Proxy.newProxyInstance(
-                                Touches.class.getClassLoader(),
+                                JavaTouches.class.getClassLoader(),
                                 new Class<?>[] {Window.Callback.class},
-                                touches));
+                                new JavaTouches(window)));
     }
 
     @Override
@@ -55,20 +56,34 @@ final class Touches implements InvocationHandler {
                 || !"dispatchTouchEvent".equals(method.getName())
                 || !(arguments[0] instanceof MotionEvent)) return call(method, arguments);
         MotionEvent event = (MotionEvent) arguments[0];
-        boolean first = event.getActionMasked() == MotionEvent.ACTION_DOWN;
-        if (first) applyLowLatency(event);
-        try {
-            // One scale for the whole gesture, so a finger never jumps.
-            if (first) Engine.touchScale(scale);
-        } catch (Throwable error) {
-            failed = true;
-            Log.w(Engine.TAG, "Touches are not scaled", error);
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            applyLowLatency(event);
+            // One mapping for the whole gesture, so a finger never jumps.
+            try {
+                float[] drawn = new float[2];
+                ScreenHooks.touchScale(drawn);
+                space = TouchSpace.of(window.peekDecorView(), drawn);
+            } catch (Throwable error) {
+                failed = true;
+                space = null;
+                Log.w(GameActivities.TAG, "Touches are not mapped", error);
+            }
+            if (space != null && !loggedSpace) {
+                loggedSpace = true;
+                Log.i(
+                        GameActivities.TAG,
+                        "Touch space: Java view input scaled "
+                                + space[2]
+                                + " x "
+                                + space[3]
+                                + " into the game's surface");
+            }
         }
-        if (scale[0] == 1f && scale[1] == 1f) return call(method, arguments);
+        if (space == null) return call(method, arguments);
         MotionEvent scaled = MotionEvent.obtain(event);
         try {
             Matrix matrix = new Matrix();
-            matrix.setScale(scale[0], scale[1]);
+            matrix.setScale(space[2], space[3], space[0], space[1]);
             scaled.transform(matrix);
             return call(method, new Object[] {scaled});
         } finally {
@@ -78,14 +93,14 @@ final class Touches implements InvocationHandler {
 
     private void applyLowLatency(MotionEvent first) {
         try {
-            boolean on = Engine.lowLatency();
+            boolean on = ScreenHooks.lowLatency();
             if (unbuffered.apply(window, first, on))
                 Log.i(
-                        Engine.TAG,
+                        GameActivities.TAG,
                         "Touches reach the game "
                                 + (on ? "as they come" : "once for each display frame"));
         } catch (Throwable error) {
-            Log.w(Engine.TAG, "Touches stay as Android sends them", error);
+            Log.w(GameActivities.TAG, "Touches stay as Android sends them", error);
         }
     }
 

@@ -34,14 +34,4 @@ JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_start(JNIEnv* env, jclass, j
                         refreshRate);
     return JNI_TRUE;
 }
-
-JNIEXPORT void JNICALL Java_robian_embed_Engine_touchScale(JNIEnv* env, jclass, jfloatArray out) {
-    float scale[2];
-    engine::touchScale(scale);
-    env->SetFloatArrayRegion(out, 0, 2, scale);
-}
-
-JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_lowLatency(JNIEnv*, jclass) {
-    return engine::lowLatencyWanted() ? JNI_TRUE : JNI_FALSE;
-}
 }

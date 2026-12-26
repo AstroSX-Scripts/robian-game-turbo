@@ -35,6 +35,19 @@ public final class ScreenHooks {
     // Tells the shared graphics engine the real display, as the virtual environment does.
     private static native void reportDisplay(int width, int height, float maxRefreshRate);
 
+    /** {x, y}: from window pixels to the size the game draws at (the engine's touch scale). */
+    static native void touchScale(float[] out);
+
+    /** The low latency setting as it is now. */
+    static native boolean lowLatency();
+
+    private static volatile boolean touches = true;
+
+    /** Whether Java touches are mapped and given low latency (JavaTouches); on by default. */
+    public static void setTouches(boolean on) {
+        touches = on;
+    }
+
     private static final AtomicBoolean displayReported = new AtomicBoolean();
 
     /** {@link #install} from the screen keys of a game's profile text. */
@@ -264,6 +277,7 @@ public final class ScreenHooks {
 
     private static void resumed(Activity activity) {
         chooseDisplay(activity);
+        if (touches) JavaTouches.install(activity);
         android.view.Window window = activity.getWindow();
         final android.view.View decor = window == null ? null : window.peekDecorView();
         if (decor != null) decor.post(() -> GameActivities.hideTitle(activity, decor));

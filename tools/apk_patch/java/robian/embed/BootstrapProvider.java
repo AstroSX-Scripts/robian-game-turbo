@@ -23,7 +23,6 @@ import com.yassernull.robiangameturbo.screen.ScreenHooks;
 public class BootstrapProvider extends ContentProvider
         implements Application.ActivityLifecycleCallbacks {
     private MenuLink menu;
-    private boolean touchesOff;
 
     @Override
     public boolean onCreate() {
@@ -31,7 +30,7 @@ public class BootstrapProvider extends ContentProvider
         // Once, in the main process: the others are subclasses.
         if (getClass() == BootstrapProvider.class && !Switches.off(context, Switches.LOGS))
             SessionLog.start(context);
-        touchesOff = Switches.off(context, Switches.TOUCHES);
+        boolean touchesOff = Switches.off(context, Switches.TOUCHES);
         boolean engineOff = Switches.off(context, Switches.ENGINE);
         if (engineOff) {
             Log.w(Engine.TAG, "The engine is off in the in-game menu");
@@ -47,7 +46,7 @@ public class BootstrapProvider extends ContentProvider
                 for (Display.Mode mode : display.getSupportedModes())
                     fastest = Math.max(fastest, mode.getRefreshRate());
                 System.loadLibrary("robian_embed");
-                boolean javaLayer = installJavaLayer(profile);
+                boolean javaLayer = installJavaLayer(profile, touchesOff);
                 Engine.started =
                         Engine.start(
                                 profile, size.widthPixels, size.heightPixels, fastest, javaLayer);
@@ -72,9 +71,10 @@ public class BootstrapProvider extends ContentProvider
      * The screen's Java layer, shared with the Magisk module: display sizes, DPI and refresh rate
      * as the game asks Java for them, surface sizes, and Android's own drawing at the reduced size.
      */
-    private static boolean installJavaLayer(String profile) {
+    private static boolean installJavaLayer(String profile, boolean touchesOff) {
         try {
             if (!Engine.hookJava(ScreenHooks.class)) return false;
+            ScreenHooks.setTouches(!touchesOff);
             return ScreenHooks.installFromProfile(Profile.text(profile)) > 0;
         } catch (Throwable error) {
             Log.e(Engine.TAG, "The screen's Java layer is not installed", error);
@@ -89,13 +89,6 @@ public class BootstrapProvider extends ContentProvider
 
     @Override
     public void onActivityResumed(Activity activity) {
-        if (!touchesOff) {
-            try {
-                Touches.install(activity);
-            } catch (RuntimeException error) {
-                Log.e(Engine.TAG, "Touches are not scaled", error);
-            }
-        }
         menu.resumed(activity);
     }
 
