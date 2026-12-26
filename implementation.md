@@ -42,7 +42,7 @@ The notes below describe the earlier adaptive trial and its device benchmarks.
 
 - [engine/screen/](engine/screen/) — measuring/trial/active/direct selector; In-Game EGL timestamp setup, bounded timestamp polling, duplicate-event filtering, and Direct hook path.
 - [engine/effects/gles.cpp](engine/effects/gles.cpp) — runtime-loaded public SurfaceControl/AHardwareBuffer API, shared EGL worker, source/output rings, GPU fences, interpolation phases, final vertical flip, and per-second metrics.
-- [VirtualOverlayService.kt](app/src/main/java/com/yassernull/robiangameturbo/overlay/VirtualOverlayService.kt) — reads per-process submitted/displayed metrics from Direct callbacks and In-Game GLES timestamps; shows unavailable when no valid presentation metric is active.
+- [VirtualOverlayService.kt](app/src/main/java/com/yassernull/robiangameturbo/services/VirtualOverlayService.kt) — reads per-process submitted/displayed metrics from Direct callbacks and In-Game GLES timestamps; shows unavailable when no valid presentation metric is active.
 - [engine/effects/shaders.h](engine/effects/shaders.h) — shared GLES blending and motion interpolation shader code.
 - [engine/effects/effects.h](engine/effects/effects.h) — native GLES/Direct pipeline interface.
 
