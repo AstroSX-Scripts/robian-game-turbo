@@ -36,8 +36,6 @@
     <string name="screen_fps_physical_max">Physical screen maximum: %1$d Hz</string>
     <string name="screen_fps_default">Default</string>
     <string name="screen_fps_max_note">Max removes this app FPS cap. The game, driver, or screen can still limit output.</string>
-    <string name="screen_fps_unlock">Unlock FPS above screen refresh</string>
-    <string name="screen_fps_unlock_note">For a numbered FPS target, requests unsynchronized OpenGL swaps. Max does this automatically. The game or driver may still impose a lower limit.</string>
     <string name="screen_fps_exceeds_physical">The game may render up to the requested %1$d FPS; this screen can display at most %2$d distinct frames per second.</string>
     <string name="touch_sensitivity_title">Touch sensitivity</string>
     <string name="touch_sensitivity_value">Sensitivity: %1$+d</string>

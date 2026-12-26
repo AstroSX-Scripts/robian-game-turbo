@@ -4,17 +4,9 @@ import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -25,8 +17,6 @@ import kotlin.math.roundToInt
 fun screenFpsSlider(
     storedValue: String,
     enabled: Boolean = true,
-    unlockValue: String? = null,
-    onUnlockValueChange: ((String) -> Unit)? = null,
     onValueChange: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -42,7 +32,6 @@ fun screenFpsSlider(
         storedValue.equals("Default", ignoreCase = true) || storedValue.isBlank() -> FrameRate.Default
         else -> storedValue.toFloatOrNull()?.roundToInt()?.takeIf { it > 0 }?.let { FrameRate.Fixed(it.coerceAtMost(MAX_FRAME_RATE)) } ?: FrameRate.Default
     }
-    var unlocked by remember(unlockValue) { mutableStateOf(unlockValue.toBoolean()) }
 
     Column(Modifier.fillMaxWidth()) {
         frameRateSlider(
@@ -58,22 +47,6 @@ fun screenFpsSlider(
                     FrameRate.Max -> "Max"
                     is FrameRate.Fixed -> chosen.fps.toString()
                 },
-            )
-        }
-        if (onUnlockValueChange != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.screen_fps_unlock), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = unlocked,
-                    enabled = enabled,
-                    onCheckedChange = {
-                        unlocked = it
-                        onUnlockValueChange(it.toString())
-                    },
-                )
-            }
-            settingNote(
-                stringResource(R.string.screen_fps_unlock_note),
             )
         }
         if (rate == FrameRate.Max) {

@@ -34,8 +34,6 @@
     <string name="screen_fps_physical_max">الحد الفعلي للشاشة: %1$d هرتز</string>
     <string name="screen_fps_default">افتراضي</string>
     <string name="screen_fps_max_note">يلغي الأقصى حد الإطارات الذي يفرضه التطبيق. قد تظل اللعبة أو تعريف الرسوميات أو الشاشة تفرض حدًا.</string>
-    <string name="screen_fps_unlock">تجاوز حد تردد الشاشة</string>
-    <string name="screen_fps_unlock_note">مع قيمة FPS رقمية، يطلب إرسال إطارات OpenGL دون مزامنة. خيار الأقصى يفعل ذلك تلقائيًا. قد تفرض اللعبة أو تعريف الرسوميات حدًا أقل.</string>
     <string name="screen_fps_exceeds_physical">قد ترسم اللعبة حتى %1$d FPS المطلوبة؛ تعرض الشاشة %2$d إطار مختلف في الثانية كحد أقصى.</string>
     <string name="touch_sensitivity_title">حساسية اللمس</string>
     <string name="touch_sensitivity_value">الحساسية: %1$+d</string>
