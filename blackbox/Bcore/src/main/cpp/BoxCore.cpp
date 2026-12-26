@@ -15,7 +15,7 @@
 #include <Hook/RuntimeHook.h>
 #include "Utils/HexDump.h"
 #include "Utils/VirtualCrashCapture.h"
-#include "Utils/VirtualLogTee.h"
+#include "engine/session_log.h"
 #include "engine/screen.h"
 #include "Utils/HookGate.h"
 #include "FsProxy/FsProxyClient.h"
@@ -225,7 +225,7 @@ static void installLogTee(JNIEnv* env, jclass, jstring path) {
     if (!path) return;
     const char* value = env->GetStringUTFChars(path, nullptr);
     if (!value) return;
-    installVirtualLogTee(value);
+    robian::engine::copyLogTo(value);
     env->ReleaseStringUTFChars(path, value);
 }
 

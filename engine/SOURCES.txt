@@ -6,6 +6,7 @@ screen/gl.cpp
 screen/vulkan.cpp
 screen/hooks.cpp
 launch_settings.cpp
+session_log.cpp
 gpu.cpp
 device/overrides.cpp
 device/properties.cpp

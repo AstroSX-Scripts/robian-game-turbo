@@ -39,7 +39,6 @@ Utils/VirtualEngineJni.cpp \
 Utils/FrameGenTestScene.cpp \
 Utils/SandboxPaths.cpp \
 Utils/VirtualCrashCapture.cpp \
-Utils/VirtualLogTee.cpp \
 FsProxy/FsProxyClient.cpp \
 Utils/HexDump.cpp \
 Utils/HookGate.cpp \

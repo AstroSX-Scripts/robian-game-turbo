@@ -1,6 +1,6 @@
-#include "VirtualLogTee.h"
-#include "engine/screen.h"
-#include "Dobby/dobby.h"
+#include "session_log.h"
+#include "hook.h"
+#include "screen.h"
 
 #include <android/log.h>
 #include <atomic>
@@ -32,13 +32,20 @@ int (*originalBufWrite)(int, int, const char*, const char*) = nullptr;
 
 char priorityLetter(int priority) {
     switch (priority) {
-        case ANDROID_LOG_VERBOSE: return 'V';
-        case ANDROID_LOG_DEBUG: return 'D';
-        case ANDROID_LOG_INFO: return 'I';
-        case ANDROID_LOG_WARN: return 'W';
-        case ANDROID_LOG_ERROR: return 'E';
-        case ANDROID_LOG_FATAL: return 'F';
-        default: return '?';
+        case ANDROID_LOG_VERBOSE:
+            return 'V';
+        case ANDROID_LOG_DEBUG:
+            return 'D';
+        case ANDROID_LOG_INFO:
+            return 'I';
+        case ANDROID_LOG_WARN:
+            return 'W';
+        case ANDROID_LOG_ERROR:
+            return 'E';
+        case ANDROID_LOG_FATAL:
+            return 'F';
+        default:
+            return '?';
     }
 }
 
@@ -63,10 +70,10 @@ void record(int priority, const char* tag, const char* message) {
             localtime_r(&seconds, &local);
         }
         char prefix[160];
-        int prefixLength = snprintf(prefix, sizeof(prefix), "%02d-%02d %02d:%02d:%02d.%03ld %5d %5d %c %s: ",
-                                    local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec,
-                                    now.tv_nsec / 1000000, getpid(), static_cast<int>(syscall(SYS_gettid)),
-                                    priorityLetter(priority), tag ? tag : "");
+        int prefixLength =
+            snprintf(prefix, sizeof(prefix), "%02d-%02d %02d:%02d:%02d.%03ld %5d %5d %c %s: ", local.tm_mon + 1,
+                     local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec, now.tv_nsec / 1000000, getpid(),
+                     static_cast<int>(syscall(SYS_gettid)), priorityLetter(priority), tag ? tag : "");
         if (prefixLength < 0) prefixLength = 0;
         if (prefixLength >= static_cast<int>(sizeof(prefix))) prefixLength = sizeof(prefix) - 1;
         // One write per message keeps records from different threads whole (O_APPEND).
@@ -87,11 +94,11 @@ void record(int priority, const char* tag, const char* message) {
         off_t total = written.fetch_add(off_t(out.size()), std::memory_order_relaxed) + off_t(out.size());
         if (total <= kLimit) {
             ssize_t ignored = write(fd, out.data(), out.size());
-            (void) ignored;
+            (void)ignored;
         } else {
             static const char note[] = "--- log copy stopped: 12 MB reached ---\n";
             ssize_t ignored = write(fd, note, sizeof(note) - 1);
-            (void) ignored;
+            (void)ignored;
         }
     }
     inside = false;
@@ -124,7 +131,8 @@ int (*realBufWrite)(int, int, const char*, const char*) = nullptr;
 
 void writeMessage(void* raw) {
     auto* message = static_cast<LogMessage*>(raw);
-    if (!depth && message && message->struct_size >= sizeof(LogMessage)) record(message->priority, message->tag, message->message);
+    if (!depth && message && message->struct_size >= sizeof(LogMessage))
+        record(message->priority, message->tag, message->message);
     Depth inside;
     if (originalWriteMessage) originalWriteMessage(raw);
 }
@@ -180,19 +188,22 @@ int logBufPrint(int buffer, int priority, const char* tag, const char* format, .
     return bufWriteFormatted(buffer, priority, tag, text);
 }
 
-template<class Function>
+template <class Function>
 bool hook(void* library, const char* name, Function replacement, Function& original) {
     void* symbol = dlsym(library, name);
     if (!symbol) return false;
-    if (DobbyHook(symbol, reinterpret_cast<void*>(replacement), reinterpret_cast<void**>(&original))) {
+    void* backup = nullptr;
+    if (robian::engine::hookFunction(symbol, reinterpret_cast<void*>(replacement), &backup, "session_log")) {
         original = nullptr;
         return false;
     }
+    original = reinterpret_cast<Function>(backup);
     return true;
 }
-}
+}  // namespace
 
-void installVirtualLogTee(const char* path) {
+namespace robian::engine {
+void copyLogTo(const char* path) {
     if (!path || !*path) return;
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0600);
     if (fd < 0) return;
@@ -208,7 +219,8 @@ void installVirtualLogTee(const char* path) {
     // and __android_log_print never reach __android_log_write_log_message on
     // some builds), and the recursion guard records a line only once.
     isLoggable = reinterpret_cast<int (*)(int, const char*, int)>(dlsym(liblog, "__android_log_is_loggable"));
-    realBufWrite = reinterpret_cast<int (*)(int, int, const char*, const char*)>(dlsym(liblog, "__android_log_buf_write"));
+    realBufWrite =
+        reinterpret_cast<int (*)(int, int, const char*, const char*)>(dlsym(liblog, "__android_log_buf_write"));
     int hooks = 0;
     hooks += hook(liblog, "__android_log_write_log_message", writeMessage, originalWriteMessage);
     hooks += hook(liblog, "__android_log_buf_write", bufWrite, originalBufWrite);
@@ -219,6 +231,7 @@ void installVirtualLogTee(const char* path) {
         hooks += hook(liblog, "__android_log_buf_print", logBufPrint, originalBufPrint);
     }
     const int result = hooks ? 0 : -1;
-    __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualDiag",
-                        "Process log copy %s: %s", result ? "unavailable" : "on", path);
+    __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualDiag", "Process log copy %s: %s",
+                        result ? "unavailable" : "on", path);
 }
+}  // namespace robian::engine
