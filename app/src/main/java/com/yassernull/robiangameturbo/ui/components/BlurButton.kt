@@ -1,4 +1,4 @@
-// The home screen's buttons: clear circles that blur the background behind them
+// The home screen's buttons: flat, see-through circles that blur the background behind them
 package com.yassernull.robiangameturbo.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,20 +29,21 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 
 /** What the home screen's buttons blur: the background layer, or null where there is none. */
-internal val LocalGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+internal val LocalBlurBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 // How much the background is blurred behind a button, and how much of the
 // text color tints it: 90% clear, so only a hint of the button shows.
-private val GLASS_BLUR = 12.dp
-private const val GLASS_TINT_ALPHA = .1f
+private val BUTTON_BLUR = 12.dp
+private const val BUTTON_TINT_ALPHA = .1f
 
 /**
- * A clear button over [LocalGlassBackdrop], with no edge, in the text color and
- * not the theme's accent: the background shows through it, blurred. A disabled button
+ * A flat button over [LocalBlurBackdrop]: a see-through fill in the text color,
+ * not the theme's accent, with the background blurred behind it. No rim light,
+ * shadow or edge, so it does not look like glass. A disabled button
  * fades its content, smoothly. [onLongClick], when given, runs on a long press.
  */
 @Composable
-internal fun glassButton(
+internal fun blurButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
@@ -53,20 +54,23 @@ internal fun glassButton(
     content: @Composable () -> Unit,
 ) {
     val tint = MaterialTheme.colorScheme.onBackground
-    val backdrop = LocalGlassBackdrop.current
+    val backdrop = LocalBlurBackdrop.current
     val press = interactionSource ?: remember { MutableInteractionSource() }
-    val contentAlpha by animateFloatAsState(if (enabled) 1f else DISABLED_ALPHA, tween(350), label = "glassContent")
+    val contentAlpha by animateFloatAsState(if (enabled) 1f else DISABLED_ALPHA, tween(350), label = "blurContent")
     Box(
         modifier.size(size)
             .then(
                 if (backdrop == null) {
-                    Modifier.background(tint.copy(alpha = GLASS_TINT_ALPHA), shape)
+                    Modifier.background(tint.copy(alpha = BUTTON_TINT_ALPHA), shape)
                 } else {
                     Modifier.drawBackdrop(
                         backdrop = backdrop,
                         shape = { shape },
-                        effects = { blur(GLASS_BLUR.toPx()) },
-                        onDrawSurface = { drawRect(tint.copy(alpha = GLASS_TINT_ALPHA)) },
+                        effects = { blur(BUTTON_BLUR.toPx()) },
+                        // The library draws a rim light and a shadow unless told not to.
+                        highlight = null,
+                        shadow = null,
+                        onDrawSurface = { drawRect(tint.copy(alpha = BUTTON_TINT_ALPHA)) },
                     )
                 },
             )

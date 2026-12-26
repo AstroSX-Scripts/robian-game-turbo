@@ -61,9 +61,9 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.ui.components.LocalGlassBackdrop
+import com.yassernull.robiangameturbo.ui.components.LocalBlurBackdrop
 import com.yassernull.robiangameturbo.ui.components.backgroundTaps
-import com.yassernull.robiangameturbo.ui.components.glassButton
+import com.yassernull.robiangameturbo.ui.components.blurButton
 import com.yassernull.robiangameturbo.ui.components.onScreenLeft
 import com.yassernull.robiangameturbo.ui.components.pressBounce
 import com.yassernull.robiangameturbo.ui.components.pressTurn
@@ -182,10 +182,10 @@ fun gameHome(
         label = "hasGames",
     )
     // The buttons blur this layer: the fabric, the dimming and the ripples.
-    val glass = rememberLayerBackdrop()
-    CompositionLocalProvider(LocalGlassBackdrop provides glass) {
+    val behindButtons = rememberLayerBackdrop()
+    CompositionLocalProvider(LocalBlurBackdrop provides behindButtons) {
         Box(Modifier.fillMaxSize().backgroundTaps(taps).onGloballyPositioned { homeArea = it }) {
-            Box(Modifier.fillMaxSize().layerBackdrop(glass)) {
+            Box(Modifier.fillMaxSize().layerBackdrop(behindButtons)) {
                 spacetimeBackground(
                     scroll = { scroll },
                     focus = {
@@ -220,7 +220,7 @@ fun gameHome(
                         .graphicsLayer { alpha = 1f - entering },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    glassButton(onClick = onAddGames, size = ADD_SIZE, modifier = Modifier.padding(end = 8.dp)) {
+                    blurButton(onClick = onAddGames, size = ADD_SIZE, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), modifier = Modifier.size(20.dp))
                     }
                     Text(
@@ -261,12 +261,12 @@ fun gameHome(
                         .graphicsLayer { alpha = 1f - entering },
                 ) {
                     if (onPatchGame != null) {
-                        glassButton(onClick = onPatchGame, enabled = launching == null, size = CORNER_BUTTON_SIZE) {
+                        blurButton(onClick = onPatchGame, enabled = launching == null, size = CORNER_BUTTON_SIZE) {
                             Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
                         }
                     }
                     val appSettingsPress = remember { MutableInteractionSource() }
-                    glassButton(
+                    blurButton(
                         onClick = onAppSettings,
                         enabled = launching == null,
                         size = CORNER_BUTTON_SIZE,
@@ -305,7 +305,7 @@ fun gameHome(
 @Composable
 private fun BoxWithConstraintsScope.emptyHome(tile: Dp, onAddGames: () -> Unit, onGameSettings: (String?) -> Unit, onExit: () -> Unit) {
     // The Add tile takes the place of the games, right in the middle.
-    glassButton(
+    blurButton(
         onClick = onAddGames,
         size = tile,
         shape = RoundedCornerShape(32.dp),

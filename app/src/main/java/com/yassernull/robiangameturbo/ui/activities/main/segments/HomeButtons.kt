@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.ui.components.glassButton
+import com.yassernull.robiangameturbo.ui.components.blurButton
 import com.yassernull.robiangameturbo.ui.components.pressBounce
 import com.yassernull.robiangameturbo.ui.components.pressSlide
 
@@ -51,7 +51,7 @@ internal fun homeButtons(
         modifier = modifier,
     ) {
         val gameSettingsPress = remember { MutableInteractionSource() }
-        glassButton(
+        blurButton(
             onClick = { onGameSettings(selected) },
             enabled = !opening,
             size = SIDE_SIZE,
@@ -60,7 +60,7 @@ internal fun homeButtons(
         ) {
             Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.home_game_settings))
         }
-        glassButton(
+        blurButton(
             onClick = { selected?.let(onPlay) },
             enabled = ready && !starting && !opening,
             size = PLAY_SIZE,
@@ -73,7 +73,7 @@ internal fun homeButtons(
             }
         }
         val exitPress = remember { MutableInteractionSource() }
-        glassButton(
+        blurButton(
             onClick = onExit,
             enabled = !opening,
             size = SIDE_SIZE,
