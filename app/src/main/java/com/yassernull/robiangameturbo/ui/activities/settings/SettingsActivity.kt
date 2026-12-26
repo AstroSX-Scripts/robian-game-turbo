@@ -96,6 +96,19 @@ class SettingsActivity : ComponentActivity() {
                     )
                 }) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                        Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_theme)) },
+                            supportingContent = { Text(themeLabel(themeMode)) },
+                            leadingContent = { Icon(Icons.Default.Palette, null) },
+                            modifier = Modifier.clickable { showThemePicker = true },
+                        )
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_language)) },
+                            supportingContent = { Text(stringResource(languageName(language))) },
+                            leadingContent = { Icon(Icons.Default.Language, null) },
+                            modifier = Modifier.clickable { showLanguagePicker = true },
+                        )
                         Text(stringResource(R.string.settings_shizuku_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_shizuku_toggle)) },
@@ -214,22 +227,8 @@ class SettingsActivity : ComponentActivity() {
                             },
                         )
                         traceRulesSettings()
-                        Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-                        ListItem(
-                            headlineContent = { Text(stringResource(R.string.settings_theme)) },
-                            supportingContent = { Text(themeLabel(themeMode)) },
-                            leadingContent = { Icon(Icons.Default.Palette, null) },
-                            modifier = Modifier.clickable { showThemePicker = true },
-                        )
-                        ListItem(
-                            headlineContent = { Text(stringResource(R.string.settings_language)) },
-                            supportingContent = { Text(stringResource(languageName(language))) },
-                            leadingContent = { Icon(Icons.Default.Language, null) },
-                            modifier = Modifier.clickable { showLanguagePicker = true },
-                        )
                         Spacer(Modifier.height(20.dp))
                         Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-                        ListItem(headlineContent = { Text(stringResource(R.string.app_name)) })
                         ListItem(headlineContent = { Text(stringResource(R.string.menu_source_code)) }, leadingContent = { Icon(Icons.Default.Code, null) }, modifier = Modifier.clickable { openUrl(R.string.url_source_code) })
                         ListItem(headlineContent = { Text(stringResource(R.string.menu_donate)) }, leadingContent = { Icon(Icons.Default.Favorite, null) }, modifier = Modifier.clickable { openUrl(R.string.url_donate) })
                     }
