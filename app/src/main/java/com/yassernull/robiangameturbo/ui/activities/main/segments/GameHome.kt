@@ -250,11 +250,13 @@ fun gameHome(
                 }
             }
             // Patch a game and App settings at the bottom left in either language,
-            // level with the middle of Play.
+            // level with the middle of Play. Like the top bar they keep clear of the
+            // system bars only, not of a camera cutout, so they sit close to the edge.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.align(Alignment.BottomStart).safeDrawingPadding()
+                    modifier = Modifier.align(Alignment.BottomStart)
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                         .padding(start = TOP_BAR_MARGIN, bottom = BUTTONS_BOTTOM_MARGIN + (PLAY_SIZE - CORNER_BUTTON_SIZE) / 2)
                         .graphicsLayer { alpha = 1f - entering },
                 ) {
