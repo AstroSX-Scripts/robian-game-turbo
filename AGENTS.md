@@ -94,8 +94,8 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
 
 ## Notes
 
-- UI: non-virtual mode shows the same frame-generation/motion-blur/screen/GPU controls as virtual mode; only the
-  launch button, session log and virtual-only items are hidden when virtual mode is off.
+- Play starts a game in the virtual environment; a long press on Play starts it on its own, where the root module
+  applies its settings. The game settings show Apply settings only when `RootModule` found the module.
 - Module settings are read when the game process starts (restart the game after changing them).
 - In-game menu: `ui/menu/` (sections, looks), shown by `FloatingControls` in a window of its own, where dialogs
   and other windows cannot open: use `MenuDialog`. A setting that needs a restart goes in `START_KEYS`.

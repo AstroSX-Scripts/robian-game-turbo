@@ -126,6 +126,7 @@ fun gameHome(
     error: String?,
     onActiveChange: (String) -> Unit,
     onPlay: (String) -> Unit,
+    onPlayOnItsOwn: (String) -> Unit,
     onGameSettings: (String?) -> Unit,
     onAddGames: () -> Unit,
     onExit: () -> Unit,
@@ -154,6 +155,14 @@ fun gameHome(
     }
     val taps = rememberTapRippleState()
     val homeScope = rememberCoroutineScope()
+    // Plays the launch animation, then starts the game.
+    fun startAnimated(game: String, start: () -> Unit) {
+        launching = game
+        homeScope.launch {
+            delay(LAUNCH_DELAY_MS)
+            start()
+        }
+    }
     // The game has the screen now, or had it. At once: a hidden screen draws no
     // frames, so a fade would run only when the user comes back.
     onScreenLeft(returned = !starting) {
@@ -234,13 +243,8 @@ fun gameHome(
                 } else {
                     gameCarousel(
                         games, tile, activePackage, starting, error, { entering }, { scroll = it }, { carouselArea = it }, onActiveChange,
-                        onPlay = { game ->
-                            launching = game
-                            homeScope.launch {
-                                delay(LAUNCH_DELAY_MS)
-                                onPlay(game)
-                            }
-                        },
+                        onPlay = { game -> startAnimated(game) { onPlay(game) } },
+                        onPlayOnItsOwn = { game -> startAnimated(game) { onPlayOnItsOwn(game) } },
                         onGameSettings, onExit,
                     )
                 }
@@ -325,6 +329,7 @@ private fun BoxWithConstraintsScope.emptyHome(tile: Dp, onAddGames: () -> Unit, 
         starting = false,
         opening = false,
         onPlay = {},
+        onPlayOnItsOwn = {},
         onGameSettings = onGameSettings,
         onExit = onExit,
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = BUTTONS_BOTTOM_MARGIN),

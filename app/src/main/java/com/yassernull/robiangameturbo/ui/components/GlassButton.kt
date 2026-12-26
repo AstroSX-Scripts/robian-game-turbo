@@ -5,7 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -41,7 +41,7 @@ private const val GLASS_EDGE_ALPHA = .2f
 /**
  * A clear button over [LocalGlassBackdrop], in the text color and not the
  * theme's accent: the background shows through it, blurred. A disabled button
- * fades its content, smoothly.
+ * fades its content, smoothly. [onLongClick], when given, runs on a long press.
  */
 @Composable
 internal fun glassButton(
@@ -51,6 +51,7 @@ internal fun glassButton(
     shape: Shape = CircleShape,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val tint = MaterialTheme.colorScheme.onBackground
@@ -73,7 +74,14 @@ internal fun glassButton(
             )
             .clip(shape)
             .border(1.dp, tint.copy(alpha = GLASS_EDGE_ALPHA), shape)
-            .clickable(interactionSource = press, indication = ripple(color = tint), enabled = enabled, role = Role.Button, onClick = onClick),
+            .combinedClickable(
+                interactionSource = press,
+                indication = ripple(color = tint),
+                enabled = enabled,
+                role = Role.Button,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides tint.copy(alpha = contentAlpha)) { content() }

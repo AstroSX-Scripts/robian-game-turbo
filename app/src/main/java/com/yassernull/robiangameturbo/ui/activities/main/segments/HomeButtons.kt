@@ -27,7 +27,9 @@ internal val PLAY_SIZE = 68.dp
 private val SIDE_SIZE = 52.dp
 
 /**
- * Game settings, Play and Exit, as clear circles over the background. With no
+ * Game settings, Play and Exit, as clear circles over the background. Play
+ * starts the game in the virtual environment; a long press starts it on its
+ * own, outside it. With no
  * game selected (none added yet, or the carousel still moving), Play fades, and
  * Game settings opens with every game setting locked.
  */
@@ -37,6 +39,7 @@ internal fun homeButtons(
     starting: Boolean,
     opening: Boolean,
     onPlay: (String) -> Unit,
+    onPlayOnItsOwn: (String) -> Unit,
     onGameSettings: (String?) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -61,6 +64,7 @@ internal fun homeButtons(
             onClick = { selected?.let(onPlay) },
             enabled = ready && !starting && !opening,
             size = PLAY_SIZE,
+            onLongClick = { selected?.let(onPlayOnItsOwn) },
         ) {
             if (starting) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = LocalContentColor.current, strokeWidth = 3.dp)

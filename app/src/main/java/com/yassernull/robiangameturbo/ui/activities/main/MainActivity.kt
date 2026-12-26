@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
     internal lateinit var virtualPermissionGate: VirtualPermissionGate
     internal var pendingVirtualCrash by mutableStateOf<String?>(null)
     internal var currentLanguage = "en"
-    internal var currentVirtualMode = false
+    internal var currentModulePresent = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))

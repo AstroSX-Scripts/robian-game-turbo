@@ -8,8 +8,8 @@ import android.content.Intent
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.core.managers.RootModule
 import com.yassernull.robiangameturbo.core.preferences.Preferences
-import com.yassernull.robiangameturbo.core.virtual.VirtualMode
 import com.yassernull.robiangameturbo.core.virtual.VirtualPermissionGate
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.core.virtual.shareVirtualDiagnostics
@@ -24,11 +24,11 @@ import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
 
 internal fun MainActivity.handleOnCreate() {
     currentLanguage = Preferences.getLanguage(this)
-    currentVirtualMode = VirtualMode.isOn(this)
+    currentModulePresent = RootModule.isPresent(this)
     virtualPermissionGate = VirtualPermissionGate(this)
-    // Virtual mode follows the root module: always on without it, turned off once it shows up.
+    // The game settings show Apply settings only where the root module can apply them.
     Thread {
-        if (VirtualMode.refreshModuleState(applicationContext)) runOnUiThread { if (!isDestroyed) recreate() }
+        if (RootModule.refresh(applicationContext)) runOnUiThread { if (!isDestroyed) recreate() }
     }.start()
     setContent {
         robianGameTurboTheme {

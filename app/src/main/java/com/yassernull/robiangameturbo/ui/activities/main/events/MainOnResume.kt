@@ -1,14 +1,13 @@
-// MainActivity.onResume: recreate after a language or mode change, and show a crash report
+// MainActivity.onResume: recreate after a language or root module change, and show a crash report
 package com.yassernull.robiangameturbo.ui.activities.main.events
 
+import com.yassernull.robiangameturbo.core.managers.RootModule
 import com.yassernull.robiangameturbo.core.preferences.Preferences
-import com.yassernull.robiangameturbo.core.virtual.VirtualMode
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.ui.activities.main.MainActivity
 
 internal fun MainActivity.handleOnResume() {
-    val virtualMode = VirtualMode.isOn(this)
-    if (Preferences.getLanguage(this) != currentLanguage || virtualMode != currentVirtualMode) {
+    if (Preferences.getLanguage(this) != currentLanguage || RootModule.isPresent(this) != currentModulePresent) {
         recreate()
         return
     }

@@ -18,7 +18,6 @@ import android.provider.Settings
 import android.view.WindowManager
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
-import com.yassernull.robiangameturbo.core.virtual.VirtualMode
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.services.overlay.FloatingControls
 import com.yassernull.robiangameturbo.services.overlay.FloatingControlsOwner
@@ -189,9 +188,9 @@ class VirtualOverlayService : Service() {
                 gamePackage?.let { return it }
                 val virtual = getSharedPreferences("virtual_session", Context.MODE_PRIVATE).getString("package", null)
                 val selected = getSharedPreferences("app_prefs", Context.MODE_PRIVATE).getString("active_package", null)
-                return if (VirtualMode.isOn(this@VirtualOverlayService)) virtual ?: selected else selected ?: virtual
+                return virtual ?: selected
             }
-        override val virtualMode: Boolean get() = gamePackage == null && VirtualMode.isOn(this@VirtualOverlayService)
+        override val virtualMode: Boolean get() = gamePackage == null
 
         // A window context may not carry the service's language, so the menu gets its own.
         override fun translated(context: Context): Context = LocaleManager.wrap(context)

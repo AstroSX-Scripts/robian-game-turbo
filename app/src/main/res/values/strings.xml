@@ -3,9 +3,6 @@
     <string name="add_apps">Add apps</string>
     <string name="search_apps">Search apps</string>
     <string name="menu_settings">Settings</string>
-    <string name="virtual_mode_title">Virtual mode</string>
-    <string name="virtual_mode_summary">Run selected apps through the virtual environment without the Magisk module.</string>
-    <string name="virtual_mode_locked">Always on while the root module isn\'t installed.</string>
     <string name="virtual_app_launch">Start</string>
     <string name="virtual_app_starting">Preparing virtual app…</string>
     <string name="virtual_app_error">Could not start this app: %1$s</string>

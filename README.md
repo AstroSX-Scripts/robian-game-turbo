@@ -12,8 +12,8 @@
 ## How does Robian Game Turbo work?
 *Robian Game Turbo* puts its own graphics engine inside the game's process, between the game and OpenGL ES or Vulkan. The same engine reaches a game in one of three ways:
 
-1. **Virtual environment**: the game runs inside the app, in a BlackBox virtual environment. No root is needed. Android 7.0 or higher.
-2. **Magisk module**: a Zygisk module applies the game's settings to the normal, installed game. Root is needed.
+1. **Virtual environment**: Play runs the game inside the app, in a BlackBox virtual environment. No root is needed. Android 7.0 or higher.
+2. **Magisk module**: a long press on Play starts the normal, installed game, and a Zygisk module applies its settings. Root is needed.
 3. **Patched APK**: the engine and the in-game menu are put into a copy of the game's APK, which then runs on its own. See [Patching a game's APK](#patching-a-games-apk).
 
 ## Features

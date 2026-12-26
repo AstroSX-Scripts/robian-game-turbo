@@ -46,7 +46,6 @@ import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.core.preferences.Preferences
-import com.yassernull.robiangameturbo.core.virtual.VirtualMode
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
@@ -61,7 +60,6 @@ import top.niunaijun.blackbox.core.HookSwitch
 @OptIn(ExperimentalMaterial3Api::class)
 class SettingsActivity : ComponentActivity() {
     private var currentLanguage = "en"
-    private var currentVirtualMode = false
     private var refreshShizukuStatus: (() -> Unit)? = null
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))
@@ -69,13 +67,10 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         currentLanguage = Preferences.getLanguage(this)
-        currentVirtualMode = VirtualMode.isOn(this)
         super.onCreate(savedInstanceState)
         setContent {
             robianGameTurboTheme {
                 var language by remember { mutableStateOf(Preferences.getLanguage(this)) }
-                var virtualMode by remember { mutableStateOf(currentVirtualMode) }
-                val moduleFound = remember { VirtualMode.isModulePresent(this) }
                 var showLanguagePicker by remember { mutableStateOf(false) }
                 var showThemePicker by remember { mutableStateOf(false) }
                 val themeMode = ThemeSetting.mode(this)
@@ -94,21 +89,6 @@ class SettingsActivity : ComponentActivity() {
                     )
                 }) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                        Text(stringResource(R.string.virtual_mode_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-                        ListItem(
-                            headlineContent = { Text(stringResource(R.string.virtual_mode_title)) },
-                            supportingContent = {
-                                Text(stringResource(if (moduleFound) R.string.virtual_mode_summary else R.string.virtual_mode_locked))
-                            },
-                            trailingContent = {
-                                // Without the root module, virtual mode stays on and its switch is gray.
-                                Switch(checked = virtualMode, enabled = moduleFound, onCheckedChange = { enabled ->
-                                    virtualMode = enabled
-                                    currentVirtualMode = enabled
-                                    VirtualMode.setEnabled(this@SettingsActivity, enabled)
-                                })
-                            },
-                        )
                         Text(stringResource(R.string.settings_shizuku_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_shizuku_toggle)) },
@@ -278,8 +258,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshShizukuStatus?.invoke()
-        val virtualMode = VirtualMode.isOn(this)
-        if (Preferences.getLanguage(this) != currentLanguage || virtualMode != currentVirtualMode) recreate()
+        if (Preferences.getLanguage(this) != currentLanguage) recreate()
     }
 
     private fun openUrl(id: Int) {

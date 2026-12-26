@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
+import com.yassernull.robiangameturbo.core.managers.RootModule
 import com.yassernull.robiangameturbo.core.preferences.readAppConfig
 import com.yassernull.robiangameturbo.core.preferences.readCpuInfo
 import com.yassernull.robiangameturbo.core.preferences.readDeviceModuleProps
@@ -31,7 +32,6 @@ import com.yassernull.robiangameturbo.core.preferences.writeAppConfig
 import com.yassernull.robiangameturbo.core.preferences.writeCpuModelConfig
 import com.yassernull.robiangameturbo.core.preferences.writeDeviceModuleConfig
 import com.yassernull.robiangameturbo.core.virtual.VirtualAppLauncher
-import com.yassernull.robiangameturbo.core.virtual.VirtualMode
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.data.models.customDevicePropKeys
 import com.yassernull.robiangameturbo.data.models.loadCpuTuningOptions
@@ -77,7 +77,8 @@ internal fun mainContent(
     var virtualAppStarting by remember { mutableStateOf(false) }
     var virtualAppError by remember { mutableStateOf<String?>(null) }
     var sessionLog by remember { mutableStateOf<String?>(null) }
-    val virtualMode = VirtualMode.isOn(context)
+    // Apply settings matters only to a game the root module starts.
+    val modulePresent = remember { RootModule.isPresent(context) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
     var appSearch by remember { mutableStateOf("") }
     // System apps stay out of the app picker unless turned on in its menu.
@@ -85,7 +86,7 @@ internal fun mainContent(
     val apps = remember { loadApps(context) }
     val gpuConfigOptions = remember { loadGpuConfigOptions(context) }
     val activeApp = apps.firstOrNull { it.packageName == activePackage && it.packageName in selected }
-    var gpuName by remember(activePackage, virtualMode) {
+    var gpuName by remember(activePackage) {
         mutableStateOf(
             activePackage?.let { packageName ->
                 readAppConfig(context, packageName).getProperty("GPU_NAME", "Default").let { value ->
@@ -107,7 +108,7 @@ internal fun mainContent(
     }
     fun saveSetting(key: String, value: String) {
         settingValues = settingValues + (key to value)
-        if (key == "GPU_NAME" && virtualMode) {
+        if (key == "GPU_NAME") {
             prefs.edit().putString("virtual_gpu_name", value).apply()
         }
         activePackage?.let { writeAppConfig(context, it, enabled, mapOf(key to value)) }
@@ -124,10 +125,11 @@ internal fun mainContent(
         }
         activePackage?.let { writeCpuModelConfig(context, it, enabled, socModel, socManufacturer, cpuInfo) }
     }
-    fun launchGame(packageName: String) {
+    /** Starts the game in the virtual environment, or on its own when [virtual] is false. */
+    fun launchGame(packageName: String, virtual: Boolean = true) {
         virtualAppError = null
-        if (!virtualMode) {
-            // With the Magisk module the game runs on its own; its profile applies when it starts.
+        if (!virtual) {
+            // On its own; with the root module its profile applies when it starts.
             val intent = context.packageManager.getLaunchIntentForPackage(packageName)
             if (intent == null) {
                 virtualAppError = context.getString(R.string.home_cannot_launch)
@@ -206,6 +208,7 @@ internal fun mainContent(
                 }
             },
             onPlay = { launchGame(it) },
+            onPlayOnItsOwn = { launchGame(it, virtual = false) },
             onGameSettings = { packageName ->
                 if (packageName != null) {
                     activePackage = packageName
@@ -239,7 +242,7 @@ internal fun mainContent(
             onBack = { showGameSettings = false },
         ) {
             // Without it none of the settings below apply, so it is above every section.
-            if (shownApp != null && !virtualMode) {
+            if (shownApp != null && modulePresent) {
                 switchRow(stringResource(R.string.menu_apply_settings), enabled) {
                     enabled = it
                     writeAppConfig(context, shownApp.packageName, enabled, emptyMap())
@@ -319,19 +322,17 @@ internal fun mainContent(
                     GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
                     GameSettingsSection.MORE -> {
-                        if (virtualMode) {
-                            virtualLaunchSettings(
-                                canLaunch = activeApp != null,
-                                starting = virtualAppStarting,
-                                error = virtualAppError,
-                                onLaunch = { activeApp?.packageName?.let { launchGame(it) } },
-                                onSessionLog = {
-                                    scope.launch {
-                                        sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
-                                    }
-                                },
-                            )
-                        }
+                        virtualLaunchSettings(
+                            canLaunch = activeApp != null,
+                            starting = virtualAppStarting,
+                            error = virtualAppError,
+                            onLaunch = { activeApp?.packageName?.let { launchGame(it) } },
+                            onSessionLog = {
+                                scope.launch {
+                                    sessionLog = withContext(Dispatchers.IO) { VirtualSessionLog.read(context) }
+                                }
+                            },
+                        )
                     }
                 }
             }

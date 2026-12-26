@@ -71,6 +71,7 @@ internal fun BoxWithConstraintsScope.gameCarousel(
     onPlaced: (LayoutCoordinates) -> Unit,
     onActiveChange: (String) -> Unit,
     onPlay: (String) -> Unit,
+    onPlayOnItsOwn: (String) -> Unit,
     onGameSettings: (String?) -> Unit,
     onExit: () -> Unit,
 ) {
@@ -204,6 +205,7 @@ internal fun BoxWithConstraintsScope.gameCarousel(
             scaleY = scale
         },
         onPlay = onPlay,
+        onPlayOnItsOwn = onPlayOnItsOwn,
         onGameSettings = onGameSettings,
         onExit = onExit,
     )
