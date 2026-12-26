@@ -101,8 +101,8 @@ class PatchGameActivity : ComponentActivity() {
     /**
      * The row that picks the game's file. The copy is saved in the same folder,
      * which Android lets this app write in only once the user allowed it: when
-     * it has not, the folder picker opens on it. Without that, the copy goes
-     * in Download.
+     * it has not, the folder picker opens on it, and the copy goes in the folder
+     * chosen there. Without one, it goes in Download.
      */
     @Composable
     private fun ColumnScope.chooser(sign: Boolean, enabled: Boolean) {
@@ -110,19 +110,22 @@ class PatchGameActivity : ComponentActivity() {
         val allowFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
             val file = waiting ?: return@rememberLauncherForActivityResult
             waiting = null
-            if (tree != null) {
-                runCatching { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            val chosen = tree?.let {
+                runCatching { contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                PatchOutput.chosen(it)
             }
-            start(file, sign, PatchOutput.target(this@PatchGameActivity, file) ?: PatchOutput.fallback())
+            val folder = PatchOutput.folderOf(this@PatchGameActivity, file)
+            start(file, sign, folder?.let { PatchOutput.target(this@PatchGameActivity, it) } ?: chosen ?: PatchOutput.fallback())
         }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
             if (file == null) return@rememberLauncherForActivityResult
-            val target = PatchOutput.target(this@PatchGameActivity, file)
+            val folder = PatchOutput.folderOf(this@PatchGameActivity, file)
+            val target = folder?.let { PatchOutput.target(this@PatchGameActivity, it) }
             if (target != null) {
                 start(file, sign, target)
             } else {
                 waiting = file
-                allowFolder.launch(PatchOutput.folderOf(file))
+                allowFolder.launch(folder?.let(PatchOutput::folderUri))
             }
         }
         // File apps know no type for split games, so it asks for any file.
@@ -179,7 +182,7 @@ class PatchGameActivity : ComponentActivity() {
             ListItem(
                 headlineContent = { Text(record.name) },
                 supportingContent = {
-                    Text(listOfNotNull(record.packageName, time, record.reason).joinToString("\n"))
+                    Text(listOfNotNull(record.packageName, record.path, time, record.reason).joinToString("\n"))
                 },
                 leadingContent = {
                     if (record.ok) {

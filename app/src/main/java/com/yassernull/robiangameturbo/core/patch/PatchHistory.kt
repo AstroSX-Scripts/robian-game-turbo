@@ -10,10 +10,11 @@ import org.json.JSONObject
 
 /**
  * One patched game: [name] is the game's own name, or its file's while the
- * game was not read; [packageName] is null then. A game that failed or was
- * cancelled has [ok] false and the [reason].
+ * game was not read; [packageName] is null then. A saved copy has its [path]
+ * on the phone's storage. A game that failed or was cancelled has [ok] false
+ * and the [reason].
  */
-internal data class PatchRecord(val ok: Boolean, val name: String, val packageName: String?, val at: Long, val reason: String? = null)
+internal data class PatchRecord(val ok: Boolean, val name: String, val packageName: String?, val at: Long, val reason: String? = null, val path: String? = null)
 
 internal object PatchHistory {
     private const val PREFS = "patch_history"
@@ -49,6 +50,7 @@ internal object PatchHistory {
                 packageName = one.optString("package").ifEmpty { null },
                 at = one.getLong("at"),
                 reason = one.optString("reason").ifEmpty { null },
+                path = one.optString("path").ifEmpty { null },
             )
         }
     }.getOrDefault(emptyList())
@@ -62,7 +64,8 @@ internal object PatchHistory {
                     .put("name", record.name)
                     .put("package", record.packageName.orEmpty())
                     .put("at", record.at)
-                    .put("reason", record.reason.orEmpty()),
+                    .put("reason", record.reason.orEmpty())
+                    .put("path", record.path.orEmpty()),
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, saved.toString()).apply()

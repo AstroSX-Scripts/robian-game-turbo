@@ -54,7 +54,7 @@ internal object PatchJob {
             var output: PatchOutputFile? = null
             state = PatchState.Working(name, PatchStep.COPYING.title)
             try {
-                val label = withContext(Dispatchers.IO) {
+                val (label, path) = withContext(Dispatchers.IO) {
                     val alive = { ensureActive() }
                     fun show(title: Int, progress: Float? = null) = post(own, PatchState.Working(name, title, progress))
                     val work = folder(app)
@@ -80,11 +80,11 @@ internal object PatchJob {
                     show(PatchStep.SAVING.title)
                     val file = PatchOutput.create(app, target, outputName(name)).also { output = it }
                     file.open(app).use { game.save(it, alive) }
-                    file.finish(app)
+                    val saved = file.finish(app)
                     output = null
-                    gameLabel(app, game.sets.first().base.file)
+                    gameLabel(app, game.sets.first().base.file) to saved
                 }
-                PatchHistory.add(app, PatchRecord(ok = true, name = label ?: name, packageName = packageName, at = System.currentTimeMillis()))
+                PatchHistory.add(app, PatchRecord(ok = true, name = label ?: name, packageName = packageName, at = System.currentTimeMillis(), path = path))
             } catch (error: CancellationException) {
                 end(app, output)
                 PatchHistory.add(app, PatchRecord(ok = false, name = name.ifEmpty { source.lastPathSegment.orEmpty() }, packageName = packageName, at = System.currentTimeMillis(), reason = app.getString(R.string.patch_cancelled)))
