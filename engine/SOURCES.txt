@@ -10,6 +10,7 @@ gpu.cpp
 device/overrides.cpp
 device/properties.cpp
 device/cpuinfo.cpp
+device/build_fields.cpp
 private_vulkan.cpp
 effects/gles.cpp
 effects/gles_upscale.cpp

@@ -40,62 +40,6 @@ int setup(JNIEnv* env, jobject loader, jmethodID load, const JNINativeMethod* br
     return env->CallStaticIntMethod(helper, install, bytes);
 }
 }  // namespace
-int applyBuildFields(JNIEnv* env) {
-    // Same table as PropertyOverrides.applyBuildFields in the embedded DEX.
-    static constexpr const char* fields[][2] = {
-        {"ro.product.model", "MODEL"},
-        {"ro.product.manufacturer", "MANUFACTURER"},
-        {"ro.product.brand", "BRAND"},
-        {"ro.product.device", "DEVICE"},
-        {"ro.product.name", "PRODUCT"},
-        {"ro.product.board", "BOARD"},
-        {"ro.hardware", "HARDWARE"},
-        {"ro.bootloader", "BOOTLOADER"},
-        {"ro.build.id", "ID"},
-        {"ro.build.display.id", "DISPLAY"},
-        {"ro.build.fingerprint", "FINGERPRINT"},
-        {"ro.build.tags", "TAGS"},
-        {"ro.build.type", "TYPE"},
-        {"ro.build.user", "USER"},
-        {"ro.build.host", "HOST"},
-        {"ro.soc.model", "SOC_MODEL"},
-        {"ro.soc.manufacturer", "SOC_MANUFACTURER"},
-    };
-    if (!robian::device::count(robian::device::Kind::Property)) return 0;
-    if (env->PushLocalFrame(32) != JNI_OK) {
-        env->ExceptionClear();
-        return 0;
-    }
-    int applied = 0;
-    jclass build = env->FindClass("android/os/Build");
-    if (!build || env->ExceptionCheck()) {
-        env->ExceptionClear();
-    } else {
-        for (const auto& field : fields) {
-            const robian::device::Rule* rule = robian::device::find(robian::device::Kind::Property, field[0]);
-            if (!rule) continue;
-            jstring value = env->NewStringUTF(rule->value.c_str());
-            if (!value || env->ExceptionCheck()) {
-                env->ExceptionClear();
-                continue;
-            }
-            jfieldID id = env->GetStaticFieldID(build, field[1], "Ljava/lang/String;");
-            if (!id || env->ExceptionCheck())
-                env->ExceptionClear();
-            else
-                env->SetStaticObjectField(build, id, value);
-            if (id && !env->ExceptionCheck()) {
-                ++applied;
-                MODULE_INFO("[PropSpoof] Build.%s set", field[1]);
-            } else {
-                env->ExceptionClear();
-                MODULE_WARN("[PropSpoof] Build.%s unavailable on this Android version", field[1]);
-            }
-        }
-    }
-    env->PopLocalFrame(nullptr);
-    return applied;
-}
 int installJavaHooks(JNIEnv* env, jobject loader, jmethodID load, const JNINativeMethod* bridge) {
     if (robian::device::config().empty()) return 0;
     if (env->PushLocalFrame(32) != JNI_OK) {

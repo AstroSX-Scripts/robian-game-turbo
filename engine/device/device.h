@@ -1,4 +1,5 @@
 #pragma once
+#include <jni.h>
 #include <string>
 
 // What a game is told about the device: system properties, Android settings
@@ -10,6 +11,9 @@ namespace robian::device {
 void configure(const std::string& profile);
 // Hooks libc's property reads for the prop> overrides. Once.
 void hookProperties();
+// Sets android.os.Build's fields from the prop> overrides; returns how many.
+// Plain JNI: works where Java cannot be hooked.
+int applyBuildFields(JNIEnv* env);
 // cpuinfo text in the kernel's layout, or empty when its processor records are unusable.
 std::string normalizedCpuInfo(const std::string& text);
 // Serves |content|, normalized, for /proc/cpuinfo through libc's open calls. Once.

@@ -52,7 +52,7 @@ public:
         game_module::cpu::registerHooks();
         game_module::installHooks();
         // android.os.Build was filled in zygote, before the property hooks.
-        (void)game_module::overrides::applyBuildFields(env_);
+        (void)robian::device::applyBuildFields(env_);
         if (game_module::settings().screen.fields || game_module::frameIntervalNs() ||
             !robian::device::config().empty() || game_module::host::wantsDisplayInfo()) {
             (void)game_module::screen::installJavaHooks(env_);
