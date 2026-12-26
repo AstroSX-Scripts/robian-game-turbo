@@ -45,7 +45,7 @@ import com.yassernull.robiangameturbo.core.virtual.VirtualAppLauncher
 import com.yassernull.robiangameturbo.core.virtual.VirtualPermissionGate
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.core.virtual.shareVirtualDiagnostics
-import com.yassernull.robiangameturbo.overlay.VirtualOverlayService
+import com.yassernull.robiangameturbo.services.VirtualOverlayService
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.virtualCrashDialog
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme

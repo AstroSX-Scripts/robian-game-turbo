@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.ipc;
+package com.yassernull.robiangameturbo.services;
 
 /** Reads logcat in Shizuku's shell process, which sees the logs of every process. */
 interface ILogcatUserService {

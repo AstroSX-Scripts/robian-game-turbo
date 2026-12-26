@@ -6,8 +6,8 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import com.yassernull.robiangameturbo.ipc.ILogcatUserService
-import com.yassernull.robiangameturbo.ipc.LogcatUserService
+import com.yassernull.robiangameturbo.services.ILogcatUserService
+import com.yassernull.robiangameturbo.services.LogcatUserService
 import rikka.shizuku.Shizuku
 import java.io.Closeable
 import java.io.InputStream

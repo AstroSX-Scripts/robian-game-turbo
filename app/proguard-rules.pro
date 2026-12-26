@@ -1,4 +1,4 @@
--keep class com.yassernull.robiangameturbo.ipc.** { *; }
+-keep class com.yassernull.robiangameturbo.services.** { *; }
 -keep class com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy { *; }
 -keep class rikka.shizuku.** { *; }
 -keep interface rikka.shizuku.** { *; }

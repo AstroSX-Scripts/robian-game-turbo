@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.ipc;
+package com.yassernull.robiangameturbo.services;
 
 interface IFileProxyUserService {
     int startServer(String socketName, in String[] roots, int hostPid) = 1;

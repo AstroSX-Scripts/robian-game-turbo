@@ -934,13 +934,13 @@ std::string readString(JNIEnv* env, jstring value) {
 } // namespace
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_yassernull_robiangameturbo_ipc_FileProxyUserService_nativeStartServer(
+Java_com_yassernull_robiangameturbo_services_FileProxyUserService_nativeStartServer(
     JNIEnv* env, jobject, jstring socketName, jobjectArray roots, jint hostPid) {
     return startServer(readString(env, socketName), readRoots(env, roots), hostPid);
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_yassernull_robiangameturbo_ipc_FileProxyUserService_nativeUpdateRoots(
+Java_com_yassernull_robiangameturbo_services_FileProxyUserService_nativeUpdateRoots(
     JNIEnv* env, jobject, jobjectArray roots) {
     const std::vector<std::string> values = readRoots(env, roots);
     {
@@ -958,14 +958,14 @@ Java_com_yassernull_robiangameturbo_ipc_FileProxyUserService_nativeUpdateRoots(
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_yassernull_robiangameturbo_ipc_FileProxyUserService_nativeStopServer(
+Java_com_yassernull_robiangameturbo_services_FileProxyUserService_nativeStopServer(
     JNIEnv*, jobject) {
     stopServer();
     return 0;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_yassernull_robiangameturbo_ipc_FileProxyUserService_nativeDescribe(
+Java_com_yassernull_robiangameturbo_services_FileProxyUserService_nativeDescribe(
     JNIEnv* env, jobject) {
     size_t rootCount = 0;
     {

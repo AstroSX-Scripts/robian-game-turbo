@@ -205,7 +205,7 @@ void startOverlay(const Request &request) {
     __system_property_get("ro.build.version.sdk", sdkText);
     const char *command = std::atoi(sdkText) >= 26 ? "start-foreground-service" : "startservice";
     const std::string user = std::to_string(request.user);
-    const char *component = "com.yassernull.robiangameturbo/com.yassernull.robiangameturbo.overlay.VirtualOverlayService";
+    const char *component = "com.yassernull.robiangameturbo/com.yassernull.robiangameturbo.services.VirtualOverlayService";
     pid_t child = fork();
     if (child == 0) {
         if (fork() == 0) {

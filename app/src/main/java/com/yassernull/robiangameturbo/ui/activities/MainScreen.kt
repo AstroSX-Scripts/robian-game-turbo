@@ -39,7 +39,7 @@ import com.yassernull.robiangameturbo.data.models.customDevicePropKeys
 import com.yassernull.robiangameturbo.data.models.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
-import com.yassernull.robiangameturbo.overlay.showFloatingControlsFor
+import com.yassernull.robiangameturbo.services.showFloatingControlsFor
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.home.HomeGame
 import com.yassernull.robiangameturbo.ui.home.gameHome
