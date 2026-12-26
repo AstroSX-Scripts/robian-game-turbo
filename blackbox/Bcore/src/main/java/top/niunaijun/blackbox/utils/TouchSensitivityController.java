@@ -10,6 +10,7 @@ import com.yassernull.robiangameturbo.screen.UnbufferedTouches;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
+import top.niunaijun.blackbox.core.GameSwitch;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -31,6 +32,7 @@ public final class TouchSensitivityController {
         try {
             String packageName = BActivityThread.getAppPackageName();
             if (packageName == null || BActivityThread.getAppConfig() == null) return;
+            if (GameSwitch.isOff(GameSwitch.TOUCHES)) return;
 
             Window window = activity.getWindow();
             Window.Callback callback = window == null ? null : window.getCallback();

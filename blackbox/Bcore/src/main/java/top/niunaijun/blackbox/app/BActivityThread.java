@@ -66,6 +66,7 @@ import top.niunaijun.blackbox.core.CrashHandler;
 import top.niunaijun.blackbox.core.GuestDiagnostics;
 import top.niunaijun.blackbox.core.IBActivityThread;
 import top.niunaijun.blackbox.core.IOCore;
+import top.niunaijun.blackbox.core.GameSwitch;
 import top.niunaijun.blackbox.core.HookSwitch;
 import top.niunaijun.blackbox.core.TracerSwitch;
 import top.niunaijun.blackbox.core.NativeCore;
@@ -485,7 +486,8 @@ public class BActivityThread extends IBActivityThread.Stub {
         GuestDiagnostics.event("NATIVE_INIT", nativeHooksOff ? "Starting without native hooks" : "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
         // Both are native hooks, so they go with them.
-        String logPath = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.LOG_COPY) ? null : GuestDiagnostics.logCapturePath();
+        String logPath = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.LOG_COPY) || GameSwitch.isOff(GameSwitch.LOGS)
+                ? null : GuestDiagnostics.logCapturePath();
         if (logPath != null) {
             try {
                 NativeCore.installVirtualLogTee(logPath);
