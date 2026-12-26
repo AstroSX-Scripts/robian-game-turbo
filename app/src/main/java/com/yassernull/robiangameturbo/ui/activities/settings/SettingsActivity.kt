@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
@@ -50,6 +51,7 @@ import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.core.preferences.Preferences
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
+import com.yassernull.robiangameturbo.ui.components.DISABLED_ALPHA
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.appDialog
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
@@ -79,13 +81,13 @@ class SettingsActivity : ComponentActivity() {
                 var showThemePicker by remember { mutableStateOf(false) }
                 val themeMode = ThemeSetting.mode(this)
                 var showPathLog by remember { mutableStateOf(false) }
-                var shizukuStatus by remember { mutableStateOf(shizukuStatus()) }
+                var shizuku by remember { mutableStateOf(shizukuState()) }
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
                 var repatchEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepatchEnabled(this)) }
                 var hooksDisabled by remember { mutableStateOf(HookSwitch.isDisabled()) }
                 var logsEnabled by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
-                LaunchedEffect(Unit) { refreshShizukuStatus = { shizukuStatus = shizukuStatus() } }
+                LaunchedEffect(Unit) { refreshShizukuStatus = { shizuku = shizukuState() } }
                 // Edge to edge like the home screen: clear of the system bars only, not
                 // of a camera cutout, so the settings take the whole width.
                 Scaffold(contentWindowInsets = WindowInsets.systemBars, topBar = {
@@ -112,17 +114,7 @@ class SettingsActivity : ComponentActivity() {
                         Text(stringResource(R.string.settings_shizuku_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_shizuku_toggle)) },
-                            supportingContent = {
-                                Text(
-                                    stringResource(
-                                        if (shizukuEnabled) {
-                                            R.string.settings_shizuku_toggle_on
-                                        } else {
-                                            R.string.settings_shizuku_toggle_off
-                                        },
-                                    ),
-                                )
-                            },
+                            supportingContent = { Text(stringResource(R.string.settings_shizuku_toggle_summary)) },
                             trailingContent = {
                                 Switch(checked = shizukuEnabled, onCheckedChange = { enabled ->
                                     shizukuEnabled = enabled
@@ -130,61 +122,43 @@ class SettingsActivity : ComponentActivity() {
                                 })
                             },
                         )
-                        if (shizukuEnabled) {
-                            ListItem(
-                                headlineContent = { Text(stringResource(R.string.settings_shizuku_repatch)) },
-                                supportingContent = {
+                        // Shown with Shizuku off too, grayed, so the screen does not jump.
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_shizuku_repatch)) },
+                            supportingContent = { Text(stringResource(R.string.settings_shizuku_repatch_summary)) },
+                            trailingContent = {
+                                Switch(checked = repatchEnabled, enabled = shizukuEnabled, onCheckedChange = { enabled ->
+                                    repatchEnabled = enabled
+                                    ShizukuFileProxy.setRepatchEnabled(this@SettingsActivity, enabled)
+                                })
+                            },
+                            modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
+                        )
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_shizuku_permission)) },
+                            supportingContent = { Text(stringResource(R.string.settings_shizuku_permission_summary)) },
+                            leadingContent = { Icon(Icons.Default.Security, null) },
+                            trailingContent = {
+                                // The button says where the permission stands; it asks only when Shizuku runs.
+                                Button(
+                                    enabled = shizukuEnabled && shizuku == ShizukuState.MISSING,
+                                    onClick = {
+                                        ShizukuFileProxy.requestPermission { runOnUiThread { shizuku = shizukuState() } }
+                                    },
+                                ) {
                                     Text(
                                         stringResource(
-                                            if (repatchEnabled) {
-                                                R.string.settings_shizuku_repatch_on
-                                            } else {
-                                                R.string.settings_shizuku_repatch_off
+                                            when (shizuku) {
+                                                ShizukuState.GRANTED -> R.string.settings_shizuku_granted
+                                                ShizukuState.MISSING -> R.string.settings_shizuku_grant
+                                                ShizukuState.STOPPED -> R.string.settings_shizuku_stopped
                                             },
                                         ),
                                     )
-                                },
-                                trailingContent = {
-                                    Switch(checked = repatchEnabled, onCheckedChange = { enabled ->
-                                        repatchEnabled = enabled
-                                        ShizukuFileProxy.setRepatchEnabled(this@SettingsActivity, enabled)
-                                    })
-                                },
-                            )
-                            ListItem(
-                                headlineContent = { Text(stringResource(R.string.settings_shizuku_title)) },
-                                supportingContent = { Text(shizukuStatus) },
-                                leadingContent = { Icon(Icons.Default.Security, null) },
-                                trailingContent = {
-                                    Button(onClick = {
-                                        if (!ShizukuFileProxy.isAvailable()) {
-                                            openShizukuManager()
-                                        } else if (ShizukuFileProxy.hasPermission()) {
-                                            shizukuStatus = shizukuStatus()
-                                        } else {
-                                            ShizukuFileProxy.requestPermission { granted ->
-                                                runOnUiThread {
-                                                    shizukuStatus = shizukuStatus()
-                                                    if (!granted) shizukuStatus = getString(R.string.settings_shizuku_denied)
-                                                }
-                                            }
-                                        }
-                                    }) {
-                                        Text(
-                                            stringResource(
-                                                if (ShizukuFileProxy.hasPermission()) {
-                                                    R.string.settings_shizuku_ready
-                                                } else if (ShizukuFileProxy.isAvailable()) {
-                                                    R.string.settings_shizuku_grant
-                                                } else {
-                                                    R.string.settings_shizuku_open
-                                                },
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
-                        }
+                                }
+                            },
+                            modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
+                        )
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.settings_path_log_title)) },
                             supportingContent = { Text(stringResource(R.string.settings_path_log_summary)) },
@@ -284,14 +258,11 @@ class SettingsActivity : ComponentActivity() {
         return flag.isFile
     }
 
-    private fun shizukuStatus(): String = when {
-        !ShizukuFileProxy.isAvailable() -> getString(R.string.settings_shizuku_not_running)
-        ShizukuFileProxy.hasPermission() -> getString(R.string.settings_shizuku_permission_granted)
-        else -> getString(R.string.settings_shizuku_permission_missing)
-    }
+    private enum class ShizukuState { STOPPED, MISSING, GRANTED }
 
-    private fun openShizukuManager() {
-        val intent = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-        if (intent != null) runCatching { startActivity(intent) }
+    private fun shizukuState(): ShizukuState = when {
+        !ShizukuFileProxy.isAvailable() -> ShizukuState.STOPPED
+        ShizukuFileProxy.hasPermission() -> ShizukuState.GRANTED
+        else -> ShizukuState.MISSING
     }
 }
