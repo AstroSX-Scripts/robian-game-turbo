@@ -1,6 +1,7 @@
 // The in-game menu: a bar of sections at the side and the chosen section's settings
 package com.yassernull.robiangameturbo.ui.menu
 
+import android.view.View
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -160,7 +162,9 @@ internal fun gameMenu(host: GameMenuHost, style: MenuStyle, blurred: Boolean) {
                         },
                     ),
                 )
-                val reading = LocalLayoutDirection.current
+                // The menu's own language decides, not its window: that one follows the game or the system,
+                // and shapes drawn before it switched the direction stayed mirrored.
+                val reading = if (LocalContext.current.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) LayoutDirection.Rtl else LayoutDirection.Ltr
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(Modifier.fillMaxSize().padding(if (glass != null) 8.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(if (glass != null) 8.dp else 0.dp)) {
                         sections(style, tab, tabs, glass)
