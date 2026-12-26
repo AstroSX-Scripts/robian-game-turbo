@@ -95,11 +95,11 @@ bool readProperties(const std::string& path, std::string& out, int* error) {
     if (out.compare(0, 3, "\xef\xbb\xbf") == 0) out.erase(0, 3);
     return true;
 }
-void parseProperties(const std::string& content, Settings& s, overrides::Config* rules) {
+void parseProperties(const std::string& content, Settings& s, robian::device::Config* rules) {
     std::istringstream stream(content);
     std::string line;
     while (std::getline(stream, line)) {
-        if (rules && overrides::parseLine(line, *rules)) continue;
+        if (rules && robian::device::parseLine(line, *rules)) continue;
         line = trim(line.substr(0, line.find('#')));
         auto equal = line.find('=');
         if (equal == std::string::npos) continue;

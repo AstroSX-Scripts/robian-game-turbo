@@ -3,7 +3,7 @@
 #include "../log.h"
 #include "../fps_limiter.h"
 #include "../engine_host.h"
-#include "../overrides/config.h"
+#include "engine/device/overrides.h"
 #include "../overrides/java_hooks.h"
 #include "screen_hooks_dex.h"
 #include "engine/art/art_hooks.h"
@@ -89,7 +89,8 @@ bool setup(JNIEnv* env) {
 }
 }  // namespace
 bool installJavaHooks(JNIEnv* env) {
-    if (!settings().screen.fields && !frameIntervalNs() && overrides::config().empty() && !host::wantsDisplayInfo())
+    if (!settings().screen.fields && !frameIntervalNs() && robian::device::config().empty() &&
+        !host::wantsDisplayInfo())
         return false;
     if (!checked(env, env->PushLocalFrame(192) == JNI_OK, "screen local frame")) return false;
     bool result = setup(env);

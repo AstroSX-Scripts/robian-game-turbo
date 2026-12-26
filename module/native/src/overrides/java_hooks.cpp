@@ -1,5 +1,5 @@
 #include "java_hooks.h"
-#include "config.h"
+#include "engine/device/overrides.h"
 #include "../log.h"
 
 namespace game_module::overrides {
@@ -32,7 +32,7 @@ int setup(JNIEnv* env, jobject loader, jmethodID load, const JNINativeMethod* br
     if (env->RegisterNatives(helper, &fieldSetter, 1) != JNI_OK) return 0;
     jmethodID install = env->GetStaticMethodID(helper, "install", "([B)I");
     if (!install) return 0;
-    auto payload = encode(config());
+    auto payload = robian::device::encode(robian::device::config());
     auto bytes = env->NewByteArray(jsize(payload.size()));
     if (!bytes) return 0;
     env->SetByteArrayRegion(bytes, 0, jsize(payload.size()), reinterpret_cast<const jbyte*>(payload.data()));
@@ -61,7 +61,7 @@ int applyBuildFields(JNIEnv* env) {
         {"ro.soc.model", "SOC_MODEL"},
         {"ro.soc.manufacturer", "SOC_MANUFACTURER"},
     };
-    if (!count(Kind::Property)) return 0;
+    if (!robian::device::count(robian::device::Kind::Property)) return 0;
     if (env->PushLocalFrame(32) != JNI_OK) {
         env->ExceptionClear();
         return 0;
@@ -72,7 +72,7 @@ int applyBuildFields(JNIEnv* env) {
         env->ExceptionClear();
     } else {
         for (const auto& field : fields) {
-            const Rule* rule = find(Kind::Property, field[0]);
+            const robian::device::Rule* rule = robian::device::find(robian::device::Kind::Property, field[0]);
             if (!rule) continue;
             jstring value = env->NewStringUTF(rule->value.c_str());
             if (!value || env->ExceptionCheck()) {
@@ -97,7 +97,7 @@ int applyBuildFields(JNIEnv* env) {
     return applied;
 }
 int installJavaHooks(JNIEnv* env, jobject loader, jmethodID load, const JNINativeMethod* bridge) {
-    if (config().empty()) return 0;
+    if (robian::device::config().empty()) return 0;
     if (env->PushLocalFrame(32) != JNI_OK) {
         env->ExceptionClear();
         return 0;

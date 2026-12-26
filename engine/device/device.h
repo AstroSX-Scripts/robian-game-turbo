@@ -1,0 +1,13 @@
+#pragma once
+#include <string>
+
+// What a game is told about the device: system properties, Android settings
+// and /proc/cpuinfo, from the overrides of its profile (overrides.h). The same
+// in every environment; each host only decides where the profile comes from.
+namespace robian::device {
+// Reads the overrides of a profile text, unless the host has set them already
+// (setConfig). Once.
+void configure(const std::string& profile);
+// Hooks libc's property reads for the prop> overrides. Once.
+void hookProperties();
+}  // namespace robian::device

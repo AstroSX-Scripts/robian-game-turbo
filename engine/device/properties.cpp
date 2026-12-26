@@ -1,24 +1,29 @@
-#include "config.h"
-#include "../hooks.h"
-#include "../log.h"
+// The prop> overrides, read through libc as Android and native code read them.
+#include "device.h"
+#include "overrides.h"
+#include "../hook.h"
+#include <android/log.h>
+#include <dlfcn.h>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <sys/system_properties.h>
 
-namespace game_module::overrides {
+namespace robian::device {
 namespace {
 using Callback = void (*)(void*, const char*, const char*, uint32_t);
 using ReadCallback = void (*)(const prop_info*, Callback, void*);
-Original<decltype(&__system_property_get)> originalGet;
-Original<int (*)(const prop_info*, char*, char*)> originalRead;
-Original<ReadCallback> originalReadCallback;
+std::atomic<decltype(&__system_property_get)> originalGet{nullptr};
+std::atomic<int (*)(const prop_info*, char*, char*)> originalRead{nullptr};
+std::atomic<ReadCallback> originalReadCallback{nullptr};
 std::atomic<uint64_t> logged{0};
 const Rule* property(const char* name) {
     auto* rule = find(Kind::Property, name);
     if (rule) {
         auto index = size_t(rule - config().data());
         uint64_t bit = uint64_t(1) << index;
-        if (!(logged.fetch_or(bit) & bit)) MODULE_INFO("[PropSpoof] read key=%s", name);
+        if (!(logged.fetch_or(bit) & bit))
+            __android_log_print(ANDROID_LOG_INFO, "VirtualDevice", "Property %s read", name);
     }
     return rule;
 }
@@ -28,7 +33,7 @@ int get(const char* name, char* value) {
             std::memcpy(value, rule->value.c_str(), rule->value.size() + 1);
             return int(rule->value.size());
         }
-    auto original = originalGet.get();
+    auto original = originalGet.load();
     return original ? original(name, value) : 0;
 }
 struct Context {
@@ -41,7 +46,7 @@ void callback(void* cookie, const char* name, const char* value, uint32_t serial
     context->callback(context->cookie, name, rule ? rule->value.c_str() : value, serial);
 }
 void readCallback(const prop_info* info, Callback target, void* cookie) {
-    auto original = originalReadCallback.get();
+    auto original = originalReadCallback.load();
     if (!original) return;
     if (!target) {
         original(info, target, cookie);
@@ -62,24 +67,40 @@ void lookup(void* cookie, const char* name, const char*, uint32_t) {
     }
 }
 int read(const prop_info* info, char* name, char* value) {
-    auto original = originalRead.get();
+    auto original = originalRead.load();
     if (!original) return 0;
     int result = original(info, name, value);
     if (info && value)
-        if (auto readReal = originalReadCallback.get()) {
+        if (auto readReal = originalReadCallback.load()) {
             Lookup selected{value, result};
             readReal(info, lookup, &selected);
             return selected.length;
         }
     return result;
 }
-}  // namespace
-void registerPropertyHooks() {
-    auto size = count(Kind::Property);
-    if (!size) return;
-    MODULE_INFO("[PropSpoof] configured properties=%zu", size);
-    addHook(hook("libc.so", "__system_property_get", get, originalGet));
-    addHook(hook("libc.so", "__system_property_read", read, originalRead));
-    addHook(hook("libc.so", "__system_property_read_callback", readCallback, originalReadCallback));
+template <class Fn>
+void hookLibc(void* libc, const char* symbol, Fn replacement, std::atomic<Fn>& original) {
+    void* target = libc ? dlsym(libc, symbol) : nullptr;
+    void* backup = nullptr;
+    if (!target || engine::hookFunction(target, reinterpret_cast<void*>(replacement), &backup, "device") != 0) {
+        __android_log_print(ANDROID_LOG_WARN, "VirtualDevice", "Cannot hook %s; that read keeps the real value",
+                            symbol);
+        return;
+    }
+    original.store(reinterpret_cast<Fn>(backup));
 }
-}  // namespace game_module::overrides
+}  // namespace
+
+void hookProperties() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        const size_t size = count(Kind::Property);
+        if (!size) return;
+        __android_log_print(ANDROID_LOG_INFO, "VirtualDevice", "Property overrides: %zu", size);
+        void* libc = dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
+        hookLibc(libc, "__system_property_get", get, originalGet);
+        hookLibc(libc, "__system_property_read", read, originalRead);
+        hookLibc(libc, "__system_property_read_callback", readCallback, originalReadCallback);
+    });
+}
+}  // namespace robian::device

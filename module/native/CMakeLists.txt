@@ -65,8 +65,6 @@ add_library(${MODULE_NAME} SHARED
     src/main.cpp
     src/hooks.cpp
     src/cpu_file.cpp
-    src/overrides/config.cpp
-    src/overrides/properties.cpp
     src/overrides/java_hooks.cpp
     src/settings.cpp
     src/profile_config.cpp

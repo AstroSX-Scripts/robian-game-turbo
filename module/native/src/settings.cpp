@@ -133,7 +133,7 @@ Reply readProfile(const Request& request, std::string& cpuContent, std::string& 
         return reply;
     }
     Settings parsed;
-    overrides::Config rules;
+    robian::device::Config rules;
     parsed.enabled = 1;
     std::string global;
     bool found = request.user == 0 && readProperties("/sdcard/settings.prop", global);
@@ -155,7 +155,7 @@ Reply readProfile(const Request& request, std::string& cpuContent, std::string& 
     reply.configured = 1;
     reply.value = parsed;
     if (parsed.enabled) {
-        overrideContent = overrides::encode(rules);
+        overrideContent = robian::device::encode(rules);
         reply.overrideBytes = uint32_t(overrideContent.size());
         reply.profileBytes = uint32_t(profile.size());
         // The companion keeps the connection while the game runs: it opens the
@@ -446,7 +446,7 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
     currentPackage = package ? package : "";
     currentProfile.clear();
     cpu::setContent({});
-    overrides::setConfig({});
+    robian::device::setConfig({});
     if (!validPackage(currentPackage)) return false;
     Request request;
     request.user = uid / 100000;
@@ -457,7 +457,7 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
     int connectionError = errno;
     Reply reply;
     std::string cpuContent, overrideContent, profile;
-    overrides::Config rules;
+    robian::device::Config rules;
     bool valid = false, keep = false;
     if (socket >= 0) {
         timeout(socket);
@@ -476,7 +476,7 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
             (reply.keepOpen > 1 || reply.cpuInfoReady > 1 || reply.cpuInfoBytes > cpu::maxContentBytes ||
              reply.profileBytes > maxProfileBytes ||
              (reply.profileBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
-             reply.overrideBytes > overrides::maxWireBytes ||
+             reply.overrideBytes > robian::device::maxWireBytes ||
              (reply.overrideBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
              (!reply.cpuInfoReady && reply.cpuInfoBytes) ||
              (reply.cpuInfoReady && (reply.configured != 1 || reply.value.enabled != 1 || reply.value.cpuFile != 1)))) {
@@ -491,7 +491,7 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
         if (valid && reply.overrideBytes) {
             overrideContent.resize(reply.overrideBytes);
             valid = receive(socket, overrideContent.data(), overrideContent.size(), "app overrides") &&
-                    overrides::decode(overrideContent, rules);
+                    robian::device::decode(overrideContent, rules);
             if (!valid) MODULE_WARN("[SettingsIPC] override payload unavailable or invalid");
         }
         if (valid && reply.profileBytes) {
@@ -528,15 +528,16 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
     current = reply.value;
     currentProfile = std::move(profile);
     cpu::setContent(std::move(cpuContent), reply.cpuInfoReady == 1);
-    overrides::setConfig(std::move(rules));
+    robian::device::setConfig(std::move(rules));
     MODULE_INFO(
         "[Settings] package=%s ENABLED=%s GAME_FPS=%d CPU_FILE=%s profileBytes=%zu; changes apply after app restart",
         packageName(), current.enabled ? "true" : "false", current.gameFps, current.cpuFile ? "true" : "false",
         currentProfile.size());
-    if (!overrides::config().empty())
-        MODULE_INFO("[Overrides] loaded prop=%zu system=%zu global=%zu secure=%zu",
-                    overrides::count(overrides::Kind::Property), overrides::count(overrides::Kind::System),
-                    overrides::count(overrides::Kind::Global), overrides::count(overrides::Kind::Secure));
+    if (!robian::device::config().empty())
+        MODULE_INFO(
+            "[Overrides] loaded prop=%zu system=%zu global=%zu secure=%zu",
+            robian::device::count(robian::device::Kind::Property), robian::device::count(robian::device::Kind::System),
+            robian::device::count(robian::device::Kind::Global), robian::device::count(robian::device::Kind::Secure));
     return current.enabled;
 }
 }  // namespace game_module

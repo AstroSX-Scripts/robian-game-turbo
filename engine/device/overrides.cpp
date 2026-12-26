@@ -1,11 +1,15 @@
-#include "config.h"
-#include "../log.h"
+#include "overrides.h"
+#include "device.h"
+#include "../engine.h"
+#include <android/log.h>
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <mutex>
 #include <utility>
 
-namespace game_module::overrides {
+namespace robian::device {
+#define DEVICE_WARN(...) __android_log_print(ANDROID_LOG_WARN, "VirtualDevice", __VA_ARGS__)
 namespace {
 Config current;
 std::string_view trim(std::string_view text) {
@@ -52,13 +56,13 @@ bool parseLine(std::string_view line, Config& rules) {
         kind = Kind::Secure;
     else {
         if (prefix.compare(0, 9, "settings.") != 0) return false;
-        MODULE_WARN("[Overrides] unsupported settings namespace");
+        DEVICE_WARN("[Overrides] unsupported settings namespace");
         return true;
     }
     line.remove_prefix(arrow + 1);
     auto equal = line.find('=');
     if (equal == line.npos) {
-        MODULE_WARN("[Overrides] missing assignment");
+        DEVICE_WARN("[Overrides] missing assignment");
         return true;
     }
     auto value = trim(line.substr(equal + 1));
@@ -67,7 +71,7 @@ bool parseLine(std::string_view line, Config& rules) {
         value = value.substr(1, value.size() - 2);
     Rule rule{kind, std::string(trim(line.substr(0, equal))), std::string(value)};
     if (!valid(rule)) {
-        MODULE_WARN("[Overrides] invalid name or oversized value; rule skipped");
+        DEVICE_WARN("[Overrides] invalid name or oversized value; rule skipped");
         return true;
     }
     auto found = std::find_if(rules.begin(), rules.end(), [&](const Rule& existing) {
@@ -78,7 +82,7 @@ bool parseLine(std::string_view line, Config& rules) {
     else if (rules.size() < maxRules)
         rules.push_back(std::move(rule));
     else
-        MODULE_WARN("[Overrides] rule limit reached; rule skipped");
+        DEVICE_WARN("[Overrides] rule limit reached; rule skipped");
     return true;
 }
 std::string encode(const Config& rules) {
@@ -120,4 +124,13 @@ const Rule* find(Kind kind, const char* name) {
 size_t count(Kind kind) {
     return size_t(std::count_if(current.begin(), current.end(), [&](const Rule& rule) { return rule.kind == kind; }));
 }
-}  // namespace game_module::overrides
+void configure(const std::string& profile) {
+    static std::once_flag once;
+    std::call_once(once, [&profile] {
+        if (!current.empty()) return;
+        Config rules;
+        for (const auto& [key, value] : engine::profileEntries(profile)) parseLine(key + "=" + value, rules);
+        current = std::move(rules);
+    });
+}
+}  // namespace robian::device

@@ -81,6 +81,8 @@ std::vector<std::pair<std::string, std::string>> entries(const std::string& prof
 }
 }  // namespace
 
+std::vector<std::pair<std::string, std::string>> profileEntries(const std::string& profile) { return entries(profile); }
+
 std::string profileValue(const std::string& profile, const std::string& key) {
     std::string value;
     for (const auto& [name, raw] : entries(profile))

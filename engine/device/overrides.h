@@ -5,7 +5,10 @@
 #include <string_view>
 #include <vector>
 
-namespace game_module::overrides {
+// A profile's overrides: "prop>name=value" for system properties and
+// "settings.system>", "settings.global>", "settings.secure>" for Android
+// settings, as the app writes them. Shared by every environment.
+namespace robian::device {
 enum class Kind : uint32_t { Property, System, Global, Secure };
 struct Rule {
     Kind kind;
@@ -20,5 +23,4 @@ void setConfig(Config config);
 const Config& config();
 const Rule* find(Kind kind, const char* name);
 size_t count(Kind kind);
-void registerPropertyHooks();
-}  // namespace game_module::overrides
+}  // namespace robian::device

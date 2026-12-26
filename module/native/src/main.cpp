@@ -2,7 +2,8 @@
 #include "zygisk.hpp"
 #include "hooks.h"
 #include "cpu_file.h"
-#include "overrides/config.h"
+#include "engine/device/device.h"
+#include "engine/device/overrides.h"
 #include "overrides/java_hooks.h"
 #include "settings.h"
 #include "fps_limiter.h"
@@ -47,13 +48,13 @@ public:
         if (!target_) return;
         MODULE_INFO("[Zygisk] postAppSpecialize target=%s", game_module::packageName());
         game_module::initializeDobby();
-        game_module::overrides::registerPropertyHooks();
+        robian::device::hookProperties();
         game_module::cpu::registerHooks();
         game_module::installHooks();
         // android.os.Build was filled in zygote, before the property hooks.
         (void)game_module::overrides::applyBuildFields(env_);
         if (game_module::settings().screen.fields || game_module::frameIntervalNs() ||
-            !game_module::overrides::config().empty() || game_module::host::wantsDisplayInfo()) {
+            !robian::device::config().empty() || game_module::host::wantsDisplayInfo()) {
             (void)game_module::screen::installJavaHooks(env_);
         }
         game_module::host::startEngine();

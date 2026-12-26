@@ -56,6 +56,8 @@ void applyConfigText(const std::string& text);
 // The keys of the same text that are read once at launch: GPU identity, MSAA,
 // texture quality. Call before the hooks are installed.
 void applyLaunchText(const std::string& text);
+// Each key=value line of such a text, its value unescaped as java.util.Properties wrote it.
+std::vector<std::pair<std::string, std::string>> profileEntries(const std::string& text);
 // A key's value in such a text, or an empty string.
 std::string profileValue(const std::string& text, const std::string& key);
 #if ENGINE_HAS_LIVE_CONFIG_FILE
