@@ -9,9 +9,8 @@ struct AHardwareBuffer;
 
 namespace robian::scene_capture {
 
-// On when the profile has VIRTUAL_FRAMEGEN_SCENE=true or the system property
-// debug.robian.scene_capture is 1. Read at launch: the hooks and the Vulkan device
-// need it from the start.
+// On when the profile has VIRTUAL_FRAMEGEN_SCENE=true. Read at launch: the
+// hooks and the Vulkan device need it from the start.
 bool wantedBy(const std::string& profile);
 void configure(bool on);
 bool enabled();

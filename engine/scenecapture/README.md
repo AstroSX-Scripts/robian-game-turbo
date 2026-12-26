@@ -8,10 +8,8 @@ them is in `../framegen/README.md`, "The game's scene".
 
 ## Turning it on
 
-Off by default. Frame generation must be on, and the game restarted:
-
-- `VIRTUAL_FRAMEGEN_SCENE=true` in the game's profile, or
-- `su -c setprop debug.robian.scene_capture 1`
+Off by default. Frame generation must be on, and the game restarted, with
+`VIRTUAL_FRAMEGEN_SCENE=true` in the game's profile.
 
 `adb logcat -s SceneCapture FrameGen` then shows, with the generator's report
 (made-up numbers):

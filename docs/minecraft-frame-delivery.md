@@ -45,18 +45,6 @@ unknown coverage, rather than proof of dropped frames.
 
 ## Changes
 
-- Detailed diagnostics are **off by default** for both GLES and Vulkan. Enable
-  explicitly before launching a game with:
-  `adb shell setprop debug.robian.fg.diagnostics 1`; disable with value `0`.
-  Property changes are sampled once per second. GLES metadata/content readback
-  uses a three-slot PBO ring and zero-timeout GL fence polling. Only signaled
-  slots are mapped. Saturation skips diagnostics; failed slots are quarantined.
-  Diagnostic errors are isolated from actual renderer errors. No CPU-destination
-  `glReadPixels`, `glFinish`, or positive-timeout diagnostic fence wait is used.
-  Metadata probes run at most once per second. The older content probe is also
-  opt-in; enabling it at pipeline creation allocates its optional resources.
-  Vulkan's existing coherent readback remains behind its completed slot fence
-  and is also opt-in. The light cadence counters remain enabled.
 - Capture capacity is eight shared textures; output capacity is 24 AHardwareBuffers.
   A capture remains owned until the worker's GPU history-copy fence signals.
   The producer polls that fence without waiting before reuse. The worker polls

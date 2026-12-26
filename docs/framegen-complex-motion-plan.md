@@ -132,8 +132,8 @@ Notes on the hardware options:
 
 ## Phased plan
 
-One change per experiment, each behind a switch (for example a `debug.robian.framegen.*`
-property) so it can be compared on the device without a rebuild. Record the evidence
+One change per experiment, each behind a switch (for example a key in the
+game's profile) so it can be compared on the device without a rebuild. Record the evidence
 as before/after tables, like `research-camera-turn.md` does.
 
 1. **Phase 0: measure without changing the algorithm.** Asynchronous read-back

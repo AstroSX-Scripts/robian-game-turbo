@@ -1,6 +1,6 @@
 # RenderLog
 
-Experimental, branch `depth`. RenderLog puts a wrapper in front of every EGL,
+RenderLog puts a wrapper in front of every EGL,
 GLES and Vulkan function a game calls and writes what it sees to the log. It
 changes nothing the game draws. The goal is to find out, game by game, what
 frame generation can take from the game itself: the depth buffer, the camera
@@ -43,10 +43,7 @@ python3 tools/render_log/generate.py --khronos <dir with GLES3/, EGL/, KHR/, vul
 
 ## Turning it on
 
-Off by default. Either:
-
-- in the game's profile: `VIRTUAL_RENDER_LOG=true`, or
-- for every app, until the phone restarts: `su -c setprop debug.robian.render_log 1`
+Off by default: `VIRTUAL_RENDER_LOG=true` in the game's profile.
 
 Then start the game and read the log in Termux:
 
@@ -135,8 +132,3 @@ holds the shaders, the uniforms, the depth attachment, both passes, one whole
 frame and the camera values of every frame. The log is kept in
 `build/device/runs/`. The `vulkan.*` checks put a small deferred frame through
 the Vulkan wrappers with a made-up driver.
-
-In the app, the black hole test screen turns RenderLog on when
-`debug.robian.render_log` is 1. That scene draws its grid at z = 0 with no depth
-buffer, so its camera reaches the log as uniforms (`uView`, `uCamera`), not
-as depth.

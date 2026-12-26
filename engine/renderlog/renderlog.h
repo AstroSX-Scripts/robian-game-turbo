@@ -6,8 +6,7 @@
 // values (camera matrices), framebuffers and their depth attachments, render
 // passes and draw counts. It changes nothing the game draws.
 //
-// Experimental (branch depth). Off unless VIRTUAL_RENDER_LOG=true is in the profile or
-// the system property debug.robian.render_log is 1. The log goes to logcat under
+// Off unless VIRTUAL_RENDER_LOG=true is in the profile. The log goes to logcat under
 // the tag RenderLog (`su -c logcat -s RenderLog` in Termux), and to a file
 // when VIRTUAL_RENDER_LOG_FILE names one the game process may write.
 //
@@ -33,8 +32,7 @@ struct Options {
 };
 
 // Options from profile text (VIRTUAL_RENDER_LOG, VIRTUAL_RENDER_LOG_FIRST, VIRTUAL_RENDER_LOG_CAPTURE_EVERY,
-// VIRTUAL_RENDER_LOG_CAPTURE_LINES, VIRTUAL_RENDER_LOG_SUMMARY, VIRTUAL_RENDER_LOG_FILE), with the
-// system property debug.robian.render_log=1 turning it on as well.
+// VIRTUAL_RENDER_LOG_CAPTURE_LINES, VIRTUAL_RENDER_LOG_SUMMARY, VIRTUAL_RENDER_LOG_FILE).
 Options optionsFromProfile(const std::string& profile);
 void configure(const Options& options);
 bool enabled();

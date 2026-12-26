@@ -16,9 +16,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#ifdef __ANDROID__
-#include <sys/system_properties.h>
-#endif
 
 namespace robian::render_log {
 
@@ -142,10 +139,6 @@ Options optionsFromProfile(const std::string& profile) {
     Options options;
     const std::string on = value(profile, "VIRTUAL_RENDER_LOG");
     options.enabled = on == "true" || on == "1";
-#ifdef __ANDROID__
-    char property[PROP_VALUE_MAX] = {};
-    if (__system_property_get("debug.robian.render_log", property) > 0 && property[0] == '1') options.enabled = true;
-#endif
     options.firstCalls = number(value(profile, "VIRTUAL_RENDER_LOG_FIRST"), options.firstCalls, 0, 1000);
     options.captureEverySeconds =
         number(value(profile, "VIRTUAL_RENDER_LOG_CAPTURE_EVERY"), options.captureEverySeconds, 0, 3600);

@@ -123,7 +123,7 @@ void applyLaunchText(const std::string& profile) {
     setGpuConfig(gpu);
     setTextureSettings(bias, filtering, anisotropy);
     setMsaa(samples);
-    // Experimental call logging (branch depth): installed after the engine's hooks.
+    // Call logging: installed after the engine's hooks.
     render_log::configure(render_log::optionsFromProfile(profile));
     scene_capture::configure(scene_capture::wantedBy(profile));
 }

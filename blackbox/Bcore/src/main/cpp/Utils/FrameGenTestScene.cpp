@@ -15,7 +15,6 @@
 #include <vector>
 #include "engine/engine.h"
 #include "engine/framegen/framegen.h"
-#include "engine/renderlog/renderlog.h"
 
 namespace {
 constexpr const char* kTag = "VirtualFrameGen";
@@ -513,11 +512,6 @@ Java_top_niunaijun_blackbox_core_NativeCore_startVirtualTestScene(JNIEnv* env, j
     }
     robian::engine::setFpsPublisher(publish);
     robian::engine::startFrameGenerationOutput();
-    // RenderLog on the black hole scene: `su -c setprop debug.robian.render_log 1`,
-    // then open the test screen; the scene's calls go to logcat (tag RenderLog).
-    robian::render_log::configure(robian::render_log::optionsFromProfile(""));
-    robian::render_log::setMutePredicate(&framegen::onPresenterThread);
-    robian::render_log::install();
     scene = std::make_unique<Scene>(window, width, height);
     scene->yaw = cameraYaw.load();
     scene->pitch = cameraPitch.load();

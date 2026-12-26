@@ -7,7 +7,7 @@
 #   tests/device/run.sh --root                  # run as root (reads the GPU clock and temperature)
 #   tests/device/run.sh --compare               # fail on numbers worse than the previous run
 #   tests/device/run.sh --list                  # list the tests
-#   tests/device/run.sh --suite=renderlog       # RenderLog on the black hole scene (branch depth)
+#   tests/device/run.sh --suite=renderlog       # RenderLog on the black hole scene
 #   tests/device/run.sh --suite=scenecapture        # depth and scene copied out of a Vulkan frame
 #   tests/device/run.sh --suite=render          # every feature on GLES 1 to 3.2, Vulkan, CPU and Android's UI
 #   tests/device/run.sh --build-only | --clean
