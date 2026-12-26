@@ -41,47 +41,28 @@ fun screenFpsSlider(
             ?.maxOfOrNull { it.refreshRate }
             ?.roundToInt()
     }
-    val storedFps = when {
-        storedValue.equals("Max", ignoreCase = true) -> MAX_POSITION
-        storedValue.equals("Default", ignoreCase = true) || storedValue.isBlank() -> DEFAULT_POSITION
-        else -> storedValue.toFloatOrNull()?.roundToInt()?.coerceIn(DEFAULT_POSITION, MAX_POSITION) ?: DEFAULT_POSITION
+    val rate = when {
+        storedValue.equals("Max", ignoreCase = true) -> FrameRate.Max
+        storedValue.equals("Default", ignoreCase = true) || storedValue.isBlank() -> FrameRate.Default
+        else -> storedValue.toFloatOrNull()?.roundToInt()?.takeIf { it > 0 }?.let { FrameRate.Fixed(it.coerceAtMost(MAX_FRAME_RATE)) } ?: FrameRate.Default
     }
-    var fps by remember(storedValue) { mutableFloatStateOf(storedFps.toFloat()) }
     var unlocked by remember(unlockValue) { mutableStateOf(unlockValue.toBoolean()) }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.refresh_rate_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text(
-                when (fps.roundToInt()) {
-                    DEFAULT_POSITION -> stringResource(R.string.screen_fps_default)
-                    MAX_POSITION -> stringResource(R.string.screen_fps_max)
-                    else -> stringResource(R.string.unit_hz, fps.roundToInt())
-                },
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Slider(
-            value = fps,
-            onValueChange = {
-                fps = it.roundToInt().coerceIn(DEFAULT_POSITION, MAX_POSITION).toFloat()
-            },
-            onValueChangeFinished = {
-                onValueChange(
-                    when (fps.roundToInt()) {
-                        DEFAULT_POSITION -> "Default"
-                        MAX_POSITION -> "Max"
-                        else -> fps.roundToInt().toString()
-                    },
-                )
-            },
-            valueRange = DEFAULT_POSITION.toFloat()..MAX_POSITION.toFloat(),
+    Column(Modifier.fillMaxWidth()) {
+        frameRateSlider(
+            title = stringResource(R.string.refresh_rate_title),
+            rate = rate,
+            unit = R.string.unit_hz,
+            maxLabel = R.string.frame_rate_max,
             enabled = enabled,
-        )
-        Row {
-            Text(stringResource(R.string.dot_pair, stringResource(R.string.screen_fps_default), "0"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.dot_pair, "240", stringResource(R.string.screen_fps_max)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ) { chosen ->
+            onValueChange(
+                when (chosen) {
+                    FrameRate.Default -> "Default"
+                    FrameRate.Max -> "Max"
+                    is FrameRate.Fixed -> chosen.fps.toString()
+                },
+            )
         }
         if (onUnlockValueChange != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -99,7 +80,7 @@ fun screenFpsSlider(
                 stringResource(R.string.screen_fps_unlock_note),
             )
         }
-        if (fps.roundToInt() == MAX_POSITION) {
+        if (rate == FrameRate.Max) {
             settingNote(
                 stringResource(R.string.screen_fps_max_note),
             )
@@ -108,9 +89,9 @@ fun screenFpsSlider(
             settingNote(
                 stringResource(R.string.screen_fps_physical_max, maxHz),
             )
-            if (fps.roundToInt() in 1..MAX_FPS && fps.roundToInt() > maxHz) {
+            if (rate is FrameRate.Fixed && rate.fps > maxHz) {
                 settingNote(
-                    stringResource(R.string.screen_fps_exceeds_physical, fps.roundToInt(), maxHz),
+                    stringResource(R.string.screen_fps_exceeds_physical, rate.fps, maxHz),
                 )
             }
         }
@@ -160,5 +141,3 @@ fun gameFpsSlider(
 }
 
 private const val MAX_FPS = 240
-private const val DEFAULT_POSITION = 0
-private const val MAX_POSITION = MAX_FPS + 1
