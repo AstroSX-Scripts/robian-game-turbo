@@ -1,9 +1,7 @@
-// The Logs section of the game settings: every saved session, each with Share
-package com.yassernull.robiangameturbo.ui.activities.main.sections
+// Every saved session log, each with Share: in the game settings and the floating menu
+package com.yassernull.robiangameturbo.ui.components
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -47,7 +45,7 @@ private class LogRow(val session: VirtualSessionLog.SavedSession, val game: Stri
  * zip through the share sheet.
  */
 @Composable
-internal fun logsSection() {
+internal fun sessionLogs() {
     val context = LocalContext.current
     val rows by produceState<List<LogRow>?>(null) {
         value = withContext(Dispatchers.IO) {
@@ -78,7 +76,7 @@ internal fun logsSection() {
             )
             AnimatedVisibility(open == startedAt, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 OutlinedButton(
-                    onClick = { context.findActivity()?.let { shareSessionLog(it, row.session) } },
+                    onClick = { shareSessionLog(context, row.session) },
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
@@ -93,9 +91,3 @@ private fun gameName(context: Context, packageName: String): String = runCatchin
     val manager = context.packageManager
     manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
 }.getOrDefault(packageName)
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Icon
@@ -34,11 +33,11 @@ import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.core.preferences.Preferences
-import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import com.yassernull.robiangameturbo.ui.components.DISABLED_ALPHA
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.appDialog
 import com.yassernull.robiangameturbo.ui.components.appScreen
+import com.yassernull.robiangameturbo.ui.components.debugSettings
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
 import com.yassernull.robiangameturbo.ui.dialogs.languageName
 import com.yassernull.robiangameturbo.ui.dialogs.languagePickerDialog
@@ -46,16 +45,6 @@ import com.yassernull.robiangameturbo.ui.dialogs.themeLabel
 import com.yassernull.robiangameturbo.ui.dialogs.themePickerDialog
 import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
-import top.niunaijun.blackbox.core.HookSwitch
-
-// The parts Logs & debug can turn off, with their names and what each does.
-private val injectionParts = listOf(
-    Triple(HookSwitch.Part.NATIVE_HOOKS, R.string.settings_native_hooks, R.string.settings_native_hooks_summary),
-    Triple(HookSwitch.Part.JAVA_HOOKS, R.string.settings_java_hooks, R.string.settings_java_hooks_summary),
-    Triple(HookSwitch.Part.GAME_SETTINGS, R.string.settings_game_settings, R.string.settings_game_settings_summary),
-    Triple(HookSwitch.Part.LOG_COPY, R.string.settings_log_copy, R.string.settings_log_copy_summary),
-    Triple(HookSwitch.Part.CRASH_CAPTURE, R.string.settings_crash_capture, R.string.settings_crash_capture_summary),
-)
 
 class SettingsActivity : ComponentActivity() {
     private var currentLanguage = "en"
@@ -75,8 +64,6 @@ class SettingsActivity : ComponentActivity() {
                 var showPathLog by remember { mutableStateOf(false) }
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
                 var repatchEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepatchEnabled(this)) }
-                var partsOff by remember { mutableStateOf(HookSwitch.Part.entries.filter(HookSwitch::isOff).toSet()) }
-                var logsEnabled by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
                 appScreen(stringResource(R.string.menu_settings), onBack = ::finish) {
                     Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
@@ -118,43 +105,9 @@ class SettingsActivity : ComponentActivity() {
                         modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
                     )
                     Text(stringResource(R.string.settings_logs_debug), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_session_logs)) },
-                        supportingContent = { Text(stringResource(R.string.settings_session_logs_summary)) },
-                        trailingContent = {
-                            Switch(checked = logsEnabled, onCheckedChange = { enabled ->
-                                VirtualSessionLog.setLogsEnabled(this@SettingsActivity, enabled)
-                                logsEnabled = enabled
-                            })
-                        },
-                    )
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_repatch_log)) },
-                        supportingContent = { Text(stringResource(R.string.settings_repatch_log_summary)) },
-                        leadingContent = { Icon(Icons.Default.FolderOpen, null) },
-                        modifier = Modifier.clickable {
-                            pathLog = VirtualSessionLog.readPathRedirectLog(this@SettingsActivity)
-                            showPathLog = true
-                        },
-                    )
-                    // What a game gets injected, part by part: turn one off at a time to
-                    // find which one a crash comes from.
-                    Text(
-                        stringResource(R.string.settings_injection_summary),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                    for ((part, title, summary) in injectionParts) {
-                        ListItem(
-                            headlineContent = { Text(stringResource(title)) },
-                            supportingContent = { Text(stringResource(summary)) },
-                            trailingContent = {
-                                Switch(checked = part !in partsOff, onCheckedChange = { on ->
-                                    partsOff = if (setPartOff(part, !on)) partsOff + part else partsOff - part
-                                })
-                            },
-                        )
+                    debugSettings { log ->
+                        pathLog = log
+                        showPathLog = true
                     }
                     traceRulesSettings()
                     Spacer(Modifier.height(20.dp))
@@ -197,19 +150,4 @@ class SettingsActivity : ComponentActivity() {
     private fun openUrl(id: Int) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(id)))) }
     }
-
-    /** Writes or removes the flag guests read at start; returns whether the part is off now on disk. */
-    private fun setPartOff(part: HookSwitch.Part, off: Boolean): Boolean {
-        val flag = HookSwitch.flagFile(filesDir, part)
-        runCatching {
-            if (off) {
-                flag.parentFile?.mkdirs()
-                flag.writeText("1")
-            } else {
-                flag.delete()
-            }
-        }
-        return flag.isFile
-    }
-
 }

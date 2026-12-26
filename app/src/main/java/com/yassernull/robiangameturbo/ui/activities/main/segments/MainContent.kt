@@ -48,12 +48,12 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.gpuSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.graphicsSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.hudSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.lockedSettings
-import com.yassernull.robiangameturbo.ui.activities.main.sections.logsSection
 import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
 import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
 import com.yassernull.robiangameturbo.ui.components.rememberProfileVersion
+import com.yassernull.robiangameturbo.ui.components.sessionLogs
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.dialogs.appIcon
 import com.yassernull.robiangameturbo.ui.dialogs.appPicker
@@ -353,7 +353,7 @@ internal fun mainContent(
                         GameSettingsSection.LOGS -> {}
                     }
                 }
-                if (settingsSection == GameSettingsSection.LOGS) logsSection()
+                if (settingsSection == GameSettingsSection.LOGS) sessionLogs()
             }
         }
     }
