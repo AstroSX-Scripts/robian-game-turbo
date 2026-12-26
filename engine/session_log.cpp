@@ -26,8 +26,16 @@
 // game logs, and whether logd receives it, is unchanged.
 namespace {
 constexpr off_t kLimit = 12 * 1024 * 1024;
-std::atomic<int> teeFd{-1};
-std::atomic<off_t> written{0};
+// Where the lines go: a file the host names and the game's own session log. The
+// virtual environment keeps both.
+struct Copy {
+    std::atomic<int> fd{-1};
+    std::atomic<off_t> written{0};
+    bool wanted() const {
+        return fd.load(std::memory_order_relaxed) >= 0 && written.load(std::memory_order_relaxed) < kLimit;
+    }
+};
+Copy hostCopy, sessionCopy;
 std::atomic<bool> hooked{false};
 thread_local bool inside = false;
 
@@ -57,10 +65,22 @@ char priorityLetter(int priority) {
 // libraries, such as AudioTrack's thousands a second) are not copied either.
 int (*isLoggable)(int, const char*, int) = nullptr;
 
+void append(Copy& copy, const std::string& out) {
+    if (!copy.wanted()) return;
+    const int fd = copy.fd.load(std::memory_order_relaxed);
+    const off_t total = copy.written.fetch_add(off_t(out.size()), std::memory_order_relaxed) + off_t(out.size());
+    if (total <= kLimit) {
+        ssize_t ignored = write(fd, out.data(), out.size());
+        (void)ignored;
+    } else {
+        static const char note[] = "--- log copy stopped: 12 MB reached ---\n";
+        ssize_t ignored = write(fd, note, sizeof(note) - 1);
+        (void)ignored;
+    }
+}
+
 void record(int priority, const char* tag, const char* message) {
-    int fd = teeFd.load(std::memory_order_relaxed);
-    if (fd < 0 || inside || !message) return;
-    if (written.load(std::memory_order_relaxed) >= kLimit) return;
+    if (inside || !message || (!hostCopy.wanted() && !sessionCopy.wanted())) return;
     inside = true;
     if (!isLoggable || isLoggable(priority, tag ? tag : "", ANDROID_LOG_VERBOSE)) {
         timespec now{};
@@ -95,15 +115,8 @@ void record(int priority, const char* tag, const char* message) {
             if (!end || !end[1]) break;
             line = end + 1;
         }
-        off_t total = written.fetch_add(off_t(out.size()), std::memory_order_relaxed) + off_t(out.size());
-        if (total <= kLimit) {
-            ssize_t ignored = write(fd, out.data(), out.size());
-            (void)ignored;
-        } else {
-            static const char note[] = "--- log copy stopped: 12 MB reached ---\n";
-            ssize_t ignored = write(fd, note, sizeof(note) - 1);
-            (void)ignored;
-        }
+        append(hostCopy, out);
+        append(sessionCopy, out);
     }
     inside = false;
 }
@@ -204,15 +217,13 @@ bool hook(void* library, const char* name, Function replacement, Function& origi
     original = reinterpret_cast<Function>(backup);
     return true;
 }
-}  // namespace
 
-namespace robian::engine {
-void copyLogTo(const char* path) {
+void startCopy(Copy& copy, const char* path) {
     if (!path || !*path) return;
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0600);
     if (fd < 0) return;
-    written.store(0);
-    int old = teeFd.exchange(fd);
+    copy.written.store(0);
+    int old = copy.fd.exchange(fd);
     if (old >= 0) close(old);
     if (hooked.exchange(true)) return;
     initializeVirtualShortHooks();
@@ -238,6 +249,10 @@ void copyLogTo(const char* path) {
     __android_log_print(result ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "VirtualDiag", "Process log copy %s: %s",
                         result ? "unavailable" : "on", path);
 }
+}  // namespace
+
+namespace robian::engine {
+void copyLogTo(const char* path) { startCopy(hostCopy, path); }
 
 void startSessionLog(const std::string& folder) {
     constexpr size_t kKeep = 10;
@@ -259,6 +274,6 @@ void startSessionLog(const std::string& folder) {
     timespec now{};
     clock_gettime(CLOCK_REALTIME, &now);
     const long long started = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-    copyLogTo((folder + "/" + std::to_string(started) + ".log").c_str());
+    startCopy(sessionCopy, (folder + "/" + std::to_string(started) + ".log").c_str());
 }
 }  // namespace robian::engine
