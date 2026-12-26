@@ -1,4 +1,4 @@
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import androidx.annotation.StringRes
 

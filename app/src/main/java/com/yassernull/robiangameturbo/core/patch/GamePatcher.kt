@@ -1,5 +1,5 @@
 // Puts the graphics engine and its in-game menu into a game's APK, on the phone. The same as tools/apk_patch/patch_apk.py
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import com.yassernull.robiangameturbo.R
 import java.io.File

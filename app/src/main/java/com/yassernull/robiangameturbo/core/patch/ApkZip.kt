@@ -1,5 +1,5 @@
 // Adds files to an APK without moving any byte of the old ones. The same as tools/apk_patch/apkzip.py
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import com.yassernull.robiangameturbo.R
 import java.io.ByteArrayInputStream

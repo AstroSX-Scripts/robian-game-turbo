@@ -1,5 +1,5 @@
 // A game as it was picked: one APK, or an .apks, .apkm or .xapk file with several. The same as tools/apk_patch/bundle.py
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import com.yassernull.robiangameturbo.R
 import java.io.File

@@ -1,5 +1,5 @@
 // Installs a patched game, whether it is one APK or several
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import android.app.PendingIntent
 import android.content.Context

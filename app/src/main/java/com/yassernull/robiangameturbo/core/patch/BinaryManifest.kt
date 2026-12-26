@@ -1,5 +1,5 @@
 // Edits a compiled AndroidManifest.xml in place, without decoding resources. The same as tools/apk_patch/axml.py
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import com.yassernull.robiangameturbo.R
 import java.io.ByteArrayOutputStream

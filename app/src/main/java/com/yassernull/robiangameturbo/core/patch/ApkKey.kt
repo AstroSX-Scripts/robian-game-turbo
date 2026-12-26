@@ -1,5 +1,5 @@
 // The key patched games are signed with: made once on this phone
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import com.android.apksig.ApkSigner
 import com.android.apksig.ApkVerifier

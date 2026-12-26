@@ -1,5 +1,5 @@
 // The game being patched. It goes on when its screen is left
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import android.content.Context
 import android.net.Uri

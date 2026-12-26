@@ -1,5 +1,5 @@
 // Packs the app's own in-game menu, taken from the app's APK, for a game. The same as tools/apk_patch/menu.py
-package com.yassernull.robiangameturbo.patch
+package com.yassernull.robiangameturbo.core.patch
 
 import java.io.File
 import java.io.OutputStream

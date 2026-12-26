@@ -53,11 +53,11 @@ import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.LocaleManager
-import com.yassernull.robiangameturbo.patch.GameInstaller
-import com.yassernull.robiangameturbo.patch.PatchException
-import com.yassernull.robiangameturbo.patch.PatchJob
-import com.yassernull.robiangameturbo.patch.PatchState
-import com.yassernull.robiangameturbo.patch.PatchedGame
+import com.yassernull.robiangameturbo.core.patch.GameInstaller
+import com.yassernull.robiangameturbo.core.patch.PatchException
+import com.yassernull.robiangameturbo.core.patch.PatchJob
+import com.yassernull.robiangameturbo.core.patch.PatchState
+import com.yassernull.robiangameturbo.core.patch.PatchedGame
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.theme.applyStatusBarColor
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
