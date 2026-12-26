@@ -6,7 +6,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -26,16 +25,13 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -63,8 +58,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.LocalGlassBackdrop
 import com.yassernull.robiangameturbo.ui.components.backgroundTaps
+import com.yassernull.robiangameturbo.ui.components.glassButton
 import com.yassernull.robiangameturbo.ui.components.onScreenLeft
 import com.yassernull.robiangameturbo.ui.components.pressBounce
 import com.yassernull.robiangameturbo.ui.components.pressTurn
@@ -97,6 +96,7 @@ internal val CAROUSEL_LIFT = 36.dp
 // Gap between the top bar and the screen's sides.
 private val TOP_BAR_MARGIN = 8.dp
 private val CORNER_BUTTON_SIZE = 48.dp
+private val ADD_SIZE = 32.dp
 
 private const val TEST_TAPS = 3
 private const val TEST_TAP_WINDOW_MS = 700L
@@ -172,128 +172,126 @@ fun gameHome(
         animationSpec = tween(900),
         label = "hasGames",
     )
-    Box(Modifier.fillMaxSize().backgroundTaps(taps).onGloballyPositioned { homeArea = it }) {
-        spacetimeBackground(
-            scroll = { scroll },
-            focus = {
-                val home = homeArea
-                val carousel = carouselArea
-                if (home != null && carousel != null && home.isAttached && carousel.isAttached) {
-                    home.localBoundingBoxOf(carousel).center
-                } else {
-                    Offset.Unspecified
-                }
-            },
-            gravity = {
-                // Full when a game sits in the middle, flat halfway between two games.
-                val between = ((scroll - round(scroll)).absoluteValue * 2f).coerceAtMost(1f)
-                (1f - between) * hasGames * (1f + .4f * entering)
-            },
-            tilt = { tilt },
-        )
-        // The room dims as the game opens.
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
-        tapRipples(taps, Modifier.fillMaxSize())
-        // Add and the app name at the top left in either language: right under
-        // the status bar and about 8dp from the screen's side. It keeps clear of
-        // the system bars only, not of a camera cutout on that side, so it sits as
-        // close to the edge as it does on the right.
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(
-                Modifier.align(Alignment.TopStart).fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                    .padding(horizontal = TOP_BAR_MARGIN)
-                    .graphicsLayer { alpha = 1f - entering },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.padding(end = 4.dp).size(24.dp).clip(CircleShape).clickable(onClick = onAddGames),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), tint = colors.onBackground)
-                }
-                Text(
-                    stringResource(R.string.app_name),
-                    // No space above or below the letters.
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
-                    ),
-                    color = colors.onBackground,
-                    maxLines = 1,
-                )
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val tile = ((maxHeight - HOME_CHROME_HEIGHT) / (1f + LAUNCH_ZOOM)).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
-            // The games sit a little above the middle of the screen, their name below
-            // them and the buttons at the bottom.
-            if (games.isEmpty()) {
-                emptyHome(tile, onAddGames, onGameSettings, onExit)
-            } else {
-                gameCarousel(
-                    games, tile, activePackage, starting, error, { entering }, { scroll = it }, { carouselArea = it }, onActiveChange,
-                    onPlay = { game ->
-                        launching = game
-                        homeScope.launch {
-                            delay(LAUNCH_DELAY_MS)
-                            onPlay(game)
+    // The buttons blur this layer: the fabric, the dimming and the ripples.
+    val glass = rememberLayerBackdrop()
+    CompositionLocalProvider(LocalGlassBackdrop provides glass) {
+        Box(Modifier.fillMaxSize().backgroundTaps(taps).onGloballyPositioned { homeArea = it }) {
+            Box(Modifier.fillMaxSize().layerBackdrop(glass)) {
+                spacetimeBackground(
+                    scroll = { scroll },
+                    focus = {
+                        val home = homeArea
+                        val carousel = carouselArea
+                        if (home != null && carousel != null && home.isAttached && carousel.isAttached) {
+                            home.localBoundingBoxOf(carousel).center
+                        } else {
+                            Offset.Unspecified
                         }
                     },
-                    onGameSettings, onExit,
+                    gravity = {
+                        // Full when a game sits in the middle, flat halfway between two games.
+                        val between = ((scroll - round(scroll)).absoluteValue * 2f).coerceAtMost(1f)
+                        (1f - between) * hasGames * (1f + .4f * entering)
+                    },
+                    tilt = { tilt },
                 )
+                // The room dims as the game opens.
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = entering }.background(Color.Black.copy(alpha = .55f)))
+                tapRipples(taps, Modifier.fillMaxSize())
             }
-        }
-        // Patch a game and App settings at the bottom left in either language,
-        // level with the middle of Play.
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.align(Alignment.BottomStart).safeDrawingPadding()
-                    .padding(start = TOP_BAR_MARGIN, bottom = BUTTONS_BOTTOM_MARGIN + (PLAY_SIZE - CORNER_BUTTON_SIZE) / 2)
-                    .graphicsLayer { alpha = 1f - entering },
-            ) {
-                if (onPatchGame != null) {
-                    FilledTonalIconButton(
-                        onClick = onPatchGame,
-                        enabled = launching == null,
-                        shape = CircleShape,
-                        modifier = Modifier.size(CORNER_BUTTON_SIZE),
-                    ) {
-                        Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
-                    }
-                }
-                val appSettingsPress = remember { MutableInteractionSource() }
-                FilledTonalIconButton(
-                    onClick = onAppSettings,
-                    enabled = launching == null,
-                    shape = CircleShape,
-                    interactionSource = appSettingsPress,
-                    modifier = Modifier.size(CORNER_BUTTON_SIZE).pressBounce(appSettingsPress),
+            // Add and the app name at the top left in either language: right under
+            // the status bar and about 8dp from the screen's side. It keeps clear of
+            // the system bars only, not of a camera cutout on that side, so it sits as
+            // close to the edge as it does on the right.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    Modifier.align(Alignment.TopStart).fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(horizontal = TOP_BAR_MARGIN)
+                        .graphicsLayer { alpha = 1f - entering },
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        Icons.Default.Settings,
-                        contentDescription = stringResource(R.string.home_app_settings),
-                        modifier = Modifier.pressTurn(appSettingsPress),
+                    glassButton(onClick = onAddGames, size = ADD_SIZE, modifier = Modifier.padding(end = 8.dp)) {
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), modifier = Modifier.size(20.dp))
+                    }
+                    Text(
+                        stringResource(R.string.app_name),
+                        // No space above or below the letters.
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                        ),
+                        color = colors.onBackground,
+                        maxLines = 1,
                     )
                 }
             }
-        }
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).size(TEST_TAP_AREA).pointerInput(onTestScreen) {
-                    var taps = 0
-                    var last = 0L
-                    detectTapGestures {
-                        val now = SystemClock.uptimeMillis()
-                        taps = if (now - last <= TEST_TAP_WINDOW_MS) taps + 1 else 1
-                        last = now
-                        if (taps >= TEST_TAPS) {
-                            taps = 0
-                            onTestScreen()
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+                val tile = ((maxHeight - HOME_CHROME_HEIGHT) / (1f + LAUNCH_ZOOM)).coerceIn(MIN_TILE_SIZE, MAX_TILE_SIZE)
+                // The games sit a little above the middle of the screen, their name below
+                // them and the buttons at the bottom.
+                if (games.isEmpty()) {
+                    emptyHome(tile, onAddGames, onGameSettings, onExit)
+                } else {
+                    gameCarousel(
+                        games, tile, activePackage, starting, error, { entering }, { scroll = it }, { carouselArea = it }, onActiveChange,
+                        onPlay = { game ->
+                            launching = game
+                            homeScope.launch {
+                                delay(LAUNCH_DELAY_MS)
+                                onPlay(game)
+                            }
+                        },
+                        onGameSettings, onExit,
+                    )
+                }
+            }
+            // Patch a game and App settings at the bottom left in either language,
+            // level with the middle of Play.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.align(Alignment.BottomStart).safeDrawingPadding()
+                        .padding(start = TOP_BAR_MARGIN, bottom = BUTTONS_BOTTOM_MARGIN + (PLAY_SIZE - CORNER_BUTTON_SIZE) / 2)
+                        .graphicsLayer { alpha = 1f - entering },
+                ) {
+                    if (onPatchGame != null) {
+                        glassButton(onClick = onPatchGame, enabled = launching == null, size = CORNER_BUTTON_SIZE) {
+                            Icon(Icons.Default.Build, contentDescription = stringResource(R.string.patch_game))
                         }
                     }
-                },
-            )
+                    val appSettingsPress = remember { MutableInteractionSource() }
+                    glassButton(
+                        onClick = onAppSettings,
+                        enabled = launching == null,
+                        size = CORNER_BUTTON_SIZE,
+                        interactionSource = appSettingsPress,
+                        modifier = Modifier.pressBounce(appSettingsPress),
+                    ) {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = stringResource(R.string.home_app_settings),
+                            modifier = Modifier.pressTurn(appSettingsPress),
+                        )
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).size(TEST_TAP_AREA).pointerInput(onTestScreen) {
+                        var taps = 0
+                        var last = 0L
+                        detectTapGestures {
+                            val now = SystemClock.uptimeMillis()
+                            taps = if (now - last <= TEST_TAP_WINDOW_MS) taps + 1 else 1
+                            last = now
+                            if (taps >= TEST_TAPS) {
+                                taps = 0
+                                onTestScreen()
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -301,16 +299,13 @@ fun gameHome(
 @Composable
 private fun BoxWithConstraintsScope.emptyHome(tile: Dp, onAddGames: () -> Unit, onGameSettings: (String?) -> Unit, onExit: () -> Unit) {
     // The Add tile takes the place of the games, right in the middle.
-    Surface(
+    glassButton(
         onClick = onAddGames,
+        size = tile,
         shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .6f),
-        shadowElevation = 8.dp,
-        modifier = Modifier.align(Alignment.Center).offset(y = -CAROUSEL_LIFT).size(tile),
+        modifier = Modifier.align(Alignment.Center).offset(y = -CAROUSEL_LIFT),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), modifier = Modifier.size(48.dp))
-        }
+        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_apps), modifier = Modifier.size(48.dp))
     }
     Column(
         Modifier.align(Alignment.TopCenter).padding(top = (maxHeight + tile) / 2 - CAROUSEL_LIFT),

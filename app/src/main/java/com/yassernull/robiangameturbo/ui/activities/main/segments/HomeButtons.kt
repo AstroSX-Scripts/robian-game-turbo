@@ -1,8 +1,6 @@
 // Game settings, Play and Exit under the games on the home screen
 package com.yassernull.robiangameturbo.ui.activities.main.segments
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -12,28 +10,25 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.glassButton
 import com.yassernull.robiangameturbo.ui.components.pressBounce
 import com.yassernull.robiangameturbo.ui.components.pressSlide
 
 internal val PLAY_SIZE = 68.dp
+private val SIDE_SIZE = 52.dp
 
 /**
- * Game settings, Play and Exit. With no game selected (none added yet, or the
- * carousel still moving), Play turns gray, and its color changes smoothly, and
+ * Game settings, Play and Exit, as clear circles over the background. With no
+ * game selected (none added yet, or the carousel still moving), Play fades, and
  * Game settings opens with every game setting locked.
  */
 @Composable
@@ -46,56 +41,40 @@ internal fun homeButtons(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     val ready = selected != null
-    val playColor by animateColorAsState(
-        if (ready) colors.primary else colors.outline.copy(alpha = .5f),
-        tween(350),
-        label = "playColor",
-    )
-    val playContent by animateColorAsState(
-        if (ready) colors.onPrimary else colors.onSurface.copy(alpha = .55f),
-        tween(350),
-        label = "playContent",
-    )
     Row(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier,
     ) {
         val gameSettingsPress = remember { MutableInteractionSource() }
-        FilledTonalIconButton(
+        glassButton(
             onClick = { onGameSettings(selected) },
             enabled = !opening,
+            size = SIDE_SIZE,
             interactionSource = gameSettingsPress,
-            modifier = Modifier.size(52.dp).pressBounce(gameSettingsPress),
+            modifier = Modifier.pressBounce(gameSettingsPress),
         ) {
             Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.home_game_settings))
         }
-        FilledIconButton(
+        glassButton(
             onClick = { selected?.let(onPlay) },
             enabled = ready && !starting && !opening,
-            // The same colors when disabled, so the change to gray is animated.
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = playColor,
-                contentColor = playContent,
-                disabledContainerColor = playColor,
-                disabledContentColor = playContent,
-            ),
-            modifier = Modifier.size(PLAY_SIZE),
+            size = PLAY_SIZE,
         ) {
             if (starting) {
-                CircularProgressIndicator(Modifier.size(28.dp), color = colors.onPrimary, strokeWidth = 3.dp)
+                CircularProgressIndicator(Modifier.size(28.dp), color = LocalContentColor.current, strokeWidth = 3.dp)
             } else {
                 Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.home_play), modifier = Modifier.size(36.dp))
             }
         }
         val exitPress = remember { MutableInteractionSource() }
-        FilledTonalIconButton(
+        glassButton(
             onClick = onExit,
             enabled = !opening,
+            size = SIDE_SIZE,
             interactionSource = exitPress,
-            modifier = Modifier.size(52.dp).pressBounce(exitPress),
+            modifier = Modifier.pressBounce(exitPress),
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.ExitToApp,
