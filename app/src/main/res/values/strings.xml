@@ -172,6 +172,9 @@
     <string name="section_graphics">Graphics</string>
     <string name="section_screen">Screen</string>
     <string name="section_hud">HUD</string>
+    <string name="section_logs">Logs</string>
+    <string name="logs_empty">No session logs yet. Each game launch saves one while Session logs is on in App settings.</string>
+    <string name="action_share">Share</string>
     <string name="section_filters">Filters</string>
     <string name="filter_profile_default">Default</string>
     <string name="filter_profile_number">Profile %1$d</string>

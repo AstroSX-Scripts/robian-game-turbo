@@ -47,6 +47,7 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.gpuSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.graphicsSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.hudSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.lockedSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.logsSection
 import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
@@ -326,8 +327,12 @@ internal fun mainContent(
                         GameSettingsSection.HUD -> hudSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
                         GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
+
+                        // Below, outside the lock: the logs of every game, with a game selected or not.
+                        GameSettingsSection.LOGS -> {}
                     }
                 }
+                if (settingsSection == GameSettingsSection.LOGS) logsSection()
             }
         }
     }

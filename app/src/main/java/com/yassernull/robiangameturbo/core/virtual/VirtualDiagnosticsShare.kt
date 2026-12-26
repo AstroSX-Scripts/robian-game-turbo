@@ -6,10 +6,19 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.yassernull.robiangameturbo.R
+import java.io.File
 
-fun shareVirtualDiagnostics(activity: Activity) {
+/** Shares the latest session's diagnostics as a zip. */
+fun shareVirtualDiagnostics(activity: Activity) = shareExport(activity) { VirtualSessionLog.createExport(activity.applicationContext) }
+
+/** Shares the zip of one saved [session]. */
+fun shareSessionLog(activity: Activity, session: VirtualSessionLog.SavedSession) =
+    shareExport(activity) { VirtualSessionLog.exportSession(activity.applicationContext, session) }
+
+// Makes the zip off the main thread, then opens the share sheet with it.
+private fun shareExport(activity: Activity, export: () -> File) {
     Thread {
-        val result = runCatching { VirtualSessionLog.createExport(activity.applicationContext) }
+        val result = runCatching(export)
         activity.runOnUiThread {
             result.onSuccess { file ->
                 runCatching {

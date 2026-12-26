@@ -153,6 +153,9 @@
     <string name="section_graphics">الرسوميات</string>
     <string name="section_screen">الشاشة</string>
     <string name="section_hud">HUD</string>
+    <string name="section_logs">السجلات</string>
+    <string name="logs_empty">ما فيه سجلات جلسات بعد. كل تشغيل للعبة يحفظ سجل لما يكون \"سجلات الجلسة\" شغال في إعدادات التطبيق.</string>
+    <string name="action_share">مشاركة</string>
     <string name="section_filters">الفلاتر</string>
     <string name="filter_profile_default">افتراضي</string>
     <string name="filter_profile_number">بروفايل %1$d</string>

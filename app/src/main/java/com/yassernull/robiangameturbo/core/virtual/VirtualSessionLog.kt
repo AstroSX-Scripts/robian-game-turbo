@@ -24,6 +24,14 @@ object VirtualSessionLog {
     // Every process's log is larger: keep more of it.
     private const val MAX_FULL_LOG_BYTES = 8L * 1024 * 1024
 
+    // Finished sessions, each kept as the zip that Share sends, named
+    // "<started at>_<package>.zip"; the newest ones are kept.
+    private const val ARCHIVE_DIR = "session-logs"
+    private const val KEPT_ARCHIVES = 10
+
+    /** A saved session: the game, when it started, and its zip, or null for the latest session, zipped when shared. */
+    data class SavedSession(val packageName: String, val startedAt: Long, val archive: File?)
+
     @Volatile private var logLimit = MAX_LOG_BYTES
 
     @Volatile private var generation = 0L
@@ -46,6 +54,7 @@ object VirtualSessionLog {
     @Synchronized fun start(context: Context, packageName: String) {
         stop()
         val app = context.applicationContext
+        archiveLatest(app)
         if (!isLogsEnabled(app)) {
             File(app.filesDir, MARKER).delete()
             return
@@ -342,6 +351,39 @@ object VirtualSessionLog {
             ?.useLines { sequence -> sequence.filter { it.contains("FsProxyClient") || it.contains("FsProxyServer") }.toList() }
             .orEmpty()
         return lines.takeLast(500).joinToString("\n")
+    }
+
+    /** Every saved session, newest first: the latest one, then the finished ones. */
+    @Synchronized fun savedSessions(context: Context): List<SavedSession> {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val latest = prefs.getString("package", null)
+            ?.takeIf { File(app.filesDir, "virtual-session.log").isFile }
+            ?.let { SavedSession(it, prefs.getLong("started_at", 0L), null) }
+        val archived = archives(app).mapNotNull { file ->
+            val (startedAt, packageName) = file.name.removeSuffix(".zip").split('_', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+            startedAt.toLongOrNull()?.let { SavedSession(packageName, it, file) }
+        }
+        return (listOfNotNull(latest) + archived.filter { it.startedAt != latest?.startedAt }).sortedByDescending { it.startedAt }
+    }
+
+    /** The zip Share sends for [session]: its archive, or a new zip of the latest session. */
+    @Synchronized fun exportSession(context: Context, session: SavedSession): File = session.archive ?: createExport(context)
+
+    private fun archives(app: Context): List<File> =
+        File(app.filesDir, ARCHIVE_DIR).listFiles { file -> file.isFile && file.extension == "zip" }?.toList().orEmpty()
+
+    // Before a new session clears the files of the last one, keeps them as a zip.
+    private fun archiveLatest(app: Context) {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val packageName = prefs.getString("package", null) ?: return
+        val startedAt = prefs.getLong("started_at", 0L)
+        if (!File(app.filesDir, "virtual-session.log").isFile) return
+        runCatching {
+            val directory = File(app.filesDir, ARCHIVE_DIR).apply { mkdirs() }
+            createExport(app).copyTo(File(directory, "${startedAt}_$packageName.zip"), overwrite = true)
+            archives(app).sortedByDescending { it.name.substringBefore('_').toLongOrNull() ?: 0L }.drop(KEPT_ARCHIVES).forEach(File::delete)
+        }.onFailure { Log.w(TAG, "Could not keep the log of the last session", it) }
     }
 
     @Synchronized fun createExport(context: Context): File {
