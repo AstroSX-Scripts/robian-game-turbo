@@ -3,6 +3,7 @@
 #include <jni.h>
 #include <string>
 #include "engine/art/art_hooks.h"
+#include "engine/device/device.h"
 #include "engine/engine.h"
 
 namespace engine = robian::engine;
@@ -30,6 +31,8 @@ JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_start(JNIEnv* env, jclass, j
     // launcher was drawn at full size into the reduced buffer, and one corner of it filled the screen.
     host.scalesAndroidUi = javaLayer;
     engine::startFromFile(file, host);  // and follows the menu's changes
+    // Build was filled before the property hooks.
+    robian::device::applyBuildFields(env);
     __android_log_print(ANDROID_LOG_INFO, "RobianGameTurbo", "Engine started: display %dx%d %.0f Hz", width, height,
                         refreshRate);
     return JNI_TRUE;
