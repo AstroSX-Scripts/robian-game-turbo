@@ -165,7 +165,7 @@ class PatchGameActivity : ComponentActivity() {
             onCheckedChange = onSign,
         )
         // File apps know no type for split games.
-        Button(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.patch_choose)) }
+        OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.patch_choose)) }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
     }
 
