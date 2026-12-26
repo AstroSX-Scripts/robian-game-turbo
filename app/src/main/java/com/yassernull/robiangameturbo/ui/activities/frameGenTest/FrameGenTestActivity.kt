@@ -25,12 +25,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -82,6 +79,7 @@ import com.yassernull.robiangameturbo.core.framegen.FrameGenTestSettings
 import com.yassernull.robiangameturbo.ui.components.appDialog
 import com.yassernull.robiangameturbo.ui.components.capValue
 import com.yassernull.robiangameturbo.ui.components.frameGenTestPanel
+import com.yassernull.robiangameturbo.ui.components.screenPadding
 import com.yassernull.robiangameturbo.ui.theme.robianGameTurboTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -229,7 +227,7 @@ private fun frameGenTestScreen(onBack: () -> Unit) {
                 }
             },
         )
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
+        Box(Modifier.fillMaxSize().screenPadding().padding(12.dp)) {
             IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
             }
@@ -285,7 +283,7 @@ private fun frameGenTestScreen(onBack: () -> Unit) {
         }
         AnimatedVisibility(
             visible = benchmarkProgress != null,
-            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp),
+            modifier = Modifier.align(Alignment.TopCenter).screenPadding().padding(top = 12.dp),
             enter = fadeIn() + slideInVertically { -it },
             exit = fadeOut() + slideOutVertically { -it },
         ) {
