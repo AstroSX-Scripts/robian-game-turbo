@@ -116,16 +116,6 @@ fun motionBlurSettings(
     }
 }
 
-/** Shown in Logs. It has nothing to record while motion blur is off. */
-@Composable
-internal fun blurLogSwitch(values: Map<String, String>, enabled: Boolean = true, onSettingChange: (String, String) -> Unit) {
-    switchRow(
-        stringResource(R.string.blur_log),
-        values["VIRTUAL_BLUR_LOG"].toBoolean(),
-        enabled = enabled && values["VIRTUAL_MOTION_BLUR"].toBoolean(),
-    ) { onSettingChange("VIRTUAL_BLUR_LOG", it.toString()) }
-}
-
 @Composable
 private fun motionBlurSlider(
     label: String,

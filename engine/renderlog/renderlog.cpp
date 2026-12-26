@@ -281,11 +281,11 @@ void frameEnd(const char* api) {
         if (requested || (gOptions.captureEverySeconds > 0 &&
                           std::chrono::duration<double>(now - gLastCapture).count() >= gOptions.captureEverySeconds)) {
             gLastCapture = now;
-            const bool vulkan = std::strcmp(api, "vulkan") == 0;
-            if (vulkan) vulkanMapRequest();
-            // A Vulkan frame is tens of thousands of calls and logcat keeps
-            // the first few hundred: whole frames go to a file only.
-            if (!vulkan || gFile || gSink) {
+            if (std::strcmp(api, "vulkan") == 0) vulkanMapRequest();
+            // A frame is thousands of calls: logcat keeps the first few hundred,
+            // and the session log would be full in a minute or two. Whole frames
+            // go to a file of their own only.
+            if (gFile || gSink) {
                 gCaptureLines = 0;
                 gCaptureCut = false;
                 emitf("=== capture begin f%lld: every call of this frame, in order", frameNumber());

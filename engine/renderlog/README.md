@@ -43,7 +43,8 @@ python3 tools/render_log/generate.py --khronos <dir with GLES3/, EGL/, KHR/, vul
 
 ## Turning it on
 
-Off by default: `VIRTUAL_RENDER_LOG=true` in the game's profile.
+Off by default: Render log under Logs in the app or the in-game menu, saved as
+`VIRTUAL_RENDER_LOG=true` in the game's profile.
 
 Then start the game and read the log in Termux:
 
@@ -94,8 +95,8 @@ is closed before the swap runs.
 Every `VIRTUAL_RENDER_LOG_CAPTURE_EVERY` seconds one frame is written as a short list,
 in the order the GPU runs it, whatever thread recorded it. It is written a few
 lines a frame, because logcat drops the lines of a process that writes hundreds
-at once. For the same reason a Vulkan frame's every call (`=== capture`) goes
-out only when `VIRTUAL_RENDER_LOG_FILE` is set.
+at once. For the same reason a frame's every call (`=== capture`), Vulkan or
+GLES, goes out only when `VIRTUAL_RENDER_LOG_FILE` is set.
 
 | Line | Meaning |
 |---|---|

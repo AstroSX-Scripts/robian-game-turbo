@@ -51,8 +51,8 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.lockedSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
-import com.yassernull.robiangameturbo.ui.components.blurLogSwitch
 import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
+import com.yassernull.robiangameturbo.ui.components.gameLogSwitches
 import com.yassernull.robiangameturbo.ui.components.rememberProfileVersion
 import com.yassernull.robiangameturbo.ui.components.sessionLogs
 import com.yassernull.robiangameturbo.ui.components.switchRow
@@ -351,7 +351,7 @@ internal fun mainContent(
                         GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
                         // The logs of every game are below, outside the lock, with a game selected or not.
-                        GameSettingsSection.LOGS -> blurLogSwitch(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
+                        GameSettingsSection.LOGS -> gameLogSwitches(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
                     }
                 }
                 if (settingsSection == GameSettingsSection.LOGS) sessionLogs()

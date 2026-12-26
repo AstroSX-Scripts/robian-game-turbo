@@ -68,6 +68,8 @@
     <string name="motion_blur_memory">حد الذاكرة (8–128 MB)</string>
     <string name="motion_blur_debug">معاينة خريطة الحركة</string>
     <string name="blur_log">سجل الضبابية</string>
+    <string name="render_log">سجل الرسم</string>
+    <string name="render_log_note">يسجّل أوامر الرسم في اللعبة، وتصبح اللعبة أبطأ.</string>
     <string name="virtual_crash_title">توقف التطبيق الافتراضي بشكل غير متوقع</string>
     <string name="copy_diagnostics">نسخ التشخيص</string>
     <string name="share_files">مشاركة الملفات</string>

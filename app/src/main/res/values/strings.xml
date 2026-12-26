@@ -70,6 +70,8 @@
     <string name="motion_blur_memory">Memory limit (8–128 MB)</string>
     <string name="motion_blur_debug">Motion map preview</string>
     <string name="blur_log">Blur log</string>
+    <string name="render_log">Render log</string>
+    <string name="render_log_note">Records the game\'s drawing calls. The game runs slower.</string>
     <string name="virtual_crash_title">Virtual app stopped unexpectedly</string>
     <string name="copy_diagnostics">Copy diagnostics</string>
     <string name="share_files">Share files</string>

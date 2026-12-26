@@ -29,14 +29,15 @@ import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
 import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
+import com.yassernull.robiangameturbo.ui.components.RENDER_LOG_KEY
 import com.yassernull.robiangameturbo.ui.components.SCENE_KEY
-import com.yassernull.robiangameturbo.ui.components.blurLogSwitch
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.debugSettings
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
 import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
 import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
+import com.yassernull.robiangameturbo.ui.components.gameLogSwitches
 import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
 import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
 import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
@@ -59,6 +60,7 @@ private val START_KEYS = GPU_KEYS + setOf(
     "SCREEN_RESOLUTION", "SCREEN_FPS", "SCREEN_DPI", Msaa.KEY,
     TextureQuality.LOD_BIAS_KEY, TextureQuality.FILTERING_KEY, TextureQuality.ANISOTROPY_KEY,
     SCENE_KEY,
+    RENDER_LOG_KEY,
 )
 
 /** Settings a running game does not pick up. */
@@ -211,14 +213,14 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
 }
 
 /**
- * The motion blur log, then for a patched game and a module game: what the game can turn off and the logs it
+ * What the game records, then for a patched game and a module game: what the game can turn off and the logs it
  * keeps; for a virtual game: what it can turn off, then the switches of Logs & debug
  * in App settings for every virtual game, then the saved session logs.
  */
 @Composable
 internal fun logsSection(menu: MenuActions) {
     val files = menu.host.gameFiles
-    blurLogSwitch(menu.host.values, onSettingChange = menu::save)
+    gameLogSwitches(menu.host.values, onSettingChange = menu::save)
     if (files != null) {
         gameDebugSettings(files)
         if (!menu.host.virtualMode) return
