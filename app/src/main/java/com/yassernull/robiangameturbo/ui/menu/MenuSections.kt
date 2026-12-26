@@ -129,7 +129,7 @@ internal fun screenSection(menu: MenuActions) {
 internal fun hudSection(menu: MenuActions) = overlayCounterSettings(menu.host.values) { menu.save(it) }
 
 @Composable
-internal fun touchSection(menu: MenuActions) = touchSensitivitySettings(menu.host.values, enabled = !menu.host.patched, onSettingChange = menu::save)
+internal fun touchSection(menu: MenuActions) = touchSensitivitySettings(menu.host.values, onSettingChange = menu::save)
 
 @Composable
 internal fun deviceSection(menu: MenuActions) {

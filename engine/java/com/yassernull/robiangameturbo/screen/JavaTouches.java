@@ -16,9 +16,9 @@ import java.util.WeakHashMap;
 
 /**
  * Touches of games that take them from their views, for the hosts that hook Java with ScreenHooks
- * (the Magisk module and the patched game): mapped into a smaller game surface (TouchSpace), and
- * with low latency each touch as it comes. NativeActivity games read an input queue instead, which
- * the engine hooks by itself.
+ * (the Magisk module and the patched game): mapped into a smaller game surface (TouchSpace), sped
+ * up or slowed down by the swipe multiplier (TouchSensitivity), and with low latency each touch as
+ * it comes. NativeActivity games read an input queue instead, which the engine hooks by itself.
  */
 final class JavaTouches implements InvocationHandler {
     private static final Set<Window> INSTALLED = Collections.newSetFromMap(new WeakHashMap<>());
@@ -26,6 +26,8 @@ final class JavaTouches implements InvocationHandler {
     private final Window window;
     private final Window.Callback game;
     private final UnbufferedTouches unbuffered = new UnbufferedTouches();
+    private final TouchSensitivity sensitivity = new TouchSensitivity();
+    private int adjustment;
     private float[] space;
     private boolean loggedSpace, failed;
 
@@ -63,6 +65,7 @@ final class JavaTouches implements InvocationHandler {
                 float[] drawn = new float[2];
                 ScreenHooks.touchScale(drawn);
                 space = TouchSpace.of(window.peekDecorView(), drawn);
+                adjustment = ScreenHooks.touchSensitivity();
             } catch (Throwable error) {
                 failed = true;
                 space = null;
@@ -79,15 +82,28 @@ final class JavaTouches implements InvocationHandler {
                                 + " into the game's surface");
             }
         }
-        if (space == null) return call(method, arguments);
+        if (space == null) return sensitive(method, event);
         MotionEvent scaled = MotionEvent.obtain(event);
         try {
             Matrix matrix = new Matrix();
             matrix.setScale(space[2], space[3], space[0], space[1]);
             scaled.transform(matrix);
-            return call(method, new Object[] {scaled});
+            return sensitive(method, scaled);
         } finally {
             scaled.recycle();
+        }
+    }
+
+    // The swipe multiplier, after the mapping into the game's surface.
+    private Object sensitive(Method method, MotionEvent event) throws Throwable {
+        android.view.View decor = window.peekDecorView();
+        int width = decor == null ? 0 : decor.getWidth();
+        MotionEvent adjusted = width > 0 ? sensitivity.adjust(event, adjustment, width) : null;
+        try {
+            return call(method, new Object[] {adjusted != null ? adjusted : event});
+        } finally {
+            if (adjusted != null) adjusted.recycle();
+            if (width > 0) sensitivity.done(event, width);
         }
     }
 

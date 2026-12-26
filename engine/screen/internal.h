@@ -51,6 +51,8 @@
 namespace robian::screen {
 extern std::atomic<int> requestedWidth, requestedHeight;
 extern std::atomic<bool> androidUiReduced;
+// VIRTUAL_TOUCH_SENSITIVITY: the swipe adjustment, -5 to 10, that Java touches take.
+extern std::atomic<int> touchSensitivity;
 extern std::atomic<int> realDisplayWidth, realDisplayHeight;
 extern std::atomic<int> upscalerMode;
 extern std::atomic<bool> lowLatency;

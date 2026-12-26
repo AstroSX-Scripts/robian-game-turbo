@@ -45,6 +45,7 @@ void touchScale(JNIEnv* env, jclass, jfloatArray out) {
     env->SetFloatArrayRegion(out, 0, 2, scale);
 }
 jboolean lowLatency(JNIEnv*, jclass) { return engine::lowLatencyWanted() ? JNI_TRUE : JNI_FALSE; }
+jint touchSensitivity(JNIEnv*, jclass) { return engine::touchSensitivityWanted(); }
 jboolean setStaticString(JNIEnv* env, jclass, jclass type, jstring name, jstring value) {
     const char* fieldName = env->GetStringUTFChars(name, nullptr);
     if (!fieldName) return false;
@@ -68,7 +69,8 @@ const JNINativeMethod kHooks[] = {
     {"deoptimize", "(Ljava/lang/reflect/Method;)Z", reinterpret_cast<void*>(deoptimize)}};
 const JNINativeMethod kScreen[] = {{"reportDisplay", "(IIF)V", reinterpret_cast<void*>(reportDisplay)},
                                    {"touchScale", "([F)V", reinterpret_cast<void*>(touchScale)},
-                                   {"lowLatency", "()Z", reinterpret_cast<void*>(lowLatency)}};
+                                   {"lowLatency", "()Z", reinterpret_cast<void*>(lowLatency)},
+                                   {"touchSensitivity", "()I", reinterpret_cast<void*>(touchSensitivity)}};
 }  // namespace
 
 bool init(JNIEnv* env) {
@@ -98,7 +100,7 @@ bool init(JNIEnv* env) {
 
 bool registerScreenNatives(JNIEnv* env, jclass screenHooks) {
     const bool registered = env->RegisterNatives(screenHooks, kHooks, kHookNativeCount) == JNI_OK &&
-                            env->RegisterNatives(screenHooks, kScreen, 3) == JNI_OK;
+                            env->RegisterNatives(screenHooks, kScreen, 4) == JNI_OK;
     if (env->ExceptionCheck()) {
         env->ExceptionDescribe();
         env->ExceptionClear();

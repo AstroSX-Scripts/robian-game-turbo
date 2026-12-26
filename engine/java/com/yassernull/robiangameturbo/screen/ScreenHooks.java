@@ -41,6 +41,9 @@ public final class ScreenHooks {
     /** The low latency setting as it is now. */
     static native boolean lowLatency();
 
+    /** The swipe adjustment (TouchSensitivity) as it is now: -5 to 10. */
+    static native int touchSensitivity();
+
     private static volatile boolean touches = true;
 
     /** Whether Java touches are mapped and given low latency (JavaTouches); on by default. */

@@ -52,6 +52,8 @@ long long presentedFrames();
 void touchScale(float out[2]);
 // VIRTUAL_LOW_LATENCY as it is now. A host that can then asks Android for each touch as it comes.
 bool lowLatencyWanted();
+// VIRTUAL_TOUCH_SENSITIVITY as it is now: -5 to 10, 0 keeps the touch speed (TouchSensitivity).
+int touchSensitivityWanted();
 void setUpscaler(int mode);
 
 // Profile text (key=value lines) as written by the app. The virtual target also

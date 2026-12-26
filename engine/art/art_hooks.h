@@ -9,8 +9,8 @@ namespace robian::art {
 // Prepares LSPlant once per process; false when ART cannot be hooked.
 bool init(JNIEnv* env);
 // Registers ScreenHooks' natives: "hook" and "deoptimize", "reportDisplay", which hands
-// the real display to the engine, and "touchScale" and "lowLatency", which
-// JavaTouches reads.
+// the real display to the engine, and "touchScale", "lowLatency" and
+// "touchSensitivity", which JavaTouches reads.
 bool registerScreenNatives(JNIEnv* env, jclass screenHooks);
 // Gives OverrideHooks its natives and installs the Java side of the profile's
 // overrides (engine/device): SystemProperties and Android settings. Returns

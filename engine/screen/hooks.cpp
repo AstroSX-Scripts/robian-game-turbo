@@ -148,6 +148,8 @@ void touchScale(float out[2]) {
 
 bool lowLatencyWanted() { return lowLatency.load(); }
 
+int touchSensitivityWanted() { return touchSensitivity.load(); }
+
 void setUpscaler(int mode) {
     upscalerMode =
         mode > virtual_blur::UpscaleOff && mode <= virtual_blur::UpscaleNearest ? mode : int(virtual_blur::UpscaleOff);

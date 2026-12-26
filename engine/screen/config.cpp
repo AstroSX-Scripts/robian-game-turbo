@@ -4,6 +4,7 @@
 namespace robian::screen {
 std::atomic<int> requestedWidth{0}, requestedHeight{0};
 std::atomic<bool> androidUiReduced{true};
+std::atomic<int> touchSensitivity{0};
 // The real display size, 0 until known. A game surface whose own size is the
 // reduced one (a SurfaceView given that fixed size by Java VirtualScreen, or
 // by the game) is stretched over the screen by the compositor: its source,
@@ -133,6 +134,7 @@ void applyConfig(std::istream& input) {
     bool frameBlend = false;
     float frameBlendShutter = 1.f;
     bool holdGame = false;
+    int sensitivity = 0;
     while (std::getline(input, line)) {
         auto split = line.find('=');
         if (split == std::string::npos) continue;
@@ -182,6 +184,8 @@ void applyConfig(std::istream& input) {
             upscaler = parseUpscalerMode(value);
         else if (key == "VIRTUAL_LOW_LATENCY")
             holdGame = value == "true";
+        else if (key == "VIRTUAL_TOUCH_SENSITIVITY")
+            sensitivity = std::clamp(std::atoi(value.c_str()), -5, 10);
         else if (key == "VIRTUAL_MOTION_BLUR_DEBUG")
             options.debug = value == "true";
         else if (key == "VIRTUAL_MOTION_BLUR_LOG")
@@ -234,6 +238,7 @@ void applyConfig(std::istream& input) {
     options.displayHz = displayCeilingHz();
     bypassVsync = maxFps || unlockFps;
     lowLatency = holdGame;
+    touchSensitivity = sensitivity;
     // Windows pick up a new upscaler mode at their next swap.
     upscalerMode = upscaler;
     // The app's menu sets the second one while it is open, to show the figures itself.
