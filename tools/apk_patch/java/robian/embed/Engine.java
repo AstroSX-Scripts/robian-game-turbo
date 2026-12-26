@@ -22,4 +22,10 @@ final class Engine {
      */
     static native boolean start(
             String profile, int width, int height, float refreshRate, boolean javaLayer);
+
+    /**
+     * The Java side of the profile's overrides (SystemProperties and Android settings), after
+     * {@link #start}; returns how many methods it hooked.
+     */
+    static native int installOverrides(Class<?> overrideHooks);
 }

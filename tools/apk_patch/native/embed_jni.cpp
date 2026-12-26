@@ -13,6 +13,10 @@ JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_hookJava(JNIEnv* env, jclass
     return robian::art::init(env) && robian::art::registerScreenNatives(env, screenHooks) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jint JNICALL Java_robian_embed_Engine_installOverrides(JNIEnv* env, jclass, jclass overrideHooks) {
+    return robian::art::init(env) ? robian::art::installOverrides(env, overrideHooks) : 0;
+}
+
 JNIEXPORT jboolean JNICALL Java_robian_embed_Engine_start(JNIEnv* env, jclass, jstring path, jint width, jint height,
                                                           jfloat refreshRate, jboolean javaLayer) {
     if (!engine::loadGraphicsLibraries()) {

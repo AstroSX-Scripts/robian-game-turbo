@@ -13,6 +13,7 @@ import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
 
+import com.yassernull.robiangameturbo.overrides.OverrideHooks;
 import com.yassernull.robiangameturbo.screen.ScreenHooks;
 
 /**
@@ -50,6 +51,7 @@ public class BootstrapProvider extends ContentProvider
                 Engine.started =
                         Engine.start(
                                 profile, size.widthPixels, size.heightPixels, fastest, javaLayer);
+                if (Engine.started && javaLayer) Engine.installOverrides(OverrideHooks.class);
             } catch (Throwable error) {
                 Log.e(Engine.TAG, "The engine is not available; the game runs without it", error);
             }
