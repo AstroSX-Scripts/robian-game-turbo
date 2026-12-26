@@ -59,6 +59,12 @@ private const val MIN_GAMES_TO_LOOP = 3
 // The most games one fling can pass in the looping carousel.
 private const val MAX_FLING_PAGES = 30
 
+// How the carousel settles on a game: smooth, without bouncing past it.
+private val SETTLE = spring<Float>(dampingRatio = .9f, stiffness = Spring.StiffnessLow)
+
+// How far a game one place from the middle turns toward it.
+private const val TURN_DEGREES = 22f
+
 @Composable
 internal fun BoxWithConstraintsScope.gameCarousel(
     games: List<HomeGame>,
@@ -89,8 +95,9 @@ internal fun BoxWithConstraintsScope.gameCarousel(
     }
     // The buttons stay out of reach while a game is opening.
     val opening = entering() > 0f
-    // How far the carousel is between two games: 0 when settled, 1 halfway.
-    val swipe = (pagerState.currentPageOffsetFraction.absoluteValue * 2f).coerceAtMost(1f)
+    // How far the carousel is between two games: 0 when settled, 1 halfway. Read
+    // only while drawing, so moving the carousel does not recompose this screen.
+    val swipe = { (pagerState.currentPageOffsetFraction.absoluteValue * 2f).coerceAtMost(1f) }
 
     LaunchedEffect(pagerState, games) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
@@ -108,11 +115,11 @@ internal fun BoxWithConstraintsScope.gameCarousel(
             contentPadding = PaddingValues(horizontal = side),
             beyondViewportPageCount = 2,
             // A quick swipe flings through several games and slows down on its own;
-            // a soft spring settles it on a game.
+            // a soft spring with no bounce settles it on a game.
             flingBehavior = PagerDefaults.flingBehavior(
                 state = pagerState,
                 pagerSnapDistance = PagerSnapDistance.atMost(if (loop) MAX_FLING_PAGES else games.size),
-                snapAnimationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
+                snapAnimationSpec = SETTLE,
             ),
             modifier = Modifier.fillMaxWidth().height(carouselHeight).onGloballyPositioned(onPlaced),
             verticalAlignment = Alignment.CenterVertically,
@@ -128,6 +135,9 @@ internal fun BoxWithConstraintsScope.gameCarousel(
                     val scale = (.55f + .45f * near) * (1f + LAUNCH_ZOOM * opening)
                     scaleX = scale
                     scaleY = scale
+                    // The games turn to face the middle as they pass, like cards on a wheel.
+                    rotationY = (offset.coerceIn(-2f, 2f) * -TURN_DEGREES) * (1f - opening)
+                    cameraDistance = 12f * density
                     alpha = (.3f + .7f * near) * (1f - entering() * (1f - near))
                 },
                 contentAlignment = Alignment.Center,
@@ -142,7 +152,7 @@ internal fun BoxWithConstraintsScope.gameCarousel(
                         .clip(RoundedCornerShape(26.dp))
                         .clickable {
                             scope.launch {
-                                pagerState.animateScrollToPage(page, animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
+                                pagerState.animateScrollToPage(page, animationSpec = SETTLE)
                             }
                         },
                 )
@@ -198,9 +208,10 @@ internal fun BoxWithConstraintsScope.gameCarousel(
         starting = starting,
         opening = opening,
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = BUTTONS_BOTTOM_MARGIN).graphicsLayer {
-            alpha = (1f - .6f * swipe) * (1f - entering())
-            translationY = swipe * 6.dp.toPx() + entering() * 24.dp.toPx()
-            val scale = 1f - .08f * swipe
+            val moving = swipe()
+            alpha = (1f - .6f * moving) * (1f - entering())
+            translationY = moving * 6.dp.toPx() + entering() * 24.dp.toPx()
+            val scale = 1f - .08f * moving
             scaleX = scale
             scaleY = scale
         },
