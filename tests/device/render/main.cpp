@@ -33,6 +33,10 @@ bool byWindow(const std::string& draw) {
 }
 // A NativeActivity game that renders at the size in its launch arguments and maps its touches itself.
 bool byArguments(const std::string& draw) { return draw == "vulkan-arguments"; }
+// Games whose touches are followed too, and the features that change where one could land.
+const char* const kTouched[] = {"gles3.0",       "gles3.0-window", "vulkan",
+                                "vulkan-window", "vulkan-turned",  "vulkan-arguments"};
+const char* const kTouchFeatures[] = {"off", "resolution", "resolution-reopen", "upscale-sgsr", "generator-upscale"};
 bool isGpuGame(const std::string& draw) { return isGles(draw) || isVulkan(draw); }
 
 Color noRed(Color c) { return {0, c.g, c.b}; }
@@ -333,12 +337,14 @@ const Feature* named(const std::string& name) {
     return nullptr;
 }
 
-int runGame(const std::string& draw, const Feature& feature) {
+// |touches|: fingers already on the window, read by the game after its last frame.
+int runGame(const std::string& draw, const Feature& feature, AInputQueue* touches = nullptr) {
     stripes = feature.guessed ? Stripes::Moving : feature.unguessed ? Stripes::Still : Stripes::None;
     Run run;
     run.draw = draw;
     run.feature = &feature;
     run.startEngine();
+    if (touches && feature.width) useDensity(feature.width, kWidth);
     Screen screen(kWidth, kHeight);
     if (!unsupported(draw, feature)) screen.expected = feature.expected;
     std::unique_ptr<Game> game = make(draw);
@@ -418,6 +424,15 @@ int runGame(const std::string& draw, const Feature& feature) {
         }
         run.expect(!followed, "guessed with a still camera in " + std::to_string(followed) + " of 4 rounds");
     }
+    if (touches && good) {
+        // The size this game was told, whichever way it asked.
+        const bool native = byWindow(draw) || byArguments(draw);
+        const int width = native ? ANativeWindow_getWidth(screen.window()) : game->width;
+        const int height = native ? ANativeWindow_getHeight(screen.window()) : game->height;
+        for (const std::string& wrong :
+             {misplaced(touches, width, height), native ? wrongDensity(width, kWidth) : std::string()})
+            run.expect(wrong.empty(), wrong);
+    }
     const int code = run.finish(shown, std::string(feature.name) == "off" ? game->gpu + ", " + game->version : "");
     if (good) game->stop();
     return code;
@@ -486,6 +501,23 @@ Below* below = nullptr;
 }  // namespace
 
 extern "C" {
+JNIEXPORT jfloatArray JNICALL Java_TouchTest_fingers(JNIEnv* env, jclass) {
+    const auto& all = fingers();
+    jfloatArray out = env->NewFloatArray(jsize(all.size() * 4));
+    env->SetFloatArrayRegion(out, 0, jsize(all.size() * 4), &all[0].x);
+    return out;
+}
+JNIEXPORT jint JNICALL Java_TouchTest_run(JNIEnv* env, jclass, jobject queue, jstring game, jstring name) {
+    const char* draw = env->GetStringUTFChars(game, nullptr);
+    const char* chars = env->GetStringUTFChars(name, nullptr);
+    const Feature* feature = named(chars);
+    AInputQueue* touches = inputQueue(env, queue);
+    int code = 2;
+    if (feature && touches) code = runGame(draw, *feature, touches);
+    env->ReleaseStringUTFChars(name, chars);
+    env->ReleaseStringUTFChars(game, draw);
+    return code;
+}
 JNIEXPORT jstring JNICALL Java_RenderTest_features(JNIEnv* env, jclass) {
     std::string all;
     for (const Feature& feature : features()) all += std::string(feature.name) + "\n";
@@ -563,6 +595,8 @@ int renderTests(int count, char** arguments) {
         else if (!std::strcmp(arguments[i], "--list")) {
             for (const char* draw : kDraws)
                 for (const Feature& feature : features()) std::printf("%s/%s\n", draw, feature.name);
+            for (const char* draw : kTouched)
+                for (const char* feature : kTouchFeatures) std::printf("touch/%s/%s\n", draw, feature);
             return 0;
         } else {
             std::fprintf(stderr, "usage: %s [--only=text] [--jobs=4] [--list]\n", arguments[0]);

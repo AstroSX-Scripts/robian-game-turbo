@@ -1,6 +1,8 @@
 // What the render suite's games draw, and the window that checks each frame they show.
 #pragma once
+#include <android/input.h>
 #include <android/native_window.h>
+#include <jni.h>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -56,6 +58,20 @@ std::unique_ptr<Game> glesGame(int major, int minor);
 std::unique_ptr<Game> vulkanGame(bool copy);
 // No graphics API: pixels written straight into the window's buffers.
 std::unique_ptr<Game> cpuGame();
+
+// A finger's place on the window, and where it came from; parts of its width and height.
+struct Finger {
+    float x, y, fromX, fromY;
+};
+const std::vector<Finger>& fingers();
+AInputQueue* inputQueue(JNIEnv* env, jobject queue);
+// What Java tells the engine for a game drawn |width| wide in its window.
+void useDensity(int width, int windowWidth);
+// Reads the queued fingers() as a game whose controls are laid out in that size:
+// what is wrong, or nothing when each finger is where the player put it.
+std::string misplaced(AInputQueue* queue, int layoutWidth, int layoutHeight);
+// The same for the density: its controls must keep their size on the display.
+std::string wrongDensity(int layoutWidth, int windowWidth);
 
 // Stands in for the display: takes every frame and looks at its pixels.
 class Screen {

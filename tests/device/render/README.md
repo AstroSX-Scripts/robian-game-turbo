@@ -23,6 +23,16 @@ tests/device/run.sh --suite=render --list
 | `hwui` | Android's own drawing: launchers, dialogs, 2D games |
 | `hwui-over` | the same over a running OpenGL ES game: menus and buttons |
 
+`touch/<game>/<feature>` puts real touch events in the input queue of the games
+above and reads them as the game does. Each finger, divided by the size the game
+was told, must be the part of the window where it was put, and the density must
+keep the controls' size: whatever the engine answers a game, its answers have to
+agree. A new way of telling a game its size needs a game in `kTouched`.
+
+```sh
+tests/device/run.sh --suite=render --only=touch/      # under a minute; run after any change to sizes, density or touches
+```
+
 Desktop OpenGL has no driver on Android. Games that need it bring a translator
 to OpenGL ES or Vulkan, and that is what the engine then sees.
 
@@ -34,9 +44,10 @@ engine's own framebuffer or viewport. `[ SKIP ]` means that a feature does not
 exist for that kind of game; the picture is still checked. A new setting needs
 a line in `features()` in `main.cpp`.
 
-`hwui` needs Android 10, a JDK and the Android SDK, as `app_process` runs it.
+`hwui` needs Android 10 and `touch` Android 13, both a JDK and the Android SDK, as `app_process` runs them.
 The upscaler is told apart by its size only; how good it looks is `framegen/`'s
-work. Not covered: an OpenGL ES game when the display rotates, HDR, several windows of one game.
+work. Not covered: an OpenGL ES game when the display rotates, HDR, several windows of one game,
+touches that a game takes from its Java views (`JavaTouches`, `TouchSpace`): they need a real window.
 
 Leave the phone alone meanwhile: cases that count frames (`generator-*`, `everything`) fail when
 something else keeps it busy. Run those again alone with `--only=… --jobs=1` before believing them.
