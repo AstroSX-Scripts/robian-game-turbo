@@ -10,7 +10,7 @@
 - [DexBuilder](https://github.com/LSPosed/DexBuilder) by LSPosed, the hook classes of LSPlant, with code from [AOSP](https://cs.android.com/android/platform/superproject/+/master:frameworks/base/startop/view_compiler)
 - [parallel-hashmap](https://github.com/greg7mdp/parallel-hashmap) by Gregory Popovitch, hash maps inside DexBuilder, based on [Abseil](https://github.com/abseil/abseil-cpp)
 - [xDL](https://github.com/hexhacking/xDL) by HexHacking Team, finds symbols in loaded libraries
-- [SandHook](https://github.com/asLody/SandHook) by asLody, the ELF symbol reader
+- [LSPosed](https://github.com/LSPosed/LSPosed) by Swift Gan and LSPosed Contributors, the ELF symbol reader (GPL-3.0), which began in [SandHook](https://github.com/asLody/SandHook) by asLody
 - [Zygisk API](https://github.com/topjohnwu/zygisk-module-sample) by topjohnwu
 - [Snapdragon GSR](https://github.com/SnapdragonStudios/snapdragon-gsr) by Snapdragon Studios, the upscaler
 - [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez
