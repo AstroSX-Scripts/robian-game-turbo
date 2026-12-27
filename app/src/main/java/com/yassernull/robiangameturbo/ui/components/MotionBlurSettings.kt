@@ -1,6 +1,5 @@
 package com.yassernull.robiangameturbo.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -54,70 +54,77 @@ fun motionBlurSettings(
             )
         }
         settingNote(stringResource(R.string.motion_blur_note))
-        AnimatedVisibility(visible = isEnabled) {
-            Column(Modifier.fillMaxWidth()) {
-                motionBlurSlider(
-                    label = stringResource(R.string.motion_blur_strength),
-                    storedValue = values["VIRTUAL_MOTION_BLUR_STRENGTH"] ?: "4",
-                    defaultValue = 4f,
-                    valueRange = 0f..8f,
-                    valueText = { String.format(Locale.ROOT, "%.1f", it) },
-                    serializedValue = { String.format(Locale.ROOT, "%.1f", it) },
-                    onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_STRENGTH", it) },
-                )
-                motionBlurSlider(
-                    label = stringResource(R.string.motion_blur_exposure),
-                    storedValue = values["VIRTUAL_MOTION_BLUR_EXPOSURE_MS"] ?: "16.667",
-                    defaultValue = 16.667f,
-                    valueRange = 1f..50f,
-                    valueText = { context.getString(R.string.unit_ms, String.format(Locale.ROOT, "%.1f", it)) },
-                    serializedValue = { String.format(Locale.ROOT, "%.2f", it) },
-                    onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_EXPOSURE_MS", it) },
-                )
-                motionBlurSlider(
-                    label = stringResource(R.string.motion_blur_quality),
-                    storedValue = values["VIRTUAL_MOTION_BLUR_HISTORY_SCALE"] ?: "1",
-                    defaultValue = 1f,
-                    valueRange = 1f..4f,
-                    steps = 2,
-                    valueText = { it.roundToInt().toString() },
-                    serializedValue = { it.roundToInt().toString() },
-                    onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_HISTORY_SCALE", it) },
-                )
-                settingNote(
-                    stringResource(R.string.motion_blur_quality_hint),
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-                motionBlurSlider(
-                    label = stringResource(R.string.motion_blur_timeout),
-                    storedValue = values["VIRTUAL_MOTION_BLUR_TIMEOUT_MS"] ?: "150",
-                    defaultValue = 150f,
-                    valueRange = 16f..250f,
-                    valueText = { context.getString(R.string.unit_ms, it.roundToInt().toString()) },
-                    serializedValue = { it.roundToInt().toString() },
-                    onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_TIMEOUT_MS", it) },
-                )
-                motionBlurSlider(
-                    label = stringResource(R.string.motion_blur_memory),
-                    storedValue = values["VIRTUAL_MOTION_BLUR_MEMORY_MB"] ?: "128",
-                    defaultValue = 128f,
-                    valueRange = 8f..128f,
-                    valueText = { context.getString(R.string.unit_mb, it.roundToInt()) },
-                    serializedValue = { it.roundToInt().toString() },
-                    onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_MEMORY_MB", it) },
-                )
-                motionBlurToggle(
-                    label = stringResource(R.string.motion_blur_debug),
-                    checked = values["VIRTUAL_MOTION_BLUR_DEBUG"].toBoolean(),
-                    onCheckedChange = { onSettingChange("VIRTUAL_MOTION_BLUR_DEBUG", it.toString()) },
-                )
-            }
+        // Shown with motion blur off too, grayed, so it is seen what it has to set.
+        val active = enabled && isEnabled
+        Column(Modifier.fillMaxWidth().alpha(if (active) 1f else DISABLED_ALPHA)) {
+            motionBlurSlider(
+                active = active,
+                label = stringResource(R.string.motion_blur_strength),
+                storedValue = values["VIRTUAL_MOTION_BLUR_STRENGTH"] ?: "4",
+                defaultValue = 4f,
+                valueRange = 0f..8f,
+                valueText = { String.format(Locale.ROOT, "%.1f", it) },
+                serializedValue = { String.format(Locale.ROOT, "%.1f", it) },
+                onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_STRENGTH", it) },
+            )
+            motionBlurSlider(
+                active = active,
+                label = stringResource(R.string.motion_blur_exposure),
+                storedValue = values["VIRTUAL_MOTION_BLUR_EXPOSURE_MS"] ?: "16.667",
+                defaultValue = 16.667f,
+                valueRange = 1f..50f,
+                valueText = { context.getString(R.string.unit_ms, String.format(Locale.ROOT, "%.1f", it)) },
+                serializedValue = { String.format(Locale.ROOT, "%.2f", it) },
+                onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_EXPOSURE_MS", it) },
+            )
+            motionBlurSlider(
+                active = active,
+                label = stringResource(R.string.motion_blur_quality),
+                storedValue = values["VIRTUAL_MOTION_BLUR_HISTORY_SCALE"] ?: "1",
+                defaultValue = 1f,
+                valueRange = 1f..4f,
+                steps = 2,
+                valueText = { it.roundToInt().toString() },
+                serializedValue = { it.roundToInt().toString() },
+                onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_HISTORY_SCALE", it) },
+            )
+            settingNote(
+                stringResource(R.string.motion_blur_quality_hint),
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+            motionBlurSlider(
+                active = active,
+                label = stringResource(R.string.motion_blur_timeout),
+                storedValue = values["VIRTUAL_MOTION_BLUR_TIMEOUT_MS"] ?: "150",
+                defaultValue = 150f,
+                valueRange = 16f..250f,
+                valueText = { context.getString(R.string.unit_ms, it.roundToInt().toString()) },
+                serializedValue = { it.roundToInt().toString() },
+                onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_TIMEOUT_MS", it) },
+            )
+            motionBlurSlider(
+                active = active,
+                label = stringResource(R.string.motion_blur_memory),
+                storedValue = values["VIRTUAL_MOTION_BLUR_MEMORY_MB"] ?: "128",
+                defaultValue = 128f,
+                valueRange = 8f..128f,
+                valueText = { context.getString(R.string.unit_mb, it.roundToInt()) },
+                serializedValue = { it.roundToInt().toString() },
+                onValueChange = { onSettingChange("VIRTUAL_MOTION_BLUR_MEMORY_MB", it) },
+            )
+            motionBlurToggle(
+                active = active,
+                label = stringResource(R.string.motion_blur_debug),
+                checked = values["VIRTUAL_MOTION_BLUR_DEBUG"].toBoolean(),
+                onCheckedChange = { onSettingChange("VIRTUAL_MOTION_BLUR_DEBUG", it.toString()) },
+            )
         }
     }
 }
 
 @Composable
 private fun motionBlurSlider(
+    active: Boolean,
     label: String,
     storedValue: String,
     defaultValue: Float,
@@ -137,6 +144,7 @@ private fun motionBlurSlider(
         }
         Slider(
             value = value,
+            enabled = active,
             onValueChange = { value = it },
             onValueChangeFinished = { onValueChange(serializedValue(value)) },
             valueRange = valueRange,
@@ -147,6 +155,7 @@ private fun motionBlurSlider(
 
 @Composable
 private fun motionBlurToggle(
+    active: Boolean,
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
@@ -159,6 +168,7 @@ private fun motionBlurToggle(
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Switch(
             checked = currentChecked,
+            enabled = active,
             onCheckedChange = {
                 currentChecked = it
                 onCheckedChange(it)

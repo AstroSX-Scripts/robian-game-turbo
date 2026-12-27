@@ -9,13 +9,12 @@ import com.yassernull.robiangameturbo.R
 internal const val RENDER_LOG_KEY = "VIRTUAL_RENDER_LOG"
 private const val BLUR_LOG_KEY = "VIRTUAL_BLUR_LOG"
 
-/** The blur log has nothing to record while motion blur is off. */
 @Composable
 internal fun recordingSwitches(values: Map<String, String>, enabled: Boolean = true, onSettingChange: (String, String) -> Unit) {
     switchRow(
         stringResource(R.string.blur_log),
         values[BLUR_LOG_KEY].toBoolean(),
-        enabled = enabled && values["VIRTUAL_MOTION_BLUR"].toBoolean(),
+        enabled = enabled,
     ) { onSettingChange(BLUR_LOG_KEY, it.toString()) }
     switchRow(
         stringResource(R.string.render_log),
