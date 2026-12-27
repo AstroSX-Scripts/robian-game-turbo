@@ -30,9 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -83,6 +83,11 @@ import com.kyant.backdrop.effects.lens
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.files.GameFiles
 import com.yassernull.robiangameturbo.core.managers.DeviceStats
+import com.yassernull.robiangameturbo.data.models.loadCpuTuningOptions
+import com.yassernull.robiangameturbo.ui.activities.main.sections.cpuSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.framesSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.graphicsSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
 import com.yassernull.robiangameturbo.ui.components.ramSettings
@@ -90,19 +95,20 @@ import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 import com.yassernull.robiangameturbo.ui.theme.menuTheme
 import kotlinx.coroutines.delay
 
+/** The sections of a game's settings in the app (GameSettingsSection), in the same order, between the menu's own. */
 internal enum class MenuTab(val title: Int, val icon: ImageVector) {
     OVERVIEW(R.string.menu_overview, Icons.Default.MonitorHeart),
+    DEVICE(R.string.section_device, Icons.Default.Smartphone),
     CPU(R.string.section_cpu, Icons.Default.Memory),
     RAM(R.string.section_ram, Icons.Default.Storage),
     FRAMES(R.string.menu_frames, Icons.Default.Animation),
     GRAPHICS(R.string.section_graphics, Icons.Default.ViewInAr),
+    FILTERS(R.string.section_filters, Icons.Default.Palette),
     SCREEN(R.string.section_screen, Icons.Default.StayCurrentLandscape),
     HUD(R.string.section_hud, Icons.Default.Speed),
     TOUCH(R.string.section_touch, Icons.Default.TouchApp),
-    FILTERS(R.string.section_filters, Icons.Default.Palette),
-    DEVICE(R.string.section_device, Icons.Default.Smartphone),
+    LOGS(R.string.settings_logs_debug, Icons.Default.Description),
     INTERFACE(R.string.menu_interface, Icons.Default.Dashboard),
-    LOGS(R.string.settings_logs_debug, Icons.Default.BugReport),
     MORE(R.string.menu_more, Icons.Default.MoreHoriz),
 }
 
@@ -355,17 +361,17 @@ internal class MenuActions(
 private fun ColumnScope.menuSection(tab: MenuTab, menu: MenuActions) {
     when (tab) {
         MenuTab.OVERVIEW -> overviewSection(menu)
-        MenuTab.CPU -> cpuSection(menu)
+        MenuTab.DEVICE -> deviceSection(menu)
+        MenuTab.CPU -> cpuSettings(menu.host.values, remember { loadCpuTuningOptions() }, menu.host.rooted, menu::save)
         MenuTab.RAM -> ramSettings(menu.host.values, onSettingChange = menu::save)
-        MenuTab.FRAMES -> framesSection(menu)
-        MenuTab.GRAPHICS -> graphicsSection(menu)
+        MenuTab.FRAMES -> framesSettings(menu.host.values, enabled = true, menu::save)
+        MenuTab.GRAPHICS -> graphicsSettings(menu.host.values, enabled = true, menu::save)
+        MenuTab.FILTERS -> filterProfilesSettings(menu.host.values, menu::save, menu::askText)
         MenuTab.SCREEN -> screenSection(menu)
         MenuTab.HUD -> hudSection(menu)
-        MenuTab.TOUCH -> touchSection(menu)
-        MenuTab.FILTERS -> filterProfilesSettings(menu.host.values, menu::save, menu::askText)
-        MenuTab.DEVICE -> deviceSection(menu)
-        MenuTab.INTERFACE -> interfaceSection(menu)
+        MenuTab.TOUCH -> touchSettings(menu.host.values, enabled = true, menu::save)
         MenuTab.LOGS -> logsSection(menu)
+        MenuTab.INTERFACE -> interfaceSection(menu)
         MenuTab.MORE -> moreSection(menu)
     }
 }

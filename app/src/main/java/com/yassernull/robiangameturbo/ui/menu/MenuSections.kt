@@ -19,9 +19,7 @@ import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.graphics.Msaa
 import com.yassernull.robiangameturbo.core.graphics.TextureQuality
 import com.yassernull.robiangameturbo.core.graphics.Upscaler
-import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.data.models.customDevicePropKeys
-import com.yassernull.robiangameturbo.data.models.loadCpuTuningOptions
 import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
 import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
@@ -33,16 +31,11 @@ import com.yassernull.robiangameturbo.ui.components.SCENE_KEY
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.crashCaptureSwitch
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
-import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
-import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
-import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
 import com.yassernull.robiangameturbo.ui.components.gameLogList
 import com.yassernull.robiangameturbo.ui.components.gameLogSwitch
 import com.yassernull.robiangameturbo.ui.components.gamePartSwitches
 import com.yassernull.robiangameturbo.ui.components.hookSwitches
 import com.yassernull.robiangameturbo.ui.components.injectionNote
-import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
-import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
 import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
 import com.yassernull.robiangameturbo.ui.components.recordingSwitches
 import com.yassernull.robiangameturbo.ui.components.repathLogButton
@@ -52,8 +45,6 @@ import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
 import com.yassernull.robiangameturbo.ui.components.sessionLogs
 import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitch
 import com.yassernull.robiangameturbo.ui.components.switchRow
-import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
-import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
 import com.yassernull.robiangameturbo.ui.components.traceRulesField
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
 import com.yassernull.robiangameturbo.ui.components.upscalerSettings
@@ -79,45 +70,6 @@ private val START_KEYS = GPU_KEYS + setOf(
 
 /** Settings a running game does not pick up. */
 internal fun appliesAtStart(key: String): Boolean = key in START_KEYS || key.startsWith("prop>")
-
-/** How the phone's processor runs. Which processor the game sees is a device setting. */
-@Composable
-internal fun cpuSection(menu: MenuActions) {
-    val host = menu.host
-    val values = host.values
-    val tuning = remember { loadCpuTuningOptions() }
-    for ((label, key, choices) in listOf(
-        Triple(R.string.cpu_governor, CpuTuning.GOVERNOR_KEY, tuning.governors),
-        Triple(R.string.cpu_min_frequency, CpuTuning.MIN_KEY, tuning.frequencies),
-        Triple(R.string.cpu_max_frequency, CpuTuning.MAX_KEY, tuning.frequencies),
-    )) {
-        configDropdownRow(
-            label = stringResource(label),
-            value = values[key].orEmpty().ifBlank { "Default" },
-            options = listOf("Default") + choices,
-            enabled = host.rooted,
-            dividerAfterFirst = true,
-        ) { menu.save(key, it) }
-    }
-}
-
-@Composable
-internal fun framesSection(menu: MenuActions) {
-    val values = menu.host.values
-    gameFpsSlider(
-        storedValue = values["GAME_FPS"].orEmpty(),
-    ) { menu.save("GAME_FPS", it) }
-    frameGenerationSettings(values, onSettingChange = menu::save)
-    lowLatencySwitch(values, onSettingChange = menu::save)
-    frameBlendingSettings(values = values, onSettingChange = menu::save)
-}
-
-@Composable
-internal fun graphicsSection(menu: MenuActions) {
-    val values = menu.host.values
-    textureQualitySettings(values = values, onSettingChange = menu::save)
-    motionBlurSettings(values = values, onSettingChange = menu::save)
-}
 
 @Composable
 internal fun screenSection(menu: MenuActions) {
@@ -146,9 +98,6 @@ internal fun screenSection(menu: MenuActions) {
 /** What shows over the game, like the frame counter. */
 @Composable
 internal fun hudSection(menu: MenuActions) = overlayCounterSettings(menu.host.values) { menu.save(it) }
-
-@Composable
-internal fun touchSection(menu: MenuActions) = touchSensitivitySettings(menu.host.values, onSettingChange = menu::save)
 
 @Composable
 internal fun deviceSection(menu: MenuActions) {

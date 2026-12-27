@@ -1,4 +1,4 @@
-// Overview of the in-game menu: the phone's figures, two small charts and performance mode
+// Overview of the in-game menu: the phone's figures and two small charts
 package com.yassernull.robiangameturbo.ui.menu
 
 import androidx.compose.foundation.Canvas
@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,8 +27,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yassernull.robiangameturbo.R
-import com.yassernull.robiangameturbo.core.managers.CpuTuning
-import com.yassernull.robiangameturbo.ui.components.switchRow
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -59,12 +55,6 @@ internal fun overviewSection(menu: MenuActions) {
         chart(stringResource(R.string.menu_frame_time), host.frameTimes, stringResource(R.string.unit_ms_short), Modifier.weight(1f))
         chart(stringResource(R.string.overlay_cpu_temperature), host.temperatures, "°", Modifier.weight(1f))
     }
-    switchRow(
-        title = stringResource(R.string.menu_performance_mode),
-        checked = host.values[CpuTuning.PERFORMANCE_KEY].toBoolean() && host.rooted,
-        enabled = host.rooted,
-        icon = Icons.Default.Memory,
-    ) { menu.save(CpuTuning.PERFORMANCE_KEY, it.toString()) }
 }
 
 internal fun degrees(value: Int?): String = value?.let { "$it°" } ?: "-"
