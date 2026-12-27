@@ -11,6 +11,8 @@ from argparse import ArgumentParser
 
 MODULE_ID = "robiangameturbo"
 MODULE_NAME = "Robian Game Turbo"
+MODULE_AUTHOR = "YasserNull"
+MODULE_DESCRIPTION = "just open source game turbo :)"
 VER_NAME = "1.0.0"
 
 def initialize(args):
@@ -285,6 +287,8 @@ def build_zip(args):
     expand_text_file(module_path / 'module.prop', {
         'moduleId': MODULE_ID,
         'moduleName': MODULE_NAME,
+        'moduleAuthor': MODULE_AUTHOR,
+        'moduleDescription': MODULE_DESCRIPTION,
         'versionName': f"{RELEASE_NAME} ({GIT_COMMIT_COUNT}-{GIT_COMMIT_HASH}-{build_type})",
         'versionCode': str(GIT_COMMIT_COUNT)
     })

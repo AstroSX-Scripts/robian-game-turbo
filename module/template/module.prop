@@ -2,5 +2,6 @@ id=${moduleId}
 name=${moduleName}
 version=${versionName}
 versionCode=${versionCode}
-description=Per-app profiles for games: GPU/device/CPU spoofing, screen resolution, DPI and FPS, upscaler, FPS counter, frame generation and Motion Blur. Runs the same graphics engine as the virtual environment in the app. Requires Magisk built-in Zygisk.
+author=${moduleAuthor}
+description=${moduleDescription}
 #updateJson=
