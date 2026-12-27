@@ -319,8 +319,8 @@ def build_zip(args):
 
     # build zip
     abi_suffix = f'-{selected_abis[0]}' if getattr(args, 'abi', None) else ''
-    build_name = f'{MODULE_NAME}-v{RELEASE_NAME}-{build_type}{abi_suffix}'
-    zip_file_name = f"{build_name}.zip".replace(' ', '-')
+    build_name = f'{MODULE_ID}-v{RELEASE_NAME}-{build_type}{abi_suffix}'
+    zip_file_name = f"{build_name}.zip"
     output_path = RELEASE_DIR / zip_file_name
     os.makedirs(output_path.parent, exist_ok=True)
 
@@ -351,7 +351,7 @@ def build_zip(args):
     print(f"* output {output_path}")
 
     if args.save_debug:
-        symbols_name = f"{build_name}-symbols.zip".replace(' ', '-')
+        symbols_name = f"{build_name}-symbols.zip"
         symbols_out = ROOT_DIR / "symbols" / symbols_name
         os.makedirs(symbols_out.parent, exist_ok=True)
         with zipfile.ZipFile(symbols_out, 'w', compression=zipfile.ZIP_DEFLATED) as out_zip:
