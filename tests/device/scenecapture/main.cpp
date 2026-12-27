@@ -227,7 +227,8 @@ int main(int argc, char** argv) {
          [](std::string& why) { return captures(1320, 600, VK_FORMAT_D32_SFLOAT_S8_UINT, why); }},
         {"scenecapture.depth_d24s8",
          [](std::string& why) { return captures(1280, 720, VK_FORMAT_D24_UNORM_S8_UINT, why); }},
-        {"scenecapture.depth_d16_odd_size", [](std::string& why) { return captures(1067, 601, VK_FORMAT_D16_UNORM, why); }},
+        {"scenecapture.depth_d16_odd_size",
+         [](std::string& why) { return captures(1067, 601, VK_FORMAT_D16_UNORM, why); }},
         {"scenecapture.which_side_is_far",
          [](std::string& why) {
              for (const float farthest : {0.f, 1.f}) {

@@ -665,7 +665,7 @@ int main(int argc, char** argv) {
         else if (!line.empty())
             info("ignored malformed rule: " + line);
     }
-    struct sigaction action {};
+    struct sigaction action{};
     action.sa_handler = on_signal;
     sigaction(SIGALRM, &action, nullptr);
     sigaction(SIGTERM, &action, nullptr);

@@ -12,15 +12,14 @@ extra["minSdk"] = 24
 extra["hiddenApiBypass"] = "4.3"
 
 // The installed clang-format's version, or null when there is none.
-fun clangFormatVersion(): String? =
-    runCatching {
-        val output =
-            providers
-                .exec { commandLine("clang-format", "--version") }
-                .standardOutput.asText
-                .get()
-        Regex("""clang-format version (\d+\.\d+\.\d+)""").find(output)?.groupValues?.get(1)
-    }.getOrNull()
+fun clangFormatVersion(): String? = runCatching {
+    val output =
+        providers
+            .exec { commandLine("clang-format", "--version") }
+            .standardOutput.asText
+            .get()
+    Regex("""clang-format version (\d+\.\d+\.\d+)""").find(output)?.groupValues?.get(1)
+}.getOrNull()
 
 configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     kotlin {

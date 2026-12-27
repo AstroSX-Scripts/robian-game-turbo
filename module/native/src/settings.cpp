@@ -170,7 +170,7 @@ void writeAppFile(const std::string& directory, const std::string& name, const c
     const std::string path = directory + name, temporary = path + ".tmp";
     int file = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (file < 0) return;
-    struct stat info {};
+    struct stat info{};
     char label[256];
     ssize_t labelBytes = getxattr(directory.c_str(), "security.selinux", label, sizeof(label));
     bool ok = write(file, text, length) == ssize_t(length);
@@ -251,7 +251,8 @@ bool moveSmallFile(const std::string& from, const std::string& toDirectory, cons
     if (file < 0) return false;
     struct stat info{};
     std::string content;
-    if (fstat(file, &info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0 && size_t(info.st_size) <= maxPictureBytes) {
+    if (fstat(file, &info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0 &&
+        size_t(info.st_size) <= maxPictureBytes) {
         content.resize(size_t(info.st_size));
         ssize_t n = read(file, content.data(), content.size());
         content.resize(n > 0 ? size_t(n) : 0);
@@ -286,7 +287,7 @@ struct FileStamp {
     bool operator!=(const FileStamp& other) const { return !(*this == other); }
 };
 bool stampOf(const std::string& path, FileStamp& stamp) {
-    struct stat info {};
+    struct stat info{};
     if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return false;
     stamp = {int64_t(info.st_mtim.tv_sec), int64_t(info.st_mtim.tv_nsec), int64_t(info.st_size), int64_t(info.st_ino)};
     return true;

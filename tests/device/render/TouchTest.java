@@ -5,6 +5,7 @@ import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.InputQueue;
 import android.view.MotionEvent;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 
@@ -13,7 +14,10 @@ public final class TouchTest {
 
     /** x, y, and the x, y it came from, of each finger, as parts of the window. */
     static native float[] fingers();
-    /** Runs one game and reads the queue as it does; 0 when every finger landed where it was put. */
+
+    /**
+     * Runs one game and reads the queue as it does; 0 when every finger landed where it was put.
+     */
     static native int run(InputQueue queue, String game, String feature);
 
     public static void main(String[] arguments) throws Exception {
@@ -23,7 +27,8 @@ public final class TouchTest {
         made.setAccessible(true);
         InputQueue queue = made.newInstance();
         float[] fingers = fingers();
-        for (int i = 0; i < fingers.length; i += 4) send(queue, touch(fingers, i, (i + 4) % fingers.length));
+        for (int i = 0; i < fingers.length; i += 4)
+            send(queue, touch(fingers, i, (i + 4) % fingers.length));
         MotionEvent stick = MotionEvent.obtain(1, 1, MotionEvent.ACTION_MOVE, .5f, -1, 0);
         stick.setSource(InputDevice.SOURCE_JOYSTICK);
         send(queue, stick);
@@ -34,16 +39,34 @@ public final class TouchTest {
     }
 
     private static MotionEvent touch(float[] fingers, int first, int second) {
-        MotionEvent.PointerProperties[] ids = {new MotionEvent.PointerProperties(), new MotionEvent.PointerProperties()};
+        MotionEvent.PointerProperties[] ids = {
+            new MotionEvent.PointerProperties(), new MotionEvent.PointerProperties()
+        };
         ids[1].id = 1;
-        MotionEvent event = MotionEvent.obtain(1, 1, MotionEvent.ACTION_MOVE, 2, ids, at(fingers, first + 2, second + 2),
-                0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+        MotionEvent event =
+                MotionEvent.obtain(
+                        1,
+                        1,
+                        MotionEvent.ACTION_MOVE,
+                        2,
+                        ids,
+                        at(fingers, first + 2, second + 2),
+                        0,
+                        0,
+                        1,
+                        1,
+                        0,
+                        0,
+                        InputDevice.SOURCE_TOUCHSCREEN,
+                        0);
         event.addBatch(2, at(fingers, first, second), 0);
         return event;
     }
 
     private static MotionEvent.PointerCoords[] at(float[] fingers, int first, int second) {
-        MotionEvent.PointerCoords[] both = {new MotionEvent.PointerCoords(), new MotionEvent.PointerCoords()};
+        MotionEvent.PointerCoords[] both = {
+            new MotionEvent.PointerCoords(), new MotionEvent.PointerCoords()
+        };
         int[] from = {first, second};
         for (int i = 0; i < 2; i++) {
             both[i].x = fingers[from[i]] * WIDTH;
@@ -61,7 +84,10 @@ public final class TouchTest {
             Object[] values = new Object[types.length];
             values[0] = event;
             for (int i = 1; i < types.length; i++)
-                values[i] = types[i] == boolean.class ? (Object) false : types[i] == Handler.class ? new Handler() : null;
+                values[i] =
+                        types[i] == boolean.class
+                                ? (Object) false
+                                : types[i] == Handler.class ? new Handler() : null;
             method.invoke(queue, values);
             return;
         }

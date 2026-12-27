@@ -19,7 +19,7 @@ bool readFile(const std::string& path, std::string& content, int& error) {
         error = errno;
         return false;
     }
-    struct stat st {};
+    struct stat st{};
     error = fstat(file, &st)                                           ? errno
             : !S_ISREG(st.st_mode)                                     ? EINVAL
             : st.st_size < 0 || uint64_t(st.st_size) > maxContentBytes ? EFBIG

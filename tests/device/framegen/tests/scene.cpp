@@ -226,8 +226,7 @@ std::vector<Image> generate(Context& ctx, const Case& c, const Pictures (&pair)[
 
 void run(Context& ctx, const std::string& name, bool hardwareMotion) {
     Env& env = ctx.gl();
-    if (hardwareMotion && !env.hasGl("GL_QCOM_motion_estimation"))
-        ctx.skip("the GPU has no GL_QCOM_motion_estimation");
+    if (hardwareMotion && !env.hasGl("GL_QCOM_motion_estimation")) ctx.skip("the GPU has no GL_QCOM_motion_estimation");
     gHardwareMotion = hardwareMotion;
     const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
     Case c;

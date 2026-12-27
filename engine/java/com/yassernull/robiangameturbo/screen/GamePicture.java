@@ -25,11 +25,11 @@ import java.nio.ByteBuffer;
 import java.util.Map;
 
 /**
- * A small picture of the game for the in-game menu, which runs in another process and blurs it
- * for its background. The menu writes a request, a number, into the file {@code name}.ask; the
- * process that shows the game answers with the file {@code name}: big-endian ints with the
- * request's number, the picture's width and height (0 when there is none), the part of the window
- * it covers (left, top, width and height in thousandths) and its ARGB pixels.
+ * A small picture of the game for the in-game menu, which runs in another process and blurs it for
+ * its background. The menu writes a request, a number, into the file {@code name}.ask; the process
+ * that shows the game answers with the file {@code name}: big-endian ints with the request's
+ * number, the picture's width and height (0 when there is none), the part of the window it covers
+ * (left, top, width and height in thousandths) and its ARGB pixels.
  */
 public final class GamePicture {
     private static final String TAG = "GamePicture";
@@ -52,7 +52,8 @@ public final class GamePicture {
                 new FileObserver(folder, FileObserver.MOVED_TO) {
                     @Override
                     public void onEvent(int event, String path) {
-                        if (asked.equals(path)) request(new File(folder, asked), new File(folder, name));
+                        if (asked.equals(path))
+                            request(new File(folder, asked), new File(folder, name));
                     }
                 };
         requests.startWatching();
@@ -115,7 +116,8 @@ public final class GamePicture {
         View decor = window == null ? null : window.peekDecorView();
         if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) return null;
         // The game does not want its window captured.
-        if ((window.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) return null;
+        if ((window.getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0)
+            return null;
         Source source = new Source();
         source.window = window;
         source.width = decor.getWidth();
@@ -133,7 +135,8 @@ public final class GamePicture {
                     1000 * surface.getWidth() / source.width,
                     1000 * surface.getHeight() / source.height
                 };
-        // Taken here: getHolder is hooked and may resize the surface, which only this thread may do.
+        // Taken here: getHolder is hooked and may resize the surface, which only this thread may
+        // do.
         source.surface = surface.getHolder().getSurface();
         source.width = surface.getWidth();
         source.height = surface.getHeight();
@@ -153,7 +156,8 @@ public final class GamePicture {
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); ++i) best = largest(group.getChildAt(i), best);
+            for (int i = 0; i < group.getChildCount(); ++i)
+                best = largest(group.getChildAt(i), best);
         }
         return best;
     }
@@ -168,8 +172,13 @@ public final class GamePicture {
         Bitmap picture = small(source.width, source.height);
         PixelCopy.OnPixelCopyFinishedListener copied =
                 result -> {
-                    if (result != PixelCopy.SUCCESS) Log.w(TAG, "No picture of the game: " + result);
-                    answer(answer, number, result == PixelCopy.SUCCESS ? picture : null, source.part);
+                    if (result != PixelCopy.SUCCESS)
+                        Log.w(TAG, "No picture of the game: " + result);
+                    answer(
+                            answer,
+                            number,
+                            result == PixelCopy.SUCCESS ? picture : null,
+                            source.part);
                 };
         try {
             if (source.surface != null) PixelCopy.request(source.surface, picture, copied, worker);

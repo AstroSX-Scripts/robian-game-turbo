@@ -63,8 +63,7 @@ object OverlayItems {
     }
 
     /** The keys to save so that the graph is [on] and every item stays as it is. */
-    fun toggleGraph(on: Boolean, values: Map<String, String>): Map<String, String> =
-        engineKeys(on) { isOn(it, values) } + (GRAPH_KEY to on.toString())
+    fun toggleGraph(on: Boolean, values: Map<String, String>): Map<String, String> = engineKeys(on) { isOn(it, values) } + (GRAPH_KEY to on.toString())
 
     // Each engine item's state written out, so that turning the engine's figures
     // on for one of them or the graph does not bring back items left at their default.

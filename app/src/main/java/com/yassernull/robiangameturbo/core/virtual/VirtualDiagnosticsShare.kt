@@ -15,8 +15,7 @@ import java.io.File
 fun shareVirtualDiagnostics(activity: Activity) = shareExport(activity) { VirtualSessionLog.createExport(activity.applicationContext) }
 
 /** Shares the zip of one saved [session], from a screen or from the floating menu. */
-fun shareSessionLog(context: Context, session: VirtualSessionLog.SavedSession) =
-    shareExport(context) { VirtualSessionLog.exportSession(context.applicationContext, session) }
+fun shareSessionLog(context: Context, session: VirtualSessionLog.SavedSession) = shareExport(context) { VirtualSessionLog.exportSession(context.applicationContext, session) }
 
 // Makes the zip off the main thread, then opens the share sheet with it. Outside
 // a screen (the floating menu) the sheet opens as a task of its own.

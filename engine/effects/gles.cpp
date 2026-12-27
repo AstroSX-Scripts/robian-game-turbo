@@ -416,7 +416,8 @@ void setMotionBlur(bool value) {
         virtual_blur::installVulkan();
     }
 }
-void setMotionBlurSettings(float strength, float exposure, int scale, int timeout, int memory, bool debug, bool blurLog) {
+void setMotionBlurSettings(float strength, float exposure, int scale, int timeout, int memory, bool debug,
+                           bool blurLog) {
     virtual_blur::Settings options = virtual_blur::settings();
     options.strength = std::isfinite(strength) ? std::clamp(strength, 0.f, 8.f) : 4.f;
     options.exposureMs = std::isfinite(exposure) ? std::clamp(exposure, 1.f, 50.f) : 16.667f;

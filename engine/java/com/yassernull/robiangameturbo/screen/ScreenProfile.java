@@ -26,7 +26,9 @@ final class ScreenProfile {
      */
     volatile boolean reduceDisplay = true;
 
-    /** Whether the current activity's density follows a reduced resolution: not a Java launcher's. */
+    /**
+     * Whether the current activity's density follows a reduced resolution: not a Java launcher's.
+     */
     volatile boolean densityFollows;
 
     private volatile int realDpi;

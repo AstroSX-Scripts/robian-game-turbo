@@ -268,11 +268,11 @@ void applyConfig(std::istream& input) {
     const auto previous = virtual_blur::settings();
     if (previous.strength != options.strength || previous.exposureMs != options.exposureMs ||
         previous.scale != options.scale || previous.timeoutMs != options.timeoutMs ||
-        previous.memoryMb != options.memoryMb || previous.debug != options.debug || previous.blurLog != options.blurLog ||
-        previous.color != options.color || previous.antiAliasing != options.antiAliasing ||
-        previous.fxaaStrength != options.fxaaStrength || previous.fxaaPrecision != options.fxaaPrecision ||
-        previous.smaaQuality != options.smaaQuality || previous.frameBlend != options.frameBlend ||
-        previous.displayHz != options.displayHz)
+        previous.memoryMb != options.memoryMb || previous.debug != options.debug ||
+        previous.blurLog != options.blurLog || previous.color != options.color ||
+        previous.antiAliasing != options.antiAliasing || previous.fxaaStrength != options.fxaaStrength ||
+        previous.fxaaPrecision != options.fxaaPrecision || previous.smaaQuality != options.smaaQuality ||
+        previous.frameBlend != options.frameBlend || previous.displayHz != options.displayHz)
         virtual_blur::configureSettings(options);
 }
 // Re-reads the profile file at most four times a second. Only the virtual

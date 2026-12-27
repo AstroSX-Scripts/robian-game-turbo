@@ -381,7 +381,10 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     // The part of the picture under the panel, blurred; drawn stretched to the panel's size.
     private fun background(reply: GamePictureReply): ImageBitmap? {
         val picture = reply.picture ?: return null
-        val screen = DisplayMetrics().also { @Suppress("DEPRECATION") window.defaultDisplay.getRealMetrics(it) }
+        val screen = DisplayMetrics().also {
+            @Suppress("DEPRECATION")
+            window.defaultDisplay.getRealMetrics(it)
+        }
         val soft = GamePictureReply(reply.number, blurred(picture, PICTURE_BLUR_RADIUS), reply.part)
         val cut = soft.under(
             panelParams.x.toFloat() / screen.widthPixels,

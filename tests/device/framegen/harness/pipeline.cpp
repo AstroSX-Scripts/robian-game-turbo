@@ -94,7 +94,7 @@ std::vector<FrameTimes> runFrames(Pipeline& pipeline, const GpuSceneParams& scen
     return out;
 }
 
-std::vector<double> column(const std::vector<FrameTimes>& times, double FrameTimes::*field) {
+std::vector<double> column(const std::vector<FrameTimes>& times, double FrameTimes::* field) {
     std::vector<double> v;
     for (const auto& t : times) v.push_back(t.*field);
     return v;

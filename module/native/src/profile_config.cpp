@@ -71,7 +71,7 @@ bool readProperties(const std::string& path, std::string& out, int* error) {
         if (error) *error = errno;
         return false;
     }
-    struct stat st {};
+    struct stat st{};
     int failure = fstat(file, &st) ? errno : !S_ISREG(st.st_mode) ? EINVAL : st.st_size > 8192 ? EFBIG : 0;
     if (failure) {
         if (error) *error = failure;

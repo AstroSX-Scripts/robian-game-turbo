@@ -123,6 +123,7 @@ internal fun mainContent(
         }
         activePackage?.let { writeAppConfig(context, it, enabled, mapOf(key to value)) }
     }
+
     // Several settings at once, as the filter profiles change them; null removes one.
     fun saveSettings(changes: Map<String, String?>) {
         settingValues = settingValues applying changes
@@ -140,6 +141,7 @@ internal fun mainContent(
         }
         activePackage?.let { writeCpuModelConfig(context, it, enabled, socModel, socManufacturer, cpuInfo) }
     }
+
     /** Starts the game in the virtual environment, or on its own when [virtual] is false. */
     fun launchGame(packageName: String, virtual: Boolean = true) {
         virtualAppError = null
@@ -217,7 +219,7 @@ internal fun mainContent(
         transitionSpec = { fadeIn(tween(PAGE_FADE_MS)) togetherWith fadeOut(tween(PAGE_FADE_MS)) },
         label = "homeOrSettings",
     ) { settings ->
-            if (!settings) {
+        if (!settings) {
             gameHome(
                 games = homeGames,
                 activePackage = activePackage,

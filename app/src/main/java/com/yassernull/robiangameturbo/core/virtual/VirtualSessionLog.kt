@@ -373,8 +373,7 @@ object VirtualSessionLog {
     /** The zip Share sends for [session]: its archive, or a new zip of the latest session. */
     @Synchronized fun exportSession(context: Context, session: SavedSession): File = session.archive ?: createExport(context)
 
-    private fun archives(app: Context): List<File> =
-        File(app.filesDir, ARCHIVE_DIR).listFiles { file -> file.isFile && file.extension == "zip" }?.toList().orEmpty()
+    private fun archives(app: Context): List<File> = File(app.filesDir, ARCHIVE_DIR).listFiles { file -> file.isFile && file.extension == "zip" }?.toList().orEmpty()
 
     // Before a new session clears the files of the last one, keeps them as a zip.
     private fun archiveLatest(app: Context) {

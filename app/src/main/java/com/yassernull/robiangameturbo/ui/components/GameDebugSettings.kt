@@ -39,11 +39,11 @@ import androidx.core.content.FileProvider
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.files.GameFiles
 import com.yassernull.robiangameturbo.core.files.GameLog
-import java.io.ByteArrayOutputStream
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
 
 // The game's own copy of the text of a shared log, when the media store cannot take the file.
 private const val SHARED_TEXT_BYTES = 256 * 1024

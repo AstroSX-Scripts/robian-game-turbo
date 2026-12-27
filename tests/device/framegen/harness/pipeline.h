@@ -59,7 +59,7 @@ private:
 std::vector<FrameTimes> runFrames(Pipeline& pipeline, const GpuSceneParams& scene, int frames, int multiplier,
                                   int warmup = 10, int firstIndex = 0);
 
-std::vector<double> column(const std::vector<FrameTimes>& times, double FrameTimes::*field);
+std::vector<double> column(const std::vector<FrameTimes>& times, double FrameTimes::* field);
 std::vector<double> stageColumn(const std::vector<FrameTimes>& times, int stage);
 
 }  // namespace fgtest

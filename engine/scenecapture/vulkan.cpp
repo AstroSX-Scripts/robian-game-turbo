@@ -59,10 +59,12 @@ const Ndk& ndk() {
     return api;
 }
 
-#define SCENE_DEVICE_API(X)                                                                                            \
-    X(CreateBuffer)                                                                                                    \
-    X(DestroyBuffer) X(AllocateMemory) X(FreeMemory) X(BindBufferMemory) X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) \
-        X(GetAndroidHardwareBufferPropertiesANDROID)
+#define SCENE_DEVICE_API(X) \
+    X(CreateBuffer)         \
+    X(DestroyBuffer)        \
+    X(AllocateMemory)       \
+    X(FreeMemory)           \
+    X(BindBufferMemory) X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) X(GetAndroidHardwareBufferPropertiesANDROID)
 struct Device {
     VkDevice handle = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memory{};

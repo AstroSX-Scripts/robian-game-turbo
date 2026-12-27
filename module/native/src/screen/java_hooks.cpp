@@ -109,8 +109,8 @@ bool setup(JNIEnv* env, bool touches) {
 }  // namespace
 bool installJavaHooks(JNIEnv* env, const std::string& dataDir, bool touches) {
     if (!checked(env, env->PushLocalFrame(192) == JNI_OK, "screen local frame")) return false;
-    const bool hooks = settings().screen.fields || frameIntervalNs() || !robian::device::config().empty() ||
-                       host::wantsDisplayInfo();
+    const bool hooks =
+        settings().screen.fields || frameIntervalNs() || !robian::device::config().empty() || host::wantsDisplayInfo();
     const bool result = load(env, dataDir) && hooks && setup(env, touches);
     env->PopLocalFrame(nullptr);
     return result;

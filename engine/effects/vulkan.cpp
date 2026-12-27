@@ -31,8 +31,8 @@ static std::shared_ptr<Device> findDevice(VkDevice device) {
 }
 static VkResult createdDevice(VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
                               const VkAllocationCallbacks* allocator, VkDevice* out) {
-    VkResult result = robian::scene_capture::createDevice(&virtual_texture::createDevice, originalCreateDevice, physical,
-                                                      info, allocator, out);
+    VkResult result = robian::scene_capture::createDevice(&virtual_texture::createDevice, originalCreateDevice,
+                                                          physical, info, allocator, out);
     if (result != VK_SUCCESS || !out) return result;
     virtual_msaa::deviceCreated(physical, *out);
     auto d = std::make_shared<Device>();

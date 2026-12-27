@@ -150,6 +150,7 @@ fun gameHome(
     }
     val taps = rememberTapRippleState()
     val homeScope = rememberCoroutineScope()
+
     // Plays the launch animation, then starts the game.
     fun startAnimated(game: String, start: () -> Unit) {
         launching = game

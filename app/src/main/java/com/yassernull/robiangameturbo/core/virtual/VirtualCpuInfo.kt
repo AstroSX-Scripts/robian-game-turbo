@@ -1,6 +1,5 @@
 package com.yassernull.robiangameturbo.core.virtual
 
-
 internal object VirtualCpuInfo {
     private val fields = setOf("processor", "CPU implementer", "CPU architecture", "CPU variant", "CPU part", "CPU revision")
 

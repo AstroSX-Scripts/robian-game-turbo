@@ -189,8 +189,7 @@ void hookLibc(void* libc, const char* symbol, Fn replacement, std::atomic<Fn>& o
     void* target = libc ? dlsym(libc, symbol) : nullptr;
     void* backup = nullptr;
     if (!target || engine::hookFunction(target, reinterpret_cast<void*>(replacement), &backup, "device") != 0) {
-        __android_log_print(ANDROID_LOG_WARN, kTag, "Cannot hook %s; a file opened that way is the real one",
-                            symbol);
+        __android_log_print(ANDROID_LOG_WARN, kTag, "Cannot hook %s; a file opened that way is the real one", symbol);
         return;
     }
     original.store(reinterpret_cast<Fn>(backup));

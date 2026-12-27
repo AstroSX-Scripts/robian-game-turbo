@@ -14,7 +14,7 @@ void CpuMotion::fillOccluded(bool forward, int fromRow, int toRow) {
     const Field& in = smooth_[forward ? 0 : 1];
     std::vector<uint16_t>& out = forward ? result_.forward : result_.backward;
     const bool haveCamera = result_.camera[6][0] > 0.5f;
-    const float(*m)[4] = result_.camera + (forward ? 0 : 3);
+    const float (*m)[4] = result_.camera + (forward ? 0 : 3);
     const float s = 0.5f * float(fullWidth_), midX = 0.5f * float(fullWidth_), midY = 0.5f * float(fullHeight_);
     std::vector<Vector> motions(size_t(in.width) + 8);
     std::vector<uint16_t> costs(size_t(in.width) + 8);

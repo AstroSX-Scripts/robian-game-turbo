@@ -221,7 +221,7 @@ void CpuMotion::cameraRow(bool forward, int level, int row, Vector* out) const {
         std::memset(out, 0, size_t(width) * sizeof(Vector));
         return;
     }
-    const float(*m)[4] = result_.camera + (forward ? 0 : 3);
+    const float (*m)[4] = result_.camera + (forward ? 0 : 3);
     const float s = 0.5f * float(fullWidth_), cy = 0.5f * float(fullHeight_), pixel = float(2 << level);
     const float py = ((float(row * 8) + 4.f) * pixel - cy) / s;
     const float32x4_t rest[3] = {vdupq_n_f32(m[0][1] * py + m[0][2]), vdupq_n_f32(m[1][1] * py + m[1][2]),

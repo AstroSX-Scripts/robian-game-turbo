@@ -3,8 +3,6 @@ package com.yassernull.robiangameturbo.ui.menu
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -17,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.graphics.Msaa
 import com.yassernull.robiangameturbo.core.graphics.TextureQuality
@@ -64,8 +61,13 @@ private val GPU_KEYS = setOf(
 )
 private val START_KEYS = GPU_KEYS + setOf(
     "ENABLED",
-    "SCREEN_RESOLUTION", "SCREEN_FPS", "SCREEN_DPI", Msaa.KEY,
-    TextureQuality.LOD_BIAS_KEY, TextureQuality.FILTERING_KEY, TextureQuality.ANISOTROPY_KEY,
+    "SCREEN_RESOLUTION",
+    "SCREEN_FPS",
+    "SCREEN_DPI",
+    Msaa.KEY,
+    TextureQuality.LOD_BIAS_KEY,
+    TextureQuality.FILTERING_KEY,
+    TextureQuality.ANISOTROPY_KEY,
     SCENE_KEY,
     RENDER_LOG_KEY,
     RAM_TOTAL_KEY,

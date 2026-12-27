@@ -48,13 +48,11 @@ internal object FilterProfiles {
     fun active(values: Map<String, String>, count: Int): Int = values[ACTIVE_KEY]?.toIntOrNull()?.takeIf { it in 0 until count } ?: 0
 
     /** The settings that keep [profiles] and apply the one at [active]. */
-    fun changes(profiles: List<FilterProfile>, active: Int): Map<String, String?> =
-        mapOf(LIST_KEY to profiles.joinToString(",", transform = ::encode), ACTIVE_KEY to active.toString()) +
-            DEFAULTS.keys.associateWith { profiles[active].values[it] }
+    fun changes(profiles: List<FilterProfile>, active: Int): Map<String, String?> = mapOf(LIST_KEY to profiles.joinToString(",", transform = ::encode), ACTIVE_KEY to active.toString()) +
+        DEFAULTS.keys.associateWith { profiles[active].values[it] }
 
     // name&KEY=value&KEY=value, each part URL-encoded, so no , & or = is left in it.
-    private fun encode(profile: FilterProfile): String =
-        (listOf(profile.name) + profile.values.map { (key, value) -> "$key=$value" }).joinToString("&") { URLEncoder.encode(it, "UTF-8") }
+    private fun encode(profile: FilterProfile): String = (listOf(profile.name) + profile.values.map { (key, value) -> "$key=$value" }).joinToString("&") { URLEncoder.encode(it, "UTF-8") }
 
     private fun decode(text: String): FilterProfile {
         val parts = text.split('&')
