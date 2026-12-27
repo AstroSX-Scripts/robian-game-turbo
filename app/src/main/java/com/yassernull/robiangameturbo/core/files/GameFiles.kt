@@ -1,7 +1,9 @@
 // A game's files/robian folder: the parts it turns off as it starts and the logs it keeps
 package com.yassernull.robiangameturbo.core.files
 
+import com.yassernull.robiangameturbo.core.managers.RootShell
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 
 /** One saved log; its name is the time its game started, in milliseconds. */
@@ -54,19 +56,15 @@ internal data class RootGameFiles(private val packageName: String, private val u
         require(packageName.matches(Regex("[A-Za-z0-9_.]+"))) { "Not a package name: $packageName" }
     }
 
-    private fun su(command: String): Process = ProcessBuilder("su", "-c", command).start()
-
-    override fun isSet(name: String) = su("test -e '$folder/${checked(name)}'").waitFor() == 0
+    override fun isSet(name: String) = RootShell.run("test -e '$folder/${checked(name)}'")?.isSuccess == true
 
     override fun set(name: String, present: Boolean) {
         val flag = "$folder/${checked(name)}"
-        su(if (present) "mkdir -p '$folder' && touch '$flag'" else "rm -f '$flag'").waitFor()
+        RootShell.run(if (present) "mkdir -p '$folder' && touch '$flag'" else "rm -f '$flag'")
     }
 
     override fun logs(): List<GameLog> {
-        val process = su("for f in '$folder'/logs/*.log; do [ -f \"\$f\" ] && echo \"\${f##*/} \$(stat -c %s \"\$f\")\"; done")
-        val lines = process.inputStream.bufferedReader().readLines()
-        process.waitFor()
+        val lines = RootShell.run("for f in '$folder'/logs/*.log; do [ -f \"\$f\" ] && echo \"\${f##*/} \$(stat -c %s \"\$f\")\"; done")?.out.orEmpty()
         return lines.mapNotNull { line ->
             val (name, size) = line.split(' ').takeIf { it.size == 2 } ?: return@mapNotNull null
             GameLog(checked(name), size.toLongOrNull() ?: 0L)
@@ -74,9 +72,15 @@ internal data class RootGameFiles(private val packageName: String, private val u
     }
 
     override fun copyLog(log: GameLog, out: OutputStream) {
-        val process = su("cat '$folder/logs/${checked(log.name)}'")
-        process.inputStream.use { it.copyTo(out) }
-        process.waitFor()
+        // Through a file of the app's own: the shell gives lines, not the bytes as they are.
+        val copy = File.createTempFile("game-log", null)
+        try {
+            val copied = RootShell.run("cat '$folder/logs/${checked(log.name)}' > '${copy.path}'")
+            if (copied?.isSuccess != true) throw IOException("Cannot read the log with root")
+            copy.inputStream().use { it.copyTo(out) }
+        } finally {
+            copy.delete()
+        }
     }
 
     // Only the names the engine writes reach a command.

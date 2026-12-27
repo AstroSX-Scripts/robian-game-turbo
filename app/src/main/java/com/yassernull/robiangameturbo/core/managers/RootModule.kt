@@ -25,11 +25,7 @@ object RootModule {
      * Returns true when the answer changed.
      */
     fun refresh(context: Context): Boolean {
-        val present = try {
-            ProcessBuilder("su", "-c", "test -d $MODULE_DIR && test ! -f $MODULE_DIR/disable").start().waitFor() == 0
-        } catch (_: Exception) {
-            false
-        }
+        val present = RootShell.run("test -d $MODULE_DIR && test ! -f $MODULE_DIR/disable")?.isSuccess == true
         if (present == isPresent(context)) return false
         preferences(context).edit().putBoolean(PRESENT_KEY, present).apply()
         return true

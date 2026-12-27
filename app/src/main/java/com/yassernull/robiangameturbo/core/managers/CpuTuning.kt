@@ -84,11 +84,10 @@ object CpuTuning {
         "echo $highest > $path/scaling_max_freq; echo $lowest > $path/scaling_min_freq; echo $governor > $path/scaling_governor"
     }
 
-    internal fun run(command: String): String? = try {
-        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        if (process.waitFor() == 0) output else null.also { Log.w(TAG, "Root command failed: ${output.take(200)}") }
-    } catch (_: Exception) {
-        null
+    internal fun run(command: String): String? {
+        val result = RootShell.run(command) ?: return null
+        if (result.isSuccess) return result.out.joinToString("\n")
+        Log.w(TAG, "Root command failed: ${(result.err + result.out).joinToString(" ").take(200)}")
+        return null
     }
 }
