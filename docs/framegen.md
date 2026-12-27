@@ -27,6 +27,7 @@ Do not repeat these without a new reason. All of them were built or measured.
 - **A wider radius on the refining levels**: almost no gain for 2.5 times the work.
 - **Search without the camera of the pair before**: a steady 30 degree turn fell from 21 to 17 dB.
 - **Letting the flow win ties over the camera model**: turns lost up to 1.9 dB.
+- **Camera fit on rays (Kabsch with polar decomposition)**: it found no matching points.
 
 ### Speed
 - **Waiting for the game's frame on the GPU**: it holds every later pass and swap of the presenter.
