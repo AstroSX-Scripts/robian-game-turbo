@@ -91,6 +91,7 @@
     <string name="settings_repath_log_empty">No path was redirected during the last game launch.</string>
     <string name="settings_tracer">Tracer: breakpoints and watchpoints</string>
     <string name="settings_tracer_summary">Records each hit of the rules below, from the next launch.</string>
+    <string name="settings_tracer_unavailable">Works on ARM64 devices only.</string>
     <string name="settings_injection_summary">Turn one off at a time to find the cause of a crash. Applies from the next launch.</string>
     <string name="settings_native_hooks">Native hooks</string>
     <string name="settings_native_hooks_summary">Hooks in the game\'s native code. Most settings need them.</string>

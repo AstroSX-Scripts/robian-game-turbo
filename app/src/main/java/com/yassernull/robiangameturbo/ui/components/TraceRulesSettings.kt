@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -44,7 +45,8 @@ import top.niunaijun.blackbox.core.HookSwitch
 @Composable
 internal fun traceRulesSettings(game: String, edit: ((rules: String, onDone: (String) -> Unit) -> Unit)? = null) {
     val context = LocalContext.current
-    var enabled by remember(game) { mutableStateOf(HookSwitch.isOn(context.filesDir, game, HookSwitch.Part.TRACER)) }
+    val available = remember { Tracer.isAvailable(context) }
+    var enabled by remember(game) { mutableStateOf(available && HookSwitch.isOn(context.filesDir, game, HookSwitch.Part.TRACER)) }
     var text by remember(game) { mutableStateOf(Tracer.rules(context.filesDir, game)) }
     val parsed = remember(text) { TraceRules.parse(text) }
     fun save(rules: String) {
@@ -55,11 +57,12 @@ internal fun traceRulesSettings(game: String, edit: ((rules: String, onDone: (St
     ListItem(
         colors = clearListItem(),
         headlineContent = { Text(stringResource(R.string.settings_tracer)) },
-        supportingContent = { Text(stringResource(R.string.settings_tracer_summary)) },
+        supportingContent = { Text(stringResource(if (available) R.string.settings_tracer_summary else R.string.settings_tracer_unavailable)) },
         leadingContent = { Icon(Icons.Default.BugReport, null) },
         trailingContent = {
-            Switch(checked = enabled, onCheckedChange = { enabled = setPart(context, game, HookSwitch.Part.TRACER, it) })
+            Switch(checked = enabled, enabled = available, onCheckedChange = { enabled = setPart(context, game, HookSwitch.Part.TRACER, it) })
         },
+        modifier = Modifier.alpha(if (available) 1f else DISABLED_ALPHA),
     )
     AnimatedVisibility(visible = enabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).animateContentSize()) {

@@ -22,6 +22,11 @@ object Tracer {
     private val sessions = mutableMapOf<Int, Session>()
     private val attempted = mutableSetOf<Int>()
 
+    /** Whether this device has the tracer: it is built for arm64-v8a alone, whose debug registers it uses. */
+    fun isAvailable(context: Context): Boolean = executable(context).isFile
+
+    private fun executable(context: Context) = File(context.applicationInfo.nativeLibraryDir, EXECUTABLE)
+
     /** The rules of [game], kept beside its switches. */
     fun rules(filesDir: File, game: String): String = rulesFile(filesDir, game).takeIf(File::isFile)?.readText().orEmpty()
 
@@ -54,7 +59,7 @@ object Tracer {
             append(output, "# PID $pid: not traced, the rules have ${parsed.errors.size} errors and ${parsed.rules.size} valid rules\n")
             return
         }
-        val executable = File(app.applicationInfo.nativeLibraryDir, EXECUTABLE)
+        val executable = executable(app)
         if (!executable.isFile) {
             append(output, "# PID $pid: $EXECUTABLE is missing from this build\n")
             return

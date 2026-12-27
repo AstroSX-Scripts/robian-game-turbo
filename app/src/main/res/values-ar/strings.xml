@@ -89,6 +89,7 @@
     <string name="settings_repath_log_empty">لم يُحوَّل أي مسار في آخر تشغيل للعبة.</string>
     <string name="settings_tracer">المتتبع: نقاط التوقف والمراقبة</string>
     <string name="settings_tracer_summary">يسجل كل إصابة للقواعد أدناه، من التشغيل التالي.</string>
+    <string name="settings_tracer_unavailable">يعمل على أجهزة ARM64 فقط.</string>
     <string name="settings_injection_summary">أطفئ واحدًا في كل مرة لمعرفة سبب الانهيار. يُطبَّق من التشغيل التالي.</string>
     <string name="settings_native_hooks">الحقن الأصلي</string>
     <string name="settings_native_hooks_summary">حقن في شيفرة اللعبة الأصلية. تحتاجه معظم الإعدادات.</string>
