@@ -11,6 +11,9 @@ give real results on a computer (a computer has another GPU, or none).
 | `scenecapture/` (`run.sh --suite=scenecapture`) | SceneCapture (`engine/scenecapture`): depth and the picture without the HUD, copied out of a Vulkan frame on the phone's driver and compared pixel by pixel; GPU cost. Needs `pkg install vulkan-headers` |
 | [`render/`](render/README.md) (`run.sh --suite=render`) | The whole engine, hooks included, under games drawn with OpenGL ES 1.1 to 3.2, Vulkan, a Vulkan loader of the game's own, the CPU and Android's own UI: every feature on each, every shown frame's pixels checked |
 
+`tests/run_all.sh` runs the unit tests, the compile check of both targets and ABIs (`tests/compile_check.py`), and
+the render suite's settings and `live-` cases; `--full` adds every suite here. Run it before committing.
+
 ## Set up Termux once
 
 ```sh

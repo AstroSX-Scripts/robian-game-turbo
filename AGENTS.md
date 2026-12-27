@@ -43,6 +43,7 @@ Core rule: **Verify before coding → Doubt & innovate before designing → Clas
 ./gradlew buildModule -PmoduleAbi=armeabi-v7a
 ./gradlew buildModuleDebug           # module zip, debug
 ./gradlew test                       # unit tests (JVM)
+tests/run_all.sh                     # on the phone (Termux): all checks that need no app, before a commit (--full: all suites)
 tests/device/run.sh                  # on the phone (Termux): frame generation tests on its GPU, no app
 ```
 
@@ -51,6 +52,9 @@ tests/device/run.sh                  # on the phone (Termux): frame generation t
 
 Tests that must run on the phone itself live in `tests/device/` (CMake, label `device`; Gradle task
 `framegenDeviceTests`, group `device`). See `tests/device/README.md`.
+
+A new setting needs a line in `tests/device/render/config.cpp` and, if it applies live, a phase in `live.cpp`; the
+unit tests in `contract/` compare the names and values the app saves with those the engine reads.
 
 ## Architecture
 
