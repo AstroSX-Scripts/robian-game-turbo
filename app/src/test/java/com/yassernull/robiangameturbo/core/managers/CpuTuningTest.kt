@@ -21,6 +21,15 @@ class CpuTuningTest {
     }
 
     @Test
+    fun aKilledAppsSettingsComeBackToo() {
+        val command = CpuTuning.watching(42, "app.name", "0 walt 364800 2265600", "/data/saved.xml")
+        assertTrue("while grep -q app.name /proc/42/cmdline; do sleep 2; done; echo 2265600 >" in command)
+        assertTrue(command.endsWith("& echo \$!"))
+        // One quoted script: a quote inside would end it early.
+        assertEquals(2, command.count { it == '\'' })
+    }
+
+    @Test
     fun thePhonesOwnSettingsComeBack() {
         val commands = CpuTuning.restoring("0 walt 364800 2265600\nbroken line\n7 uag 480000 3302400\n")
         assertEquals(2, commands.size)

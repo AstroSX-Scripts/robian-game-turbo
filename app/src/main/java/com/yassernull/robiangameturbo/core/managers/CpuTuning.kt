@@ -2,12 +2,15 @@
 package com.yassernull.robiangameturbo.core.managers
 
 import android.content.Context
+import android.os.Process
 import android.util.Log
+import java.io.File
 
 /**
  * Applies a game's CPU settings with root and puts the phone's own back when the
- * game closes. They are kept on disk, so they also come back after this app was
- * killed. Every function blocks while root answers.
+ * game closes. If this app is killed first, a root process that watches it does so;
+ * they are also kept on disk for the app's next start. Every function blocks while
+ * root answers.
  *
  * - PERFORMANCE_MODE: true runs every core with the performance governor.
  * - CPU_GOVERNOR, CPU_MIN_FREQUENCY, CPU_MAX_FREQUENCY: "Default" or a value.
@@ -26,6 +29,9 @@ object CpuTuning {
     private val SAVED_LINE = Regex("(\\d+) ([A-Za-z0-9_-]+) (\\d+) (\\d+)")
 
     @Volatile private var root = false
+
+    // The process id of the root process that watches this app.
+    private var watcher: Int? = null
 
     /** Whether the user gives this app root. A refusal is not kept: root may be given later. */
     fun hasRoot(): Boolean = root || (suAvailable() && run("id") != null).also { root = it }
@@ -66,15 +72,34 @@ object CpuTuning {
             }
             prefs.edit().putString(SAVED, now).commit()
         }
+        val saved = prefs.getString(SAVED, null).orEmpty()
+        if (watcher == null) {
+            val file = File(context.applicationInfo.dataDir, "shared_prefs/$SAVED.xml").path
+            watcher = run(watching(Process.myPid(), context.packageName, saved, file))?.trim()?.toIntOrNull()
+        }
         // From the phone's own settings each time, so one that was turned off is undone.
-        run((restoring(prefs.getString(SAVED, null).orEmpty()) + commands).joinToString("; "))
+        run((restoring(saved) + commands).joinToString("; "))
     }
 
     @Synchronized
     fun restore(context: Context) {
         val prefs = context.getSharedPreferences(SAVED, Context.MODE_PRIVATE)
         val saved = prefs.getString(SAVED, null) ?: return
-        if (run(restoring(saved).joinToString("; ")) != null) prefs.edit().remove(SAVED).commit()
+        if (run(restoring(saved).joinToString("; ")) == null) return
+        prefs.edit().remove(SAVED).commit()
+        watcher?.let { run("kill $it 2>/dev/null; true") }
+        watcher = null
+    }
+
+    /**
+     * Starts a process that waits for [pid], this app, to end, then puts back what [saved] lists and
+     * deletes [file], which holds it. Prints its process id. It leaves the app's process group and
+     * cgroup, with which Android would kill it too.
+     */
+    internal fun watching(pid: Int, name: String, saved: String, file: String): String {
+        val wait = "while grep -q $name /proc/$pid/cmdline; do sleep 2; done"
+        val script = "echo \$\$ > /sys/fs/cgroup/cgroup.procs; $wait; ${restoring(saved).joinToString("; ")}; rm -f $file"
+        return "setsid sh -c '$script' </dev/null >/dev/null 2>&1 & echo \$!"
     }
 
     /** The commands that put back what [saved] lists: policy, governor, lowest and highest frequency. */
