@@ -22,6 +22,9 @@ import java.util.Objects;
 import black.android.app.BRActivityManagerNative;
 import black.android.app.BRActivityManagerOreo;
 import black.android.app.BRLoadedApkReceiverDispatcher;
+import com.yassernull.robiangameturbo.overrides.MemoryOverrides;
+import com.yassernull.robiangameturbo.overrides.OverrideHooks;
+
 import black.android.app.BRLoadedApkReceiverDispatcherInnerReceiver;
 import black.android.app.BRLoadedApkServiceDispatcher;
 import black.android.app.BRLoadedApkServiceDispatcherInnerConnection;
@@ -30,6 +33,7 @@ import black.android.content.pm.BRUserInfo;
 import black.android.util.BRSingleton;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
+import top.niunaijun.blackbox.core.NativeCore;
 import top.niunaijun.blackbox.core.env.AppSystemEnv;
 import top.niunaijun.blackbox.entity.AppConfig;
 import top.niunaijun.blackbox.entity.am.RunningAppProcessInfo;
@@ -125,6 +129,20 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         } catch (Exception e) {
             Slog.e(TAG, "ActivityManager invoke: Unexpected error in " + method.getName(), e);
             return super.invoke(proxy, method, args);
+        }
+    }
+
+    // The RAM the game is told it has (the profile's ram> overrides).
+    @ProxyMethod("getMemoryInfo")
+    public static class GetMemoryInfo extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            Object result = method.invoke(who, args);
+            byte[] payload = NativeCore.virtualDeviceOverrides();
+            if (payload != null && payload.length > 0) {
+                MemoryOverrides.apply((ActivityManager.MemoryInfo) args[0], OverrideHooks.decode(payload)[4]);
+            }
+            return result;
         }
     }
 

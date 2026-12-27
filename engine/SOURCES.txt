@@ -12,6 +12,7 @@ device/overrides.cpp
 device/properties.cpp
 device/files.cpp
 device/cpuinfo.cpp
+device/memory.cpp
 device/build_fields.cpp
 private_vulkan.cpp
 effects/gles.cpp

@@ -66,7 +66,7 @@ public class BootstrapProvider extends ContentProvider
                 Engine.started =
                         Engine.start(
                                 profile, size.widthPixels, size.heightPixels, fastest, javaLayer);
-                if (Engine.started && javaLayer) Engine.installOverrides(OverrideHooks.class);
+                if (Engine.started) Engine.installOverrides(OverrideHooks.class);
             } catch (Throwable error) {
                 Log.e(Engine.TAG, "The engine is not available; the game runs without it", error);
             }

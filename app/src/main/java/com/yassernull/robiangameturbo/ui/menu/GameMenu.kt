@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.StayCurrentLandscape
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.ViewInAr
@@ -83,11 +84,13 @@ import com.yassernull.robiangameturbo.core.managers.DeviceStats
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
 import com.yassernull.robiangameturbo.ui.theme.menuTheme
+import com.yassernull.robiangameturbo.ui.components.ramSettings
 import kotlinx.coroutines.delay
 
 internal enum class MenuTab(val title: Int, val icon: ImageVector) {
     OVERVIEW(R.string.menu_overview, Icons.Default.MonitorHeart),
     CPU(R.string.section_cpu, Icons.Default.Memory),
+    RAM(R.string.section_ram, Icons.Default.Storage),
     FRAMES(R.string.menu_frames, Icons.Default.Animation),
     GRAPHICS(R.string.section_graphics, Icons.Default.ViewInAr),
     SCREEN(R.string.section_screen, Icons.Default.StayCurrentLandscape),
@@ -326,6 +329,7 @@ private fun ColumnScope.menuSection(tab: MenuTab, menu: MenuActions) {
     when (tab) {
         MenuTab.OVERVIEW -> overviewSection(menu)
         MenuTab.CPU -> cpuSection(menu)
+        MenuTab.RAM -> ramSettings(menu.host.values, onSettingChange = menu::save)
         MenuTab.FRAMES -> framesSection(menu)
         MenuTab.GRAPHICS -> graphicsSection(menu)
         MenuTab.SCREEN -> screenSection(menu)

@@ -61,6 +61,7 @@ public:
         }
         robian::device::hookProperties();
         game_module::cpu::registerHooks();
+        robian::device::serveMemory();
         game_module::installHooks();
         // android.os.Build was filled in zygote, before the property hooks.
         (void)robian::device::applyBuildFields(env_);

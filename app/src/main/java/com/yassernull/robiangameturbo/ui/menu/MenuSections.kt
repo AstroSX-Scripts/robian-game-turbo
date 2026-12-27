@@ -29,6 +29,8 @@ import com.yassernull.robiangameturbo.data.models.loadGpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.loadScreenOptions
 import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
+import com.yassernull.robiangameturbo.ui.components.RAM_FREE_KEY
+import com.yassernull.robiangameturbo.ui.components.RAM_TOTAL_KEY
 import com.yassernull.robiangameturbo.ui.components.RENDER_LOG_KEY
 import com.yassernull.robiangameturbo.ui.components.SCENE_KEY
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
@@ -66,6 +68,8 @@ private val START_KEYS = GPU_KEYS + setOf(
     TextureQuality.LOD_BIAS_KEY, TextureQuality.FILTERING_KEY, TextureQuality.ANISOTROPY_KEY,
     SCENE_KEY,
     RENDER_LOG_KEY,
+    RAM_TOTAL_KEY,
+    RAM_FREE_KEY,
 )
 
 /** Settings a running game does not pick up. */

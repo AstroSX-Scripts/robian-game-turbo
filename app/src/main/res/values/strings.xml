@@ -216,6 +216,13 @@
     <string name="cpu_max_frequency">Cpu Max Frequency</string>
     <string name="gpu_name">Gpu Name</string>
     <string name="gpu_vendor">Gpu Vendor</string>
+    <string name="section_ram">RAM</string>
+    <string name="ram_total">Total RAM</string>
+    <string name="ram_total_summary">The size the game is told the phone has. No memory is added.</string>
+    <string name="ram_free">Free RAM</string>
+    <string name="ram_free_summary">The free RAM the game is told. Automatic keeps the real one.</string>
+    <string name="ram_device">Device</string>
+    <string name="ram_automatic">Automatic</string>
     <string name="section_cpu">CPU</string>
     <string name="gpu_advanced">Advanced Gpu Settings</string>
     <string name="gpu_type">Gpu Type</string>
@@ -364,6 +371,7 @@
     <string name="unit_dp" translatable="false">%1$d dp</string>
     <string name="unit_fps" translatable="false">%1$d FPS</string>
     <string name="unit_ms" translatable="false">%1$s ms</string>
+    <string name="unit_gb" translatable="false">%1$d GB</string>
     <string name="unit_mb" translatable="false">%1$d MB</string>
     <string name="frame_multiplier" translatable="false">x%1$d</string>
     <string name="dot_pair" translatable="false">%1$s · %2$s</string>

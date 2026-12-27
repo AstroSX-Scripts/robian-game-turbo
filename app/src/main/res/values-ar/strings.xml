@@ -197,6 +197,13 @@
     <string name="cpu_max_frequency">أعلى تردد للمعالج</string>
     <string name="gpu_name">اسم المعالج الرسومي</string>
     <string name="gpu_vendor">الشركة المصنعة للمعالج الرسومي</string>
+    <string name="section_ram">ذ.و.ع</string>
+    <string name="ram_total">سعة ذ.و.ع</string>
+    <string name="ram_total_summary">السعة التي تُخبَر اللعبة أنها في الجهاز. لا تضيف ذاكرة.</string>
+    <string name="ram_free">المساحة الفارغة</string>
+    <string name="ram_free_summary">المساحة الفارغة التي تُخبَر بها اللعبة. التلقائي يبقي الحقيقية.</string>
+    <string name="ram_device">الجهاز</string>
+    <string name="ram_automatic">تلقائي</string>
     <string name="section_cpu">المعالج</string>
     <string name="gpu_advanced">إعدادات المعالج الرسومي المتقدمة</string>
     <string name="gpu_type">نوع المعالج الرسومي</string>

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.StayCurrentLandscape
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.ViewInAr
@@ -54,6 +55,7 @@ import com.yassernull.robiangameturbo.ui.components.screenPadding
 internal enum class GameSettingsSection(val title: Int, val icon: ImageVector) {
     DEVICE(R.string.section_device, Icons.Default.Smartphone),
     CPU(R.string.section_cpu, Icons.Default.Memory),
+    RAM(R.string.section_ram, Icons.Default.Storage),
     FRAMES(R.string.menu_frames, Icons.Default.Animation),
     GRAPHICS(R.string.section_graphics, Icons.Default.ViewInAr),
     FILTERS(R.string.section_filters, Icons.Default.Palette),

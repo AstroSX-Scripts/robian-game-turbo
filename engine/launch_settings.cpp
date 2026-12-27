@@ -157,6 +157,7 @@ void start(const std::string& profile, const Host& host) {
     device::hookProperties();
     if (!host.cpuInfo.empty() && !profileValue(profile, "prop>ro.soc.model").empty())
         device::serveCpuInfo(host.cpuInfo);
+    device::serveMemory();
     applyLaunchText(profile);
     // A host may report the display before or after the start.
     if (host.displayMaxRefreshRate > 0.f) setDisplayMaxRefreshRate(host.displayMaxRefreshRate);

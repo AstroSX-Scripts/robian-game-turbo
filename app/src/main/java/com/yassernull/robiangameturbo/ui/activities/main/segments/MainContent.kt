@@ -52,6 +52,7 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
 import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
+import com.yassernull.robiangameturbo.ui.components.ramSettings
 import com.yassernull.robiangameturbo.ui.components.recordingSwitches
 import com.yassernull.robiangameturbo.ui.components.rememberProfileVersion
 import com.yassernull.robiangameturbo.ui.components.sessionLogs
@@ -323,6 +324,8 @@ internal fun mainContent(
                             rooted = rooted,
                             onSettingChange = { key, value -> saveSetting(key, value) },
                         )
+
+                        GameSettingsSection.RAM -> ramSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
                         GameSettingsSection.FRAMES -> framesSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 

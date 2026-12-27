@@ -7,9 +7,10 @@
 
 // A profile's overrides: "prop>name=value" for system properties and
 // "settings.system>", "settings.global>", "settings.secure>" for Android
-// settings, as the app writes them. Shared by every environment.
+// settings, "ram>total=GiB" and "ram>free=GiB", as the app writes them. Shared
+// by every environment.
 namespace robian::device {
-enum class Kind : uint32_t { Property, System, Global, Secure };
+enum class Kind : uint32_t { Property, System, Global, Secure, Ram };
 struct Rule {
     Kind kind;
     std::string name, value;

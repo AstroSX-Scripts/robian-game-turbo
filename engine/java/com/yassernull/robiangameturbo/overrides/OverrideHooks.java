@@ -32,6 +32,7 @@ public final class OverrideHooks {
         Map<String, String>[] rules = decode(payload);
         if (!rules[0].isEmpty()) PropertyOverrides.install(rules[0]);
         SettingsOverrides.install(rules);
+        if (!rules[4].isEmpty()) MemoryOverrides.install(rules[4]);
         Log.i(
                 TAG,
                 "[Overrides] Java hooks="
@@ -43,17 +44,19 @@ public final class OverrideHooks {
                         + " global="
                         + rules[2].size()
                         + " secure="
-                        + rules[3].size());
+                        + rules[3].size()
+                        + " ram="
+                        + rules[4].size());
         return callbacks.size();
     }
 
     /**
      * The overrides the engine encodes (robian::device::encode), by kind: properties, then
-     * settings.system, settings.global and settings.secure.
+     * settings.system, settings.global, settings.secure and the RAM.
      */
     @SuppressWarnings("unchecked")
     public static Map<String, String>[] decode(byte[] payload) {
-        Map<String, String>[] rules = new Map[4];
+        Map<String, String>[] rules = new Map[5];
         for (int i = 0; i < rules.length; ++i) rules[i] = new HashMap<>();
         ByteBuffer bytes = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN);
         while (bytes.hasRemaining()) {

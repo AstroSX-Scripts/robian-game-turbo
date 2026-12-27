@@ -4,6 +4,7 @@
 #include <android/log.h>
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <utility>
@@ -18,9 +19,16 @@ std::string_view trim(std::string_view text) {
     return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 bool valid(const Rule& rule) {
-    if (uint32_t(rule.kind) > uint32_t(Kind::Secure) || rule.name.empty() || rule.name.size() > 127 ||
+    if (uint32_t(rule.kind) > uint32_t(Kind::Ram) || rule.name.empty() || rule.name.size() > 127 ||
         rule.value.size() > (rule.kind == Kind::Property ? 91 : 1024) || rule.value.find('\0') != rule.value.npos)
         return false;
+    if (rule.kind == Kind::Ram) {
+        // A whole number of GiB from 1 to 96.
+        const bool digits = !rule.value.empty() && rule.value.size() <= 2 &&
+                            rule.value.find_first_not_of("0123456789") == rule.value.npos;
+        const int size = digits ? std::atoi(rule.value.c_str()) : 0;
+        return (rule.name == "total" || rule.name == "free") && size >= 1 && size <= 96;
+    }
     for (unsigned char c : rule.name)
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
               c == '-' || (rule.kind != Kind::Property && c == ':')))
@@ -48,6 +56,8 @@ bool parseLine(std::string_view line, Config& rules) {
     Kind kind;
     if (prefix == "prop")
         kind = Kind::Property;
+    else if (prefix == "ram")
+        kind = Kind::Ram;
     else if (prefix == "settings.system")
         kind = Kind::System;
     else if (prefix == "settings.global")
@@ -69,6 +79,8 @@ bool parseLine(std::string_view line, Config& rules) {
     if (value.size() >= 2 &&
         ((value.front() == '"' && value.back() == '"') || (value.front() == '\'' && value.back() == '\'')))
         value = value.substr(1, value.size() - 2);
+    // 0 is the phone's own RAM.
+    if (kind == Kind::Ram && value == "0") return true;
     Rule rule{kind, std::string(trim(line.substr(0, equal))), std::string(value)};
     if (!valid(rule)) {
         DEVICE_WARN("[Overrides] invalid name or oversized value; rule skipped");
