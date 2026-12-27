@@ -28,6 +28,8 @@
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="theme_black">أسود</string>
+    <string name="settings_contributors">المساهمون</string>
+    <string name="settings_contributors_list">قائمة المساهمين</string>
     <string name="settings_section_about">حول التطبيق</string>
     <string name="virtual_motion_blur">ضبابية الحركة</string>
     <string name="motion_blur_note">يضيف ضبابية إلى الصورة عند الحركة.</string>

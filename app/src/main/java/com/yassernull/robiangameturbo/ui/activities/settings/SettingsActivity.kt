@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Icon
@@ -34,6 +35,7 @@ import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.core.preferences.Preferences
 import com.yassernull.robiangameturbo.ui.components.DISABLED_ALPHA
 import com.yassernull.robiangameturbo.ui.components.appScreen
+import com.yassernull.robiangameturbo.ui.dialogs.contributorsDialog
 import com.yassernull.robiangameturbo.ui.dialogs.languageName
 import com.yassernull.robiangameturbo.ui.dialogs.languagePickerDialog
 import com.yassernull.robiangameturbo.ui.dialogs.themeLabel
@@ -55,6 +57,7 @@ class SettingsActivity : ComponentActivity() {
                 var language by remember { mutableStateOf(Preferences.getLanguage(this)) }
                 var showLanguagePicker by remember { mutableStateOf(false) }
                 var showThemePicker by remember { mutableStateOf(false) }
+                var showContributors by remember { mutableStateOf(false) }
                 val themeMode = ThemeSetting.mode(this)
                 var shizukuEnabled by remember { mutableStateOf(ShizukuFileProxy.isEnabled(this)) }
                 var repathEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepathEnabled(this)) }
@@ -98,6 +101,8 @@ class SettingsActivity : ComponentActivity() {
                         modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
                     )
                     Spacer(Modifier.height(20.dp))
+                    Text(stringResource(R.string.settings_contributors), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
+                    ListItem(headlineContent = { Text(stringResource(R.string.settings_contributors_list)) }, leadingContent = { Icon(Icons.Default.Group, null) }, modifier = Modifier.clickable { showContributors = true })
                     Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
                     ListItem(headlineContent = { Text(stringResource(R.string.menu_source_code)) }, leadingContent = { Icon(Icons.Default.Code, null) }, modifier = Modifier.clickable { openUrl(R.string.url_source_code) })
                     ListItem(headlineContent = { Text(stringResource(R.string.menu_donate)) }, leadingContent = { Icon(Icons.Default.Favorite, null) }, modifier = Modifier.clickable { openUrl(R.string.url_donate) })
@@ -111,6 +116,7 @@ class SettingsActivity : ComponentActivity() {
                         recreate()
                     }, onDismiss = { showLanguagePicker = false })
                 }
+                if (showContributors) contributorsDialog(onDismiss = { showContributors = false })
                 if (showThemePicker) {
                     themePickerDialog(themeMode, onSelected = { selected ->
                         ThemeSetting.set(this, selected)
