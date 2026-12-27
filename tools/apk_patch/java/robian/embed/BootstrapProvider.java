@@ -14,6 +14,7 @@ import android.util.Log;
 import android.view.Display;
 
 import com.yassernull.robiangameturbo.overrides.OverrideHooks;
+import com.yassernull.robiangameturbo.screen.GamePicture;
 import com.yassernull.robiangameturbo.screen.ScreenHooks;
 
 import java.io.File;
@@ -76,6 +77,8 @@ public class BootstrapProvider extends ContentProvider
         // With the engine turned off, the menu stays to turn it on again.
         if ((Engine.started || engineOff) && application instanceof Application) {
             menu = new MenuLink(application);
+            File settings = new File(Profile.prepare(context));
+            GamePicture.serve(settings.getParent(), settings.getName() + ".picture.0");
             ((Application) application).registerActivityLifecycleCallbacks(this);
         } else {
             Log.w(Engine.TAG, "No in-game menu: engine started=" + Engine.started);

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,7 +61,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -134,14 +137,14 @@ private val PANEL_SHAPE = RoundedCornerShape(24.dp)
 private const val NOTICE_MS = 2000L
 
 @Composable
-internal fun gameMenu(host: GameMenuHost, style: MenuStyle, blurred: Boolean) {
+internal fun gameMenu(host: GameMenuHost, style: MenuStyle, picture: ImageBitmap?) {
     menuTheme(style.mode.takeIf { style.look == MenuLook.MATERIAL }, style.primary) {
         val colors = MaterialTheme.colorScheme
         val backdrop = rememberLayerBackdrop()
         val surface = when (style.look) {
             MenuLook.MATERIAL -> colors.surface
-            MenuLook.BLUR -> colors.surface.copy(alpha = if (blurred) BLURRED_TINT_ALPHA else UNBLURRED_TINT_ALPHA)
-            MenuLook.GLASS -> colors.surface.copy(alpha = if (blurred) GLASS_TINT_ALPHA else UNBLURRED_TINT_ALPHA)
+            MenuLook.BLUR -> colors.surface.copy(alpha = if (picture != null) BLURRED_TINT_ALPHA else UNBLURRED_TINT_ALPHA)
+            MenuLook.GLASS -> colors.surface.copy(alpha = if (picture != null) GLASS_TINT_ALPHA else UNBLURRED_TINT_ALPHA)
         }
         val tabs = MenuTab.entries
         val tab = style.tab
@@ -152,16 +155,21 @@ internal fun gameMenu(host: GameMenuHost, style: MenuStyle, blurred: Boolean) {
 
         CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
             Box(Modifier.fillMaxSize().clip(PANEL_SHAPE)) {
-                // The game is another window: the system blurs it. The glass bends this layer.
-                Box(
-                    Modifier.fillMaxSize().layerBackdrop(backdrop).background(surface).then(
-                        if (glass == null) {
-                            Modifier
-                        } else {
-                            Modifier.background(Brush.linearGradient(listOf(colors.primary.copy(alpha = .35f), Color.Transparent, colors.tertiary.copy(alpha = .3f))))
-                        },
-                    ),
-                )
+                // The game behind, as it was when the menu opened, under the tint. The glass bends this layer.
+                Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                    if (picture != null && style.look != MenuLook.MATERIAL) {
+                        Image(picture, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                    }
+                    Box(
+                        Modifier.fillMaxSize().background(surface).then(
+                            if (glass == null) {
+                                Modifier
+                            } else {
+                                Modifier.background(Brush.linearGradient(listOf(colors.primary.copy(alpha = .35f), Color.Transparent, colors.tertiary.copy(alpha = .3f))))
+                            },
+                        ),
+                    )
+                }
                 // The menu's own language decides, not its window: that one follows the game or the system,
                 // and shapes drawn before it switched the direction stayed mirrored.
                 val reading = if (LocalContext.current.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -329,10 +337,7 @@ private fun ColumnScope.menuSection(tab: MenuTab, menu: MenuActions) {
     }
 }
 
-/** Share of the panel's surface color drawn over the blurred game (the rest is see-through). */
+/** Share of the panel's surface color drawn over the game's blurred picture. */
 private const val BLURRED_TINT_ALPHA = .3f
 private const val GLASS_TINT_ALPHA = .18f
 private const val UNBLURRED_TINT_ALPHA = .9f
-
-/** Backdrop blur behind the menu. */
-internal const val MENU_BLUR_DP = 32

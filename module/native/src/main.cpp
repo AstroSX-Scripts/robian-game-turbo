@@ -64,10 +64,7 @@ public:
         game_module::installHooks();
         // android.os.Build was filled in zygote, before the property hooks.
         (void)robian::device::applyBuildFields(env_);
-        if (game_module::settings().screen.fields || game_module::frameIntervalNs() ||
-            !robian::device::config().empty() || game_module::host::wantsDisplayInfo()) {
-            (void)game_module::screen::installJavaHooks(env_, !off("off_touches"));
-        }
+        (void)game_module::screen::installJavaHooks(env_, dataDir_, !off("off_touches"));
         game_module::host::startEngine();
     }
     void preServerSpecialize(zygisk::ServerSpecializeArgs*) override {

@@ -28,5 +28,7 @@ void publishFps(int nativeFps, int generatedFps, int displayedFps, int frameTent
 // Applies profile text the companion pushes while the game runs (settings changed
 // in the app). `apply` is called from a background thread.
 void watchLiveProfile(void (*apply)(const std::string& text));
+// The picture of the game for the app's menu, in the game's data directory (GamePicture.java).
+constexpr char pictureName[] = ".robian_picture";
 void settingsCompanion(int socket);
 }  // namespace game_module

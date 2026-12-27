@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -14,7 +15,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.view.Choreographer
+import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -25,6 +27,8 @@ import android.widget.ImageView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -40,7 +44,6 @@ import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.floatingCounterText
 import com.yassernull.robiangameturbo.ui.menu.CHART_SAMPLES
 import com.yassernull.robiangameturbo.ui.menu.GameMenuHost
-import com.yassernull.robiangameturbo.ui.menu.MENU_BLUR_DP
 import com.yassernull.robiangameturbo.ui.menu.MenuStyle
 import com.yassernull.robiangameturbo.ui.menu.gameMenu
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +51,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.function.Consumer
 import kotlin.math.abs
 
 internal class FloatingControls(context: Context, private val owner: FloatingControlsOwner) : ContextWrapper(context) {
@@ -58,12 +60,15 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     private var bubbleAnimator: ValueAnimator? = null
     private var panel: Dialog? = null
     private var panelLifecycleOwner: OverlayLifecycleOwner? = null
-    private var panelBlurListener: Consumer<Boolean>? = null
 
-    // While the menu's background blurs the game, the menu draws a frame at
-    // every vsync. The system keeps a window that has not drawn for a moment
-    // as a still picture, and the blur behind it then follows the game late.
-    private var panelRedraw: Choreographer.FrameCallback? = null
+    // The picture of the game behind the menu: asked for as the icon is touched.
+    private var pictureRequest: GamePictureRequest? = null
+    private val pictureWait = PictureWait<GamePictureReply> { reply ->
+        // Without a picture the request stays open: its observer removes an answer that comes late.
+        if (reply != null) closePictureRequest()
+        openPanel(reply)
+    }
+    private val pictureTimeout = Runnable { pictureWait.timedOut() }
     private val bubbleParams: WindowManager.LayoutParams
     private val panelParams: WindowManager.LayoutParams
     private val counter: CounterWindow
@@ -134,6 +139,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     // The screen turned (a game can run in portrait): an open menu is resized to
     // fit and moved back on screen, and a docked icon stays on its edge of the new width.
     fun screenTurned() {
+        cancelPicture()
         if (panel != null) {
             sizePanelParams()
             updatePanelPosition()
@@ -212,12 +218,14 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
                     downY = event.rawY
                     startX = bubbleParams.x
                     moved = false
+                    if (panel == null && !pictureWait.opening) askForPicture()
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downX).toInt()
                     val dy = (event.rawY - downY).toInt()
                     if (abs(dx) > dp(5) || abs(dy) > dp(5))moved = true
+                    if (moved) cancelPicture()
                     bubbleParams.x = (startX + dx).coerceIn(dockedX(right = false), dockedX(right = true))
                     window.updateViewLayout(view, bubbleParams)
                     updatePanelPosition()
@@ -227,6 +235,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
                     if (!moved && event.action == MotionEvent.ACTION_UP) {
                         togglePanel()
                     } else if (panel == null) {
+                        cancelPicture()
                         dockBubble()
                     } else {
                         moveBubbleTo(onScreenX(nearestRight()))
@@ -247,28 +256,11 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     private fun releasePanel(dialog: Dialog) {
         if (panel !== dialog) return
         panel = null
+        closePictureRequest()
         menu.save(mapOf(FPS_REPORT_KEY to null))
         dockBubble()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            panelBlurListener?.let { window.removeCrossWindowBlurEnabledListener(it) }
-        }
-        panelBlurListener = null
-        redrawPanel(null)
         panelLifecycleOwner?.destroy()
         panelLifecycleOwner = null
-    }
-
-    // Redraws [view] at every vsync until called again with null.
-    private fun redrawPanel(view: View?) {
-        panelRedraw?.let { Choreographer.getInstance().removeFrameCallback(it) }
-        panelRedraw = view?.let {
-            object : Choreographer.FrameCallback {
-                override fun doFrame(frameTimeNanos: Long) {
-                    view.invalidate()
-                    Choreographer.getInstance().postFrameCallback(this)
-                }
-            }.also { Choreographer.getInstance().postFrameCallback(it) }
-        }
     }
 
     private fun nearestRight(): Boolean = bubbleParams.x + dp(BUBBLE_SIZE_DP) / 2 > resources.displayMetrics.widthPixels / 2
@@ -350,16 +342,61 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         panelParams.y = bubbleParams.y.coerceIn(dp(8), maxY)
     }
 
+    private fun askForPicture() {
+        cancelPicture()
+        val settings = configFile() ?: return
+        // Never 0, and not one an earlier run of the menu used a moment ago.
+        val number = (SystemClock.uptimeMillis().toInt() and Int.MAX_VALUE) or 1
+        pictureWait.asked(number)
+        pictureRequest = GamePictureRequest(settings, number) { reply ->
+            handler.post { pictureWait.arrived(reply.number, reply.takeIf { it.picture != null }) }
+        }.also { it.send() }
+    }
+
+    private fun closePictureRequest() {
+        handler.removeCallbacks(pictureTimeout)
+        pictureRequest?.close()
+        pictureRequest = null
+    }
+
+    private fun cancelPicture() {
+        // A tap that will no longer open the menu: the icon fades again.
+        if (pictureWait.opening) bubble?.let { setDocked(it, docked = true, animate = false) }
+        pictureWait.cancel()
+        closePictureRequest()
+    }
+
     private fun togglePanel() {
-        panel?.let {
+        if (panel != null) {
             dismissPanel()
-            return
+        } else if (pictureWait.opening) {
+            // Tapped again before it opened.
+            cancelPicture()
+            dockBubble()
+        } else if (pictureWait.tapped()) {
+            handler.postDelayed(pictureTimeout, PICTURE_WAIT_MS)
         }
+    }
+
+    // The part of the picture under the panel, blurred; drawn stretched to the panel's size.
+    private fun background(reply: GamePictureReply): ImageBitmap? {
+        val picture = reply.picture ?: return null
+        val screen = DisplayMetrics().also { @Suppress("DEPRECATION") window.defaultDisplay.getRealMetrics(it) }
+        val soft = GamePictureReply(reply.number, blurred(picture, PICTURE_BLUR_RADIUS), reply.part)
+        val cut = soft.under(
+            panelParams.x.toFloat() / screen.widthPixels,
+            panelParams.y.toFloat() / screen.heightPixels,
+            (panelParams.x + panelParams.width).toFloat() / screen.widthPixels,
+            (panelParams.y + panelParams.height).toFloat() / screen.heightPixels,
+        ) ?: return null
+        return Bitmap.createBitmap(cut.argb, cut.width, cut.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+
+    private fun openPanel(reply: GamePictureReply?) {
         bubble?.let { setDocked(it, docked = false, animate = true) }
         bubbleParams.x = onScreenX(nearestRight())
         bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
         val lifecycleOwner = OverlayLifecycleOwner()
-        val blurred = mutableStateOf(false)
         menu.open()
 
         @Suppress("DEPRECATION")
@@ -380,13 +417,14 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             return
         }
         panelLifecycleOwner = lifecycleOwner
+        sizePanelParams()
+        positionPanelParams()
+        val picture = reply?.let(::background)
         val compose = ComposeView(owner.translated(panelContext)).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
-            setContent { gameMenu(menu, menuStyle, blurred.value) }
+            setContent { gameMenu(menu, menuStyle, picture) }
         }
-        sizePanelParams()
-        positionPanelParams()
         dialog.setContentView(compose)
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnDismissListener { releasePanel(dialog) }
@@ -397,7 +435,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         panelWindow.setGravity(panelParams.gravity)
         panelWindow.setBackgroundDrawable(
             GradientDrawable().apply {
-                // Window backdrop blur follows this drawable's rounded bounds.
                 setColor(Color.argb(1, 0, 0, 0))
                 cornerRadius = dp(24).toFloat()
             },
@@ -406,20 +443,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         applyPanelPosition(panelWindow)
         panel = dialog
         runCatching { dialog.show() }
-            .onSuccess {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val blurListener = Consumer<Boolean> { enabled ->
-                        if (panel === dialog) {
-                            panelWindow.setBackgroundBlurRadius(if (enabled) panelBlurRadius() else 0)
-                            blurred.value = enabled
-                            redrawPanel(if (enabled) panelWindow.decorView else null)
-                        }
-                    }
-                    runCatching { window.addCrossWindowBlurEnabledListener(mainExecutor, blurListener) }
-                        .onSuccess { panelBlurListener = blurListener }
-                        .onFailure { android.util.Log.w(TAG, "Window backdrop blur is unavailable", it) }
-                }
-            }
             .onFailure {
                 releasePanel(dialog)
                 android.util.Log.e(TAG, "Could not show the in-game floating panel", it)
@@ -521,7 +544,6 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-    private fun panelBlurRadius() = dp(MENU_BLUR_DP)
 
     /**
      * The game went behind another app but still runs: the icon, the menu and the
@@ -529,6 +551,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
      * settings back until [tuneCpu].
      */
     fun hide() {
+        cancelPicture()
         panel?.let { dismissPanel() }
         writePendingChanges()
         if (!owner.patched) inBackground { CpuTuning.restore(applicationContext) }
@@ -539,6 +562,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     }
 
     fun close() {
+        cancelPicture()
         panel?.let { dismissPanel() }
         writePendingChanges()
         // Last in the queue, after any settings still being applied.
@@ -553,6 +577,10 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     private companion object {
         const val TAG = "FloatingControls"
         const val PANEL_SIZE_DP = 360
+
+        // How long a tap waits for the game's picture, and its blur in the picture's own pixels.
+        const val PICTURE_WAIT_MS = 250L
+        const val PICTURE_BLUR_RADIUS = 4
         const val STATS_INTERVAL_MS = 1_000L
         const val GRAPH_INTERVAL_MS = 1_000L
         const val BUBBLE_SIZE_DP = 48

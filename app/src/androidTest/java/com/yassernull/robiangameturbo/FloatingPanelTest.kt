@@ -60,7 +60,7 @@ class FloatingPanelTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val host = Host()
         val style = MenuStyle(context)
-        compose.setContent { Box(Modifier.size(420.dp, 360.dp)) { gameMenu(host, style, blurred = true) } }
+        compose.setContent { Box(Modifier.size(420.dp, 360.dp)) { gameMenu(host, style, picture = null) } }
         for (look in MenuLook.entries) {
             compose.runOnIdle { style.choose(look) }
             for (tab in MenuTab.entries) {
@@ -76,7 +76,7 @@ class FloatingPanelTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val host = Host()
         val style = MenuStyle(context).apply { open(MenuTab.GRAPHICS) }
-        compose.setContent { Box(Modifier.size(320.dp, 240.dp)) { gameMenu(host, style, blurred = true) } }
+        compose.setContent { Box(Modifier.size(320.dp, 240.dp)) { gameMenu(host, style, picture = null) } }
         compose.onNodeWithTag("floating_panel_settings").performTouchInput { swipeUp() }
         compose.onNodeWithContentDescription(context.getString(R.string.menu_close)).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(host.closed) }

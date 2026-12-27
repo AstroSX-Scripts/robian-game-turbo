@@ -15,6 +15,7 @@
 #include <string>
 #include <poll.h>
 #include <signal.h>
+#include <sys/inotify.h>
 #include <sys/socket.h>
 #include <cstdlib>
 #include <ctime>
@@ -241,6 +242,41 @@ std::string gameDataDirectory(uint32_t user, const std::string& package) {
     return "/data/user/" + std::to_string(user) + "/" + package + "/";
 }
 constexpr char liveProfileName[] = ".robian_profile";
+// The picture of the game the app's menu asks for: the request goes to the game's data
+// directory, the answer back (GamePicture.java).
+constexpr size_t maxPictureBytes = 256 * 1024;
+bool moveSmallFile(const std::string& from, const std::string& toDirectory, const std::string& toName) {
+    // The game's file is not trusted: no links, a regular file, no more than a picture takes.
+    int file = open(from.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (file < 0) return false;
+    struct stat info{};
+    std::string content;
+    if (fstat(file, &info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0 && size_t(info.st_size) <= maxPictureBytes) {
+        content.resize(size_t(info.st_size));
+        ssize_t n = read(file, content.data(), content.size());
+        content.resize(n > 0 ? size_t(n) : 0);
+    }
+    close(file);
+    unlink(from.c_str());
+    if (content.empty()) return false;
+    writeAppFile(toDirectory, toName, content.data(), content.size());
+    return true;
+}
+void relayPicture(int notices, const std::string& appDirectory, const std::string& gameDirectory,
+                  const std::string& appName) {
+    alignas(inotify_event) char buffer[4096];
+    bool asked = false, answered = false;
+    for (ssize_t n; (n = read(notices, buffer, sizeof(buffer))) > 0;)
+        for (char* at = buffer; at < buffer + n;) {
+            const auto* event = reinterpret_cast<const inotify_event*>(at);
+            at += sizeof(inotify_event) + event->len;
+            if (event->len == 0) continue;
+            asked |= appName + ".ask" == event->name;
+            answered |= std::strcmp(pictureName, event->name) == 0;
+        }
+    if (asked) moveSmallFile(appDirectory + appName + ".ask", gameDirectory, std::string(pictureName) + ".ask");
+    if (answered) moveSmallFile(gameDirectory + pictureName, appDirectory, appName);
+}
 struct FileStamp {
     int64_t seconds = 0, nanoseconds = 0, size = -1, inode = 0;
     bool operator==(const FileStamp& other) const {
@@ -289,6 +325,12 @@ void servePublisher(int socket, const Request& request) {
     FileStamp profileStamp;
     const bool watching = stampOf(profilePath, profileStamp);
     int64_t visibilityAt = 0;
+    const std::string appPicture = package + ".picture.0";
+    const int notices = gamePid ? inotify_init1(IN_CLOEXEC | IN_NONBLOCK) : -1;
+    if (notices >= 0) {
+        inotify_add_watch(notices, directory.c_str(), IN_MOVED_TO);
+        inotify_add_watch(notices, gameDirectory.c_str(), IN_MOVED_TO);
+    }
     if (gamePid) startOverlay(request);
     for (;;) {
         timespec clock{};
@@ -310,10 +352,15 @@ void servePublisher(int socket, const Request& request) {
             }
             profileStamp = changed;
         }
-        pollfd descriptor{socket, POLLIN, 0};
-        int ready = poll(&descriptor, 1, 250);
+        // poll skips a descriptor below 0.
+        pollfd descriptors[2] = {{socket, POLLIN, 0}, {notices, POLLIN, 0}};
+        int ready = poll(descriptors, 2, 250);
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0) break;
+        if (descriptors[1].revents & POLLIN) {
+            relayPicture(notices, directory, gameDirectory, appPicture);
+            if (!descriptors[0].revents) continue;
+        }
         if (ready > 0) {
             // A message, or the game closed the connection (it exited).
             char* data = reinterpret_cast<char*>(&message);
@@ -335,7 +382,10 @@ void servePublisher(int socket, const Request& request) {
     }
     if (lastPid) unlink((directory + package + ".fps." + std::to_string(lastPid)).c_str());
     if (!gameFile.empty()) unlink(gameFile.c_str());
+    if (notices >= 0) close(notices);
     if (gamePid) {
+        unlink((gameDirectory + pictureName).c_str());
+        unlink((gameDirectory + pictureName + ".ask").c_str());
         unlink((directory + visibleName).c_str());
         unlink((gameDirectory + liveProfileName).c_str());
     }

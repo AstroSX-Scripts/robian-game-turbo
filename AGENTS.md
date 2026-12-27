@@ -101,6 +101,9 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
 - Module settings are read when the game process starts (restart the game after changing them).
 - In-game menu: `ui/menu/` (sections, looks), shown by `FloatingControls` in a window of its own, where dialogs
   and other windows cannot open: use `MenuDialog`. A setting that needs a restart goes in `START_KEYS`.
+- The menu's Blur and Glass background is a still picture of the game, taken as the icon is touched
+  (`GamePicture` in `engine/java`, asked through files beside the profile; the module's companion relays them).
+  It never changes while the menu is open: do not bring back a live window blur.
 - `FloatingControls` serves two hosts: `VirtualOverlayService`, and `core/embed/EmbeddedMenu` in games patched by
   `tools/apk_patch`, which loads the app's APK. What a patched game cannot do is greyed out with `GameMenuHost.patched`.
 - `core/patch/` is the same tool in the app ("Patch a game" on the home screen). A change to what a patched game gets goes into

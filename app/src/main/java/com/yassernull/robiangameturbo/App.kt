@@ -11,6 +11,8 @@ import android.view.Display
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.core.managers.ShizukuFileProxy
 import com.yassernull.robiangameturbo.overrides.SettingsCalls
+import com.yassernull.robiangameturbo.screen.GamePicture
+import com.yassernull.robiangameturbo.services.overlay.gamePictureName
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration
@@ -31,6 +33,7 @@ class App : Application() {
             val configDirectory = File(base.filesDir, "config")
             core.addAppLifecycleCallback(object : AppLifecycleCallback() {
                 override fun beforeCreateApplication(packageName: String, processName: String, context: Context, userId: Int) {
+                    GamePicture.serve(configDirectory.path, gamePictureName(packageName))
                     if (HookSwitch.isOff(HookSwitch.Part.GAME_SETTINGS) || GameSwitch.isOff(packageName, userId, GameSwitch.ENGINE)) {
                         // Game settings off in Settings, or the engine off for this game: none of the
                         // game's settings (screen, frame generation, upscaler, textures, MSAA, motion

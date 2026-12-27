@@ -8,6 +8,7 @@
 #include "engine/art/art_hooks.h"
 #include <lsplant.hpp>
 #include <cstring>
+#include <string>
 
 namespace game_module::screen {
 namespace {
@@ -52,8 +53,15 @@ bool trustPayload(JNIEnv* env, jobject loader) {
     }
     return checked(env, trusted, "embedded DEX trust");
 }
-bool setup(JNIEnv* env, bool touches) {
-    if (!checked(env, robian::art::init(env), "LSPlant initialization")) return false;
+jclass loadClass(JNIEnv* env, const char* name) {
+    jclass classLoader = env->FindClass("java/lang/ClassLoader");
+    if (!classLoader) return nullptr;
+    jmethodID load = env->GetMethodID(classLoader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+    jstring text = load ? env->NewStringUTF(name) : nullptr;
+    return text ? static_cast<jclass>(env->CallObjectMethod(retainedLoader, load, text)) : nullptr;
+}
+// The shared Java layer and, from it, the picture the in-game menu asks for. Hooks nothing.
+bool load(JNIEnv* env, const std::string& dataDir) {
     jclass classLoader = env->FindClass("java/lang/ClassLoader");
     if (!checked(env, classLoader, "ClassLoader")) return false;
     jmethodID system = env->GetStaticMethodID(classLoader, "getSystemClassLoader", "()Ljava/lang/ClassLoader;");
@@ -67,18 +75,24 @@ bool setup(JNIEnv* env, bool touches) {
     jmethodID ctor = env->GetMethodID(memory, "<init>", "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V");
     if (!checked(env, ctor, "in-memory loader constructor")) return false;
     jobject loader = env->NewObject(memory, ctor, buffer, parent);
-    if (!checked(env, loader, "embedded DEX loader") || !trustPayload(env, loader)) return false;
+    if (!checked(env, loader, "embedded DEX loader")) return false;
     retainedLoader = env->NewGlobalRef(loader);
     if (!checked(env, retainedLoader, "retained loader")) return false;
-    jmethodID load = env->GetMethodID(classLoader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
-    if (!checked(env, load, "loadClass")) return false;
-    jstring name = env->NewStringUTF("com.yassernull.robiangameturbo.screen.ScreenHooks");
-    if (!checked(env, name, "helper class name")) return false;
-    auto helper = static_cast<jclass>(env->CallObjectMethod(loader, load, name));
+    if (dataDir.empty()) return true;
+    jclass picture = loadClass(env, "com.yassernull.robiangameturbo.screen.GamePicture");
+    if (!checked(env, picture, "picture class")) return true;
+    jmethodID serve = env->GetStaticMethodID(picture, "serve", "(Ljava/lang/String;Ljava/lang/String;)V");
+    if (!checked(env, serve, "picture requests")) return true;
+    env->CallStaticVoidMethod(picture, serve, env->NewStringUTF(dataDir.c_str()), env->NewStringUTF(pictureName));
+    checked(env, true, "picture requests started");
+    return true;
+}
+bool setup(JNIEnv* env, bool touches) {
+    if (!checked(env, robian::art::init(env), "LSPlant initialization")) return false;
+    if (!trustPayload(env, retainedLoader)) return false;
+    jclass helper = loadClass(env, "com.yassernull.robiangameturbo.screen.ScreenHooks");
     if (!checked(env, helper, "screen helper class")) return false;
-    jstring overridesName = env->NewStringUTF("com.yassernull.robiangameturbo.overrides.OverrideHooks");
-    if (!checked(env, overridesName, "overrides class name")) return false;
-    auto overrides = static_cast<jclass>(env->CallObjectMethod(loader, load, overridesName));
+    jclass overrides = loadClass(env, "com.yassernull.robiangameturbo.overrides.OverrideHooks");
     int overrideCount = checked(env, overrides, "overrides class") ? robian::art::installOverrides(env, overrides) : 0;
     if (!settings().screen.fields && !frameIntervalNs() && !host::wantsDisplayInfo()) return overrideCount > 0;
     if (!checked(env, robian::art::registerScreenNatives(env, helper), "screen native bridge")) return false;
@@ -93,12 +107,11 @@ bool setup(JNIEnv* env, bool touches) {
     return checked(env, active > 0 || overrideCount > 0, "screen Java hooks");
 }
 }  // namespace
-bool installJavaHooks(JNIEnv* env, bool touches) {
-    if (!settings().screen.fields && !frameIntervalNs() && robian::device::config().empty() &&
-        !host::wantsDisplayInfo())
-        return false;
+bool installJavaHooks(JNIEnv* env, const std::string& dataDir, bool touches) {
     if (!checked(env, env->PushLocalFrame(192) == JNI_OK, "screen local frame")) return false;
-    bool result = setup(env, touches);
+    const bool hooks = settings().screen.fields || frameIntervalNs() || !robian::device::config().empty() ||
+                       host::wantsDisplayInfo();
+    const bool result = load(env, dataDir) && hooks && setup(env, touches);
     env->PopLocalFrame(nullptr);
     return result;
 }
