@@ -65,6 +65,20 @@ Only needed to apply the settings to the normal, installed game instead of the v
 2. Open *Robian Game Turbo* and allow root.
 3. Press **Play** to start the game with its settings and the in-game menu. Long press it to open the game in the virtual environment instead, or to turn on **Auto start**, which does the same wherever the game is opened from.
 
+## Build
+
+To build the APK:
+
+```bash
+./gradlew assembleDebug
+```
+
+To build the module:
+
+```bash
+./gradlew buildModule
+```
+
 ## License
 *Robian Game Turbo* is licensed under the [GNU General Public License v3.0](LICENSE).
 
