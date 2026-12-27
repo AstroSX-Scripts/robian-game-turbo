@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.text.Spanned
+import android.util.DisplayMetrics
+import android.util.Size
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -66,12 +68,13 @@ internal class CounterWindow(context: Context, private val window: WindowManager
         label.text = text
         label.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         shownGraph = graph.visibility
+        val screen = screenSize()
         content.measure(
-            View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.widthPixels, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(screen.width, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(screen.height, View.MeasureSpec.AT_MOST),
         )
-        x = x.coerceIn(0, (resources.displayMetrics.widthPixels - content.measuredWidth).coerceAtLeast(0))
-        y = y.coerceIn(0, (resources.displayMetrics.heightPixels - content.measuredHeight).coerceAtLeast(0))
+        x = x.coerceIn(0, (screen.width - content.measuredWidth).coerceAtLeast(0))
+        y = y.coerceIn(0, (screen.height - content.measuredHeight).coerceAtLeast(0))
         val counterWindow = (shown ?: open() ?: return).window ?: return
         if (cornerDp != this.cornerDp || blur != this.blur) {
             this.cornerDp = cornerDp
@@ -110,7 +113,7 @@ internal class CounterWindow(context: Context, private val window: WindowManager
         counterWindow.setType(type)
         counterWindow.setFormat(PixelFormat.TRANSLUCENT)
         // A game may turn hardware acceleration off for its own windows; the counter cannot be drawn without it.
-        counterWindow.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        counterWindow.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         counterWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         counterWindow.setGravity(Gravity.TOP or Gravity.START)
         counterWindow.setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
@@ -118,7 +121,17 @@ internal class CounterWindow(context: Context, private val window: WindowManager
             token = windowToken
             x = this@CounterWindow.x
             y = this@CounterWindow.y
+            // Android keeps a window out of the camera cutout and the system bars unless told otherwise.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
+        // Under the status bar the window would push its content down by the bar's height.
+        @Suppress("DEPRECATION")
+        counterWindow.decorView.setOnApplyWindowInsetsListener { _, insets -> insets.consumeSystemWindowInsets() }
         applyLook(counterWindow)
         runCatching { created.show() }.onFailure {
             android.util.Log.e(TAG, "Could not show the FPS counter", it)
@@ -156,6 +169,19 @@ internal class CounterWindow(context: Context, private val window: WindowManager
         }
     }
 
+    // The whole screen, or the game's window when the counter belongs to it. The resources' size leaves
+    // out the camera cutout and the system bars, and the counter stopped short of the edge.
+    private fun screenSize(): Size {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = (if (windowToken == null) window.maximumWindowMetrics else window.currentWindowMetrics).bounds
+            return Size(bounds.width(), bounds.height())
+        }
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        window.defaultDisplay.getRealMetrics(metrics)
+        return Size(metrics.widthPixels, metrics.heightPixels)
+    }
+
     private fun moveTo(counterWindow: Window) {
         val attributes = counterWindow.attributes
         if (attributes.x == x && attributes.y == y) return
@@ -182,8 +208,9 @@ internal class CounterWindow(context: Context, private val window: WindowManager
                 MotionEvent.ACTION_MOVE -> {
                     val width = view.width.takeIf { it > 0 } ?: dp(150)
                     val height = view.height.takeIf { it > 0 } ?: dp(40)
-                    x = (startX + (event.rawX - downX).toInt()).coerceIn(0, (resources.displayMetrics.widthPixels - width).coerceAtLeast(0))
-                    y = (startY + (event.rawY - downY).toInt()).coerceIn(0, (resources.displayMetrics.heightPixels - height).coerceAtLeast(0))
+                    val screen = screenSize()
+                    x = (startX + (event.rawX - downX).toInt()).coerceIn(0, (screen.width - width).coerceAtLeast(0))
+                    y = (startY + (event.rawY - downY).toInt()).coerceIn(0, (screen.height - height).coerceAtLeast(0))
                     dialog?.window?.let(::moveTo)
                     return true
                 }
