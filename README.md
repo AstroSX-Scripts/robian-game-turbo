@@ -7,7 +7,7 @@
 </p>
 
 ## What is Robian Game Turbo?
-*Robian Game Turbo* is an Android app that makes games run and look better. It adds frame generation, upscaling, anti-aliasing, image filters and on-screen counters to a game, and lets you change the resolution, frame rate and device identity the game sees, all per game.
+*Robian Game Turbo* hooks into games to give you better performance and a better gaming experience.
 
 ## What does Robian mean?
 *Robian* is derived from the Arabic word رُبيان, meaning shrimp, so *Robian Game Turbo* is *Shrimp Game Turbo*.
