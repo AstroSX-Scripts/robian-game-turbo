@@ -65,8 +65,9 @@ Only needed to apply the settings to the normal, installed game instead of the v
 2. Open *Robian Game Turbo* and allow root.
 3. Press **Play** to start the game with its settings and the in-game menu. Long press it to open the game in the virtual environment instead, or to turn on **Auto start**, which does the same wherever the game is opened from.
 
-## Build
+## Build & Test
 
+### Build
 To build the APK:
 
 ```bash
@@ -78,6 +79,23 @@ To build the module:
 ```bash
 ./gradlew buildModule
 ```
+
+### Test
+To run all the tests, on an Android phone in Termux:
+
+```bash
+tests/run_all.sh
+```
+
+To run only the tests that work on a PC:
+
+```bash
+./gradlew :app:testDebugUnitTest
+python3 tests/compile_check.py
+```
+
+> [!NOTE]
+> Some tests do not work on a PC: they need the phone's own GPU driver and Android's system libraries. Run them on the phone, in Termux. No root is needed.
 
 ## License
 *Robian Game Turbo* is licensed under the [GNU General Public License v3.0](LICENSE).
