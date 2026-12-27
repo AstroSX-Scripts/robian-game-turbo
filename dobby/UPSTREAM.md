@@ -10,3 +10,5 @@ Local hook safety fix: function-inline routing reports preparation failures;
 with `DOBBY_REQUIRE_SHORT_ARM64_PATCH`, it rejects entry patches wider than
 four bytes before relocating or writing target code. The app module enables
 the near-branch plugin explicitly; CMake's `NearBranch` does not activate it.
+Left out here, as nothing builds them: `tests`, `examples`, `docs`, `scripts`,
+`.vscode` and `.github`.
