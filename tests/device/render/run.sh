@@ -22,6 +22,7 @@ lib=/system/lib64
 export LD_LIBRARY_PATH="$lib:$build${PREFIX:+:$PREFIX/lib}"
 export RENDER_TEST_DIR="$build"
 "$build/render_device_test" --list >"$build/cases.txt"
+printf 'record/%s\n' gles gles-generator gles-generator-x3 vulkan vulkan-generator >>"$build/cases.txt"
 for arg in "$@"; do [ "$arg" = --list ] && { cat "$build/cases.txt"; exit 0; }; done
 
 status=0
@@ -30,10 +31,11 @@ status=0
 # Android's own UI and touches come from Java, in app_process: a JDK and the SDK compile the tests once.
 hwui="$(grep '^hwui' "$build/cases.txt" | grep -F -- "$only" || true)"
 touch="$(grep '^touch/' "$build/cases.txt" | grep -F -- "$only" || true)"
-[ -n "$hwui$touch" ] || exit "$status"
-skip() { echo "[ SKIP ] Android's own UI and touches: $*"; exit "$status"; }
+record="$(grep '^record/' "$build/cases.txt" | grep -F -- "$only" || true)"
+[ -n "$hwui$touch$record" ] || exit "$status"
+skip() { echo "[ SKIP ] Android's own UI, touches and recording: $*"; exit "$status"; }
 jar="$build/render_test.jar"
-if [ ! "$jar" -nt "$here/RenderTest.java" ] || [ ! "$jar" -nt "$here/TouchTest.java" ]; then
+if [ ! "$jar" -nt "$here/RenderTest.java" ] || [ ! "$jar" -nt "$here/TouchTest.java" ] || [ ! "$jar" -nt "$here/RecordTest.java" ]; then
     sdk="${ANDROID_HOME:-$(sed -n 's/^sdk\.dir=//p' "$repo/local.properties" 2>/dev/null || true)}"
     platform="$(ls -d "$sdk"/platforms/android-* 2>/dev/null | sort -V | tail -n 1 || true)"
     d8="$(ls "$sdk"/build-tools/*/lib/d8.jar 2>/dev/null | sort -V | tail -n 1 || true)"
@@ -61,6 +63,31 @@ if [ -n "$hwui" ]; then
         timeout 40 "$app" / RenderTest "$engine" "${name#*/}" $over 2>&1 || bad="$bad $name"
     done
     report "Android's own UI" "$hwui" "$bad"
+fi
+
+# Only the adb shell's user may make a display as screen recorders do.
+if [ -n "$record" ]; then
+    phone() { env -u LD_LIBRARY_PATH timeout "$1" adb "${@:2}" </dev/null; }
+    folder="/data/local/tmp/render-test-$$"
+    if [ "$(getprop ro.build.version.sdk)" -lt 34 ] || ! phone 10 shell true >/dev/null 2>&1; then
+        echo "[ SKIP ] recording: it needs Android 14 and adb connected to this phone"
+    else
+        trap 'phone 10 shell rm -rf "$folder"' EXIT
+        phone 10 shell mkdir -p "$folder"
+        phone 60 push "$engine" "$jar" "$PREFIX/lib/libc++_shared.so" "$PREFIX/lib/libz.so.1" "$folder/" >/dev/null
+        bad=
+        for name in $record; do
+            profile=
+            case "$name" in
+                *-x3) profile=VIRTUAL_FRAMEGEN_X2=true,VIRTUAL_FRAMEGEN_LEVEL=3 ;;
+                *-generator) profile=VIRTUAL_FRAMEGEN_X2=true,VIRTUAL_FRAMEGEN_LEVEL=2 ;;
+            esac
+            phone 40 shell "cd $folder; CLASSPATH=$folder/render_test.jar RENDER_TEST_DIR=$folder \
+                LD_LIBRARY_PATH=$lib:$folder $app / RecordTest $folder/librender_engine.so ${name#*/} '$profile' 2>&1" ||
+                bad="$bad $name"
+        done
+        report recording "$record" "$bad"
+    fi
 fi
 
 if [ -n "$touch" ]; then
