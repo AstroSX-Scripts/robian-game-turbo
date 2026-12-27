@@ -457,7 +457,14 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
                 cornerRadius = dp(24).toFloat()
             },
         )
-        panelWindow.attributes = panelWindow.attributes.apply { token = owner.windowToken }
+        // The same coordinates as the icon's: the whole screen, not the part left beside the camera cutout.
+        panelWindow.attributes = panelWindow.attributes.apply {
+            token = owner.windowToken
+            reachEveryEdge()
+        }
+        // Under the status bar the window would push its content down by the bar's height.
+        @Suppress("DEPRECATION")
+        panelWindow.decorView.setOnApplyWindowInsetsListener { _, insets -> insets.consumeSystemWindowInsets() }
         applyPanelPosition(panelWindow)
         panel = dialog
         moveIconForMenu()
