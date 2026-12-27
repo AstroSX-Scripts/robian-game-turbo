@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
+import com.yassernull.robiangameturbo.core.managers.RootLaunch
 import com.yassernull.robiangameturbo.core.managers.RootModule
 import com.yassernull.robiangameturbo.core.preferences.readAppConfig
 import com.yassernull.robiangameturbo.core.preferences.readCpuInfo
@@ -84,7 +85,7 @@ internal fun mainContent(
     var showPicker by remember { mutableStateOf(false) }
     var virtualAppStarting by remember { mutableStateOf(false) }
     var virtualAppError by remember { mutableStateOf<String?>(null) }
-    // Apply settings matters only to a game the root module starts.
+    // Without it a game opens only in the virtual environment, and Apply settings changes nothing.
     val modulePresent = remember { RootModule.isPresent(context) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
     var appSearch by remember { mutableStateOf("") }
@@ -143,10 +144,10 @@ internal fun mainContent(
     }
 
     /** Starts the game in the virtual environment, or on its own when [virtual] is false. */
-    fun launchGame(packageName: String, virtual: Boolean = true) {
+    fun launchGame(packageName: String, virtual: Boolean) {
         virtualAppError = null
         if (!virtual) {
-            // On its own; with the root module its profile applies when it starts.
+            // The installed game itself; the root module applies its profile when it starts.
             val intent = context.packageManager.getLaunchIntentForPackage(packageName)
             if (intent == null) {
                 virtualAppError = context.getString(R.string.home_cannot_launch)
@@ -160,9 +161,17 @@ internal fun mainContent(
                 }
                 return
             }
-            runCatching { context.startActivity(intent) }
-                .onSuccess { showFloatingControlsFor(context, packageName) }
-                .onFailure { virtualAppError = it.message ?: it.javaClass.simpleName }
+            virtualAppStarting = true
+            scope.launch {
+                // Closes a game that runs without the module: with nothing to apply it can stay.
+                if (readAppConfig(context, packageName).getProperty("ENABLED").toBoolean()) {
+                    withContext(Dispatchers.IO) { runCatching { RootLaunch.prepare(context, packageName) } }
+                }
+                virtualAppStarting = false
+                runCatching { context.startActivity(intent) }
+                    .onSuccess { showFloatingControlsFor(context, packageName) }
+                    .onFailure { virtualAppError = it.message ?: it.javaClass.simpleName }
+            }
             return
         }
         virtualAppStarting = true
@@ -232,8 +241,13 @@ internal fun mainContent(
                         prefs.edit().putString("active_package", packageName).apply()
                     }
                 },
-                onPlay = { launchGame(it) },
-                onPlayOnItsOwn = { launchGame(it, virtual = false) },
+                modulePresent = modulePresent,
+                autoStart = { readAppConfig(context, it).getProperty(RootLaunch.AUTO_START_KEY).toBoolean() },
+                onAutoStart = { game, on ->
+                    val applied = readAppConfig(context, game).getProperty("ENABLED").toBoolean()
+                    writeAppConfig(context, game, applied, mapOf(RootLaunch.AUTO_START_KEY to on.toString()))
+                },
+                onPlay = ::launchGame,
                 onGameSettings = { packageName ->
                     if (packageName != null) {
                         activePackage = packageName

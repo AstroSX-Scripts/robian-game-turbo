@@ -1,6 +1,7 @@
 #include "settings.h"
 #include <cmath>
 #include "profile_config.h"
+#include "launch_gate.h"
 #include "cpu_file.h"
 #include <sys/types.h>
 #include "zygisk.hpp"
@@ -30,7 +31,7 @@
 
 namespace game_module {
 namespace {
-constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 17;
+constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 18;
 Settings current;
 std::string currentPackage;
 std::string currentProfile;
@@ -136,6 +137,10 @@ Reply readProfile(const Request& request, std::string& cpuContent, std::string& 
     Settings parsed;
     robian::device::Config rules;
     parseProperties(profile, parsed, &rules);
+    if (parsed.enabled && !parsed.autoStart && !openedByApp(directory, package)) {
+        MODULE_INFO("[Settings] %s was not opened from the app and its Auto start is off", package.c_str());
+        return reply;
+    }
     // The CPU model chosen in the app: same rule as the virtual environment
     // (a SoC model in the profile and a non-empty cpuinfo_<package> beside it).
     parsed.cpuFile = 0;

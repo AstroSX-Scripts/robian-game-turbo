@@ -98,8 +98,9 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
 
 ## Notes
 
-- Play starts a game in the virtual environment; a long press on Play starts it on its own, where the root module
-  applies its settings. The game settings show Apply settings only when `RootModule` found the module.
+- Play starts the installed game when `RootModule` found the root module, and otherwise the virtual environment; a long
+  press asks (`LaunchDialog`). The module joins only a game the app opened (`RootLaunch`, `launch_gate.h`) or one with
+  `AUTO_START`. The game settings show Apply settings only when `RootModule` found the module.
 - Every screen is full width: lay it out with `appScreen` (back arrow, title, scrolling content) or, for a custom
   layout, `screenPadding()` from `ui/components/Screen.kt`. Never pad with `safeDrawing` or a cutout inset.
 - Settings apply live in the module too: its companion watches the profile and passes changes to the running game

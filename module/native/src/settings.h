@@ -11,6 +11,8 @@ namespace game_module {
 // profile text, see profileText().
 struct Settings {
     uint32_t enabled = 0;
+    // Without it only a game the app opened gets the module.
+    uint32_t autoStart = 0;
     // The app chose a CPU and its cpuinfo_<package> was read.
     uint32_t cpuFile = 0;
     // GAME_FPS; -1 when the key is missing.

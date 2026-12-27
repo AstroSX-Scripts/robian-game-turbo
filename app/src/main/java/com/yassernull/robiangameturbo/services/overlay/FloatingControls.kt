@@ -35,6 +35,7 @@ import com.yassernull.robiangameturbo.core.files.GameFiles
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
 import com.yassernull.robiangameturbo.core.managers.DeviceStats
 import com.yassernull.robiangameturbo.core.managers.DeviceStatsReader
+import com.yassernull.robiangameturbo.core.managers.RootLaunch
 import com.yassernull.robiangameturbo.core.managers.readGpuName
 import com.yassernull.robiangameturbo.core.preferences.readCpuInfo
 import com.yassernull.robiangameturbo.core.preferences.writeCpuModelConfig
@@ -553,7 +554,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
         override fun reset() {
             saveCpuModel(null, null, "")
-            save(values.keys.filter { it != "ENABLED" && it != FPS_REPORT_KEY }.associateWith { null })
+            save(values.keys.filter { it != "ENABLED" && it != RootLaunch.AUTO_START_KEY && it != FPS_REPORT_KEY }.associateWith { null })
         }
 
         override suspend fun sessionLog(): String = withContext(Dispatchers.IO) { owner.sessionLog() }

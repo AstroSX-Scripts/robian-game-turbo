@@ -114,6 +114,9 @@ void parseProperties(const std::string& content, Settings& s, robian::device::Co
         if (key == "ENABLED") {
             valid = boolean(value, number);
             s.enabled = valid ? number : 0;
+        } else if (key == "AUTO_START") {
+            valid = boolean(value, number);
+            s.autoStart = valid ? number : 0;
         } else if (key == "GAME_FPS") {
             // "max" and 0 leave the game uncapped.
             if (value == "max" || value == "Max")

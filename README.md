@@ -18,7 +18,7 @@ I picked it for the quick dash a shrimp makes when you try to catch it 🦐
 *Robian Game Turbo* puts its own graphics engine inside the game's process, between the game and OpenGL ES or Vulkan. The same engine reaches a game in one of three ways:
 
 1. **Virtual environment**: Play runs the game inside the app, in a BlackBox virtual environment. No root is needed. Android 7.0 or higher.
-2. **Magisk module**: a long press on Play starts the normal, installed game, and a Zygisk module applies its settings. Root is needed.
+2. **Magisk module**: Play starts the normal, installed game, and a Zygisk module applies its settings. Root is needed.
 3. **Patched APK**: the engine and the in-game menu are put into a copy of the game's APK, which then runs on its own. See [Patching a game's APK](#patching-a-games-apk).
 
 ## Features
@@ -63,7 +63,7 @@ Only needed to apply the settings to the normal, installed game instead of the v
 
 1. Download the module's zip from the [Releases page](https://github.com/YasserNull/robian-game-turbo/releases), and install it on your root manager.
 2. Open *Robian Game Turbo* and allow root. In the game's settings, turn on **Apply this game's settings**.
-3. Long press **Play** to start the game with its settings.
+3. Press **Play** to start the game with its settings and the in-game menu. Long press it to open the game in the virtual environment instead, or to turn on **Auto start**, which does the same wherever the game is opened from.
 
 ## License
 *Robian Game Turbo* is licensed under the [GNU General Public License v3.0](LICENSE).

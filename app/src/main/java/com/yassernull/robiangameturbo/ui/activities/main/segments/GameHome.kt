@@ -66,6 +66,7 @@ import com.yassernull.robiangameturbo.ui.components.rememberTapRippleState
 import com.yassernull.robiangameturbo.ui.components.screenPadding
 import com.yassernull.robiangameturbo.ui.components.spacetimeBackground
 import com.yassernull.robiangameturbo.ui.components.tapRipples
+import com.yassernull.robiangameturbo.ui.dialogs.launchDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -120,8 +121,10 @@ fun gameHome(
     starting: Boolean,
     error: String?,
     onActiveChange: (String) -> Unit,
-    onPlay: (String) -> Unit,
-    onPlayOnItsOwn: (String) -> Unit,
+    modulePresent: Boolean,
+    autoStart: (String) -> Boolean,
+    onAutoStart: (String, Boolean) -> Unit,
+    onPlay: (game: String, virtual: Boolean) -> Unit,
     onGameSettings: (String?) -> Unit,
     onAddGames: () -> Unit,
     onExit: () -> Unit,
@@ -158,6 +161,20 @@ fun gameHome(
             delay(LAUNCH_DELAY_MS)
             start()
         }
+    }
+    var choosing by remember { mutableStateOf<String?>(null) }
+    choosing?.let { game ->
+        launchDialog(
+            title = games.firstOrNull { it.packageName == game }?.label ?: game,
+            modulePresent = modulePresent,
+            autoStart = remember(game) { autoStart(game) },
+            onAutoStart = { onAutoStart(game, it) },
+            onOpen = { virtual ->
+                choosing = null
+                startAnimated(game) { onPlay(game, virtual) }
+            },
+            onDismiss = { choosing = null },
+        )
     }
     // The game has the screen now, or had it. At once: a hidden screen draws no
     // frames, so a fade would run only when the user comes back.
@@ -236,8 +253,9 @@ fun gameHome(
                 } else {
                     gameCarousel(
                         games, tile, activePackage, starting, error, { entering }, { scroll = it }, { carouselArea = it }, onActiveChange,
-                        onPlay = { game -> startAnimated(game) { onPlay(game) } },
-                        onPlayOnItsOwn = { game -> startAnimated(game) { onPlayOnItsOwn(game) } },
+                        // With the root module the installed game opens; without it, the virtual environment.
+                        onPlay = { game -> startAnimated(game) { onPlay(game, !modulePresent) } },
+                        onChoosePlay = { choosing = it },
                         onGameSettings, onExit,
                     )
                 }
@@ -323,7 +341,7 @@ private fun BoxWithConstraintsScope.emptyHome(tile: Dp, onAddGames: () -> Unit, 
         starting = false,
         opening = false,
         onPlay = {},
-        onPlayOnItsOwn = {},
+        onChoosePlay = {},
         onGameSettings = onGameSettings,
         onExit = onExit,
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = BUTTONS_BOTTOM_MARGIN),
