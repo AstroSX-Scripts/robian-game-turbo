@@ -31,7 +31,7 @@
 
 namespace game_module {
 namespace {
-constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 19;
+constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 20;
 Settings current;
 std::string currentPackage;
 std::string currentProfile;
@@ -576,8 +576,8 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
     cpu::setContent(std::move(cpuContent), reply.cpuInfoReady == 1);
     robian::device::setConfig(std::move(rules));
     MODULE_INFO(
-        "[Settings] package=%s GAME_FPS=%d cpuinfo=%s profileBytes=%zu; changes apply after app restart",
-        packageName(), current.gameFps, current.cpuFile ? "app" : "original",
+        "[Settings] package=%s cpuinfo=%s profileBytes=%zu",
+        packageName(), current.cpuFile ? "app" : "original",
         currentProfile.size());
     if (!robian::device::config().empty())
         MODULE_INFO(

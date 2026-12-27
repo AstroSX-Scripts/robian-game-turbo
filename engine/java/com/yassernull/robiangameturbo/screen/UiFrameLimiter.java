@@ -7,7 +7,6 @@ import java.lang.reflect.Method;
 import java.util.WeakHashMap;
 
 final class UiFrameLimiter {
-    private final long interval, tolerance;
     private final Field lockField, scheduledField, receiverField;
     private final Method scheduleVsync;
     private final WeakHashMap<Object, State> states = new WeakHashMap<>();
@@ -17,9 +16,7 @@ final class UiFrameLimiter {
         boolean failed, observed;
     }
 
-    UiFrameLimiter(Class<?> type, long interval) throws ReflectiveOperationException {
-        this.interval = interval;
-        tolerance = Math.min(500000L, interval / 20);
+    UiFrameLimiter(Class<?> type) throws ReflectiveOperationException {
         lockField = required(type, "mLock");
         scheduledField = required(type, "mFrameScheduled");
         receiverField = required(type, "mDisplayEventReceiver");
@@ -34,6 +31,10 @@ final class UiFrameLimiter {
     }
 
     boolean defer(Object choreographer, long frameTime) {
+        // The cap can change, or go, while the game runs.
+        final long interval = ScreenHooks.frameInterval();
+        if (interval <= 0) return false;
+        final long tolerance = Math.min(500000L, interval / 20);
         State state;
         synchronized (states) {
             state = states.get(choreographer);
@@ -55,7 +56,7 @@ final class UiFrameLimiter {
                         && frameTime + tolerance < state.next) {
                     scheduleVsync.invoke(choreographer);
                     ++state.skipped;
-                    report(state);
+                    report(state, interval);
                     return true;
                 }
                 if (state.next == 0
@@ -73,7 +74,7 @@ final class UiFrameLimiter {
                                     + "/s thread="
                                     + Thread.currentThread().getName());
                 }
-                report(state);
+                report(state, interval);
                 return false;
             }
         } catch (ReflectiveOperationException | RuntimeException failure) {
@@ -83,7 +84,7 @@ final class UiFrameLimiter {
         }
     }
 
-    private void report(State state) {
+    private void report(State state, long interval) {
         long now = System.nanoTime();
         if (state.start == 0) {
             state.start = now;

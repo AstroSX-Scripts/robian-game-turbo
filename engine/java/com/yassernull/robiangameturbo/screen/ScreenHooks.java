@@ -39,6 +39,9 @@ public final class ScreenHooks {
     /** Whether the game's activity is a NativeActivity (GameActivities.drawsIntoWindow). */
     private static native void nativeActivity(boolean value);
 
+    /** Nanoseconds between the game's frames under its cap, as set right now; 0 without one. */
+    static native long frameInterval();
+
     /** The density native code reads from the game's configuration; 0: the display's own. */
     private static native void displayDensity(int dpi, boolean follows);
 
@@ -138,7 +141,8 @@ public final class ScreenHooks {
             } catch (ClassNotFoundException ignored) {
             }
         }
-        if (frameInterval > 0) installUiLimiter(frameInterval);
+        // A cap set later is kept by the engine alone, as it shows the frames.
+        if (frameInterval > 0) installUiLimiter();
         if (profile.resolution() || fps > 0 || dpi > 0) deoptimizeDisplayCallers();
         Log.i(
                 ScreenProfile.TAG,
@@ -186,10 +190,10 @@ public final class ScreenHooks {
         }
     }
 
-    private static void installUiLimiter(long interval) {
+    private static void installUiLimiter() {
         try {
             Class<?> type = Class.forName("android.view.Choreographer");
-            frameLimiter = new UiFrameLimiter(type, interval);
+            frameLimiter = new UiFrameLimiter(type);
             int before = callbacks.size();
             Method selected = null;
             for (Method method : type.getDeclaredMethods()) {

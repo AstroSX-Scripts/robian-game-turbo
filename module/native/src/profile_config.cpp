@@ -18,25 +18,6 @@ std::string trim(const std::string& value) {
     if (first == std::string::npos) return {};
     return value.substr(first, value.find_last_not_of(" \t\r\n") - first + 1);
 }
-bool integer(std::string value, unsigned base, uint32_t maximum, uint32_t& out) {
-    if (value.size() > 2 && value[0] == '0' && (value[1] == 'x' || value[1] == 'X')) {
-        value.erase(0, 2);
-        base = 16;
-    }
-    if (value.empty()) return false;
-    uint64_t result = 0;
-    for (unsigned char c : value) {
-        unsigned digit = c >= '0' && c <= '9'   ? c - '0'
-                         : c >= 'a' && c <= 'f' ? c - 'a' + 10
-                         : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                                : 99;
-        if (digit >= base) return false;
-        result = result * base + digit;
-        if (result > maximum) return false;
-    }
-    out = uint32_t(result);
-    return true;
-}
 bool boolean(std::string value, uint32_t& out) {
     std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     if (value == "true" || value == "1") {
@@ -109,23 +90,10 @@ void parseProperties(const std::string& content, Settings& s, robian::device::Co
         if (value.size() >= 2 &&
             ((value.front() == '"' && value.back() == '"') || (value.front() == '\'' && value.back() == '\'')))
             value = value.substr(1, value.size() - 2);
-        uint32_t number = 0;
-        bool valid = true;
-        if (key == "AUTO_START") {
-            valid = boolean(value, number);
-            s.autoStart = valid ? number : 0;
-        } else if (key == "GAME_FPS") {
-            // "max" and 0 leave the game uncapped.
-            if (value == "max" || value == "Max")
-                number = 0;
-            else
-                valid = integer(value, 10, 244, number);
-            if (valid) s.gameFps = int32_t(number);
-        } else if (value.empty() || !screen::parseProperty(key, value, s.screen))
-            continue;
-        if (!valid)
-            MODULE_WARN("[Settings] invalid %s; retaining the supported value",
-                        key.c_str());
+        uint32_t on = 0;
+        if (key != "AUTO_START") continue;
+        if (!boolean(value, on)) MODULE_WARN("[Settings] invalid %s; it stays off", key.c_str());
+        s.autoStart = on;
     }
 }
 }  // namespace game_module

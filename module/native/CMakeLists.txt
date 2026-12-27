@@ -54,9 +54,7 @@ add_library(${MODULE_NAME} SHARED
     src/cpu_file.cpp
     src/settings.cpp
     src/profile_config.cpp
-    src/fps_limiter.cpp
     src/engine_host.cpp
-    src/screen/config.cpp
     src/screen/java_hooks.cpp
     "${REPO_ROOT}/engine/art/art_hooks.cpp"
     ${ENGINE_SOURCES}

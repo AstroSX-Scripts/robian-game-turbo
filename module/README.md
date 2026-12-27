@@ -44,7 +44,9 @@ DPI, screen modes, touch scaling, frame generation and Motion Blur. The settings
 are the app's `VIRTUAL_*` keys, read from the profile
 `/data/data/com.yassernull.robiangameturbo/files/config/<package>`.
 
-Settings are read once when the game starts; restart the game after a change.
+Settings changed while the game runs apply at once, as in the virtual environment. Only those a game reads as it
+starts need a restart (`START_KEYS` in `ui/menu/MenuSections.kt`): resolution, refresh rate, DPI, MSAA, texture quality,
+device, GPU and RAM.
 
 ## Building
 

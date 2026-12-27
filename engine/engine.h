@@ -58,6 +58,8 @@ bool mapsWindowTouches();
 long long presentedFrames();
 // {scaleX, scaleY} from window pixels into the game's drawing size.
 void touchScale(float out[2]);
+// Nanoseconds between the game's frames under its cap (GAME_FPS), as it is set now; 0 without one.
+long long gameFrameInterval();
 // VIRTUAL_LOW_LATENCY as it is now. A host that can then asks Android for each touch as it comes.
 bool lowLatencyWanted();
 // VIRTUAL_TOUCH_SENSITIVITY as it is now: -5 to 10, 0 keeps the touch speed (TouchSensitivity).

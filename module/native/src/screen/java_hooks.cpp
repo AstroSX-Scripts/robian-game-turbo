@@ -1,8 +1,6 @@
 #include "screen.h"
 #include "../settings.h"
 #include "../log.h"
-#include "../fps_limiter.h"
-#include "../engine_host.h"
 #include "engine/device/overrides.h"
 #include "screen_hooks_dex.h"
 #include "engine/art/art_hooks.h"
@@ -94,7 +92,7 @@ bool setup(JNIEnv* env, bool touches) {
     if (!checked(env, helper, "screen helper class")) return false;
     jclass overrides = loadClass(env, "com.yassernull.robiangameturbo.overrides.OverrideHooks");
     int overrideCount = checked(env, overrides, "overrides class") ? robian::art::installOverrides(env, overrides) : 0;
-    if (!settings().screen.fields && !frameIntervalNs() && !host::wantsDisplayInfo()) return overrideCount > 0;
+    // Whatever the profile holds now: touches, low latency and the generator can be turned on while the game runs.
     if (!checked(env, robian::art::registerScreenNatives(env, helper), "screen native bridge")) return false;
     jmethodID setTouches = env->GetStaticMethodID(helper, "setTouches", "(Z)V");
     if (!checked(env, setTouches, "touch switch")) return false;
@@ -109,9 +107,7 @@ bool setup(JNIEnv* env, bool touches) {
 }  // namespace
 bool installJavaHooks(JNIEnv* env, const std::string& dataDir, bool touches) {
     if (!checked(env, env->PushLocalFrame(192) == JNI_OK, "screen local frame")) return false;
-    const bool hooks =
-        settings().screen.fields || frameIntervalNs() || !robian::device::config().empty() || host::wantsDisplayInfo();
-    const bool result = load(env, dataDir) && hooks && setup(env, touches);
+    const bool result = load(env, dataDir) && setup(env, touches);
     env->PopLocalFrame(nullptr);
     return result;
 }

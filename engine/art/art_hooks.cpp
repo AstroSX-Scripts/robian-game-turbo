@@ -54,6 +54,7 @@ void displayDensity(JNIEnv*, jclass, jint dpi, jboolean follows) { engine::setDi
 jboolean mapsWindowTouches(JNIEnv*, jclass) { return engine::mapsWindowTouches() ? JNI_TRUE : JNI_FALSE; }
 jboolean lowLatency(JNIEnv*, jclass) { return engine::lowLatencyWanted() ? JNI_TRUE : JNI_FALSE; }
 jint touchSensitivity(JNIEnv*, jclass) { return engine::touchSensitivityWanted(); }
+jlong frameInterval(JNIEnv*, jclass) { return engine::gameFrameInterval(); }
 jboolean setStaticString(JNIEnv* env, jclass, jclass type, jstring name, jstring value) {
     const char* fieldName = env->GetStringUTFChars(name, nullptr);
     if (!fieldName) return false;
@@ -81,6 +82,7 @@ const JNINativeMethod kScreen[] = {{"reportDisplay", "(IIF)V", reinterpret_cast<
                                    {"mapsWindowTouches", "()Z", reinterpret_cast<void*>(mapsWindowTouches)},
                                    {"touchScale", "([F)V", reinterpret_cast<void*>(touchScale)},
                                    {"lowLatency", "()Z", reinterpret_cast<void*>(lowLatency)},
+                                   {"frameInterval", "()J", reinterpret_cast<void*>(frameInterval)},
                                    {"touchSensitivity", "()I", reinterpret_cast<void*>(touchSensitivity)}};
 }  // namespace
 

@@ -155,6 +155,8 @@ void touchScale(float out[2]) {
     out[1] = touchScaleY.load();
 }
 
+long long gameFrameInterval() { return interval.load(); }
+
 bool lowLatencyWanted() { return lowLatency.load(); }
 
 int touchSensitivityWanted() { return touchSensitivity.load(); }

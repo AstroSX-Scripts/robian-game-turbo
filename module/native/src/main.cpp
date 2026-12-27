@@ -6,7 +6,6 @@
 #include "engine/device/overrides.h"
 #include "engine/session_log.h"
 #include "settings.h"
-#include "fps_limiter.h"
 #include "profile_config.h"
 #include "engine_host.h"
 #include "screen/screen.h"

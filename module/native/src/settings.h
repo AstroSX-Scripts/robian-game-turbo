@@ -1,7 +1,6 @@
 #pragma once
 #include <cstdint>
 #include <string>
-#include "screen/config.h"
 namespace zygisk {
 struct Api;
 }
@@ -14,9 +13,6 @@ struct Settings {
     uint32_t autoStart = 0;
     // The app chose a CPU and its cpuinfo_<package> was read.
     uint32_t cpuFile = 0;
-    // GAME_FPS; -1 when the key is missing.
-    int32_t gameFps = -1;
-    screen::Config screen;
 };
 const Settings& settings();
 // The app's profile for this process, as written by the app (key=value lines).
