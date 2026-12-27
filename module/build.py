@@ -319,7 +319,7 @@ def build_zip(args):
 
     # build zip
     abi_suffix = f'-{selected_abis[0]}' if getattr(args, 'abi', None) else ''
-    build_name = f'{MODULE_NAME}-{RELEASE_NAME}{abi_suffix}-{build_type}'
+    build_name = f'{MODULE_NAME}-v{RELEASE_NAME}-{build_type}{abi_suffix}'
     zip_file_name = f"{build_name}.zip".replace(' ', '-')
     output_path = RELEASE_DIR / zip_file_name
     os.makedirs(output_path.parent, exist_ok=True)
@@ -377,7 +377,7 @@ def zip_cmd(args):
 
 def flash(args):
     if args.skip:
-        zip_file = max(RELEASE_DIR.glob(f"*-{BUILD_TYPE}.zip"), key=os.path.getmtime)
+        zip_file = max(RELEASE_DIR.glob(f"*-{BUILD_TYPE}*.zip"), key=os.path.getmtime)
     else:
         zip_file = build_zip(args)
     print('use zip file', zip_file)
