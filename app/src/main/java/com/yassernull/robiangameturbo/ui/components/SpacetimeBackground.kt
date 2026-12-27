@@ -5,22 +5,26 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
-import kotlin.math.atan2
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -52,6 +56,10 @@ private const val SWAY_DEGREES = 7f
 private const val WELL_DEPTH = 2.2f
 private const val WELL_RADIUS = 1.5f
 
+// Farther than this from the center, in grid cells, the well bends a line by
+// less than a pixel, so the line is drawn straight.
+private const val BEND_REACH = 8
+
 /**
  * The home screen's background: a spacetime fabric, a grid drawn in 3D
  * perspective that reaches out in every direction and fades into the
@@ -82,120 +90,159 @@ fun spacetimeBackground(
         animationSpec = infiniteRepeatable(tween(LOOP_MS, easing = LinearEasing)),
         label = "spacetimeTime",
     )
-    val path = remember { Path() }
-    Canvas(modifier.fillMaxSize()) {
-        drawRect(base)
-        val focal = size.height * 1.1f
-        val center = focus()
-        val cx = if (center.isSpecified) center.x else size.width / 2f
-        val cy = if (center.isSpecified) center.y else size.height / 2f
-        val pull = gravity().coerceIn(0f, 1.5f)
-        val well = pull * WELL_DEPTH
-        val pitch = atan2(CAMERA_HEIGHT, CAMERA_DISTANCE)
-        val cameraRange = hypot(CAMERA_HEIGHT, CAMERA_DISTANCE)
-        val cameraHeight = cameraRange * sin(pitch)
-        val cameraDistance = cameraRange * cos(pitch)
-        val sinPitch = sin(pitch)
-        val cosPitch = cos(pitch)
-        val yaw = sin(time * 2f * PI.toFloat()) * SWAY_DEGREES * PI.toFloat() / 180f
-        val sinYaw = sin(yaw)
-        val cosYaw = cos(yaw)
-        // The grid slides one cell sideways per game in the carousel, and drifts toward the viewer.
-        val pages = scroll()
-        val slideX = pages - floor(pages)
-        val drift = (time * 8f) - floor(time * 8f)
-        val stroke = Stroke(width = 1.dp.toPx())
-
-        // Projects a point of the fabric (x across, z ahead, y up) to the screen,
-        // or returns null when it is behind the camera.
-        fun project(x: Float, z: Float, y: Float): Offset? {
-            val rx = x * cosYaw - z * sinYaw
-            val rz = x * sinYaw + z * cosYaw
-            val py = y - cameraHeight
-            val pz = rz + cameraDistance
-            val depth = pz * cosPitch - py * sinPitch
-            if (depth < NEAR_PLANE) return null
-            val up = py * cosPitch + pz * sinPitch
-            return Offset(cx + focal * rx / depth, cy - focal * up / depth)
-        }
-
-        // How far the fabric sinks at a point, pulled down by the selected game.
-        fun sink(x: Float, z: Float): Float {
-            val r = (x * x + z * z) / (WELL_RADIUS * WELL_RADIUS)
-            return -well / (1f + r * r)
-        }
-
-        fun strokeLine(points: Int, point: (Int) -> Offset?) {
-            path.reset()
-            var open = false
-            for (i in 0 until points) {
-                val p = point(i)
-                if (p == null) {
-                    open = false
-                } else if (!open) {
-                    path.moveTo(p.x, p.y)
-                    open = true
-                } else {
-                    path.lineTo(p.x, p.y)
-                }
-            }
-            drawPath(path, lineColor.copy(alpha = .5f), style = stroke)
-        }
-
-        // A soft light at the bottom of the well, under the grid.
-        if (pull > 0f) {
-            project(0f, 0f, -well * .6f)?.let { bottom ->
-                val reach = focal * WELL_RADIUS * 1.6f / (CAMERA_DISTANCE * 1.1f)
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(glow.copy(alpha = .3f * pull.coerceAtMost(1f)), Color.Transparent),
-                        center = bottom,
+    val pen = remember { FabricPen() }
+    // The fabric is drawn once into this picture. The screen and every blurred button show the picture.
+    val picture = rememberGraphicsLayer()
+    picture.compositingStrategy = CompositingStrategy.Offscreen
+    Spacer(
+        modifier.fillMaxSize().drawWithCache {
+            val center = focus()
+            val pull = gravity().coerceIn(0f, 1.5f)
+            // The grid slides one cell sideways per game in the carousel, and drifts toward the viewer.
+            val pages = scroll()
+            val slideX = pages - floor(pages)
+            val drift = (time * 8f) - floor(time * 8f)
+            pen.aim(
+                cx = if (center.isSpecified) center.x else size.width / 2f,
+                cy = if (center.isSpecified) center.y else size.height / 2f,
+                focal = size.height * 1.1f,
+                yaw = sin(time * 2f * PI.toFloat()) * SWAY_DEGREES * PI.toFloat() / 180f,
+                well = pull * WELL_DEPTH,
+            )
+            picture.record {
+                drawRect(base)
+                // A soft light at the bottom of the well, under the grid.
+                if (pull > 0f) {
+                    val bottom = pen.wellLight()
+                    val reach = size.height * 1.1f * WELL_RADIUS * 1.6f / (CAMERA_DISTANCE * 1.1f)
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(glow.copy(alpha = .3f * pull.coerceAtMost(1f)), Color.Transparent),
+                            center = bottom,
+                            radius = reach,
+                        ),
                         radius = reach,
+                        center = bottom,
+                    )
+                }
+                val stroke = Stroke(width = 1.dp.toPx())
+                val color = lineColor.copy(alpha = .5f)
+                // Lines that run across, one per row of cells.
+                for (row in NEAR_EDGE..FAR_EDGE) drawPath(pen.across(row - drift), color, style = stroke)
+                // Lines that run ahead, toward the horizon.
+                for (column in -HALF_WIDTH..HALF_WIDTH) drawPath(pen.ahead(column - slideX), color, style = stroke)
+                // Fog: the far part of the fabric fades into the background.
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to base,
+                        .3f to base.copy(alpha = .7f),
+                        1f to base.copy(alpha = 0f),
+                        startY = 0f,
+                        endY = size.height * .55f,
                     ),
-                    radius = reach,
-                    center = bottom,
+                )
+                // The near edge darkens a little too, so the fabric seems to float.
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to base.copy(alpha = 0f),
+                        1f to base.copy(alpha = .6f),
+                        startY = size.height * .75f,
+                        endY = size.height,
+                    ),
                 )
             }
-        }
+            onDrawBehind { drawLayer(picture) }
+        },
+    )
+}
 
-        val step = 1f / SAMPLES_PER_CELL
-        // Lines that run across, one per row of cells.
-        val acrossPoints = HALF_WIDTH * 2 * SAMPLES_PER_CELL + 1
-        for (row in NEAR_EDGE..FAR_EDGE) {
-            val z = row - drift
-            strokeLine(acrossPoints) { i ->
-                val x = -HALF_WIDTH + i * step
-                project(x, z, sink(x, z))
-            }
-        }
-        // Lines that run ahead, toward the horizon.
-        val aheadPoints = (FAR_EDGE - NEAR_EDGE) * SAMPLES_PER_CELL + 1
-        for (column in -HALF_WIDTH..HALF_WIDTH) {
-            val x = column - slideX
-            strokeLine(aheadPoints) { i ->
-                val z = NEAR_EDGE + i * step
-                project(x, z, sink(x, z))
-            }
-        }
+/** Turns the fabric's lines into paths on the screen, with points only where a line bends. */
+private class FabricPen {
+    private val path = Path()
+    private val cameraRange = hypot(CAMERA_HEIGHT, CAMERA_DISTANCE)
+    private val sinPitch = CAMERA_HEIGHT / cameraRange
+    private val cosPitch = CAMERA_DISTANCE / cameraRange
+    private var cx = 0f
+    private var cy = 0f
+    private var focal = 0f
+    private var sinYaw = 0f
+    private var cosYaw = 1f
+    private var well = 0f
 
-        // Fog: the far part of the fabric fades into the background.
-        drawRect(
-            Brush.verticalGradient(
-                0f to base,
-                .3f to base.copy(alpha = .7f),
-                1f to base.copy(alpha = 0f),
-                startY = 0f,
-                endY = size.height * .55f,
-            ),
-        )
-        // The near edge darkens a little too, so the fabric seems to float.
-        drawRect(
-            Brush.verticalGradient(
-                0f to base.copy(alpha = 0f),
-                1f to base.copy(alpha = .6f),
-                startY = size.height * .75f,
-                endY = size.height,
-            ),
-        )
+    // The line's last point as the camera sees it.
+    private var started = false
+    private var lastRight = 0f
+    private var lastUp = 0f
+    private var lastDepth = 0f
+
+    fun aim(cx: Float, cy: Float, focal: Float, yaw: Float, well: Float) {
+        this.cx = cx
+        this.cy = cy
+        this.focal = focal
+        this.well = well
+        sinYaw = sin(yaw)
+        cosYaw = cos(yaw)
+    }
+
+    /** The line across the fabric [z] cells ahead of the center. The path is reused by the next line. */
+    fun across(z: Float): Path {
+        begin()
+        lineTo(-HALF_WIDTH.toFloat(), z)
+        if (well > 0f && abs(z) < BEND_REACH) {
+            for (i in -BEND_REACH * SAMPLES_PER_CELL..BEND_REACH * SAMPLES_PER_CELL) lineTo(i.toFloat() / SAMPLES_PER_CELL, z)
+        }
+        lineTo(HALF_WIDTH.toFloat(), z)
+        return path
+    }
+
+    /** The line toward the horizon [x] cells right of the center. The path is reused by the next line. */
+    fun ahead(x: Float): Path {
+        begin()
+        lineTo(x, NEAR_EDGE.toFloat())
+        if (well > 0f && abs(x) < BEND_REACH) {
+            for (i in NEAR_EDGE * SAMPLES_PER_CELL + 1..BEND_REACH * SAMPLES_PER_CELL) lineTo(x, i.toFloat() / SAMPLES_PER_CELL)
+        }
+        lineTo(x, FAR_EDGE.toFloat())
+        return path
+    }
+
+    /** Where the light at the bottom of the well is on the screen. */
+    fun wellLight(): Offset {
+        val y = -well * .6f - CAMERA_HEIGHT
+        val depth = CAMERA_DISTANCE * cosPitch - y * sinPitch
+        return Offset(cx, cy - focal * (y * cosPitch + CAMERA_DISTANCE * sinPitch) / depth)
+    }
+
+    private fun begin() {
+        path.reset()
+        started = false
+    }
+
+    // Goes on to a point of the fabric, x across and z ahead. A part behind the camera is cut off.
+    private fun lineTo(x: Float, z: Float) {
+        // How far the fabric sinks here, pulled down by the selected game.
+        val r = (x * x + z * z) / (WELL_RADIUS * WELL_RADIUS)
+        val y = -well / (1f + r * r) - CAMERA_HEIGHT
+        val right = x * cosYaw - z * sinYaw
+        val away = x * sinYaw + z * cosYaw + CAMERA_DISTANCE
+        val depth = away * cosPitch - y * sinPitch
+        val up = y * cosPitch + away * sinPitch
+        val visible = depth >= NEAR_PLANE
+        if (!started) {
+            if (visible) path.moveTo(cx + focal * right / depth, cy - focal * up / depth)
+        } else {
+            val wasVisible = lastDepth >= NEAR_PLANE
+            if (visible != wasVisible) {
+                val part = (NEAR_PLANE - lastDepth) / (depth - lastDepth)
+                val cutX = cx + focal * (lastRight + (right - lastRight) * part) / NEAR_PLANE
+                val cutY = cy - focal * (lastUp + (up - lastUp) * part) / NEAR_PLANE
+                if (visible) path.moveTo(cutX, cutY) else path.lineTo(cutX, cutY)
+            }
+            if (visible) path.lineTo(cx + focal * right / depth, cy - focal * up / depth)
+        }
+        started = true
+        lastRight = right
+        lastUp = up
+        lastDepth = depth
     }
 }
