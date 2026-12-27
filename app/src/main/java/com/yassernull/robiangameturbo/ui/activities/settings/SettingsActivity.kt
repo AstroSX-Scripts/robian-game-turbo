@@ -66,7 +66,7 @@ class SettingsActivity : ComponentActivity() {
                 var repathEnabled by remember { mutableStateOf(ShizukuFileProxy.isRepathEnabled(this)) }
                 var pathLog by remember { mutableStateOf("") }
                 appScreen(stringResource(R.string.menu_settings), onBack = ::finish) {
-                    Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.settings_theme)) },
                         supportingContent = { Text(themeLabel(themeMode)) },
@@ -79,7 +79,7 @@ class SettingsActivity : ComponentActivity() {
                         leadingContent = { Icon(Icons.Default.Language, null) },
                         modifier = Modifier.clickable { showLanguagePicker = true },
                     )
-                    Text(stringResource(R.string.settings_shizuku_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    Text(stringResource(R.string.settings_shizuku_title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.settings_shizuku_toggle)) },
                         supportingContent = { Text(stringResource(R.string.settings_shizuku_toggle_summary)) },
@@ -104,14 +104,14 @@ class SettingsActivity : ComponentActivity() {
                         },
                         modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
                     )
-                    Text(stringResource(R.string.settings_logs_debug), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    Text(stringResource(R.string.settings_logs_debug), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
                     debugSettings { log ->
                         pathLog = log
                         showPathLog = true
                     }
                     traceRulesSettings()
                     Spacer(Modifier.height(20.dp))
-                    Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
                     ListItem(headlineContent = { Text(stringResource(R.string.menu_source_code)) }, leadingContent = { Icon(Icons.Default.Code, null) }, modifier = Modifier.clickable { openUrl(R.string.url_source_code) })
                     ListItem(headlineContent = { Text(stringResource(R.string.menu_donate)) }, leadingContent = { Icon(Icons.Default.Favorite, null) }, modifier = Modifier.clickable { openUrl(R.string.url_donate) })
                 }
