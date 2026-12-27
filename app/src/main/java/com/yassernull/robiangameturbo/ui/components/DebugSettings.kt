@@ -1,4 +1,4 @@
-// The session log and injection switches, shared by App settings and the floating menu
+// The session log and injection switches, shared by a game's settings and the floating menu
 package com.yassernull.robiangameturbo.ui.components
 
 import android.content.Context

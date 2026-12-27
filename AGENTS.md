@@ -115,6 +115,7 @@ Version catalog at `gradle/libs.versions.toml` — always add new deps there.
   both it and `tools/apk_patch`; `GamePatcherTest` compares their output.
 - The floating counter and the menu read `files/config/<pkg>.fps.<pid>`, published only while `VIRTUAL_FPS_OVERLAY` or
   `VIRTUAL_FPS_REPORT` (set while the menu is open) is on.
+- The log and injection switches are in a game's settings and the in-game menu only, not in the app settings.
 - `CpuTuning` changes the CPU with root while a game runs and puts the phone's own settings back after it.
 
 ## Git

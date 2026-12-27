@@ -48,6 +48,7 @@ import com.yassernull.robiangameturbo.ui.activities.main.sections.gpuSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.graphicsSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.hudSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.lockedSettings
+import com.yassernull.robiangameturbo.ui.activities.main.sections.logsSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.screenSettings
 import com.yassernull.robiangameturbo.ui.activities.main.sections.touchSettings
 import com.yassernull.robiangameturbo.ui.activities.patchGame.PatchGameActivity
@@ -55,7 +56,6 @@ import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
 import com.yassernull.robiangameturbo.ui.components.ramSettings
 import com.yassernull.robiangameturbo.ui.components.recordingSwitches
 import com.yassernull.robiangameturbo.ui.components.rememberProfileVersion
-import com.yassernull.robiangameturbo.ui.components.sessionLogs
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.dialogs.appIcon
 import com.yassernull.robiangameturbo.ui.dialogs.appPicker
@@ -355,11 +355,11 @@ internal fun mainContent(
 
                         GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
-                        // The session logs are below, outside the lock: the selected game's, or every game's with none.
+                        // The rest is below, outside the lock: it is the same for every game.
                         GameSettingsSection.LOGS -> recordingSwitches(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
                     }
                 }
-                if (settingsSection == GameSettingsSection.LOGS) sessionLogs(activeApp?.packageName)
+                if (settingsSection == GameSettingsSection.LOGS) logsSettings(shownApp?.packageName)
             }
         }
     }

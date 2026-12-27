@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Memory
@@ -19,11 +20,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.graphics.Upscaler
 import com.yassernull.robiangameturbo.core.managers.CpuTuning
@@ -33,20 +40,28 @@ import com.yassernull.robiangameturbo.data.models.DeviceModule
 import com.yassernull.robiangameturbo.data.models.GpuConfigOptions
 import com.yassernull.robiangameturbo.data.models.ScreenOptions
 import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
+import com.yassernull.robiangameturbo.ui.components.DiagnosticText
+import com.yassernull.robiangameturbo.ui.components.appDialog
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
 import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
 import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
+import com.yassernull.robiangameturbo.ui.components.hookSwitches
+import com.yassernull.robiangameturbo.ui.components.injectionNote
 import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
 import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
 import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
+import com.yassernull.robiangameturbo.ui.components.repathLogButton
 import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
+import com.yassernull.robiangameturbo.ui.components.sessionLogs
+import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitches
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
 import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
+import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
 import com.yassernull.robiangameturbo.ui.components.upscalerSettings
 
 /**
@@ -264,7 +279,36 @@ internal fun touchSettings(values: Map<String, String>, enabled: Boolean, onSett
     )
 }
 
-/** Starting the game in the virtual space, and its session log. */
+/** What is recorded and injected, as in the in-game menu, then the logs: [packageName]'s, or every game's with none. */
+@Composable
+internal fun logsSettings(packageName: String?) {
+    var pathLog by remember { mutableStateOf<String?>(null) }
+    sessionRecordingSwitches()
+    injectionNote()
+    hookSwitches()
+    traceRulesSettings()
+    heading(R.string.section_logs)
+    repathLogButton { pathLog = it }
+    heading(R.string.section_session_logs)
+    sessionLogs(packageName)
+    pathLog?.let { log ->
+        appDialog(
+            onDismissRequest = { pathLog = null },
+            title = { Text(stringResource(R.string.settings_repath_log)) },
+            text = { DiagnosticText(log.ifBlank { stringResource(R.string.settings_repath_log_empty) }) },
+            confirmButton = { TextButton(onClick = { pathLog = null }) { Text(stringResource(R.string.action_close)) } },
+        )
+    }
+}
+
+@Composable
+private fun heading(title: Int) = Text(
+    stringResource(title),
+    style = MaterialTheme.typography.titleMedium,
+    color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(vertical = 8.dp),
+)
+
 @Composable
 private fun configTextRow(
     label: String,
