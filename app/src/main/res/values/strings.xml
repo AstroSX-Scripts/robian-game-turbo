@@ -206,7 +206,6 @@
     <string name="filter_color_blue">Blue</string>
     <string name="filter_color_magenta">Magenta</string>
     <string name="section_touch">Touch</string>
-    <string name="action_copy">Copy</string>
     <string name="session_log_empty">No session log yet.</string>
     <string name="section_device">Device</string>
     <string name="device_module">Device Module</string>

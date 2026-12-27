@@ -187,7 +187,6 @@
     <string name="filter_color_blue">أزرق</string>
     <string name="filter_color_magenta">أرجواني</string>
     <string name="section_touch">اللمس</string>
-    <string name="action_copy">نسخ</string>
     <string name="session_log_empty">لا يوجد سجل جلسة بعد.</string>
     <string name="section_device">الجهاز</string>
     <string name="device_module">وحدة الجهاز</string>
