@@ -1,6 +1,6 @@
 // The profile's RAM (ram>total and ram>free, in GiB) as the native side reads
-// it: /proc/meminfo, sysinfo and sysconf. Without ram>free the free RAM stays
-// the real one.
+// it: /proc/meminfo and sysinfo, which bionic's sysconf also asks. Without
+// ram>free the free RAM stays the real one.
 #include "device.h"
 #include "files.h"
 #include "overrides.h"
@@ -25,7 +25,6 @@ namespace robian::device {
 namespace {
 uint64_t wantedTotalKb = 0, wantedFreeKb = 0;
 std::atomic<decltype(&sysinfo)> originalSysinfo{nullptr};
-std::atomic<decltype(&sysconf)> originalSysconf{nullptr};
 
 struct Ram {
     uint64_t total, available, free, buffers, cached;  // kB
@@ -74,7 +73,14 @@ bool fake(const std::string& text, Ram& ram) {
     if (!total) return false;
     ram.total = wantedTotalKb ? wantedTotalKb : total;
     ram.available = std::min(wantedFreeKb ? wantedFreeKb : available, ram.total);
-    // The parts of the free RAM keep their share of it.
+    if (wantedFreeKb) {
+        // All of it free, as sysinfo has no "available"; the caches get what is left.
+        ram.free = ram.available;
+        ram.buffers = std::min(value(text, "Buffers:"), ram.total - ram.free);
+        ram.cached = std::min(value(text, "Cached:"), ram.total - ram.free - ram.buffers);
+        return true;
+    }
+    // A total under the real free RAM: its parts keep their share of it.
     const double scale = available ? double(ram.available) / double(available) : 1.0;
     auto part = [&](const char* name) {
         const uint64_t real = value(text, name);
@@ -119,21 +125,6 @@ int fakeSysinfo(struct sysinfo* info) {
     info->bufferram = static_cast<__kernel_ulong_t>(ram.buffers * 1024 / unit);
     return result;
 }
-long fakeSysconf(int name) {
-    auto original = originalSysconf.load();
-    if (!original) {
-        errno = ENOSYS;
-        return -1;
-    }
-    if (name == _SC_PHYS_PAGES || name == _SC_AVPHYS_PAGES) {
-        std::string text;
-        Ram ram;
-        const long page = original(_SC_PAGESIZE);
-        if (page > 0 && readReal(text) && fake(text, ram))
-            return long((name == _SC_PHYS_PAGES ? ram.total : ram.available) * 1024 / uint64_t(page));
-    }
-    return original(name);
-}
 template <class Fn>
 void hook(void* libc, const char* symbol, Fn replacement, std::atomic<Fn>& original) {
     void* target = libc ? dlsym(libc, symbol) : nullptr;
@@ -162,7 +153,6 @@ void serveMemory() {
         serveProcFile("meminfo", meminfo);
         void* libc = dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
         hook(libc, "sysinfo", fakeSysinfo, originalSysinfo);
-        hook(libc, "sysconf", fakeSysconf, originalSysconf);
     });
 }
 }  // namespace robian::device

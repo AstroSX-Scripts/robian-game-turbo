@@ -18,7 +18,7 @@ int applyBuildFields(JNIEnv* env);
 std::string normalizedCpuInfo(const std::string& text);
 // Serves |content|, normalized, for /proc/cpuinfo through libc's open calls. Once.
 void serveCpuInfo(const std::string& content);
-// Serves the ram> overrides to the native side: /proc/meminfo, sysinfo and
-// sysconf. Once.
+// Serves the ram> overrides to the native side: /proc/meminfo and sysinfo.
+// Once.
 void serveMemory();
 }  // namespace robian::device
