@@ -485,7 +485,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         GuestDiagnostics.event("NATIVE_INIT", nativeHooksOff ? "Starting without native hooks" : "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
         // The log copies and the crash capture are native hooks, so they go with them.
-        String logPath = nativeHooksOff || HookSwitch.isOff(packageName, HookSwitch.Part.LOG_COPY) ? null : GuestDiagnostics.logCapturePath();
+        String logPath = nativeHooksOff ? null : GuestDiagnostics.logCapturePath();
         if (logPath != null) {
             try {
                 NativeCore.installVirtualLogTee(logPath);

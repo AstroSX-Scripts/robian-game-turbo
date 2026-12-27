@@ -96,8 +96,6 @@
     <string name="settings_java_hooks_summary">Hooks in the Java methods the game uses.</string>
     <string name="settings_game_settings">Game settings</string>
     <string name="settings_game_settings_summary">Applies the game\'s settings when it starts.</string>
-    <string name="settings_log_copy">Log copy</string>
-    <string name="settings_log_copy_summary">Copies the game\'s log into the session log.</string>
     <string name="settings_crash_capture">Crash capture</string>
     <string name="settings_crash_capture_summary">Records crashes in native code.</string>
     <string name="settings_trace_rules_label">Rules, one per line</string>

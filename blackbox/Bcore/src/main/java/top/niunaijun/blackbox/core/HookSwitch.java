@@ -21,8 +21,6 @@ public final class HookSwitch {
         GAME_SETTINGS("disable_game_settings", true),
         /** The log of each launch. */
         SESSION_LOG("enable_session_log", false),
-        /** The copy of the game's log into the session log. */
-        LOG_COPY("enable_log_copy", false),
         /** The capture of native crashes for the crash report. */
         CRASH_CAPTURE("disable_crash_capture", true),
         /** The tracer, which follows the game's own watch and break rules. */

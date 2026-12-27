@@ -36,7 +36,6 @@ private val hookParts = listOf(
 @Composable
 internal fun sessionRecordingSwitches(game: String) {
     partSwitch(game, HookSwitch.Part.SESSION_LOG, R.string.settings_session_logs, R.string.settings_session_logs_summary)
-    partSwitch(game, HookSwitch.Part.LOG_COPY, R.string.settings_log_copy, R.string.settings_log_copy_summary)
     partSwitch(game, HookSwitch.Part.CRASH_CAPTURE, R.string.settings_crash_capture, R.string.settings_crash_capture_summary)
 }
 
