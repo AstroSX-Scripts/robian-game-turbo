@@ -23,6 +23,9 @@ class Session;
 constexpr int kMaxMultiplier = 16;
 void configure(int multiplier);
 int multiplier();
+// Whether generation is or was on in this process. The game's new surfaces are then redirected even
+// while it is off: only a redirected one can be switched on live.
+bool used();
 
 // Display ceiling in Hz (0 = unknown) and the real-frame cap period in ns
 // (0 = none). The presenter derives the number of phases from these.

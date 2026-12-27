@@ -10,6 +10,7 @@ namespace framegen {
 namespace {
 
 std::atomic<int> gMultiplier{1};
+std::atomic<bool> gUsed{false};
 std::atomic<float> gDisplayHz{0.f};
 std::atomic<int64_t> gSourceCapNs{0};
 std::atomic<float> gGeneratedCapFps{120.f};
@@ -112,10 +113,13 @@ int64_t nowNs() {
 void configure(int multiplier) {
     // A saved level above the highest runs at the highest.
     const int value = multiplier >= 1 ? std::min(multiplier, kMaxMultiplier) : 1;
+    if (value > 1) gUsed.store(true, std::memory_order_relaxed);
     if (gMultiplier.exchange(value) != value) FRAMEGEN_LOG(ANDROID_LOG_INFO, "Multiplier x%d", value);
 }
 
 int multiplier() { return gMultiplier.load(std::memory_order_relaxed); }
+
+bool used() { return gUsed.load(std::memory_order_relaxed); }
 
 void setPacing(float displayHz, int64_t sourceCapNs) {
     gDisplayHz.store(displayHz > 0.f && displayHz <= 1000.f ? displayHz : 0.f, std::memory_order_relaxed);

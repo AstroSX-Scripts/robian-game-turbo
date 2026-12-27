@@ -649,6 +649,7 @@ besides SceneCapture's own copy.
 - Android 8.0+ (AImageReader with usage flags).
 - Interpolation needs GLES 3.1. On GLES 3.0 frames pass through unchanged.
 - Frame generation must be enabled before the game creates its surface. After
-  that, the level and on/off apply live.
+  that, the level and on/off apply live, also on surfaces the game creates later
+  while it is off (`framegen::used`).
 - Without the game's depth (see above) small halos can appear at
   the edges of objects that cover each other.
