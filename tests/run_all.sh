@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every test that needs no app, on the phone (Termux), before a change is committed. Builds no app and installs nothing.
 #
-#   tests/run_all.sh           # unit tests, both targets' compile check, settings, and settings changed in a running game
+#   tests/run_all.sh           # unit tests, both targets' compile check, injection, settings, and settings changed in a running game
 #   tests/run_all.sh --full    # and every feature on every graphics API, picture quality, speed: many minutes
 #
 # Each part's output is kept in build/tests/. Exits non-zero when any part fails.
@@ -49,6 +49,7 @@ wait
 part build tests/device/run.sh --build-only
 if [ "$(cat "$logs/build.status")" = 0 ]; then
     part settings settings
+    part injection tests/device/injection/run.sh build/device
     # One game at a time: beside others the generator rightly draws less.
     part live tests/device/render/run.sh build/device --only=/live- --jobs=1
     if [ "$full" = 1 ]; then

@@ -24,6 +24,7 @@ add_subdirectory(framegen)
 add_subdirectory(renderlog)
 add_subdirectory(scenecapture)
 add_subdirectory(render)
+add_subdirectory(injection)
 
 add_custom_target(device_tests
     COMMAND ${CMAKE_CTEST_COMMAND} -L device --output-on-failure

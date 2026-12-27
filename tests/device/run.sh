@@ -10,6 +10,7 @@
 #   tests/device/run.sh --suite=renderlog       # RenderLog on the black hole scene
 #   tests/device/run.sh --suite=scenecapture        # depth and scene copied out of a Vulkan frame
 #   tests/device/run.sh --suite=render          # every feature on GLES 1 to 3.2, Vulkan, CPU and Android's UI
+#   tests/device/run.sh --suite=injection       # the engine's hooks are found by a program that looks for them
 #   tests/device/run.sh --build-only | --clean
 #
 # Any other argument goes to the test binary (see --help there). Each run's
@@ -35,7 +36,7 @@ for arg in "$@"; do
         --compare) compare=1 ;;
         --suite=*) suite="${arg#--suite=}" ;;
         -h|--help)
-            sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
             echo
             pass+=("--help")
             ;;
@@ -65,7 +66,8 @@ case "$suite" in
     renderlog) bin="$build/renderlog/renderlog_device_test" ;;
     scenecapture) bin="$build/scenecapture/scenecapture_device_test" ;;
     render) exec "$here/render/run.sh" "$build" "${pass[@]+"${pass[@]}"}" ;;
-    *) die "unknown suite $suite (framegen, renderlog, scenecapture, render)" ;;
+    injection) exec "$here/injection/run.sh" "$build" ;;
+    *) die "unknown suite $suite (framegen, renderlog, scenecapture, render, injection)" ;;
 esac
 pacing="$build/framegen/framegen_pacing_test"
 [ -x "$bin" ] || die "$bin was not built"
