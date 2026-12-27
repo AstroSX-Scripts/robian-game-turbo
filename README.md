@@ -54,6 +54,16 @@
 You can download and install *Robian Game Turbo* via one of the following methods:
 **GitHub Releases**: Download the latest APK from the [Releases page](https://github.com/YasserNull/robian-game-turbo/releases).
 
+### Magisk module (optional)
+Only needed to apply the settings to the normal, installed game instead of the virtual environment. It needs Magisk, Android 8.0 or higher, and the app installed.
+
+1. Download the module's zip from the [Releases page](https://github.com/YasserNull/robian-game-turbo/releases), and do not unpack it.
+2. In Magisk's settings, turn on **Zygisk**.
+3. In Magisk, open **Modules**, choose **Install from storage** and pick the zip.
+4. Reboot the phone.
+5. Open *Robian Game Turbo* and allow root. In the game's settings, turn on **Apply this game's settings**.
+6. Long press **Play** to start the game with its settings.
+
 ## License
 *Robian Game Turbo* is licensed under the [GNU General Public License v3.0](LICENSE).
 
