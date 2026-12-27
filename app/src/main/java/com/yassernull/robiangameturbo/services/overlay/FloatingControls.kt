@@ -463,6 +463,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
     /** What the menu shows and changes. */
     private inner class Menu : GameMenuHost {
+        override val game: String? get() = owner.game
         override var values by mutableStateOf(emptyMap<String, String>())
             private set
         override var frames by mutableStateOf(FrameStats())

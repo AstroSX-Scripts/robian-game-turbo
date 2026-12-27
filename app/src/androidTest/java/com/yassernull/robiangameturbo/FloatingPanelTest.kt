@@ -34,6 +34,7 @@ class FloatingPanelTest {
 
     private class Host : GameMenuHost {
         var closed = false
+        override val game = "com.example.game"
         override val values = emptyMap<String, String>()
         override val frames = FrameStats(60, 60, 16.6)
         override val stats = DeviceStats()

@@ -102,6 +102,8 @@ internal enum class MenuTab(val title: Int, val icon: ImageVector) {
 
 /** What the menu shows and changes; every property is Compose state. */
 internal interface GameMenuHost {
+    /** The running game's package. */
+    val game: String?
     val values: Map<String, String>
     val frames: FrameStats
     val stats: DeviceStats

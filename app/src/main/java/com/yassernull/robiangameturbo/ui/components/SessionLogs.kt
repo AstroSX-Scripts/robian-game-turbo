@@ -45,11 +45,11 @@ private class LogRow(val session: VirtualSessionLog.SavedSession, val game: Stri
  * zip through the share sheet.
  */
 @Composable
-internal fun sessionLogs() {
+internal fun sessionLogs(packageName: String? = null) {
     val context = LocalContext.current
-    val rows by produceState<List<LogRow>?>(null) {
+    val rows by produceState<List<LogRow>?>(null, packageName) {
         value = withContext(Dispatchers.IO) {
-            VirtualSessionLog.savedSessions(context).map { LogRow(it, gameName(context, it.packageName)) }
+            VirtualSessionLog.savedSessions(context).filter { packageName == null || it.packageName == packageName }.map { LogRow(it, gameName(context, it.packageName)) }
         }
     }
     var open by remember { mutableStateOf<Long?>(null) }

@@ -215,7 +215,7 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
 /**
  * What the game records, then for a patched game and a module game: what the game can turn off and the logs it
  * keeps; for a virtual game: what it can turn off, then the switches of Logs & debug
- * in App settings for every virtual game, then the saved session logs.
+ * in App settings for every virtual game, then this game's saved session logs.
  */
 @Composable
 internal fun logsSection(menu: MenuActions) {
@@ -229,7 +229,7 @@ internal fun logsSection(menu: MenuActions) {
     val empty = stringResource(R.string.settings_repath_log_empty)
     debugSettings { log -> menu.ask(MenuDialog(repathLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
     Text(stringResource(R.string.settings_session_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-    sessionLogs()
+    sessionLogs(menu.host.game.orEmpty())
 }
 
 @Composable
