@@ -350,11 +350,11 @@ internal fun mainContent(
 
                         GameSettingsSection.TOUCH -> touchSettings(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
 
-                        // The logs of every game are below, outside the lock, with a game selected or not.
+                        // The session logs are below, outside the lock: the selected game's, or every game's with none.
                         GameSettingsSection.LOGS -> gameLogSwitches(settingValues, enabled = activeApp != null) { key, value -> saveSetting(key, value) }
                     }
                 }
-                if (settingsSection == GameSettingsSection.LOGS) sessionLogs()
+                if (settingsSection == GameSettingsSection.LOGS) sessionLogs(activeApp?.packageName)
             }
         }
     }
