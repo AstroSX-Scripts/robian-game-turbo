@@ -63,6 +63,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +85,7 @@ import com.yassernull.robiangameturbo.core.files.GameFiles
 import com.yassernull.robiangameturbo.core.managers.DeviceStats
 import com.yassernull.robiangameturbo.ui.components.FrameStats
 import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
+import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 import com.yassernull.robiangameturbo.ui.theme.menuTheme
 import com.yassernull.robiangameturbo.ui.components.ramSettings
 import kotlinx.coroutines.delay
@@ -143,7 +146,8 @@ private const val NOTICE_MS = 2000L
 
 @Composable
 internal fun gameMenu(host: GameMenuHost, style: MenuStyle, picture: ImageBitmap?) {
-    menuTheme(style.mode.takeIf { style.look == MenuLook.MATERIAL }, style.primary) {
+    val material = style.look == MenuLook.MATERIAL
+    menuTheme(if (material) style.mode else pictureMode(picture), if (material) style.primary else 0) {
         val colors = MaterialTheme.colorScheme
         val backdrop = rememberLayerBackdrop()
         val surface = when (style.look) {
@@ -211,6 +215,29 @@ internal fun gameMenu(host: GameMenuHost, style: MenuStyle, picture: ImageBitmap
             }
         }
     }
+}
+
+/** Blur and Glass: light or dark by the picture behind, so that text stands out; null without one. */
+@Composable
+private fun pictureMode(picture: ImageBitmap?): String? {
+    picture ?: return null
+    val app = ThemeSetting.mode(LocalContext.current)
+    val light = remember(picture) { brightness(picture) > LIGHT_PICTURE }
+    return when {
+        light -> ThemeSetting.LIGHT
+        app == ThemeSetting.BLACK -> ThemeSetting.BLACK
+        else -> ThemeSetting.DARK
+    }
+}
+
+/** Mean luminance over a grid of the picture's pixels. */
+private fun brightness(picture: ImageBitmap): Float {
+    val pixels = picture.toPixelMap()
+    var sum = 0f
+    for (x in 0 until SAMPLES) {
+        for (y in 0 until SAMPLES) sum += pixels[x * pixels.width / SAMPLES, y * pixels.height / SAMPLES].luminance()
+    }
+    return sum / (SAMPLES * SAMPLES)
 }
 
 /** A panel of glass over [glass], or nothing for the other looks. */
@@ -347,3 +374,7 @@ private fun ColumnScope.menuSection(tab: MenuTab, menu: MenuActions) {
 private const val BLURRED_TINT_ALPHA = .3f
 private const val GLASS_TINT_ALPHA = .18f
 private const val UNBLURRED_TINT_ALPHA = .9f
+private const val SAMPLES = 24
+
+// Above this luminance black text contrasts more than white.
+private const val LIGHT_PICTURE = .18f
