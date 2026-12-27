@@ -6,7 +6,7 @@ import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.core.env.BEnvironment;
 
 /**
- * The parts one game can turn off from its next start, as in the patched game and the Magisk
+ * The parts one game can turn off, or on, from its next start, as in the patched game and the Magisk
  * module: a file of the part's name in the game's own files/robian folder. In the virtual
  * environment that folder is in the game's virtual data, which the app reaches as itself.
  * HookSwitch keeps the switches for every virtual game, for finding which part of BlackBox a
@@ -17,8 +17,8 @@ public final class GameSwitch {
     public static final String ENGINE = "off_engine";
     /** Touch handling: the mapping into a smaller surface, the swipe multiplier, low latency. */
     public static final String TOUCHES = "off_touches";
-    /** The copy of the game's log into its session log. */
-    public static final String LOGS = "off_logs";
+    /** The game's own log. Off unless its file is there. */
+    public static final String LOGS = "on_logs";
 
     private GameSwitch() {
     }
@@ -28,14 +28,14 @@ public final class GameSwitch {
         return new File(BEnvironment.getDataFilesDir(packageName, userId), "robian");
     }
 
-    /** Whether the game this guest process runs has turned [part] off. */
-    public static boolean isOff(String part) {
+    /** Whether the game this guest process runs has the file of [part]. */
+    public static boolean isSet(String part) {
         String packageName = BActivityThread.getAppPackageName();
-        return packageName != null && isOff(packageName, BActivityThread.getUserId(), part);
+        return packageName != null && isSet(packageName, BActivityThread.getUserId(), part);
     }
 
-    /** Whether [packageName] has turned [part] off. */
-    public static boolean isOff(String packageName, int userId, String part) {
+    /** Whether [packageName] has the file of [part]. */
+    public static boolean isSet(String packageName, int userId, String part) {
         try {
             return new File(folder(packageName, userId), part).exists();
         } catch (Throwable ignored) {

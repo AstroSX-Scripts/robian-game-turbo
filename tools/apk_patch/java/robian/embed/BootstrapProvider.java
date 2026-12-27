@@ -33,9 +33,9 @@ public class BootstrapProvider extends ContentProvider
         Context context = getContext();
         // The log once, in the main process: the others are subclasses.
         boolean logs =
-                getClass() == BootstrapProvider.class && !Switches.off(context, Switches.LOGS);
-        boolean touchesOff = Switches.off(context, Switches.TOUCHES);
-        boolean engineOff = Switches.off(context, Switches.ENGINE);
+                getClass() == BootstrapProvider.class && Switches.set(context, Switches.LOGS);
+        boolean touchesOff = Switches.set(context, Switches.TOUCHES);
+        boolean engineOff = Switches.set(context, Switches.ENGINE);
         boolean loaded = false;
         if (logs || !engineOff) {
             try {

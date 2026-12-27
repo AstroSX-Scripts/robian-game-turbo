@@ -32,7 +32,7 @@ public final class TouchSensitivityController {
         try {
             String packageName = BActivityThread.getAppPackageName();
             if (packageName == null || BActivityThread.getAppConfig() == null) return;
-            if (GameSwitch.isOff(GameSwitch.TOUCHES)) return;
+            if (GameSwitch.isSet(GameSwitch.TOUCHES)) return;
 
             Window window = activity.getWindow();
             Window.Callback callback = window == null ? null : window.getCallback();

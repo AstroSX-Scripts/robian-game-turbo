@@ -40,7 +40,7 @@ object VirtualSessionLog {
 
     @Volatile private var shizukuCapture: java.io.Closeable? = null
 
-    fun isLogsEnabled(context: Context): Boolean = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(LOGS_KEY, true)
+    fun isLogsEnabled(context: Context): Boolean = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(LOGS_KEY, false)
 
     @Synchronized fun setLogsEnabled(context: Context, enabled: Boolean) {
         val app = context.applicationContext

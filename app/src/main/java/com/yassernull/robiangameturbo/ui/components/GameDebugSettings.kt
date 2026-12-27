@@ -45,11 +45,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// The parts the engine reads when the game starts: a file of each name turns its part off.
+// The parts the engine reads when the game starts, each by a file of its name: an off_ file
+// turns its part off, an on_ file turns it on.
 private val gameParts = listOf(
     Triple("off_engine", R.string.game_engine, R.string.game_engine_summary),
     Triple("off_touches", R.string.game_touches, R.string.game_touches_summary),
-    Triple("off_logs", R.string.settings_session_logs, R.string.settings_session_logs_summary),
+    Triple("on_logs", R.string.settings_session_logs, R.string.settings_session_logs_summary),
 )
 
 // The game's own copy of the text of a shared log, when the media store cannot take the file.
@@ -63,14 +64,14 @@ private const val SHARED_TEXT_BYTES = 256 * 1024
 internal fun gameDebugSettings(files: GameFiles) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var off by remember { mutableStateOf(emptySet<String>()) }
+    var flags by remember { mutableStateOf(emptySet<String>()) }
     var logs by remember { mutableStateOf<List<GameLog>?>(null) }
     LaunchedEffect(files) {
         val (parts, saved) = withContext(Dispatchers.IO) {
-            runCatching { gameParts.map { it.first }.filter(files::isOff).toSet() to files.logs() }
+            runCatching { gameParts.map { it.first }.filter(files::isSet).toSet() to files.logs() }
                 .getOrDefault(emptySet<String>() to emptyList())
         }
-        off = parts
+        flags = parts
         logs = saved
     }
     Text(
@@ -85,15 +86,15 @@ internal fun gameDebugSettings(files: GameFiles) {
             headlineContent = { Text(stringResource(title)) },
             supportingContent = { Text(stringResource(summary)) },
             trailingContent = {
-                Switch(checked = name !in off, onCheckedChange = { on ->
+                Switch(checked = (name in flags) == name.startsWith("on_"), onCheckedChange = { on ->
                     scope.launch {
                         val now = withContext(Dispatchers.IO) {
                             runCatching {
-                                files.setOff(name, !on)
-                                files.isOff(name)
-                            }.getOrDefault(name in off)
+                                files.set(name, on == name.startsWith("on_"))
+                                files.isSet(name)
+                            }.getOrDefault(name in flags)
                         }
-                        off = if (now) off + name else off - name
+                        flags = if (now) flags + name else flags - name
                     }
                 })
             },

@@ -49,13 +49,13 @@ public:
     void postAppSpecialize(const zygisk::AppSpecializeArgs*) override {
         if (!target_) return;
         MODULE_INFO("[Zygisk] postAppSpecialize target=%s", game_module::packageName());
-        // The parts the game menu turns off, as in a patched game: a file of
+        // The parts the game menu turns off or on, as in a patched game: a file of
         // each name in the game's files/robian, read as the game starts.
         const std::string folder = dataDir_ + "/files/robian/";
-        auto off = [&folder](const char* name) { return access((folder + name).c_str(), F_OK) == 0; };
+        auto set = [&folder](const char* name) { return access((folder + name).c_str(), F_OK) == 0; };
         game_module::initializeDobby();
-        if (!dataDir_.empty() && !off("off_logs")) robian::engine::startSessionLog(folder + "logs");
-        if (!dataDir_.empty() && off("off_engine")) {
+        if (!dataDir_.empty() && set("on_logs")) robian::engine::startSessionLog(folder + "logs");
+        if (!dataDir_.empty() && set("off_engine")) {
             MODULE_WARN("[Zygisk] the engine is off in the game menu");
             return;
         }
@@ -64,7 +64,7 @@ public:
         game_module::installHooks();
         // android.os.Build was filled in zygote, before the property hooks.
         (void)robian::device::applyBuildFields(env_);
-        (void)game_module::screen::installJavaHooks(env_, dataDir_, !off("off_touches"));
+        (void)game_module::screen::installJavaHooks(env_, dataDir_, !set("off_touches"));
         game_module::host::startEngine();
     }
     void preServerSpecialize(zygisk::ServerSpecializeArgs*) override {

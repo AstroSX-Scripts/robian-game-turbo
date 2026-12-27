@@ -86,12 +86,12 @@ internal fun debugSettings(showRepathLog: (String) -> Unit) {
 private fun setPartOff(context: Context, part: HookSwitch.Part, off: Boolean): Boolean {
     val flag = HookSwitch.flagFile(context.filesDir, part)
     runCatching {
-        if (off) {
+        if (off == part.onByDefault) {
             flag.parentFile?.mkdirs()
             flag.writeText("1")
         } else {
             flag.delete()
         }
     }
-    return flag.isFile
+    return flag.isFile == part.onByDefault
 }

@@ -11,23 +11,23 @@ internal data class GameLog(val name: String, val bytes: Long) {
 
 /**
  * The folder the engine reads in a patched game and in a game the Magisk module runs: a file
- * off_engine, off_touches or off_logs turns that part off from the game's next start, and logs
+ * off_engine or off_touches turns that part off, and on_logs turns the logs on, from the game's next start, and logs
  * holds the session logs. Calls may block: make them off the main thread.
  */
 internal interface GameFiles {
-    fun isOff(name: String): Boolean
-    fun setOff(name: String, off: Boolean)
+    fun isSet(name: String): Boolean
+    fun set(name: String, present: Boolean)
     fun logs(): List<GameLog>
     fun copyLog(log: GameLog, out: OutputStream)
 }
 
 /** The folder of the game this process runs in (a patched game's own menu). */
 internal data class LocalGameFiles(private val folder: File) : GameFiles {
-    override fun isOff(name: String) = File(folder, name).exists()
+    override fun isSet(name: String) = File(folder, name).exists()
 
-    override fun setOff(name: String, off: Boolean) {
+    override fun set(name: String, present: Boolean) {
         val flag = File(folder, name)
-        if (off) {
+        if (present) {
             folder.mkdirs()
             flag.createNewFile()
         } else {
@@ -56,11 +56,11 @@ internal data class RootGameFiles(private val packageName: String, private val u
 
     private fun su(command: String): Process = ProcessBuilder("su", "-c", command).start()
 
-    override fun isOff(name: String) = su("test -e '$folder/${checked(name)}'").waitFor() == 0
+    override fun isSet(name: String) = su("test -e '$folder/${checked(name)}'").waitFor() == 0
 
-    override fun setOff(name: String, off: Boolean) {
+    override fun set(name: String, present: Boolean) {
         val flag = "$folder/${checked(name)}"
-        su(if (off) "mkdir -p '$folder' && touch '$flag'" else "rm -f '$flag'").waitFor()
+        su(if (present) "mkdir -p '$folder' && touch '$flag'" else "rm -f '$flag'").waitFor()
     }
 
     override fun logs(): List<GameLog> {
