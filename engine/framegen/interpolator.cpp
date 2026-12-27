@@ -249,7 +249,6 @@ void Gpu::freeAnalysis() {
         deleteTexture(*texture);
     for (int i = 0; i < 2; ++i) {
         deleteFramebuffer(hwLumaFbo_[i]);
-        deleteFramebuffer(hwVectorFbo_[i]);
         deleteTexture(hwLuma_[i]);
         deleteTexture(hwVectors_[i]);
     }

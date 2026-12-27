@@ -29,7 +29,6 @@ bool Gpu::ensureHwFlowTargets() {
     if (hwLuma_[0] && width == hwLumaWidth_ && height == hwLumaHeight_) return true;
     for (int i = 0; i < 2; ++i) {
         deleteFramebuffer(hwLumaFbo_[i]);
-        deleteFramebuffer(hwVectorFbo_[i]);
         deleteTexture(hwLuma_[i]);
         deleteTexture(hwVectors_[i]);
     }
@@ -39,7 +38,6 @@ bool Gpu::ensureHwFlowTargets() {
         hwLuma_[i] = makeTexture(GL_R8, width, height, GL_NEAREST);
         hwLumaFbo_[i] = makeFramebuffer(hwLuma_[i]);
         hwVectors_[i] = makeTexture(GL_RGBA16F, width / 8, height / 8, GL_NEAREST);
-        hwVectorFbo_[i] = makeFramebuffer(hwVectors_[i]);  // only for the first-use readback; may be 0
         if (!hwLumaFbo_[i]) return false;
         glBindFramebuffer(GL_FRAMEBUFFER, hwLumaFbo_[i]);
         glClearColor(0.f, 0.f, 0.f, 1.f);
@@ -81,20 +79,8 @@ bool Gpu::estimateHardware() {
     }
     if (!hwFlowLogged_) {
         hwFlowLogged_ = true;
-        // One readback of the centre vectors, so the log shows whether the
-        // hardware returns motion at all (it waits for the GPU once).
-        float f[4] = {}, b[4] = {};
-        for (int i = 0; i < 2 && hwVectorFbo_[i]; ++i) {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, hwVectorFbo_[i]);
-            glReadPixels(hwLumaWidth_ / 16, hwLumaHeight_ / 16, 1, 1, GL_RGBA, GL_FLOAT, i == 0 ? f : b);
-        }
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-        const GLenum readError = glGetError();
-        FRAMEGEN_LOG(ANDROID_LOG_INFO,
-                     "Motion search from GL_QCOM_motion_estimation: luma %dx%d padded %dx%d, centre vector forward "
-                     "(%.2f, %.2f) backward (%.2f, %.2f)%s",
-                     levelWidth_[0], levelHeight_[0], hwLumaWidth_, hwLumaHeight_, f[0], f[1], b[0], b[1],
-                     readError != GL_NO_ERROR || !hwVectorFbo_[0] ? " (readback unavailable)" : "");
+        FRAMEGEN_LOG(ANDROID_LOG_INFO, "Motion search from GL_QCOM_motion_estimation: luma %dx%d padded %dx%d",
+                     levelWidth_[0], levelHeight_[0], hwLumaWidth_, hwLumaHeight_);
     }
     for (int direction = 0; direction < 2; ++direction) {
         const bool forward = direction == 0;

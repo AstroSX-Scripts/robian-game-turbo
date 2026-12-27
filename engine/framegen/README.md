@@ -464,7 +464,9 @@ pixel search per block refines it. That replaces the coarse pyramid levels
 and the +-22 pixel top search. The extension does not say which way its y
 axis runs, so the flipped vector is also a candidate. Elsewhere, or after a
 GL error (logged once, for the rest of the session), our own search runs.
-The first use logs the centre vectors.
+
+To read the vectors, sample them in a shader: `glReadPixels` returns rubbish from
+that texture on an Adreno 750.
 
 ## Force generation
 
