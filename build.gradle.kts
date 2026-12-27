@@ -118,8 +118,8 @@ subprojects {
 // Native build of the Magisk/Zygisk module. It compiles the same shared graphics
 // engine (engine/) as the virtual environment, with the build flag
 // ENGINE_TARGET=MAGISK (the app's own build uses ENGINE_TARGET_VIRTUAL).
-//   ./gradlew buildModule                         release zip, arm64-v8a
-//   ./gradlew buildModule -PmoduleAbi=armeabi-v7a
+//   ./gradlew buildModule                         release zip, every architecture
+//   ./gradlew buildModule -PmoduleAbi=arm64-v8a   only that one
 //   ./gradlew buildModuleDebug
 fun registerModuleTask(
     taskName: String,
@@ -129,7 +129,7 @@ fun registerModuleTask(
     dependsOn("spotlessApply")
     description = "Builds the Magisk module zip ($buildType) from the shared native engine"
     workingDir = layout.projectDirectory.dir("module").asFile
-    val abi = providers.gradleProperty("moduleAbi").orElse("arm64-v8a").get()
+    val abi = providers.gradleProperty("moduleAbi").orNull
     val sdk =
         System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
             ?: file("local.properties")
@@ -138,7 +138,8 @@ fun registerModuleTask(
                 ?.firstOrNull { it.startsWith("sdk.dir=") }
                 ?.removePrefix("sdk.dir=")
     if (sdk != null) environment("ANDROID_HOME", sdk)
-    commandLine("python3", "build.py", "-t", buildType, "zip", "-a", abi)
+    val only = if (abi != null) listOf("-a", abi) else emptyList()
+    commandLine(listOf("python3", "build.py", "-t", buildType, "zip") + only)
 }
 registerModuleTask("buildModule", "release")
 registerModuleTask("buildModuleDebug", "debug")

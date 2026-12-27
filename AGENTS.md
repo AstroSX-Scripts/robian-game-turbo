@@ -39,8 +39,8 @@ Core rule: **Verify before coding → Doubt & innovate before designing → Clas
 
 ```bash
 ./gradlew assembleDebug              # app (includes the virtual environment native libs)
-./gradlew buildModule                # Magisk/Zygisk module zip (release, arm64-v8a)
-./gradlew buildModule -PmoduleAbi=armeabi-v7a
+./gradlew buildModule                # Magisk/Zygisk module zip (release, every architecture)
+./gradlew buildModule -PmoduleAbi=arm64-v8a   # only that architecture
 ./gradlew buildModuleDebug           # module zip, debug
 ./gradlew test                       # unit tests (JVM)
 tests/run_all.sh                     # on the phone (Termux): all checks that need no app, before a commit (--full: all suites)

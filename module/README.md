@@ -51,8 +51,8 @@ device, GPU and RAM.
 ## Building
 
 ```bash
-./gradlew buildModule          # Magisk module zip (release, arm64-v8a)
-./gradlew buildModule -PmoduleAbi=armeabi-v7a
+./gradlew buildModule          # Magisk module zip (release, every architecture)
+./gradlew buildModule -PmoduleAbi=arm64-v8a   # only that architecture
 ./gradlew buildModuleDebug
 ```
 
