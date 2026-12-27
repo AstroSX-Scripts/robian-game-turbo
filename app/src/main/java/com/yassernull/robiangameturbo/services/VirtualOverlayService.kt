@@ -74,23 +74,29 @@ class VirtualOverlayService : Service() {
     // counts as shown while this app is off screen.
     private var awaitingModule = false
 
-    // The virtual game went behind another app: its controls are hidden until it
-    // is shown again, and the service stops once its process is gone.
+    // The game went behind another app: its controls are hidden until it is shown
+    // again, and the service stops once its process is gone.
     private var waitingForGame = false
+
+    // The module's reports when its game went there, which name its processes.
+    private var leftReports = emptySet<String>()
 
     private val guestVisibilityMonitor = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
             if (hasVisibleGuestProcess()) {
-                if (lastGuestForegroundAt == null) controls?.tuneCpu()
+                // A module's game that comes back leaves the CPU to the phone; one that starts anew does not.
+                val cameBack = waitingForGame && gameReports().any { it.name in leftReports }
+                if (lastGuestForegroundAt == null && !cameBack) controls?.tuneCpu()
                 lastGuestForegroundAt = now
                 waitingForGame = false
                 controls?.refresh(now)
             } else {
                 val lastForeground = lastGuestForegroundAt
                 val gone = lastForeground != null && now - lastForeground >= HIDE_DELAY_MS
-                if (gone && gamePackage == null && hasGuestProcess()) {
+                if (gone && hasGuestProcess()) {
                     controls?.hide()
+                    leftReports = gameReports().mapTo(HashSet()) { it.name }
                     lastGuestForegroundAt = null
                     waitingForGame = true
                 }
@@ -131,27 +137,31 @@ class VirtualOverlayService : Service() {
         intent?.getStringExtra(EXTRA_GAME)?.takeIf { PACKAGE_NAME.matches(it) }?.let { game ->
             // Started by the module's companion with startForegroundService.
             startAsForeground()
-            if (gamePackage != game) {
-                gamePackage = game
-                lastGuestForegroundAt = null
-                serviceStartedAt = SystemClock.elapsedRealtime()
-            }
+            if (gamePackage != game) follow(game)
         }
         intent?.getStringExtra(EXTRA_LAUNCHED_GAME)?.takeIf { PACKAGE_NAME.matches(it) }?.let { game ->
             // Started by the home screen with startForegroundService.
             startAsForeground()
+            follow(game)
             awaitingModule = true
-            gamePackage = game
-            lastGuestForegroundAt = null
-            serviceStartedAt = SystemClock.elapsedRealtime()
         }
         if (intent?.getBooleanExtra(EXTRA_VIRTUAL_GAME, false) == true) {
             // Started by the virtual launcher with startForegroundService: in the
             // foreground it outlives the game being left for another app.
             startAsForeground()
+            if (gamePackage != null) follow(null)
         }
         if (!overlayAllowed) stopSelf()
         return START_NOT_STICKY
+    }
+
+    // From here on the controls are for [game], or for the virtual space's.
+    private fun follow(game: String?) {
+        gamePackage = game
+        awaitingModule = false
+        waitingForGame = false
+        lastGuestForegroundAt = null
+        serviceStartedAt = SystemClock.elapsedRealtime()
     }
 
     private fun startAsForeground() {
@@ -177,13 +187,18 @@ class VirtualOverlayService : Service() {
         }
     }
 
+    // Written every second by the module's companion while its game runs, one for each process.
+    private fun gameReports(): List<File> {
+        val game = gamePackage ?: return emptyList()
+        val now = System.currentTimeMillis()
+        return File(filesDir, "config").listFiles { file -> file.name.startsWith("$game.visible.") && !file.name.endsWith(".tmp") }
+            .orEmpty()
+            .filter { now - it.lastModified() in 0..VISIBILITY_STALE_MS }
+    }
+
     private fun hasVisibleGuestProcess(): Boolean {
-        gamePackage?.let { game ->
-            // Written every second by the module's companion while the game runs.
-            val now = System.currentTimeMillis()
-            val reports = File(filesDir, "config").listFiles { file -> file.name.startsWith("$game.visible.") && !file.name.endsWith(".tmp") }
-                .orEmpty()
-                .filter { now - it.lastModified() in 0..VISIBILITY_STALE_MS }
+        if (gamePackage != null) {
+            val reports = gameReports()
             // The reports end as the game closes, so from the first one on only they count.
             if (reports.isNotEmpty() || SystemClock.elapsedRealtime() - serviceStartedAt >= STARTUP_TIMEOUT_MS) awaitingModule = false
             if (awaitingModule) return !appOnScreen()
@@ -197,8 +212,9 @@ class VirtualOverlayService : Service() {
         }
     }
 
-    // True while a process of the virtual space runs, shown or not.
+    // True while the game, or a process of the virtual space, runs, shown or not.
     private fun hasGuestProcess(): Boolean {
+        if (gamePackage != null) return gameReports().isNotEmpty()
         val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val guestProcessPrefix = "$packageName:p"
         return activityManager.runningAppProcesses.orEmpty().any { it.processName.startsWith(guestProcessPrefix) }
