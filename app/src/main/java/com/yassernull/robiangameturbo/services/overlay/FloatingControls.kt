@@ -8,8 +8,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -90,7 +88,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     init {
         window = getSystemService(WINDOW_SERVICE) as WindowManager
         val type = owner.windowType
-        // FLAG_LAYOUT_NO_LIMITS lets the docked icon sit half outside the screen.
+        // FLAG_LAYOUT_NO_LIMITS lets the icon sit partly outside the screen.
         bubbleParams = WindowManager.LayoutParams(
             dp(BUBBLE_SIZE_DP),
             dp(BUBBLE_SIZE_DP),
@@ -99,10 +97,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val prefs = getSharedPreferences("virtual_overlay", 0)
-            x = dockedX(right = prefs.getBoolean("docked_right", false))
-            // The menu opens beside the icon and cannot be moved, so the icon stays at the top.
-            y = dp(BUBBLE_TOP_DP)
+            reachEveryEdge()
         }
         bubble = ImageView(this).apply {
             setImageDrawable(getDrawable(R.mipmap.ic_launcher))
@@ -115,13 +110,12 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
             clipToOutline = true
             elevation = dp(6).toFloat()
             setOnTouchListener(DragListener())
-            setDocked(this, docked = true, animate = false)
+            alpha = CLOSED_ALPHA
         }
         panelParams = WindowManager.LayoutParams(dp(312), WindowManager.LayoutParams.WRAP_CONTENT, type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = bubbleParams.x + dp(60)
-            y = bubbleParams.y
         }
+        putIconHome()
         for (params in listOf(bubbleParams, panelParams)) {
             params.token = owner.windowToken
             // A game may turn this off for its own windows; the menu cannot be drawn without it.
@@ -137,16 +131,17 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     }
 
     // The screen turned (a game can run in portrait): an open menu is resized to
-    // fit and moved back on screen, and a docked icon stays on its edge of the new width.
+    // fit and moved back on screen, and the icon keeps its place on the new size.
     fun screenTurned() {
         cancelPicture()
+        bubbleAnimator?.cancel()
+        putIconHome()
         if (panel != null) {
             sizePanelParams()
+            putIconForMenu()
             updatePanelPosition()
-            return
         }
-        bubbleParams.x = dockedX(right = getSharedPreferences("virtual_overlay", 0).getBoolean("docked_right", false))
-        bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
+        applyIconPosition()
     }
 
     private fun showBubble() {
@@ -208,15 +203,17 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         private var downX = 0f
         private var downY = 0f
         private var startX = 0
+        private var startY = 0
         private var moved = false
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     bubbleAnimator?.cancel()
-                    (view as? ImageView)?.let { setDocked(it, docked = false, animate = true) }
+                    fadeIcon(1f, animate = true)
                     downX = event.rawX
                     downY = event.rawY
                     startX = bubbleParams.x
+                    startY = bubbleParams.y
                     moved = false
                     if (panel == null && !pictureWait.opening) askForPicture()
                     return true
@@ -224,21 +221,25 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downX).toInt()
                     val dy = (event.rawY - downY).toInt()
-                    if (abs(dx) > dp(5) || abs(dy) > dp(5))moved = true
-                    if (moved) cancelPicture()
-                    bubbleParams.x = (startX + dx).coerceIn(dockedX(right = false), dockedX(right = true))
-                    window.updateViewLayout(view, bubbleParams)
+                    if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
+                    if (!moved) return true
+                    cancelPicture()
+                    val places = places()
+                    bubbleParams.x = places.x(startX + dx)
+                    bubbleParams.y = places.y(startY + dy)
+                    applyIconPosition()
                     updatePanelPosition()
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) saveIconHome()
                     if (!moved && event.action == MotionEvent.ACTION_UP) {
                         togglePanel()
                     } else if (panel == null) {
                         cancelPicture()
-                        dockBubble()
+                        returnIcon()
                     } else {
-                        moveBubbleTo(onScreenX(nearestRight()))
+                        moveIconForMenu()
                     }
                     return true
                 }
@@ -258,50 +259,74 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         panel = null
         closePictureRequest()
         menu.save(mapOf(FPS_REPORT_KEY to null))
-        dockBubble()
+        returnIcon()
         panelLifecycleOwner?.destroy()
         panelLifecycleOwner = null
     }
 
-    private fun nearestRight(): Boolean = bubbleParams.x + dp(BUBBLE_SIZE_DP) / 2 > resources.displayMetrics.widthPixels / 2
+    private fun places() = window.wholeScreen(owner.windowToken).let { IconPlaces(it.width, it.height, dp(BUBBLE_SIZE_DP), dp(EDGE_GAP_DP)) }
 
-    // Docked: half the icon is past the screen edge.
-    private fun dockedX(right: Boolean): Int {
-        val size = dp(BUBBLE_SIZE_DP)
-        return if (right) resources.displayMetrics.widthPixels - size / 2 else -size / 2
+    private fun saveIconHome() {
+        val places = places()
+        getSharedPreferences("virtual_overlay", 0).edit()
+            .putFloat(ICON_X, places.shareX(bubbleParams.x)).putFloat(ICON_Y, places.shareY(bubbleParams.y)).apply()
     }
 
-    // Fully on screen, touching the edge, while the menu is open.
-    private fun onScreenX(right: Boolean): Int = if (right) (resources.displayMetrics.widthPixels - dp(BUBBLE_SIZE_DP)).coerceAtLeast(0) else 0
-
-    // Slides the icon into the nearest side edge, half outside the screen, and fades it.
-    private fun dockBubble() {
-        val view = bubble ?: return
-        val right = nearestRight()
-        getSharedPreferences("virtual_overlay", 0).edit().putBoolean("docked_right", right).apply()
-        moveBubbleTo(dockedX(right))
-        setDocked(view, docked = true, animate = true)
+    private fun iconHome(): Pair<Int, Int> {
+        val prefs = getSharedPreferences("virtual_overlay", 0)
+        val places = places()
+        return places.xAt(prefs.getFloat(ICON_X, 0f)) to places.yAt(prefs.getFloat(ICON_Y, FIRST_ICON_Y))
     }
 
-    private fun moveBubbleTo(targetX: Int) {
-        val view = bubble ?: return
+    private fun putIconHome() {
+        val (x, y) = iconHome()
+        bubbleParams.x = x
+        bubbleParams.y = y
+    }
+
+    private fun openPlace() = places().open(bubbleParams.x, bubbleParams.y, panelParams.width)
+
+    private fun putIconForMenu() {
+        val place = openPlace()
+        bubbleParams.x = place.iconX
+        bubbleParams.y = place.iconY
+    }
+
+    // To the top or the bottom, beside the open menu.
+    private fun moveIconForMenu() = openPlace().let { moveIconTo(it.iconX, it.iconY) }
+
+    // Back to where it was left, a little see-through.
+    private fun returnIcon() {
+        val (x, y) = iconHome()
+        moveIconTo(x, y)
+        fadeIcon(CLOSED_ALPHA, animate = true)
+    }
+
+    private fun moveIconTo(x: Int, y: Int) {
+        val fromX = bubbleParams.x
+        val fromY = bubbleParams.y
         bubbleAnimator?.cancel()
-        bubbleAnimator = ValueAnimator.ofInt(bubbleParams.x, targetX).apply {
+        if (fromX == x && fromY == y) return
+        bubbleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = BUBBLE_SNAP_MS
             interpolator = DecelerateInterpolator()
             addUpdateListener { animation ->
-                bubbleParams.x = animation.animatedValue as Int
-                if (bubbleAttached) runCatching { window.updateViewLayout(view, bubbleParams) }
-                updatePanelPosition()
+                val done = animation.animatedValue as Float
+                bubbleParams.x = fromX + ((x - fromX) * done).toInt()
+                bubbleParams.y = fromY + ((y - fromY) * done).toInt()
+                applyIconPosition()
             }
             start()
         }
     }
 
-    // A docked icon is faded and a little see-through; touching it brings back its colors.
-    private fun setDocked(view: ImageView, docked: Boolean, animate: Boolean) {
-        view.colorFilter = if (docked) ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(DOCKED_SATURATION) }) else null
-        val alpha = if (docked) DOCKED_ALPHA else 1f
+    private fun applyIconPosition() {
+        bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
+    }
+
+    private fun fadeIcon(alpha: Float, animate: Boolean) {
+        val view = bubble ?: return
+        view.animate().cancel()
         if (animate) view.animate().alpha(alpha).setDuration(BUBBLE_SNAP_MS).start() else view.alpha = alpha
     }
 
@@ -322,24 +347,16 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
     // A square, as large as fits the screen, up to the menu's own size.
     private fun sizePanelParams() {
-        val metrics = resources.displayMetrics
-        val side = minOf(dp(PANEL_SIZE_DP), metrics.widthPixels - dp(16), metrics.heightPixels - dp(24)).coerceAtLeast(dp(180))
+        val screen = window.wholeScreen(owner.windowToken)
+        val side = minOf(dp(PANEL_SIZE_DP), screen.width - dp(16), screen.height - dp(24)).coerceAtLeast(dp(180))
         panelParams.width = side
         panelParams.height = side
     }
 
     private fun positionPanelParams() {
-        val metrics = resources.displayMetrics
-        val maxX = (metrics.widthPixels - panelParams.width).coerceAtLeast(0)
-        val gap = dp(8)
-        val rightX = bubbleParams.x + dp(BUBBLE_SIZE_DP) + gap
-        panelParams.x = if (rightX + panelParams.width <= metrics.widthPixels) {
-            rightX
-        } else {
-            bubbleParams.x - panelParams.width - gap
-        }.coerceIn(0, maxX)
-        val maxY = (metrics.heightPixels - panelParams.height - dp(8)).coerceAtLeast(dp(8))
-        panelParams.y = bubbleParams.y.coerceIn(dp(8), maxY)
+        val place = openPlace()
+        panelParams.x = place.panelX
+        panelParams.y = place.panelY
     }
 
     private fun askForPicture() {
@@ -361,7 +378,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
     private fun cancelPicture() {
         // A tap that will no longer open the menu: the icon fades again.
-        if (pictureWait.opening) bubble?.let { setDocked(it, docked = true, animate = false) }
+        if (pictureWait.opening) fadeIcon(CLOSED_ALPHA, animate = false)
         pictureWait.cancel()
         closePictureRequest()
     }
@@ -372,7 +389,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         } else if (pictureWait.opening) {
             // Tapped again before it opened.
             cancelPicture()
-            dockBubble()
+            returnIcon()
         } else if (pictureWait.tapped()) {
             handler.postDelayed(pictureTimeout, PICTURE_WAIT_MS)
         }
@@ -396,9 +413,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
     }
 
     private fun openPanel(reply: GamePictureReply?) {
-        bubble?.let { setDocked(it, docked = false, animate = true) }
-        bubbleParams.x = onScreenX(nearestRight())
-        bubble?.takeIf { bubbleAttached }?.let { runCatching { window.updateViewLayout(it, bubbleParams) } }
+        fadeIcon(1f, animate = true)
         val lifecycleOwner = OverlayLifecycleOwner()
         menu.open()
 
@@ -445,6 +460,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         panelWindow.attributes = panelWindow.attributes.apply { token = owner.windowToken }
         applyPanelPosition(panelWindow)
         panel = dialog
+        moveIconForMenu()
         runCatching { dialog.show() }
             .onFailure {
                 releasePanel(dialog)
@@ -561,6 +577,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         if (!owner.patched) inBackground { CpuTuning.restore(applicationContext) }
         counter.hide()
         bubbleAnimator?.cancel()
+        putIconHome()
         if (bubbleAttached) bubble?.let { runCatching { window.removeView(it) } }
         bubbleAttached = false
     }
@@ -588,12 +605,14 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         const val STATS_INTERVAL_MS = 1_000L
         const val GRAPH_INTERVAL_MS = 1_000L
         const val BUBBLE_SIZE_DP = 48
-        const val BUBBLE_TOP_DP = 8
+        const val EDGE_GAP_DP = 8
         const val BUBBLE_SNAP_MS = 220L
-        const val DOCKED_ALPHA = .8f
+        const val CLOSED_ALPHA = .9f
 
-        // How much color a docked icon keeps: 0 is fully gray, 1 is full color.
-        const val DOCKED_SATURATION = .5f
+        // Where the icon is left while the menu is closed, as shares of the screen; at first by the top left corner.
+        const val ICON_X = "icon_x"
+        const val ICON_Y = "icon_y"
+        const val FIRST_ICON_Y = .1f
         const val CONFIG_DEBOUNCE_MS = 100L
 
         // The engine publishes its figures while this is on, with or without a counter.
