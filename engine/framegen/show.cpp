@@ -197,6 +197,7 @@ void Session::showNext() {
     pairsGuessed_ += lead_.refreshes > 0;
     leadNs_ += lead_.refreshes * refresh;
     const Slots slots(batch.refreshes, shown, lead_, refresh, stamp - prevStamp);
+    const bool filled = shown == 1 && Extras::fills(period_, refresh);
     for (int frame = 1; frame <= shown; ++frame) {
         const bool real = slots.real(frame);
         const int64_t target = batch.realNs - (batch.refreshes - slots.refresh(frame)) * refresh;
@@ -225,9 +226,8 @@ void Session::showNext() {
         if (!found) parts = 1;
         const int64_t submitStart = nowNs();
         for (int part = 1; part <= parts; ++part) {
-            const float offset = settings.shutter > 0.f
-                                     ? settings.shutter * ((float(part) - 0.5f) / float(parts) - 0.5f)
-                                     : float(part - parts) / float(parts);
+            const float offset = settings.shutter > 0.f ? Extras::mergeOffset(part, parts, settings.shutter, filled)
+                                                        : float(part - parts) / float(parts);
             const bool newest = real && part == parts;
             const float t = real ? std::min(slots.phase(frame, offset), 1.f) : slots.phase(frame, offset);
             timer_.begin(newest ? GpuTimer::Current : GpuTimer::Phase);

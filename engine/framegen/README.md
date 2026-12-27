@@ -164,7 +164,9 @@ These open-source frame generators were compared for use on Android:
      fills the display. The display shows one picture a refresh whatever is drawn: with
      frame blending on the frames of a refresh are averaged into it, over the
      part of the refresh its shutter sets; with it off only the last one is
-     seen. They come one more a refresh at a time, none on a pair's first
+     seen. Where the game alone fills the display, they lie in the time before
+     the real frame (`Extras::mergeOffset`): laid around it, 3 of 5 were the
+     real frame again. They come one more a refresh at a time, none on a pair's first
      refresh, as long as the presenter keeps up.
    - Keeping up (`KeepUp` in `pacing.h`), also with Force: a presenter behind
      the game loses game frames before it takes them in, and then interpolates

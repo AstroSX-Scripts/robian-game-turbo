@@ -415,6 +415,20 @@ struct Extras {
         if (count <= 0 || frame >= shown || place < 1) return 1;
         return 1 + std::min(most - 1, count * place / others - count * (place - 1) / others);
     }
+
+    // Frame blending: where frame |part| of the |parts| merged into one refresh lies, in refreshes
+    // from it. They lie evenly around it, so the picture does not move. |filled|: the game alone
+    // fills the display, and its real frame is the refresh's own. Nothing comes after that one yet,
+    // so the frames lie in the time before it; around it, over half of them were the real frame again.
+    static float mergeOffset(int part, int parts, float shutter, bool filled) {
+        const float share = float(part) / float(parts);
+        return shutter * (filled ? share - 1.f : share - 0.5f / float(parts) - 0.5f);
+    }
+    // Only for a game that keeps the display's pace: a slower one has pairs with two refreshes
+    // among those with one, and the picture would jump between the two ways.
+    static bool fills(double periodNs, int64_t refreshNs) {
+        return periodNs > 0.0 && periodNs < kCapSlack * double(refreshNs);
+    }
 };
 
 // Keeps frame generation from slowing the game it runs over. In-between

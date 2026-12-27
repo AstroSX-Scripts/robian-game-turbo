@@ -260,6 +260,63 @@ FG_TEST(quality, camera_turns_back, "a camera that suddenly turns back is follow
     FG_CHECK(scores[1] >= scores[0] - 1.0, "%.2f dB after a turn the other way, %.2f dB without", scores[1], scores[0]);
 }
 
+// Frame blending where the game fills the display: one picture a refresh, against the true
+// average of the time between the two game frames (what a camera's open shutter sees).
+FG_TEST(quality, merged_refresh, "frames merged into the real frame's refresh give the blur of the whole refresh") {
+    Env& env = ctx.gl();
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    const auto hud = hudMask(W, H);
+    constexpr int kMoments = 32;
+    double gained = 0;
+    int count = 0;
+    for (const char* name : {"pan+object+HUD", "fast pan", "turn 6 deg/frame", "random shapes 20"}) {
+        Scene scene;
+        for (const Scene& s : qualityScenes(W, H))
+            if (s.name == name) scene = s;
+        Engine engine(env);
+        startEngine(ctx, engine, W, H);
+        Run run{W, H, render(scene, 0.f, W, H), render(scene, 1.f, W, H)};
+        feed(ctx, engine, run);
+        std::vector<float> sum(run.f1.size(), 0.f);
+        for (int i = 1; i <= kMoments; ++i) {
+            const Image moment = render(scene, float(i) / kMoments, W, H);
+            for (size_t p = 0; p < sum.size(); ++p) sum[p] += float(moment[p]);
+        }
+        Image truth(sum.size());
+        for (size_t p = 0; p < sum.size(); ++p) truth[p] = static_cast<Image::value_type>(sum[p] / kMoments + 0.5f);
+        for (const int parts : {3, 5}) {
+            double scores[2];
+            Image out;
+            for (const bool filled : {false, true}) {
+                for (int part = 1; part <= parts; ++part) {  // as Session::show draws them
+                    engine.gpu.setWeight(1.f / float(part));
+                    if (part == parts)
+                        engine.gpu.drawCurrent(W, H);
+                    else
+                        engine.gpu.drawPhase(
+                            std::min(1.f + framegen::Extras::mergeOffset(part, parts, 1.f, filled), 1.f), W, H);
+                }
+                engine.gpu.setWeight(1.f);
+                out = env.read(W, H);
+                scores[filled] = psnr(truth, out, W, H, run.flip);
+            }
+            const double alone = psnr(truth, run.f1, W, H, false);
+            ctx.info("%-18s %d merged: %.2f dB, laid around the refresh %.2f, the real frame alone %.2f", name, parts,
+                     scores[1], scores[0], alone);
+            FG_CHECK(scores[1] >= scores[0] + 1.0 && scores[1] >= alone + 1.0,
+                     "\"%s\", %d merged: %.2f dB, around the refresh %.2f, the real frame alone %.2f", name, parts,
+                     scores[1], scores[0], alone);
+            if (scene.hud) {
+                const double kept = psnr(truth, out, W, H, run.flip, &hud);
+                FG_CHECK(kept >= 40.0, "the static HUD changed: %.2f dB", kept);
+            }
+            gained += scores[1] - scores[0];
+            ++count;
+        }
+    }
+    ctx.metric("gain", gained / count, "dB", false);
+}
+
 // Past the newest frame (setGuessAhead): the truth is a frame the engine has not
 // seen yet. Every scene starts a frame before the pair, as a running game does.
 FG_TEST(quality, guess_ahead, "pictures guessed past the newest frame beat showing it again") {

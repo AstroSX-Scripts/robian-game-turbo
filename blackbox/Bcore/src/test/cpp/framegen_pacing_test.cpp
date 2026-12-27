@@ -722,6 +722,25 @@ int main() {
         assert(extras.frames(1, 9) == 1 && extras.frames(9, 9) == 1);
         assert((Extras{3, 4}.frames(1, 2) == 4 && Extras{9, 4}.frames(1, 2) == 4));
 
+        // Merged frames: evenly over the shutter, around their refresh, or up to the real frame
+        // where the game fills the display, each at a moment of its own.
+        for (const float shutter : {0.1f, 0.5f, 1.f})
+            for (int parts = 1; parts <= 16; ++parts) {
+                float around = 0.f;
+                for (int part = 1; part <= parts; ++part) {
+                    around += Extras::mergeOffset(part, parts, shutter, false);
+                    const float before = Extras::mergeOffset(part, parts, shutter, true);
+                    const float expected = shutter * float(part - parts) / float(parts);
+                    assert(std::fabs(before - expected) < 1e-5f);
+                    // Between the two game frames of a pair with one refresh, never past the newest.
+                    const float t = Slots(1, 1, Lead{}, 8333333, 8333333).phase(1, before);
+                    assert(t > 0.f && t <= 1.f && (part == parts || t < 1.f));
+                }
+                assert(std::fabs(around) < 1e-4f);
+            }
+        assert(Extras::fills(1e9 / 120, 8333333) && Extras::fills(1e9 / 144, 8333333));
+        assert(!Extras::fills(1e9 / 100, 8333333) && !Extras::fills(1e9 / 60, 8333333) && !Extras::fills(0, 8333333));
+
         // A pause starts over and leaves no extra delay behind.
         const int64_t R = 8333333;
         Playout playout;
