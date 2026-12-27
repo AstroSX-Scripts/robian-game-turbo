@@ -31,6 +31,7 @@ import com.yassernull.robiangameturbo.ui.components.RAM_TOTAL_KEY
 import com.yassernull.robiangameturbo.ui.components.RENDER_LOG_KEY
 import com.yassernull.robiangameturbo.ui.components.SCENE_KEY
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
+import com.yassernull.robiangameturbo.ui.components.crashCaptureSwitch
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
 import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
@@ -49,7 +50,7 @@ import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
 import com.yassernull.robiangameturbo.ui.components.sessionLogs
-import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitches
+import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitch
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
 import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
@@ -226,36 +227,44 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
 }
 
 /**
- * Debugging: what gets recorded, then the parts that can be turned off to find a fault. Then the
- * logs: the game's own, and for a virtual game the saved session logs of this game.
+ * The hooks, one of which can be turned off at a time to find a fault; then the logs and what finds a
+ * fault; then the sessions: a virtual game's, and the logs a game records itself.
  */
 @Composable
 internal fun logsSection(menu: MenuActions) {
     val files = menu.host.gameFiles
     val virtual = menu.host.game?.takeIf { menu.host.virtualMode }
-    heading(R.string.section_debug)
-    recordingSwitches(menu.host.values, onSettingChange = menu::save)
-    if (files != null) gameLogSwitch(files)
-    if (virtual != null) sessionRecordingSwitches(virtual)
-    injectionNote()
+    if (files != null || virtual != null) {
+        heading(R.string.section_hooks)
+        injectionNote()
+    }
+    if (virtual != null) hookSwitches(virtual)
     if (files != null) gamePartSwitches(files)
+
+    heading(R.string.settings_logs_debug)
+    recordingSwitches(menu.host.values, onSettingChange = menu::save)
     if (virtual != null) {
-        hookSwitches(virtual)
-        val title = stringResource(R.string.settings_tracer)
+        crashCaptureSwitch(virtual)
+        val repathLog = stringResource(R.string.settings_repath_log)
+        val empty = stringResource(R.string.settings_repath_log_empty)
+        repathLogButton(virtual) { log -> menu.ask(MenuDialog(repathLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
+        val tracer = stringResource(R.string.settings_tracer)
         traceRulesSettings(virtual) { rules, onDone ->
             val draft = mutableStateOf(rules)
-            menu.ask(MenuDialog(title, R.string.action_save, { onDone(draft.value) }, typing = true) { traceRulesField(draft.value, isError = false) { draft.value = it } })
+            menu.ask(MenuDialog(tracer, R.string.action_save, { onDone(draft.value) }, typing = true) { traceRulesField(draft.value, isError = false) { draft.value = it } })
         }
     }
 
-    heading(R.string.section_logs)
-    if (files != null) gameLogList(files)
-    if (virtual == null) return
-    val repathLog = stringResource(R.string.settings_repath_log)
-    val empty = stringResource(R.string.settings_repath_log_empty)
-    repathLogButton(virtual) { log -> menu.ask(MenuDialog(repathLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
-    heading(R.string.section_session_logs)
-    sessionLogs(virtual)
+    if (files == null && virtual == null) return
+    heading(R.string.section_sessions)
+    if (virtual != null) {
+        sessionRecordingSwitch(virtual)
+        sessionLogs(virtual)
+    }
+    if (files != null) {
+        gameLogSwitch(files)
+        gameLogList(files)
+    }
 }
 
 @Composable

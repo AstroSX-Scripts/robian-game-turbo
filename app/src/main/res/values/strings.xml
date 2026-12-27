@@ -167,11 +167,10 @@
     <string name="section_graphics">Graphics</string>
     <string name="section_screen">Screen</string>
     <string name="section_hud">HUD</string>
-    <string name="section_debug">Debugging</string>
-    <string name="section_session_logs">Session logs</string>
+    <string name="section_hooks">Hooks</string>
+    <string name="section_sessions">Sessions</string>
     <string name="game_log">Game log</string>
     <string name="game_log_summary">Records what the game logs in each launch.</string>
-    <string name="section_logs">Logs</string>
     <string name="logs_empty">No session logs yet.</string>
     <string name="game_engine">Graphics engine</string>
     <string name="game_engine_summary">Off, the game runs without the graphics settings.</string>

@@ -148,11 +148,10 @@
     <string name="section_graphics">الرسوميات</string>
     <string name="section_screen">الشاشة</string>
     <string name="section_hud">عداد الأداء</string>
-    <string name="section_debug">التصحيح</string>
-    <string name="section_session_logs">سجلات الجلسات</string>
+    <string name="section_hooks">الحقن</string>
+    <string name="section_sessions">الجلسات</string>
     <string name="game_log">سجل اللعبة</string>
     <string name="game_log_summary">يسجل ما تكتبه اللعبة في كل تشغيل.</string>
-    <string name="section_logs">السجلات</string>
     <string name="logs_empty">لا توجد سجلات جلسات بعد.</string>
     <string name="game_engine">محرك الرسوميات</string>
     <string name="game_engine_summary">عند إيقافه تعمل اللعبة بدون إعدادات الرسوميات.</string>

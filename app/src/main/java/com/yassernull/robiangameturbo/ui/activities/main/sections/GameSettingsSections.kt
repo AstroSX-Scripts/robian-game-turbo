@@ -43,6 +43,7 @@ import com.yassernull.robiangameturbo.data.models.selectedDeviceModule
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.appDialog
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
+import com.yassernull.robiangameturbo.ui.components.crashCaptureSwitch
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
 import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
@@ -52,11 +53,12 @@ import com.yassernull.robiangameturbo.ui.components.injectionNote
 import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
 import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
 import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
+import com.yassernull.robiangameturbo.ui.components.recordingSwitches
 import com.yassernull.robiangameturbo.ui.components.repathLogButton
 import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
-import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitches
+import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitch
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
 import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
@@ -278,17 +280,20 @@ internal fun touchSettings(values: Map<String, String>, enabled: Boolean, onSett
     )
 }
 
-/** What [game] records and gets injected, as in the in-game menu; empty for no game. */
+/** [game]'s hooks, then its logs and what finds a fault, then its sessions, as in the in-game menu; empty for no game. */
 @Composable
-internal fun logsSettings(game: String) {
+internal fun logsSettings(values: Map<String, String>, game: String, enabled: Boolean, onSettingChange: (String, String) -> Unit) {
     var pathLog by remember { mutableStateOf<String?>(null) }
-    sessionRecordingSwitches(game)
+    heading(R.string.section_hooks)
     injectionNote()
     hookSwitches(game)
-    traceRulesSettings(game)
-    heading(R.string.section_logs)
+    heading(R.string.settings_logs_debug)
+    recordingSwitches(values, enabled, onSettingChange)
+    crashCaptureSwitch(game)
     repathLogButton(game) { pathLog = it }
-    heading(R.string.section_session_logs)
+    traceRulesSettings(game)
+    heading(R.string.section_sessions)
+    sessionRecordingSwitch(game)
     pathLog?.let { log ->
         appDialog(
             onDismissRequest = { pathLog = null },

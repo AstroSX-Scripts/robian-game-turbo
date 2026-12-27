@@ -32,12 +32,12 @@ private val hookParts = listOf(
     Triple(HookSwitch.Part.GAME_SETTINGS, R.string.settings_game_settings, R.string.settings_game_settings_summary),
 )
 
-/** What a session of [game] records. */
+/** Whether [game]'s launches are recorded. */
 @Composable
-internal fun sessionRecordingSwitches(game: String) {
-    partSwitch(game, HookSwitch.Part.SESSION_LOG, R.string.settings_session_logs, R.string.settings_session_logs_summary)
-    partSwitch(game, HookSwitch.Part.CRASH_CAPTURE, R.string.settings_crash_capture, R.string.settings_crash_capture_summary)
-}
+internal fun sessionRecordingSwitch(game: String) = partSwitch(game, HookSwitch.Part.SESSION_LOG, R.string.settings_session_logs, R.string.settings_session_logs_summary)
+
+@Composable
+internal fun crashCaptureSwitch(game: String) = partSwitch(game, HookSwitch.Part.CRASH_CAPTURE, R.string.settings_crash_capture, R.string.settings_crash_capture_summary)
 
 /** [show] gets the log's text, as each screen shows it its own way. */
 @Composable
