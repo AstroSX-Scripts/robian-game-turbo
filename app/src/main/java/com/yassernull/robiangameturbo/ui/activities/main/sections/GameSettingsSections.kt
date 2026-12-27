@@ -56,7 +56,6 @@ import com.yassernull.robiangameturbo.ui.components.repathLogButton
 import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
-import com.yassernull.robiangameturbo.ui.components.sessionLogs
 import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitches
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
@@ -279,18 +278,17 @@ internal fun touchSettings(values: Map<String, String>, enabled: Boolean, onSett
     )
 }
 
-/** What is recorded and injected, as in the in-game menu, then the logs: [packageName]'s, or every game's with none. */
+/** What [game] records and gets injected, as in the in-game menu; empty for no game. */
 @Composable
-internal fun logsSettings(packageName: String?) {
+internal fun logsSettings(game: String) {
     var pathLog by remember { mutableStateOf<String?>(null) }
-    sessionRecordingSwitches()
+    sessionRecordingSwitches(game)
     injectionNote()
-    hookSwitches()
-    traceRulesSettings()
+    hookSwitches(game)
+    traceRulesSettings(game)
     heading(R.string.section_logs)
-    repathLogButton { pathLog = it }
+    repathLogButton(game) { pathLog = it }
     heading(R.string.section_session_logs)
-    sessionLogs(packageName)
     pathLog?.let { log ->
         appDialog(
             onDismissRequest = { pathLog = null },

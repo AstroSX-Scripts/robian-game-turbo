@@ -9,14 +9,15 @@ import android.util.AtomicFile
 import android.util.Log
 import com.yassernull.robiangameturbo.core.managers.ShizukuLogcat
 import com.yassernull.robiangameturbo.core.trace.Tracer
+import top.niunaijun.blackbox.core.HookSwitch
 import java.io.File
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 /** Diagnostics for the last virtual launch. The host reads process exits after a guest dies. */
 object VirtualSessionLog {
     private const val PREFS = "virtual_session_diagnostics"
-    private const val LOGS_KEY = "logs_enabled"
     private const val MARKER = "virtual-diagnostic-session"
     private const val TAG = "VirtualSessionLog"
     private const val MAX_LOG_BYTES = 2L * 1024 * 1024
@@ -40,12 +41,11 @@ object VirtualSessionLog {
 
     @Volatile private var shizukuCapture: java.io.Closeable? = null
 
-    fun isLogsEnabled(context: Context): Boolean = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(LOGS_KEY, false)
-
-    @Synchronized fun setLogsEnabled(context: Context, enabled: Boolean) {
+    /** Turns the recording of [game]'s launches on or off; off also ends the one in progress. */
+    @Synchronized fun setLogsEnabled(context: Context, game: String, enabled: Boolean) {
         val app = context.applicationContext
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(LOGS_KEY, enabled).commit()
-        if (!enabled) {
+        HookSwitch.set(app.filesDir, game, HookSwitch.Part.SESSION_LOG, enabled)
+        if (!enabled && app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("package", null) == game) {
             stop()
             File(app.filesDir, MARKER).delete()
         }
@@ -55,7 +55,7 @@ object VirtualSessionLog {
         stop()
         val app = context.applicationContext
         archiveLatest(app)
-        if (!isLogsEnabled(app)) {
+        if (!HookSwitch.isOn(app.filesDir, packageName, HookSwitch.Part.SESSION_LOG)) {
             File(app.filesDir, MARKER).delete()
             return
         }
@@ -154,7 +154,7 @@ object VirtualSessionLog {
                 // Poll exits even while a different guest/service stays alive.
                 refresh(app)
                 val targetPids = sessionIdentities(app, startedAt).filterValues { it.guest == packageName }.keys
-                targetPids.forEach { Tracer.attach(app, it) }
+                targetPids.forEach { Tracer.attach(app, packageName, it) }
                 val exists = manager.runningAppProcesses.orEmpty().any { it.pid in targetPids }
                 if (exists) {
                     seen = true
@@ -343,18 +343,18 @@ object VirtualSessionLog {
         prefs.edit().putLong("shown_at", prefs.getLong("crash_at", 0L)).commit()
     }
 
-    @Synchronized fun read(context: Context): String {
+    /** The log of [game]'s last recorded launch, or nothing. */
+    @Synchronized fun read(context: Context, game: String): String {
         refresh(context)
-        return File(context.filesDir, "virtual-session.log").let { if (it.isFile) it.readText() else "" }
+        val session = savedSessions(context).firstOrNull { it.packageName == game } ?: return ""
+        val archive = session.archive ?: return File(context.filesDir, "virtual-session.log").readText()
+        return ZipFile(archive).use { zip ->
+            zip.getEntry("virtual-session.log")?.let { entry -> zip.getInputStream(entry).bufferedReader().use { it.readText() } }.orEmpty()
+        }
     }
 
-    @Synchronized fun readPathRedirectLog(context: Context): String {
-        refresh(context)
-        val lines = File(context.filesDir, "virtual-session.log").takeIf(File::isFile)
-            ?.useLines { sequence -> sequence.filter { it.contains("FsProxyClient") || it.contains("FsProxyServer") }.toList() }
-            .orEmpty()
-        return lines.takeLast(500).joinToString("\n")
-    }
+    fun readPathRedirectLog(context: Context, game: String): String = read(context, game).lineSequence()
+        .filter { it.contains("FsProxyClient") || it.contains("FsProxyServer") }.toList().takeLast(500).joinToString("\n")
 
     /** Every saved session, newest first: the latest one, then the finished ones. */
     @Synchronized fun savedSessions(context: Context): List<SavedSession> {

@@ -68,7 +68,6 @@ import top.niunaijun.blackbox.core.IBActivityThread;
 import top.niunaijun.blackbox.core.IOCore;
 import top.niunaijun.blackbox.core.GameSwitch;
 import top.niunaijun.blackbox.core.HookSwitch;
-import top.niunaijun.blackbox.core.TracerSwitch;
 import top.niunaijun.blackbox.core.NativeCore;
 import top.niunaijun.blackbox.core.env.VirtualRuntime;
 import top.niunaijun.blackbox.core.system.user.BUserHandle;
@@ -471,22 +470,22 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
         GuestCompatChanges.install(applicationInfo.targetSdkVersion);
 
-        final boolean nativeHooksOff = HookSwitch.isOff(HookSwitch.Part.NATIVE_HOOKS);
-        final boolean javaHooksOff = HookSwitch.isOff(HookSwitch.Part.JAVA_HOOKS);
+        final boolean nativeHooksOff = HookSwitch.isOff(packageName, HookSwitch.Part.NATIVE_HOOKS);
+        final boolean javaHooksOff = HookSwitch.isOff(packageName, HookSwitch.Part.JAVA_HOOKS);
         if (nativeHooksOff || javaHooksOff) {
             // Before NativeCore.init and every hook after it.
             NativeCore.setHookGates(nativeHooksOff, javaHooksOff);
             GuestDiagnostics.event("HOOKS_OFF", "Turned off in Settings:"
                     + (nativeHooksOff ? " native hooks" : "") + (javaHooksOff ? " Java hooks" : ""), null);
         }
-        if (TracerSwitch.isEnabled()) {
+        if (!HookSwitch.isOff(packageName, HookSwitch.Part.TRACER)) {
             boolean allowed = NativeCore.allowTracer();
             GuestDiagnostics.event("TRACER_ALLOWED", allowed ? "the tracer may attach" : "PR_SET_DUMPABLE failed", null);
         }
         GuestDiagnostics.event("NATIVE_INIT", nativeHooksOff ? "Starting without native hooks" : "Starting native hooks", null);
         NativeCore.init(Build.VERSION.SDK_INT);
         // The log copies and the crash capture are native hooks, so they go with them.
-        String logPath = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.LOG_COPY) ? null : GuestDiagnostics.logCapturePath();
+        String logPath = nativeHooksOff || HookSwitch.isOff(packageName, HookSwitch.Part.LOG_COPY) ? null : GuestDiagnostics.logCapturePath();
         if (logPath != null) {
             try {
                 NativeCore.installVirtualLogTee(logPath);
@@ -503,7 +502,7 @@ public class BActivityThread extends IBActivityThread.Stub {
                 GuestDiagnostics.event("LOG_COPY_FAILED", "Unable to start the game's log", error);
             }
         }
-        String capturePath = nativeHooksOff || HookSwitch.isOff(HookSwitch.Part.CRASH_CAPTURE) ? null : GuestDiagnostics.nativeCapturePath();
+        String capturePath = nativeHooksOff || HookSwitch.isOff(packageName, HookSwitch.Part.CRASH_CAPTURE) ? null : GuestDiagnostics.nativeCapturePath();
         if (capturePath != null) {
             try {
                 NativeCore.installVirtualCrashCapture(capturePath);

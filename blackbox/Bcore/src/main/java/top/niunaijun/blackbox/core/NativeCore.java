@@ -152,12 +152,12 @@ public class NativeCore {
     public static native void clearExternalDataProxy();
 
     /**
-     * Settings > Logs and debug: with nativeHooksOff every native hook installed from
+     * HookSwitch: with nativeHooksOff every native hook installed from
      * now on is skipped; with javaHooksOff every Java native replacement is.
      */
     public static native void setHookGates(boolean nativeHooksOff, boolean javaHooksOff);
 
-    /** Settings > Trace mode: lets the tracer, running as the same app user, ptrace this process. */
+    /** HookSwitch.Part.TRACER: lets the tracer, running as the same app user, ptrace this process. */
     public static native boolean allowTracer();
 
     public static native void hideXposed();

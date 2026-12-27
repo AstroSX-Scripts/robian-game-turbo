@@ -34,7 +34,7 @@ class App : Application() {
             core.addAppLifecycleCallback(object : AppLifecycleCallback() {
                 override fun beforeCreateApplication(packageName: String, processName: String, context: Context, userId: Int) {
                     GamePicture.serve(configDirectory.path, gamePictureName(packageName))
-                    if (HookSwitch.isOff(HookSwitch.Part.GAME_SETTINGS) || GameSwitch.isSet(packageName, userId, GameSwitch.ENGINE)) {
+                    if (HookSwitch.isOff(packageName, HookSwitch.Part.GAME_SETTINGS) || GameSwitch.isSet(packageName, userId, GameSwitch.ENGINE)) {
                         // Game settings off in Settings, or the engine off for this game: none of the
                         // game's settings (screen, frame generation, upscaler, textures, MSAA, motion
                         // blur, GPU and device spoofing, cpuinfo) is applied. ARM32 translation stays:
@@ -67,7 +67,7 @@ class App : Application() {
                 }
 
                 override fun beforeApplicationOnCreate(packageName: String, processName: String, application: Application, userId: Int) {
-                    if (HookSwitch.isOff(HookSwitch.Part.GAME_SETTINGS) || GameSwitch.isSet(packageName, userId, GameSwitch.ENGINE)) return
+                    if (HookSwitch.isOff(packageName, HookSwitch.Part.GAME_SETTINGS) || GameSwitch.isSet(packageName, userId, GameSwitch.ENGINE)) return
                     application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
                         override fun onActivityPreCreated(activity: Activity, state: Bundle?) {
                             VirtualScreen.applyResources(activity)

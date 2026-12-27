@@ -79,7 +79,7 @@ internal object VirtualAppLauncher {
         }?.forEach(File::delete)
         VirtualSessionLog.start(hostContext, packageName)
         // The proxy serves the native IO hooks.
-        if (HookSwitch.isOff(HookSwitch.Part.NATIVE_HOOKS)) {
+        if (HookSwitch.isOff(packageName, HookSwitch.Part.NATIVE_HOOKS)) {
             ShizukuFileProxy.stop(hostContext)
             Log.w(TAG, "Native hooks are off in Settings: no Shizuku data proxy for $packageName")
         } else if (ShizukuFileProxy.ensureStarted(hostContext, packageName)) {

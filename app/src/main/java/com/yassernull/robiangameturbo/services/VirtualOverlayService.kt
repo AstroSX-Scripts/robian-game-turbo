@@ -238,7 +238,7 @@ class VirtualOverlayService : Service() {
 
         // A window context may not carry the service's language, so the menu gets its own.
         override fun translated(context: Context): Context = LocaleManager.wrap(context)
-        override fun sessionLog(): String = VirtualSessionLog.read(applicationContext)
+        override fun sessionLog(): String = game?.let { VirtualSessionLog.read(applicationContext, it) }.orEmpty()
 
         // A game the module runs keeps its switches and logs in its own files, reached as root;
         // a virtual game keeps its switches in its virtual data, which the app reaches itself.

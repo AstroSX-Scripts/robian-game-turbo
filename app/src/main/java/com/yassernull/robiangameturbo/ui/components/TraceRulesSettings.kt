@@ -9,12 +9,14 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material3.Icon
@@ -36,13 +38,19 @@ import androidx.compose.ui.unit.dp
 import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.trace.TraceRules
 import com.yassernull.robiangameturbo.core.trace.Tracer
+import top.niunaijun.blackbox.core.HookSwitch
 
+/** [game]'s rules. The in-game menu has no keyboard: there [edit] opens a field with the rules and hands back the new ones. */
 @Composable
-fun traceRulesSettings() {
+internal fun traceRulesSettings(game: String, edit: ((rules: String, onDone: (String) -> Unit) -> Unit)? = null) {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(Tracer.isEnabled(context)) }
-    var text by remember { mutableStateOf(Tracer.rules(context)) }
+    var enabled by remember(game) { mutableStateOf(HookSwitch.isOn(context.filesDir, game, HookSwitch.Part.TRACER)) }
+    var text by remember(game) { mutableStateOf(Tracer.rules(context.filesDir, game)) }
     val parsed = remember(text) { TraceRules.parse(text) }
+    fun save(rules: String) {
+        text = rules
+        Tracer.setRules(context.filesDir, game, rules)
+    }
     val slots = remember(enabled) { Tracer.slots(context) }
     ListItem(
         colors = clearListItem(),
@@ -50,27 +58,24 @@ fun traceRulesSettings() {
         supportingContent = { Text(stringResource(R.string.settings_tracer_summary)) },
         leadingContent = { Icon(Icons.Default.BugReport, null) },
         trailingContent = {
-            Switch(checked = enabled, onCheckedChange = {
-                enabled = it
-                Tracer.setEnabled(context, it)
-            })
+            Switch(checked = enabled, onCheckedChange = { enabled = setPart(context, game, HookSwitch.Part.TRACER, it) })
         },
     )
     AnimatedVisibility(visible = enabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).animateContentSize()) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = {
-                    text = it
-                    Tracer.setRules(context, it)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.settings_trace_rules_label)) },
-                placeholder = { Text(stringResource(R.string.trace_rules_example), fontFamily = FontFamily.Monospace) },
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                isError = parsed.errors.isNotEmpty(),
-                minLines = 3,
-            )
+            if (edit == null) {
+                traceRulesField(text, parsed.errors.isNotEmpty(), ::save)
+            } else {
+                ListItem(
+                    colors = clearListItem(),
+                    headlineContent = { Text(stringResource(R.string.settings_trace_rules_label)) },
+                    supportingContent = {
+                        Text(text.ifBlank { stringResource(R.string.trace_rules_example) }, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    },
+                    trailingContent = { Icon(Icons.Default.Edit, null) },
+                    modifier = Modifier.clickable { edit(text, ::save) },
+                )
+            }
             val statusColor by animateColorAsState(
                 if (parsed.errors.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 label = "traceStatusColor",
@@ -121,6 +126,18 @@ fun traceRulesSettings() {
         }
     }
 }
+
+@Composable
+internal fun traceRulesField(text: String, isError: Boolean, onChange: (String) -> Unit) = OutlinedTextField(
+    value = text,
+    onValueChange = onChange,
+    modifier = Modifier.fillMaxWidth(),
+    label = { Text(stringResource(R.string.settings_trace_rules_label)) },
+    placeholder = { Text(stringResource(R.string.trace_rules_example), fontFamily = FontFamily.Monospace) },
+    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+    isError = isError,
+    minLines = 3,
+)
 
 @Composable
 private fun errorText(error: TraceRules.Error): String = stringResource(

@@ -3,7 +3,7 @@ package com.yassernull.robiangameturbo.core.trace
 
 import android.content.Context
 import android.util.Log
-import top.niunaijun.blackbox.core.TracerSwitch
+import top.niunaijun.blackbox.core.HookSwitch
 import java.io.File
 import java.io.OutputStream
 
@@ -11,6 +11,7 @@ object Tracer {
     const val OUTPUT_FILE = "breakpoints.txt"
     private const val TAG = "Tracer"
     private const val PREFS = "tracer"
+    private const val RULES_FILE = "trace_rules"
     private const val EXECUTABLE = "libtracer.so"
     private const val MAX_OUTPUT_BYTES = 16L * 1024 * 1024
     private val suPaths = listOf("/system/bin/su", "/system/xbin/su", "/debug_ramdisk/su", "/sbin/su", "/data/adb/ksu/bin/su")
@@ -21,25 +22,16 @@ object Tracer {
     private val sessions = mutableMapOf<Int, Session>()
     private val attempted = mutableSetOf<Int>()
 
-    fun isEnabled(context: Context) = TracerSwitch.flagFile(context.filesDir).isFile
+    /** The rules of [game], kept beside its switches. */
+    fun rules(filesDir: File, game: String): String = rulesFile(filesDir, game).takeIf(File::isFile)?.readText().orEmpty()
 
-    fun setEnabled(context: Context, enabled: Boolean) {
-        val flag = TracerSwitch.flagFile(context.filesDir)
-        runCatching {
-            if (enabled) {
-                flag.parentFile?.mkdirs()
-                flag.writeText("1")
-            } else {
-                flag.delete()
-            }
-        }
+    fun setRules(filesDir: File, game: String, rules: String) {
+        val file = rulesFile(filesDir, game)
+        file.parentFile?.mkdirs()
+        file.writeText(rules)
     }
 
-    fun rules(context: Context): String = prefs(context).getString("rules", "") ?: ""
-
-    fun setRules(context: Context, rules: String) {
-        prefs(context).edit().putString("rules", rules).apply()
-    }
+    private fun rulesFile(filesDir: File, game: String) = File(HookSwitch.folder(filesDir, game), RULES_FILE)
 
     fun slots(context: Context): Pair<Int, Int>? {
         val prefs = prefs(context)
@@ -53,11 +45,11 @@ object Tracer {
         File(context.filesDir, OUTPUT_FILE).delete()
     }
 
-    @Synchronized fun attach(context: Context, pid: Int) {
-        if (!isEnabled(context) || !attempted.add(pid)) return
+    @Synchronized fun attach(context: Context, game: String, pid: Int) {
+        if (!HookSwitch.isOn(context.filesDir, game, HookSwitch.Part.TRACER) || !attempted.add(pid)) return
         val app = context.applicationContext
         val output = File(app.filesDir, OUTPUT_FILE)
-        val parsed = TraceRules.parse(rules(app))
+        val parsed = TraceRules.parse(rules(app.filesDir, game))
         if (parsed.rules.isEmpty() || parsed.errors.isNotEmpty()) {
             append(output, "# PID $pid: not traced, the rules have ${parsed.errors.size} errors and ${parsed.rules.size} valid rules\n")
             return

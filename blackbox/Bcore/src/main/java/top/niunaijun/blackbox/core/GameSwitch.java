@@ -9,8 +9,8 @@ import top.niunaijun.blackbox.core.env.BEnvironment;
  * The parts one game can turn off, or on, from its next start, as in the patched game and the Magisk
  * module: a file of the part's name in the game's own files/robian folder. In the virtual
  * environment that folder is in the game's virtual data, which the app reaches as itself.
- * HookSwitch keeps the switches for every virtual game, for finding which part of BlackBox a
- * crash comes from.
+ * HookSwitch keeps the switches that only a virtual game has, for finding which part of BlackBox
+ * a crash comes from.
  */
 public final class GameSwitch {
     /** The engine: screen, frame generation, upscaler, device spoofing and the rest. */

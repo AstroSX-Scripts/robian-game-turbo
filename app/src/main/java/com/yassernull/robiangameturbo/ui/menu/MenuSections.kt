@@ -53,6 +53,8 @@ import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitches
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
 import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
+import com.yassernull.robiangameturbo.ui.components.traceRulesField
+import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
 import com.yassernull.robiangameturbo.ui.components.upscalerSettings
 
 private val GPU_KEYS = setOf(
@@ -230,23 +232,30 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
 @Composable
 internal fun logsSection(menu: MenuActions) {
     val files = menu.host.gameFiles
-    val virtual = menu.host.virtualMode
+    val virtual = menu.host.game?.takeIf { menu.host.virtualMode }
     heading(R.string.section_debug)
     recordingSwitches(menu.host.values, onSettingChange = menu::save)
     if (files != null) gameLogSwitch(files)
-    if (virtual) sessionRecordingSwitches()
+    if (virtual != null) sessionRecordingSwitches(virtual)
     injectionNote()
     if (files != null) gamePartSwitches(files)
-    if (virtual) hookSwitches()
+    if (virtual != null) {
+        hookSwitches(virtual)
+        val title = stringResource(R.string.settings_tracer)
+        traceRulesSettings(virtual) { rules, onDone ->
+            val draft = mutableStateOf(rules)
+            menu.ask(MenuDialog(title, R.string.action_save, { onDone(draft.value) }, typing = true) { traceRulesField(draft.value, isError = false) { draft.value = it } })
+        }
+    }
 
     heading(R.string.section_logs)
     if (files != null) gameLogList(files)
-    if (!virtual) return
+    if (virtual == null) return
     val repathLog = stringResource(R.string.settings_repath_log)
     val empty = stringResource(R.string.settings_repath_log_empty)
-    repathLogButton { log -> menu.ask(MenuDialog(repathLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
+    repathLogButton(virtual) { log -> menu.ask(MenuDialog(repathLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
     heading(R.string.section_session_logs)
-    sessionLogs(menu.host.game.orEmpty())
+    sessionLogs(virtual)
 }
 
 @Composable
