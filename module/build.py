@@ -14,6 +14,8 @@ MODULE_NAME = "Robian Game Turbo"
 MODULE_AUTHOR = "YasserNull"
 MODULE_DESCRIPTION = "just open source game turbo :)"
 VER_NAME = "1.0.0"
+# One more with every release, as the app's versionCode.
+VER_CODE = 1
 
 def initialize(args):
     global ANDROID_HOME, ANDROID_NDK_HOME, PLATFORM, CMAKE_TOOLCHAIN_FILE, ROOT_DIR, \
@@ -92,8 +94,6 @@ def exec_adb_shell(c, device=None, root=False, *args, **kwargs):
         cmd += [c]
     exec_cmd(cmd, *args, **kwargs)
 
-GIT_COMMIT_COUNT = int(exec_out('git rev-list HEAD --count'.split(' ')))
-GIT_COMMIT_HASH = exec_out('git rev-parse --verify --short HEAD'.split(' '))
 
 
 def config(abi, plat, build_type):
@@ -289,8 +289,8 @@ def build_zip(args):
         'moduleName': MODULE_NAME,
         'moduleAuthor': MODULE_AUTHOR,
         'moduleDescription': MODULE_DESCRIPTION,
-        'versionName': f"{RELEASE_NAME} ({GIT_COMMIT_COUNT}-{GIT_COMMIT_HASH}-{build_type})",
-        'versionCode': str(GIT_COMMIT_COUNT)
+        'versionName': RELEASE_NAME,
+        'versionCode': str(VER_CODE)
     })
     script_vars = {
         'DEBUG': str(build_type == 'debug'),
@@ -319,7 +319,7 @@ def build_zip(args):
 
     # build zip
     abi_suffix = f'-{selected_abis[0]}' if getattr(args, 'abi', None) else ''
-    build_name = f'{MODULE_NAME}-{RELEASE_NAME}-{GIT_COMMIT_COUNT}-{GIT_COMMIT_HASH}{abi_suffix}-{build_type}'
+    build_name = f'{MODULE_NAME}-{RELEASE_NAME}{abi_suffix}-{build_type}'
     zip_file_name = f"{build_name}.zip".replace(' ', '-')
     output_path = RELEASE_DIR / zip_file_name
     os.makedirs(output_path.parent, exist_ok=True)
