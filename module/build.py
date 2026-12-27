@@ -12,7 +12,7 @@ from argparse import ArgumentParser
 MODULE_ID = "robiangameturbo"
 MODULE_NAME = "Robian Game Turbo"
 MODULE_AUTHOR = "YasserNull"
-MODULE_DESCRIPTION = "just open source game turbo :)"
+MODULE_DESCRIPTION = "just an open source game turbo :)"
 VER_NAME = "1.0.0"
 # One more with every release, as the app's versionCode.
 VER_CODE = 1
