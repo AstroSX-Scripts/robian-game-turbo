@@ -301,7 +301,6 @@
     <string name="overlay_colors">ألوان حسب الاستهلاك (أخضر، أصفر، أحمر)</string>
     <string name="overlay_corner">زوايا مستديرة</string>
     <string name="overlay_blur">ضبابية الخلفية</string>
-    <string name="menu_apply_settings">تطبيق إعدادات هذه اللعبة</string>
     <string name="patch_game">تصحيح لعبة</string>
     <string name="patch_choose">اختيار (APK, APKS, APKM, XAPK)</string>
     <string name="patch_sign">توقيع APK</string>

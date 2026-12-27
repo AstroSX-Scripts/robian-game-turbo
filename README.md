@@ -62,7 +62,7 @@ You can download and install *Robian Game Turbo* via one of the following method
 Only needed to apply the settings to the normal, installed game instead of the virtual environment. It needs Magisk, Android 8.0 or higher, and the app installed.
 
 1. Download the module's zip from the [Releases page](https://github.com/YasserNull/robian-game-turbo/releases), and install it on your root manager.
-2. Open *Robian Game Turbo* and allow root. In the game's settings, turn on **Apply this game's settings**.
+2. Open *Robian Game Turbo* and allow root.
 3. Press **Play** to start the game with its settings and the in-game menu. Long press it to open the game in the virtual environment instead, or to turn on **Auto start**, which does the same wherever the game is opened from.
 
 ## License

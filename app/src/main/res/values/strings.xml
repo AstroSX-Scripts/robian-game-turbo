@@ -301,7 +301,6 @@
     <string name="overlay_colors">Color by load (green, yellow, red)</string>
     <string name="overlay_corner">Rounded corners</string>
     <string name="overlay_blur">Background blur</string>
-    <string name="menu_apply_settings">Apply this game\'s settings</string>
     <string name="patch_game">Patch a game</string>
     <string name="patch_choose">Choose (APK, APKS, APKM, XAPK)</string>
     <string name="patch_sign">Sign APK</string>

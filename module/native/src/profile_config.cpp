@@ -111,10 +111,7 @@ void parseProperties(const std::string& content, Settings& s, robian::device::Co
             value = value.substr(1, value.size() - 2);
         uint32_t number = 0;
         bool valid = true;
-        if (key == "ENABLED") {
-            valid = boolean(value, number);
-            s.enabled = valid ? number : 0;
-        } else if (key == "AUTO_START") {
+        if (key == "AUTO_START") {
             valid = boolean(value, number);
             s.autoStart = valid ? number : 0;
         } else if (key == "GAME_FPS") {
@@ -127,7 +124,7 @@ void parseProperties(const std::string& content, Settings& s, robian::device::Co
         } else if (value.empty() || !screen::parseProperty(key, value, s.screen))
             continue;
         if (!valid)
-            MODULE_WARN("[Settings] invalid %s; retaining supported value or disabling an invalid ENABLED field",
+            MODULE_WARN("[Settings] invalid %s; retaining the supported value",
                         key.c_str());
     }
 }

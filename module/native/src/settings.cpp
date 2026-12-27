@@ -31,7 +31,7 @@
 
 namespace game_module {
 namespace {
-constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 18;
+constexpr uint32_t wireMagic = 0x52475419, fpsMagic = 0x52475446, protocol = 19;
 Settings current;
 std::string currentPackage;
 std::string currentProfile;
@@ -137,14 +137,14 @@ Reply readProfile(const Request& request, std::string& cpuContent, std::string& 
     Settings parsed;
     robian::device::Config rules;
     parseProperties(profile, parsed, &rules);
-    if (parsed.enabled && !parsed.autoStart && !openedByApp(directory, package)) {
+    if (!parsed.autoStart && !openedByApp(directory, package)) {
         MODULE_INFO("[Settings] %s was not opened from the app and its Auto start is off", package.c_str());
         return reply;
     }
     // The CPU model chosen in the app: same rule as the virtual environment
     // (a SoC model in the profile and a non-empty cpuinfo_<package> beside it).
     parsed.cpuFile = 0;
-    if (parsed.enabled && profileSetsSocModel(profile)) {
+    if (profileSetsSocModel(profile)) {
         if (cpu::readPath(directory + "cpuinfo_" + package, cpuContent))
             parsed.cpuFile = 1;
         else
@@ -153,16 +153,13 @@ Reply readProfile(const Request& request, std::string& cpuContent, std::string& 
     }
     reply.configured = 1;
     reply.value = parsed;
-    if (parsed.enabled) {
-        overrideContent = robian::device::encode(rules);
-        reply.overrideBytes = uint32_t(overrideContent.size());
-        reply.profileBytes = uint32_t(profile.size());
-        // The companion keeps the connection while the game runs: it opens the
-        // app's floating controls, follows the game's visibility and relays the
-        // frame counters.
-        reply.keepOpen = 1;
-    } else
-        profile.clear();
+    overrideContent = robian::device::encode(rules);
+    reply.overrideBytes = uint32_t(overrideContent.size());
+    reply.profileBytes = uint32_t(profile.size());
+    // The companion keeps the connection while the game runs: it opens the
+    // app's floating controls, follows the game's visibility and relays the
+    // frame counters.
+    reply.keepOpen = 1;
     if (parsed.cpuFile) {
         reply.cpuInfoReady = 1;
         reply.cpuInfoBytes = uint32_t(cpuContent.size());
@@ -524,11 +521,11 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
         if (valid &&
             (reply.keepOpen > 1 || reply.cpuInfoReady > 1 || reply.cpuInfoBytes > cpu::maxContentBytes ||
              reply.profileBytes > maxProfileBytes ||
-             (reply.profileBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
+             (reply.profileBytes && reply.configured != 1) ||
              reply.overrideBytes > robian::device::maxWireBytes ||
-             (reply.overrideBytes && (reply.configured != 1 || reply.value.enabled != 1)) ||
+             (reply.overrideBytes && reply.configured != 1) ||
              (!reply.cpuInfoReady && reply.cpuInfoBytes) ||
-             (reply.cpuInfoReady && (reply.configured != 1 || reply.value.enabled != 1 || reply.value.cpuFile != 1)))) {
+             (reply.cpuInfoReady && (reply.configured != 1 || reply.value.cpuFile != 1)))) {
             MODULE_WARN("[SettingsIPC] invalid payload cpuReady=%u cpuBytes=%u overrideBytes=%u profileBytes=%u",
                         reply.cpuInfoReady, reply.cpuInfoBytes, reply.overrideBytes, reply.profileBytes);
             valid = false;
@@ -547,7 +544,7 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
             profile.resize(reply.profileBytes);
             valid = receive(socket, profile.data(), profile.size(), "app profile");
         }
-        keep = valid && reply.configured && reply.value.enabled && reply.keepOpen == 1;
+        keep = valid && reply.configured && reply.keepOpen == 1;
         if (keep) {
             // The socket outlives specialization so the engine can publish counters.
             timeval send{0, 50000};
@@ -565,8 +562,8 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
                     connectionError ? std::strerror(connectionError)
                                     : "API returned no descriptor; inspect Zygisk companion startup logs");
     }
-    if (valid && (reply.configured > 1 || reply.value.enabled > 1 || reply.value.cpuFile > 1)) {
-        MODULE_WARN("[SettingsIPC] invalid reply configured=%u enabled=%u", reply.configured, reply.value.enabled);
+    if (valid && (reply.configured > 1 || reply.value.cpuFile > 1)) {
+        MODULE_WARN("[SettingsIPC] invalid reply configured=%u", reply.configured);
         valid = false;
     }
     if (!valid) {
@@ -579,14 +576,14 @@ bool loadSettings(zygisk::Api* api, const char* package, uint32_t uid) {
     cpu::setContent(std::move(cpuContent), reply.cpuInfoReady == 1);
     robian::device::setConfig(std::move(rules));
     MODULE_INFO(
-        "[Settings] package=%s ENABLED=%s GAME_FPS=%d cpuinfo=%s profileBytes=%zu; changes apply after app restart",
-        packageName(), current.enabled ? "true" : "false", current.gameFps, current.cpuFile ? "app" : "original",
+        "[Settings] package=%s GAME_FPS=%d cpuinfo=%s profileBytes=%zu; changes apply after app restart",
+        packageName(), current.gameFps, current.cpuFile ? "app" : "original",
         currentProfile.size());
     if (!robian::device::config().empty())
         MODULE_INFO(
             "[Overrides] loaded prop=%zu system=%zu global=%zu secure=%zu",
             robian::device::count(robian::device::Kind::Property), robian::device::count(robian::device::Kind::System),
             robian::device::count(robian::device::Kind::Global), robian::device::count(robian::device::Kind::Secure));
-    return current.enabled;
+    return true;
 }
 }  // namespace game_module

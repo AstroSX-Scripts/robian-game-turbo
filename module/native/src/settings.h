@@ -10,7 +10,6 @@ namespace game_module {
 // engine reads (GPU identity, VIRTUAL_* effects, frame caps) travels as the raw
 // profile text, see profileText().
 struct Settings {
-    uint32_t enabled = 0;
     // Without it only a game the app opened gets the module.
     uint32_t autoStart = 0;
     // The app chose a CPU and its cpuinfo_<package> was read.

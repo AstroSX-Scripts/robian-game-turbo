@@ -19,7 +19,6 @@ internal fun readDeviceModuleProps(context: Context, packageName: String): Map<S
 internal fun writeDeviceModuleConfig(
     context: Context,
     packageName: String,
-    enabled: Boolean,
     deviceProps: Map<String, String>,
 ) {
     val file = appConfigFile(context, packageName)
@@ -28,11 +27,10 @@ internal fun writeDeviceModuleConfig(
     properties.stringPropertyNames().filter { it.startsWith("prop>") && it != "prop>ro.soc.model" && it != "prop>ro.soc.manufacturer" }.forEach(properties::remove)
     properties.remove("DEVICE_MODULE")
     deviceProps.forEach { (key, value) -> properties.setProperty("prop>$key", value) }
-    properties.setProperty("ENABLED", enabled.toString())
     file.outputStream().use { properties.store(it, null) }
 }
 
-internal fun writeCpuModelConfig(context: Context, packageName: String, enabled: Boolean, socModel: String?, socManufacturer: String?, cpuInfo: String) {
+internal fun writeCpuModelConfig(context: Context, packageName: String, socModel: String?, socManufacturer: String?, cpuInfo: String) {
     val file = appConfigFile(context, packageName)
     file.parentFile?.mkdirs()
     val properties = readAppConfig(context, packageName)
@@ -43,7 +41,6 @@ internal fun writeCpuModelConfig(context: Context, packageName: String, enabled:
         properties.setProperty("prop>ro.soc.model", socModel)
         if (socManufacturer.isNullOrBlank()) properties.remove("prop>ro.soc.manufacturer") else properties.setProperty("prop>ro.soc.manufacturer", socManufacturer)
     }
-    properties.setProperty("ENABLED", enabled.toString())
     file.outputStream().use { properties.store(it, null) }
 
     // Per package in both modes: the virtual environment and the Magisk module
@@ -62,11 +59,10 @@ internal fun readCpuInfo(context: Context, packageName: String): String = runCat
 }.getOrDefault("")
 
 /** Writes [updates] to the game's settings; a null value removes that setting. */
-internal fun writeAppConfig(context: Context, packageName: String, enabled: Boolean, updates: Map<String, String?>) {
+internal fun writeAppConfig(context: Context, packageName: String, updates: Map<String, String?>) {
     val file = appConfigFile(context, packageName)
     file.parentFile?.mkdirs()
     val properties = readAppConfig(context, packageName)
     updates.forEach { (key, value) -> if (value == null) properties.remove(key) else properties.setProperty(key, value) }
-    properties.setProperty("ENABLED", enabled.toString())
     file.outputStream().use { properties.store(it, null) }
 }

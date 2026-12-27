@@ -54,7 +54,6 @@ private val GPU_KEYS = setOf(
     "GLSL_VERSION", "EGL_VERSION", "DRIVER_VERSION", "DRIVER_NAME", "DRIVER_INFO",
 )
 private val START_KEYS = GPU_KEYS + setOf(
-    "ENABLED",
     "SCREEN_RESOLUTION",
     "SCREEN_FPS",
     "SCREEN_DPI",
@@ -221,9 +220,6 @@ internal fun moreSection(menu: MenuActions) {
     val host = menu.host
     val log = stringResource(R.string.virtual_session_log)
     val reset = stringResource(R.string.menu_reset_game)
-    if (!host.virtualMode && !host.patched) {
-        switchRow(stringResource(R.string.menu_apply_settings), host.values["ENABLED"].toBoolean()) { menu.save("ENABLED", it.toString()) }
-    }
     if (host.virtualMode) {
         menuButton(log) {
             menu.ask(

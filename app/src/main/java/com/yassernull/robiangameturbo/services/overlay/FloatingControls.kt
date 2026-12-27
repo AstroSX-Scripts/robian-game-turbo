@@ -546,7 +546,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
         override fun saveCpuModel(socModel: String?, socManufacturer: String?, cpuInfo: String) {
             writePendingChanges()
             val game = configFile()?.name ?: return
-            writeCpuModelConfig(this@FloatingControls, game, values["ENABLED"].toBoolean(), socModel, socManufacturer, cpuInfo)
+            writeCpuModelConfig(this@FloatingControls, game, socModel, socManufacturer, cpuInfo)
             values = savedValues()
         }
 
@@ -554,7 +554,7 @@ internal class FloatingControls(context: Context, private val owner: FloatingCon
 
         override fun reset() {
             saveCpuModel(null, null, "")
-            save(values.keys.filter { it != "ENABLED" && it != RootLaunch.AUTO_START_KEY && it != FPS_REPORT_KEY }.associateWith { null })
+            save(values.keys.filter { it != RootLaunch.AUTO_START_KEY && it != FPS_REPORT_KEY }.associateWith { null })
         }
 
         override suspend fun sessionLog(): String = withContext(Dispatchers.IO) { owner.sessionLog() }

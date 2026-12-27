@@ -57,7 +57,6 @@ import com.yassernull.robiangameturbo.ui.components.filterProfilesSettings
 import com.yassernull.robiangameturbo.ui.components.ramSettings
 import com.yassernull.robiangameturbo.ui.components.rememberProfileVersion
 import com.yassernull.robiangameturbo.ui.components.sessionLogs
-import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.dialogs.appIcon
 import com.yassernull.robiangameturbo.ui.dialogs.appPicker
 import com.yassernull.robiangameturbo.ui.dialogs.rememberInstalledApps
@@ -85,7 +84,7 @@ internal fun mainContent(
     var showPicker by remember { mutableStateOf(false) }
     var virtualAppStarting by remember { mutableStateOf(false) }
     var virtualAppError by remember { mutableStateOf<String?>(null) }
-    // Without it a game opens only in the virtual environment, and Apply settings changes nothing.
+    // Without it a game opens only in the virtual environment.
     val modulePresent = remember { RootModule.isPresent(context) }
     var pending by remember { mutableStateOf(emptySet<String>()) }
     var appSearch by remember { mutableStateOf("") }
@@ -106,9 +105,6 @@ internal fun mainContent(
             } ?: prefs.getString("virtual_gpu_name", "Default") ?: "Default",
         )
     }
-    var enabled by remember(activePackage, profileVersion) {
-        mutableStateOf(activePackage?.let { readAppConfig(context, it).getProperty("ENABLED", "false").toBoolean() } ?: false)
-    }
     var settingValues by remember(activePackage, profileVersion) {
         mutableStateOf<Map<String, String>>(
             activePackage?.let { packageName ->
@@ -122,17 +118,17 @@ internal fun mainContent(
         if (key == "GPU_NAME") {
             prefs.edit().putString("virtual_gpu_name", value).apply()
         }
-        activePackage?.let { writeAppConfig(context, it, enabled, mapOf(key to value)) }
+        activePackage?.let { writeAppConfig(context, it, mapOf(key to value)) }
     }
 
     // Several settings at once, as the filter profiles change them; null removes one.
     fun saveSettings(changes: Map<String, String?>) {
         settingValues = settingValues applying changes
-        activePackage?.let { writeAppConfig(context, it, enabled, changes) }
+        activePackage?.let { writeAppConfig(context, it, changes) }
     }
     fun saveDeviceModule(props: Map<String, String>) {
         settingValues = settingValues.filterKeys { !it.startsWith("prop>") || it == "prop>ro.soc.model" || it == "prop>ro.soc.manufacturer" }.filterKeys { it != "DEVICE_MODULE" } + props.mapKeys { "prop>${it.key}" }
-        activePackage?.let { writeDeviceModuleConfig(context, it, enabled, props) }
+        activePackage?.let { writeDeviceModuleConfig(context, it, props) }
     }
     fun saveCpuModel(socModel: String?, socManufacturer: String?, cpuInfo: String) {
         settingValues = if (socModel.isNullOrBlank()) {
@@ -140,7 +136,7 @@ internal fun mainContent(
         } else {
             settingValues + ("prop>ro.soc.model" to socModel) + ("prop>ro.soc.manufacturer" to socManufacturer.orEmpty())
         }
-        activePackage?.let { writeCpuModelConfig(context, it, enabled, socModel, socManufacturer, cpuInfo) }
+        activePackage?.let { writeCpuModelConfig(context, it, socModel, socManufacturer, cpuInfo) }
     }
 
     /** Starts the game in the virtual environment, or on its own when [virtual] is false. */
@@ -163,10 +159,7 @@ internal fun mainContent(
             }
             virtualAppStarting = true
             scope.launch {
-                // Closes a game that runs without the module: with nothing to apply it can stay.
-                if (readAppConfig(context, packageName).getProperty("ENABLED").toBoolean()) {
-                    withContext(Dispatchers.IO) { runCatching { RootLaunch.prepare(context, packageName) } }
-                }
+                withContext(Dispatchers.IO) { runCatching { RootLaunch.prepare(context, packageName) } }
                 virtualAppStarting = false
                 runCatching { context.startActivity(intent) }
                     .onSuccess { showFloatingControlsFor(context, packageName) }
@@ -244,8 +237,7 @@ internal fun mainContent(
                 modulePresent = modulePresent,
                 autoStart = { readAppConfig(context, it).getProperty(RootLaunch.AUTO_START_KEY).toBoolean() },
                 onAutoStart = { game, on ->
-                    val applied = readAppConfig(context, game).getProperty("ENABLED").toBoolean()
-                    writeAppConfig(context, game, applied, mapOf(RootLaunch.AUTO_START_KEY to on.toString()))
+                    writeAppConfig(context, game, mapOf(RootLaunch.AUTO_START_KEY to on.toString()))
                 },
                 onPlay = ::launchGame,
                 onGameSettings = { packageName ->
@@ -280,13 +272,6 @@ internal fun mainContent(
                 onSection = { settingsSection = it },
                 onBack = { showGameSettings = false },
             ) {
-                // Without it none of the settings below apply, so it is above every section.
-                if (shownApp != null && modulePresent) {
-                    switchRow(stringResource(R.string.menu_apply_settings), enabled) {
-                        enabled = it
-                        writeAppConfig(context, shownApp.packageName, enabled, emptyMap())
-                    }
-                }
                 lockedSettings(locked = settingsLocked) {
                     when (settingsSection) {
                         GameSettingsSection.DEVICE -> {

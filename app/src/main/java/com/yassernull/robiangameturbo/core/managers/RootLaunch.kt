@@ -3,6 +3,7 @@ package com.yassernull.robiangameturbo.core.managers
 
 import android.content.Context
 import android.os.Process
+import com.yassernull.robiangameturbo.core.preferences.appConfigFile
 import java.io.File
 
 internal object RootLaunch {
@@ -23,6 +24,8 @@ internal object RootLaunch {
         if (joined) return
         RootShell.run("am force-stop --user ${Process.myUid() / 100000} $game")
         folder.mkdirs()
+        // The module leaves a game with no settings file alone; the menu needs it in there.
+        appConfigFile(context, game).createNewFile()
         // Read by module/native/src/launch_gate.h.
         File(folder, "$game.launch").writeText("")
     }
