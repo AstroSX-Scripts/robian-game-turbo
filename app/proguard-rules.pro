@@ -7,3 +7,5 @@
 # Reads and writes certificates by reflection.
 -keep class com.android.apksig.** { *; }
 -dontwarn com.android.apksig.**
+# The menu in a patched game loads it by name (MenuService in tools/apk_patch).
+-keep class com.yassernull.robiangameturbo.core.embed.EmbeddedMenu { *; }
