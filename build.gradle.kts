@@ -48,7 +48,7 @@ configure<com.diffplug.gradle.spotless.SpotlessExtension> {
 
     // Our own Java only; vendored trees (blackbox, lsplant, arm32-runtime) keep their upstream style.
     java {
-        target("app/src/**/*.java", "engine/java/**/*.java", "tools/apk_patch/java/**/*.java")
+        target("app/src/**/*.java", "engine/java/**/*.java", "tools/apk_patch/java/**/*.java", "tests/**/*.java")
         googleJavaFormat("1.24.0").aosp().reorderImports(true)
     }
 
@@ -85,12 +85,27 @@ configure<com.diffplug.gradle.spotless.SpotlessExtension> {
         logger.warn("clang-format is not installed: C and C++ files are not formatted")
     }
 
+    // Languages with no formatter here: only trailing spaces and the last newline, tabs kept.
+    format("other") {
+        val kinds = listOf("glsl", "py", "sh", "cmake", "mk", "aidl", "txt", "toml", "pro", "prop")
+        val folders = listOf("app/src", "engine", "module/native", "module/template", "module/scripts", "tests", "tools", "gradle")
+        target(folders.flatMap { folder -> kinds.map { "$folder/**/*.$it" } } + "module/build.py")
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+
     format("xml") {
         target("app/src/**/*.xml")
         trimTrailingWhitespace()
         leadingTabsToSpaces(4)
         endWithNewline()
     }
+}
+
+tasks.register("format") {
+    group = "formatting"
+    description = "Formats all of the project's own code (vendored trees are left as they are)"
+    dependsOn("spotlessApply")
 }
 
 subprojects {
@@ -112,6 +127,7 @@ fun registerModuleTask(
     buildType: String,
 ) = tasks.register<Exec>(taskName) {
     group = "build"
+    dependsOn("spotlessApply")
     description = "Builds the Magisk module zip ($buildType) from the shared native engine"
     workingDir = layout.projectDirectory.dir("module").asFile
     val abi = providers.gradleProperty("moduleAbi").orElse("arm64-v8a").get()
