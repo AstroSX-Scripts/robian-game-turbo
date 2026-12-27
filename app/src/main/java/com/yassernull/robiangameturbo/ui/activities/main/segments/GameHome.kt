@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.yassernull.robiangameturbo.R
+import com.yassernull.robiangameturbo.ui.components.CAN_BLUR
 import com.yassernull.robiangameturbo.ui.components.LocalBlurBackdrop
 import com.yassernull.robiangameturbo.ui.components.backgroundTaps
 import com.yassernull.robiangameturbo.ui.components.blurButton
@@ -193,10 +194,10 @@ fun gameHome(
         label = "hasGames",
     )
     // The buttons blur this layer: the fabric, the dimming and the ripples.
-    val behindButtons = rememberLayerBackdrop()
+    val behindButtons = if (CAN_BLUR) rememberLayerBackdrop() else null
     CompositionLocalProvider(LocalBlurBackdrop provides behindButtons) {
         Box(Modifier.fillMaxSize().backgroundTaps(taps).onGloballyPositioned { homeArea = it }) {
-            Box(Modifier.fillMaxSize().layerBackdrop(behindButtons)) {
+            Box(Modifier.fillMaxSize().then(if (behindButtons != null) Modifier.layerBackdrop(behindButtons) else Modifier)) {
                 spacetimeBackground(
                     scroll = { scroll },
                     focus = {

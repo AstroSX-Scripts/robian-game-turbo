@@ -1,6 +1,7 @@
 // The home screen's buttons: flat, see-through circles that blur the background behind them
 package com.yassernull.robiangameturbo.ui.components
 
+import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -27,6 +28,9 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+
+/** Android blurs from version 12 on. Before it, the background layer would cost time and show no blur. */
+internal val CAN_BLUR = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 /** What the home screen's buttons blur: the background layer, or null where there is none. */
 internal val LocalBlurBackdrop = staticCompositionLocalOf<Backdrop?> { null }
