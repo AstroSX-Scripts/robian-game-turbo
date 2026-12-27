@@ -23,6 +23,15 @@ tests/device/run.sh --suite=render --list
 | `hwui` | Android's own drawing: launchers, dialogs, 2D games |
 | `hwui-over` | the same over a running OpenGL ES game: menus and buttons |
 
+`<game>/live-<case>` (`live.cpp`, `--only=/live-`) changes the settings of a running game, as the menu does,
+and checks the frames of each phase: the generator off and on again, also over a new surface, its mode and
+options, the upscaler, the colors, the game's frame cap, and an empty profile. A setting that applies live
+needs a phase there. Switching the upscaler with the generator on may show one frame of the wrong size;
+the case then says so, and fails on more.
+
+`render_config_test` (`config.cpp`) needs no game: every setting the engine reads live, its limits, and its
+default once it is gone. A new setting needs a line there.
+
 `touch/<game>/<feature>` puts real touch events in the input queue of the games
 above and reads them as the game does. Each finger, divided by the size the game
 was told, must be the part of the window where it was put, and the density must

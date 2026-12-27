@@ -1,4 +1,5 @@
 // Runs every feature of the engine on every way a game can draw, one process each.
+#include "live.h"
 #include "render.h"
 #include "../../../engine/engine.h"
 #include <jni.h>
@@ -96,6 +97,11 @@ const std::vector<Feature>& features() {
         add("generator-x2", x2 + "2").generated = true;
         add("generator-x4", x2 + "4").generated = true;
         add("generator-game-first", x2 + "2,VIRTUAL_FRAMEGEN_MODE=gamefirst").generated = true;
+        // Without Force, which leaves the mode and the load guard out.
+        add("generator-plain", "VIRTUAL_FRAMEGEN_X2=true,VIRTUAL_FRAMEGEN_LEVEL=2").generated = true;
+        add("generator-plain-game-first",
+            "VIRTUAL_FRAMEGEN_X2=true,VIRTUAL_FRAMEGEN_LEVEL=2,VIRTUAL_FRAMEGEN_MODE=gamefirst")
+            .generated = true;
         add("generator-half-scale", x2 + "2,VIRTUAL_FRAMEGEN_SCALE=50").generated = true;
         add("generator-hw-motion", x2 + "2,VIRTUAL_FRAMEGEN_HW_MOTION=true").generated = true;
         add("generator-scene", x2 + "2,VIRTUAL_FRAMEGEN_SCENE=true").generated = true;
@@ -489,6 +495,9 @@ int runAll(const char* self, const std::string& only, int jobs) {
             if (std::string(draw).rfind("hwui", 0) && (only.empty() || name.find(only) != std::string::npos))
                 cases.push_back({draw, feature.name});
         }
+    for (const std::string& draw : liveDraws())
+        for (const std::string& live : liveNames())
+            if (only.empty() || (draw + "/" + live).find(only) != std::string::npos) cases.push_back({draw, live});
     std::map<pid_t, size_t> running;
     std::vector<std::string> failed;
     for (size_t next = 0; next < cases.size() || !running.empty();) {
@@ -618,6 +627,7 @@ JNIEXPORT jint JNICALL Java_RenderTest_finish(JNIEnv*, jclass, jint drawn, jdoub
 
 int renderTests(int count, char** arguments) {
     if (count == 4 && !std::strcmp(arguments[1], "--case")) {
+        if (!std::strncmp(arguments[3], "live-", 5)) _exit(runLive(arguments[2], arguments[3]));
         const Feature* feature = named(arguments[3]);
         if (!feature) return 2;
         const int code = runGame(arguments[2], *feature);
@@ -634,6 +644,8 @@ int renderTests(int count, char** arguments) {
         else if (!std::strcmp(arguments[i], "--list")) {
             for (const char* draw : kDraws)
                 for (const Feature& feature : features()) std::printf("%s/%s\n", draw, feature.name);
+            for (const std::string& draw : liveDraws())
+                for (const std::string& live : liveNames()) std::printf("%s/%s\n", draw.c_str(), live.c_str());
             for (const char* draw : kTouched)
                 for (const char* feature : kTouchFeatures) std::printf("touch/%s/%s\n", draw, feature);
             return 0;

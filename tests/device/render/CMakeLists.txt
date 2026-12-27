@@ -21,7 +21,7 @@ else()
 endif()
 
 # One library for both ways in: the test program, and Java for Android's own UI.
-add_library(render_engine SHARED main.cpp screen.cpp gles.cpp vulkan.cpp touch.cpp "${HOST_ROOT}/Utils/HookGate.cpp" ${ENGINE_FILES})
+add_library(render_engine SHARED main.cpp live.cpp screen.cpp gles.cpp vulkan.cpp touch.cpp "${HOST_ROOT}/Utils/HookGate.cpp" ${ENGINE_FILES})
 target_include_directories(render_engine PRIVATE "${HOST_ROOT}/Dobby" "${HOST_ROOT}" "${REPO_ROOT}" "${ENGINE_ROOT}" "${ENGINE_ROOT}/effects")
 target_compile_definitions(render_engine PRIVATE ENGINE_TARGET_VIRTUAL=1)
 target_compile_options(render_engine PRIVATE --target=${RENDER_TARGET} -include "${CMAKE_CURRENT_SOURCE_DIR}/platform.h")
@@ -33,7 +33,13 @@ target_link_libraries(render_engine PRIVATE "${HOST_ROOT}/Dobby/${RENDER_ABI}/li
 target_link_options(render_engine PRIVATE -Wl,--allow-shlib-undefined)
 add_executable(render_device_test start.cpp)
 target_link_libraries(render_device_test PRIVATE render_engine)
+add_executable(render_config_test config.cpp)
+target_link_libraries(render_config_test PRIVATE render_engine)
+get_target_property(RENDER_INCLUDES render_engine INCLUDE_DIRECTORIES)
+target_include_directories(render_config_test PRIVATE ${RENDER_INCLUDES})
+target_compile_definitions(render_config_test PRIVATE ENGINE_TARGET_VIRTUAL=1)
+target_compile_options(render_config_test PRIVATE --target=${RENDER_TARGET} -include "${CMAKE_CURRENT_SOURCE_DIR}/platform.h")
 
-set(DEVICE_TEST_TARGETS ${DEVICE_TEST_TARGETS} render_device_test CACHE INTERNAL "")
+set(DEVICE_TEST_TARGETS ${DEVICE_TEST_TARGETS} render_device_test render_config_test CACHE INTERNAL "")
 add_test(NAME render COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/run.sh" "${CMAKE_BINARY_DIR}")
 set_tests_properties(render PROPERTIES LABELS "device;render" TIMEOUT 1800)
