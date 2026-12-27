@@ -1,5 +1,6 @@
 // libandroid functions the engine calls; resolved like gl_functions.inc.
 
+ENGINE_ANDROID_FUNCTION(AInputEvent_getSource)
 ENGINE_ANDROID_FUNCTION(AInputEvent_getType)
 ENGINE_ANDROID_FUNCTION(AMotionEvent_getAction)
 ENGINE_ANDROID_FUNCTION(AMotionEvent_getRawX)

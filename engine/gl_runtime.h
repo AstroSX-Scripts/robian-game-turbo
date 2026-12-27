@@ -146,6 +146,7 @@ namespace robian::gl {
 #define glClearColor (*robian::gl::glClearColor)
 #define glReadPixels (*robian::gl::glReadPixels)
 #define glTexSubImage2D (*robian::gl::glTexSubImage2D)
+#define AInputEvent_getSource (*robian::gl::AInputEvent_getSource)
 #define AInputEvent_getType (*robian::gl::AInputEvent_getType)
 #define AMotionEvent_getAction (*robian::gl::AMotionEvent_getAction)
 #define AMotionEvent_getRawX (*robian::gl::AMotionEvent_getRawX)
