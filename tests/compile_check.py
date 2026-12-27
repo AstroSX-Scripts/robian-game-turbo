@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that every engine file compiles for both targets on both ABIs, at the oldest Android each supports.
+"""Checks that every engine file compiles for both targets on every ABI, at the oldest Android each supports.
 
 Syntax only, nothing is built. A function newer than that Android is an error here, as in the real builds.
 Files that passed and have not changed since, with all they include, are not compiled again.
@@ -51,7 +51,8 @@ def main():
         "VIRTUAL": (virtual_api, [BCORE, BCORE / "Dobby", REPO]),
         "MAGISK": (module_api, [REPO / "dobby/include", REPO, REPO / "module/native", REPO / "module/native/src"]),
     }
-    abis = {"arm64-v8a": "aarch64-linux-android", "armeabi-v7a": "armv7a-linux-androideabi"}
+    abis = {"arm64-v8a": "aarch64-linux-android", "armeabi-v7a": "armv7a-linux-androideabi",
+            "x86_64": "x86_64-linux-android", "x86": "i686-linux-android"}
     files = [REPO / "engine" / name for name in (REPO / "engine/SOURCES.txt").read_text().split()]
     missing = [str(file) for file in files if not file.is_file()]
     if missing:

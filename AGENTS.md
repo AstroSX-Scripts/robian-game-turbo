@@ -38,7 +38,8 @@ Core rule: **Verify before coding → Doubt & innovate before designing → Clas
 ## Build & Run
 
 ```bash
-./gradlew assembleDebug              # app (includes the virtual environment native libs)
+./gradlew assembleDebug              # app (includes the virtual environment native libs), every architecture
+./gradlew assembleDebug -PappAbi=arm64-v8a    # only that architecture
 ./gradlew buildModule                # Magisk/Zygisk module zip (release, every architecture)
 ./gradlew buildModule -PmoduleAbi=arm64-v8a   # only that architecture
 ./gradlew buildModuleDebug           # module zip, debug

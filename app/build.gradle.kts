@@ -21,6 +21,8 @@ android {
         versionName = "1.0.0"
         multiDexEnabled = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Every architecture, or only those of -PappAbi=arm64-v8a[,...] (Bcore reads it too).
+        providers.gradleProperty("appAbi").orNull?.let { ndk.abiFilters.addAll(it.split(",")) }
     }
 
     buildTypes {

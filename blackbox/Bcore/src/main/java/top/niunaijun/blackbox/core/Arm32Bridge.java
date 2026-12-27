@@ -3,7 +3,6 @@ package top.niunaijun.blackbox.core;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.os.Build;
-import android.os.Process;
 import android.util.Log;
 import com.chucny.translator.core.ZBridge;
 import java.io.File;
@@ -35,7 +34,7 @@ public final class Arm32Bridge {
         return paths.toArray(new File[0]);
     }
     public static boolean canTranslate(File... apks) {
-        if (Build.VERSION.SDK_INT < 31 || !Process.is64Bit()) return false;
+        if (Build.VERSION.SDK_INT < 31 || !"arm64-v8a".equals(Build.CPU_ABI)) return false;
         AbiUtils abi = new AbiUtils(apks);
         return abi.is32Bit() && !abi.is64Bit();
     }

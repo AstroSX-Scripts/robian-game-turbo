@@ -6,3 +6,6 @@
 - License check: the included `LICENSE` says Apache-2.0, while the upstream README says GPL-3.0. Keep this discrepancy in mind when distributing builds.
 
 The Bcore manifest was trimmed to remove its broad list of guest permissions. Runtime components required by the virtual framework are retained.
+
+`Bcore/src/main/cpp/Dobby/x86` and `x86_64` hold `libdobby.a` as `./gradlew buildModule` makes it from `dobby/`
+(`module/build/release/<abi>/dobby/`).
