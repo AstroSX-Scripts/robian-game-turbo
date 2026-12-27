@@ -436,13 +436,17 @@ struct Extras {
 // in as the game slows down, they can slow it further, and so on: Minecraft
 // through Starling went from 58 to 8 real frames a second at x8, shown as
 // 60-90 frames a second that moved like 8. Each time the phases rise, the
-// game's frame period before the rise is kept; if, kSettle real frames on,
-// the game is more than kSlowdown slower, the rise is undone and not tried
-// again for `hold` real frames, which doubles each time a retry fails.
+// game's frame period before the rise is kept. From kSettle real frames on,
+// the next kConfirm are looked at: if the game is more than kSlowdown slower in
+// most of them, the rise is undone and not tried again for `hold` real frames,
+// which doubles each time a retry fails. One slow moment, the phone's own work
+// for instance, is not enough. A game that is as slow without the phases was
+// slow on its own: the hold ends then.
 struct LoadGuard {
     static constexpr int kSettle = 30;
+    static constexpr int kConfirm = 30;
     static constexpr double kSlowdown = 1.2;
-    static constexpr int kHold = 600;
+    static constexpr int kHold = 90;
     static constexpr int kMaxHold = 4800;
     int limit = 0;        // most phases allowed while held, 0 = none
     int held = 0;         // real frames left in the hold
@@ -450,30 +454,42 @@ struct LoadGuard {
     int current = 0;      // phases last returned
     int lower = 0;        // phases before the rise being watched, 0 = none
     double before = 0.0;  // game frame period before that rise
-    int since = 0;        // real frames since that rise
+    int since = 0;        // real frames since that rise, or since it was undone
+    int slow = 0;         // of those looked at, the slower ones
     int trips = 0;        // rises undone so far
 
     int update(int wanted, double periodNs) {
-        if (held > 0 && --held == 0) limit = 0;
+        const bool slower = before > 0.0 && periodNs > before * kSlowdown;
+        if (held > 0) {
+            if (++since == kSettle && slower) {
+                held = 1;
+                hold = std::max(hold / 2, kHold);
+            }
+            if (--held == 0) limit = 0;
+        }
         int phases = limit > 0 ? std::min(wanted, limit) : wanted;
         if (current > 0 && phases > current) {
             lower = current;
             before = periodNs;
-            since = 0;
+            since = slow = 0;
         } else if (lower > 0 && phases <= lower) {
             lower = 0;  // came back down on its own
         }
-        if (lower > 0 && ++since >= kSettle) {
-            if (before > 0.0 && periodNs > before * kSlowdown) {
-                limit = lower;
-                ++trips;
-                held = hold;
-                hold = std::min(hold * 2, kMaxHold);
-                phases = std::min(wanted, limit);
-            } else {
-                hold = kHold;
+        if (lower > 0 && ++since > kSettle) {
+            slow += slower;
+            if (since == kSettle + kConfirm) {
+                if (slow * 4 >= kConfirm * 3) {
+                    limit = lower;
+                    ++trips;
+                    held = hold;
+                    hold = std::min(hold * 2, kMaxHold);
+                    since = 0;
+                    phases = std::min(wanted, limit);
+                } else {
+                    hold = kHold;
+                }
+                lower = 0;
             }
-            lower = 0;
         }
         current = phases;
         return phases;

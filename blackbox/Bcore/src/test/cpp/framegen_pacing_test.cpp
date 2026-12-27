@@ -458,20 +458,45 @@ int main() {
         const double p58 = 1e9 / 58.0, p29 = 1e9 / 29.0, p20 = 1e9 / 20.0;
         assert(guard.update(2, p58) == 2);
         assert(guard.update(4, p29) == 4);                       // the game slowed on its own: rise
-        for (int i = 0; i < LoadGuard::kSettle - 2; ++i) assert(guard.update(4, p20) == 4);
+        constexpr int kJudged = LoadGuard::kSettle + LoadGuard::kConfirm;
+        for (int i = 0; i < kJudged - 2; ++i) assert(guard.update(4, p20) == 4);
         assert(guard.update(4, p20) == 2);                       // 20 fps after it: back to x2
-        for (int i = 0; i < 100; ++i) assert(guard.update(4, p29) == 2);  // held
+        assert(guard.trips == 1);
+        for (int i = 0; i < LoadGuard::kHold - 1; ++i) assert(guard.update(4, p29) == 2);  // held
+        assert(guard.update(4, p29) == 4);                       // tried again after the hold
+        for (int i = 0; i < kJudged - 1; ++i) guard.update(4, p20);
+        assert(guard.trips == 2 && guard.held == 2 * LoadGuard::kHold);  // for longer each time
         LoadGuard fine;
         assert(fine.update(2, p58) == 2);
         assert(fine.update(4, p29) == 4);
         for (int i = 0; i < 200; ++i) assert(fine.update(4, p29) == 4);   // no slowdown: kept
-        LoadGuard expire;
-        expire.update(2, p58);
-        expire.update(4, p29);
-        for (int i = 0; i < LoadGuard::kSettle; ++i) expire.update(4, p20);
-        int last = 0;
-        for (int i = 0; i < LoadGuard::kHold + 1; ++i) last = expire.update(4, p58);
-        assert(last == 4);                                       // tried again after the hold
+        // One slow moment, wherever it falls, stops nothing.
+        for (int start = 0; start < kJudged; ++start) {
+            LoadGuard moment;
+            moment.update(1, p29);
+            moment.update(2, p29);
+            for (int i = 0; i < 200; ++i)
+                assert(moment.update(2, i >= start && i < start + 20 ? p20 : p29) == 2);
+            assert(moment.trips == 0);
+        }
+        // A game that stays as slow without them was not slowed by them.
+        LoadGuard own;
+        own.update(1, p29);
+        own.update(2, p29);
+        for (int i = 0; i < kJudged; ++i) own.update(2, p20);
+        assert(own.trips == 1 && own.held > 0);
+        int stopped = 0;
+        for (int i = 0; i < 1000; ++i) stopped += own.update(2, p20) == 1;
+        assert(stopped < LoadGuard::kSettle && own.trips == 1);
+        // The slowdown that feeds itself: the longer it lasts, the rarer the retries.
+        LoadGuard spiral;
+        spiral.update(1, p58);
+        int phases = 1, generated = 0;
+        for (int i = 0; i < 20000; ++i) {
+            phases = spiral.update(4, phases > 1 ? p20 : p58);
+            generated += phases > 1;
+        }
+        assert(generated < 1000);
     }
 
     // Vsync targets: nearest refresh, each present on its own refresh.
