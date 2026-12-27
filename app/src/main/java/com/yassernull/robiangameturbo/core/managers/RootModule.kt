@@ -12,7 +12,7 @@ object RootModule {
     private const val PRESENT_KEY = "root_module_present"
 
     // Where the root manager (Magisk, KernelSU or APatch) keeps the app's root module.
-    private const val MODULE_DIR = "/data/adb/modules/robiangameturbo"
+    private const val MODULE_DIR = "/data/adb/modules/robian-game-turbo"
 
     private fun preferences(context: Context) = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 

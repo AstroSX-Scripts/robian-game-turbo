@@ -3,7 +3,7 @@ project(robian_game_turbo LANGUAGES C CXX)
 
 # Keep the produced .so name aligned with build.py and the installer template.
 if(NOT MODULE_NAME)
-    set(MODULE_NAME "robiangameturbo")
+    set(MODULE_NAME "robian-game-turbo")
 endif()
 
 set(CMAKE_CXX_STANDARD 17)

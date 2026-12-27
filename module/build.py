@@ -9,7 +9,7 @@ from hashlib import sha256
 from pathlib import Path
 from argparse import ArgumentParser
 
-MODULE_ID = "robiangameturbo"
+MODULE_ID = "robian-game-turbo"
 MODULE_NAME = "Robian Game Turbo"
 MODULE_AUTHOR = "YasserNull"
 MODULE_DESCRIPTION = "just an open source game turbo :)"
