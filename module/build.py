@@ -44,7 +44,7 @@ def initialize(args):
     CMAKE_TOOLCHAIN_FILE = ANDROID_NDK_HOME / 'build/cmake/android.toolchain.cmake'
     BUILD_TYPE = args.build_type
     ROOT_DIR = Path(__file__).parent.resolve()
-    BUILD_DIR = (ROOT_DIR / "my_build").absolute()
+    BUILD_DIR = (ROOT_DIR / "build").absolute()
     OUTPUT_DIR = (ROOT_DIR / "output").absolute()
     l = [BUILD_TYPE]
     BUILD_DIR_NAME = '-'.join(l)

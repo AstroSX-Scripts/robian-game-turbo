@@ -5,7 +5,6 @@ build/
 **/build
 
 *.log
-module/my_build/
 module/output/
 module/release/
 graphify-out/
