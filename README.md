@@ -108,3 +108,5 @@ Found a bug? Open an issue. It's best to turn on all the log options first and a
 
 ## Donate
 *Robian Game Turbo* is free, and I build it in my own time. If it made your games run better, a donation helps me keep working on it 🦐
+
+[**Ko-fi**](https://ko-fi.com/yassernull)
