@@ -11,7 +11,7 @@ import java.io.File;
 final class Switches {
     static final String ENGINE = "off_engine";
     static final String TOUCHES = "off_touches";
-    static final String LOGS = "on_logs";
+    static final String GAME_LOG = "on_game_log";
 
     private Switches() {}
 

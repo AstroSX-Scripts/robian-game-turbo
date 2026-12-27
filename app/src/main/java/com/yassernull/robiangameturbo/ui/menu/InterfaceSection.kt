@@ -48,7 +48,7 @@ internal fun interfaceSection(menu: MenuActions) {
 }
 
 @Composable
-private fun heading(title: Int) = Text(
+internal fun heading(title: Int) = Text(
     stringResource(title),
     style = MaterialTheme.typography.titleLarge,
     color = MaterialTheme.colorScheme.primary,

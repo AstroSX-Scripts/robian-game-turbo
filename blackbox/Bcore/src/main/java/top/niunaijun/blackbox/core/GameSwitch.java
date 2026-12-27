@@ -18,7 +18,7 @@ public final class GameSwitch {
     /** Touch handling: the mapping into a smaller surface, the swipe multiplier, low latency. */
     public static final String TOUCHES = "off_touches";
     /** The game's own log. Off unless its file is there. */
-    public static final String LOGS = "on_logs";
+    public static final String GAME_LOG = "on_game_log";
 
     private GameSwitch() {
     }

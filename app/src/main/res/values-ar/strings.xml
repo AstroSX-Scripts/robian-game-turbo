@@ -80,7 +80,7 @@
     <string name="settings_shizuku_toggle_summary">يضيف سجل logcat الكامل إلى سجل الجلسة.</string>
     <string name="settings_shizuku_repath_summary">تستخدم الألعاب مجلدات Android/data و Android/obb الحقيقية.</string>
     <string name="settings_logs_debug">السجلات والتصحيح</string>
-    <string name="settings_session_logs">سجلات الجلسة</string>
+    <string name="settings_session_logs">تسجيل الجلسات</string>
     <string name="settings_session_logs_summary">يسجل كل تشغيل للعبة وانهياراتها.</string>
     <string name="settings_repath_log">سجل إعادة توجيه المسارات</string>
     <string name="settings_repath_log_summary">المسارات التي حُوّلت في آخر تشغيل للعبة.</string>
@@ -150,6 +150,10 @@
     <string name="section_graphics">الرسوميات</string>
     <string name="section_screen">الشاشة</string>
     <string name="section_hud">عداد الأداء</string>
+    <string name="section_debug">التصحيح</string>
+    <string name="section_session_logs">سجلات الجلسات</string>
+    <string name="game_log">سجل اللعبة</string>
+    <string name="game_log_summary">يسجل ما تكتبه اللعبة في كل تشغيل.</string>
     <string name="section_logs">السجلات</string>
     <string name="logs_empty">لا توجد سجلات جلسات بعد.</string>
     <string name="game_engine">محرك الرسوميات</string>

@@ -11,7 +11,7 @@ private const val BLUR_LOG_KEY = "VIRTUAL_BLUR_LOG"
 
 /** The blur log has nothing to record while motion blur is off. */
 @Composable
-internal fun gameLogSwitches(values: Map<String, String>, enabled: Boolean = true, onSettingChange: (String, String) -> Unit) {
+internal fun recordingSwitches(values: Map<String, String>, enabled: Boolean = true, onSettingChange: (String, String) -> Unit) {
     switchRow(
         stringResource(R.string.blur_log),
         values[BLUR_LOG_KEY].toBoolean(),

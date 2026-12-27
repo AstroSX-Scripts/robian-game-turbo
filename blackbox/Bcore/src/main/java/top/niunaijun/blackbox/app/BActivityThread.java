@@ -495,7 +495,7 @@ public class BActivityThread extends IBActivityThread.Stub {
             }
         }
         // The game's own log, as in a patched game: once a start, from its main process.
-        if (!nativeHooksOff && GameSwitch.isSet(packageName, getUserId(), GameSwitch.LOGS)
+        if (!nativeHooksOff && GameSwitch.isSet(packageName, getUserId(), GameSwitch.GAME_LOG)
                 && packageName.equals(processName)) {
             try {
                 NativeCore.startVirtualSessionLog(new File(GameSwitch.folder(packageName, getUserId()), "logs").getPath());

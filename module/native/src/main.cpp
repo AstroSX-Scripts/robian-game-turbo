@@ -54,7 +54,7 @@ public:
         const std::string folder = dataDir_ + "/files/robian/";
         auto set = [&folder](const char* name) { return access((folder + name).c_str(), F_OK) == 0; };
         game_module::initializeDobby();
-        if (!dataDir_.empty() && set("on_logs")) robian::engine::startSessionLog(folder + "logs");
+        if (!dataDir_.empty() && set("on_game_log")) robian::engine::startSessionLog(folder + "logs");
         if (!dataDir_.empty() && set("off_engine")) {
             MODULE_WARN("[Zygisk] the engine is off in the game menu");
             return;

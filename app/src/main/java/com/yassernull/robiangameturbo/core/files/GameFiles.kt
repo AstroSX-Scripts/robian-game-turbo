@@ -11,7 +11,7 @@ internal data class GameLog(val name: String, val bytes: Long) {
 
 /**
  * The folder the engine reads in a patched game and in a game the Magisk module runs: a file
- * off_engine or off_touches turns that part off, and on_logs turns the logs on, from the game's next start, and logs
+ * off_engine or off_touches turns that part off, and on_game_log turns the logs on, from the game's next start, and logs
  * holds the session logs. Calls may block: make them off the main thread.
  */
 internal interface GameFiles {

@@ -1,4 +1,4 @@
-// Logs & debug of one game, in every environment: the parts it can turn off and its saved logs
+// A game's own switches and logs, for a patched, module or virtual game
 package com.yassernull.robiangameturbo.ui.components
 
 import android.content.Context
@@ -45,62 +45,58 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// The parts the engine reads when the game starts, each by a file of its name: an off_ file
-// turns its part off, an on_ file turns it on.
-private val gameParts = listOf(
-    Triple("off_engine", R.string.game_engine, R.string.game_engine_summary),
-    Triple("off_touches", R.string.game_touches, R.string.game_touches_summary),
-    Triple("on_logs", R.string.settings_session_logs, R.string.settings_session_logs_summary),
-)
-
 // The game's own copy of the text of a shared log, when the media store cannot take the file.
 private const val SHARED_TEXT_BYTES = 256 * 1024
 
-/**
- * What a game can turn off, each from its next start, then the logs it recorded
- * (engine::startSessionLog), each with Share.
- */
+/** The switch of the log the game records itself (engine::startSessionLog). */
 @Composable
-internal fun gameDebugSettings(files: GameFiles) {
+internal fun gameLogSwitch(files: GameFiles) = fileSwitch(files, "on_game_log", R.string.game_log, R.string.game_log_summary)
+
+/** The parts of the engine a game can turn off. */
+@Composable
+internal fun gamePartSwitches(files: GameFiles) {
+    fileSwitch(files, "off_engine", R.string.game_engine, R.string.game_engine_summary)
+    fileSwitch(files, "off_touches", R.string.game_touches, R.string.game_touches_summary)
+}
+
+// A file of this name in the game's folder, read when the game starts: an off_ file turns its
+// part off, an on_ file turns it on.
+@Composable
+private fun fileSwitch(files: GameFiles, name: String, title: Int, summary: Int) {
+    val scope = rememberCoroutineScope()
+    val turnsOn = name.startsWith("on_")
+    var present by remember(files) { mutableStateOf(false) }
+    LaunchedEffect(files) {
+        present = withContext(Dispatchers.IO) { runCatching { files.isSet(name) }.getOrDefault(false) }
+    }
+    ListItem(
+        colors = clearListItem(),
+        headlineContent = { Text(stringResource(title)) },
+        supportingContent = { Text(stringResource(summary)) },
+        trailingContent = {
+            Switch(checked = present == turnsOn, onCheckedChange = { on ->
+                scope.launch {
+                    present = withContext(Dispatchers.IO) {
+                        runCatching {
+                            files.set(name, on == turnsOn)
+                            files.isSet(name)
+                        }.getOrDefault(present)
+                    }
+                }
+            })
+        },
+    )
+}
+
+/** The logs the game recorded, each with Share. */
+@Composable
+internal fun gameLogList(files: GameFiles) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var flags by remember { mutableStateOf(emptySet<String>()) }
-    var logs by remember { mutableStateOf<List<GameLog>?>(null) }
+    var logs by remember(files) { mutableStateOf<List<GameLog>?>(null) }
     LaunchedEffect(files) {
-        val (parts, saved) = withContext(Dispatchers.IO) {
-            runCatching { gameParts.map { it.first }.filter(files::isSet).toSet() to files.logs() }
-                .getOrDefault(emptySet<String>() to emptyList())
-        }
-        flags = parts
-        logs = saved
+        logs = withContext(Dispatchers.IO) { runCatching { files.logs() }.getOrDefault(emptyList()) }
     }
-    Text(
-        stringResource(R.string.settings_injection_summary),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    )
-    for ((name, title, summary) in gameParts) {
-        ListItem(
-            colors = clearListItem(),
-            headlineContent = { Text(stringResource(title)) },
-            supportingContent = { Text(stringResource(summary)) },
-            trailingContent = {
-                Switch(checked = (name in flags) == name.startsWith("on_"), onCheckedChange = { on ->
-                    scope.launch {
-                        val now = withContext(Dispatchers.IO) {
-                            runCatching {
-                                files.set(name, on == name.startsWith("on_"))
-                                files.isSet(name)
-                            }.getOrDefault(name in flags)
-                        }
-                        flags = if (now) flags + name else flags - name
-                    }
-                })
-            },
-        )
-    }
-    Text(stringResource(R.string.section_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
     val saved = logs ?: return
     if (saved.isEmpty()) {
         Text(

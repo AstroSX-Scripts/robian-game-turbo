@@ -1,4 +1,4 @@
-// The Logs & debug switches, shared by App settings and the floating menu
+// The session log and injection switches, shared by App settings and the floating menu
 package com.yassernull.robiangameturbo.ui.components
 
 import android.content.Context
@@ -24,62 +24,73 @@ import com.yassernull.robiangameturbo.R
 import com.yassernull.robiangameturbo.core.virtual.VirtualSessionLog
 import top.niunaijun.blackbox.core.HookSwitch
 
-// The parts Logs & debug can turn off, with their names and what each does.
-private val injectionParts = listOf(
+// What is injected into a game, part by part, with the names and what each does.
+private val hookParts = listOf(
     Triple(HookSwitch.Part.NATIVE_HOOKS, R.string.settings_native_hooks, R.string.settings_native_hooks_summary),
     Triple(HookSwitch.Part.JAVA_HOOKS, R.string.settings_java_hooks, R.string.settings_java_hooks_summary),
     Triple(HookSwitch.Part.GAME_SETTINGS, R.string.settings_game_settings, R.string.settings_game_settings_summary),
-    Triple(HookSwitch.Part.LOG_COPY, R.string.settings_log_copy, R.string.settings_log_copy_summary),
-    Triple(HookSwitch.Part.CRASH_CAPTURE, R.string.settings_crash_capture, R.string.settings_crash_capture_summary),
 )
 
-/**
- * The session log switch, the repath log and the injection switches.
- * [showRepathLog] gets the log's text, as each screen shows it its own way.
- */
+/** What a virtual game's session records. */
 @Composable
-internal fun debugSettings(showRepathLog: (String) -> Unit) {
+internal fun sessionRecordingSwitches() {
     val context = LocalContext.current
-    var logsEnabled by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(context)) }
-    var partsOff by remember { mutableStateOf(HookSwitch.Part.entries.filter(HookSwitch::isOff).toSet()) }
+    var sessions by remember { mutableStateOf(VirtualSessionLog.isLogsEnabled(context)) }
     ListItem(
         colors = clearListItem(),
         headlineContent = { Text(stringResource(R.string.settings_session_logs)) },
         supportingContent = { Text(stringResource(R.string.settings_session_logs_summary)) },
         trailingContent = {
-            Switch(checked = logsEnabled, onCheckedChange = { enabled ->
+            Switch(checked = sessions, onCheckedChange = { enabled ->
                 VirtualSessionLog.setLogsEnabled(context, enabled)
-                logsEnabled = enabled
+                sessions = enabled
             })
         },
     )
+    partSwitch(HookSwitch.Part.LOG_COPY, R.string.settings_log_copy, R.string.settings_log_copy_summary)
+    partSwitch(HookSwitch.Part.CRASH_CAPTURE, R.string.settings_crash_capture, R.string.settings_crash_capture_summary)
+}
+
+/** [show] gets the log's text, as each screen shows it its own way. */
+@Composable
+internal fun repathLogButton(show: (String) -> Unit) {
+    val context = LocalContext.current
     ListItem(
         colors = clearListItem(),
         headlineContent = { Text(stringResource(R.string.settings_repath_log)) },
         supportingContent = { Text(stringResource(R.string.settings_repath_log_summary)) },
         leadingContent = { Icon(Icons.Default.FolderOpen, null) },
-        modifier = Modifier.clickable { showRepathLog(VirtualSessionLog.readPathRedirectLog(context)) },
+        modifier = Modifier.clickable { show(VirtualSessionLog.readPathRedirectLog(context)) },
     )
-    // What a game gets injected, part by part: turn one off at a time to
-    // find which one a crash comes from.
-    Text(
-        stringResource(R.string.settings_injection_summary),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+}
+
+/** How to use the switches that turn a part off. */
+@Composable
+internal fun injectionNote() = Text(
+    stringResource(R.string.settings_injection_summary),
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+)
+
+/** Turn one off at a time to find which one a crash comes from. */
+@Composable
+internal fun hookSwitches() {
+    for ((part, title, summary) in hookParts) partSwitch(part, title, summary)
+}
+
+@Composable
+private fun partSwitch(part: HookSwitch.Part, title: Int, summary: Int) {
+    val context = LocalContext.current
+    var off by remember { mutableStateOf(HookSwitch.isOff(part)) }
+    ListItem(
+        colors = clearListItem(),
+        headlineContent = { Text(stringResource(title)) },
+        supportingContent = { Text(stringResource(summary)) },
+        trailingContent = {
+            Switch(checked = !off, onCheckedChange = { on -> off = setPartOff(context, part, !on) })
+        },
     )
-    for ((part, title, summary) in injectionParts) {
-        ListItem(
-            colors = clearListItem(),
-            headlineContent = { Text(stringResource(title)) },
-            supportingContent = { Text(stringResource(summary)) },
-            trailingContent = {
-                Switch(checked = part !in partsOff, onCheckedChange = { on ->
-                    partsOff = if (setPartOff(context, part, !on)) partsOff + part else partsOff - part
-                })
-            },
-        )
-    }
 }
 
 /** Writes or removes the flag guests read at start; returns whether the part is off now on disk. */

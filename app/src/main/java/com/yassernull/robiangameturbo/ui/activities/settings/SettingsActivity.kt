@@ -37,7 +37,10 @@ import com.yassernull.robiangameturbo.ui.components.DISABLED_ALPHA
 import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.appDialog
 import com.yassernull.robiangameturbo.ui.components.appScreen
-import com.yassernull.robiangameturbo.ui.components.debugSettings
+import com.yassernull.robiangameturbo.ui.components.hookSwitches
+import com.yassernull.robiangameturbo.ui.components.injectionNote
+import com.yassernull.robiangameturbo.ui.components.repathLogButton
+import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitches
 import com.yassernull.robiangameturbo.ui.components.traceRulesSettings
 import com.yassernull.robiangameturbo.ui.dialogs.languageName
 import com.yassernull.robiangameturbo.ui.dialogs.languagePickerDialog
@@ -105,10 +108,13 @@ class SettingsActivity : ComponentActivity() {
                         modifier = Modifier.alpha(if (shizukuEnabled) 1f else DISABLED_ALPHA),
                     )
                     Text(stringResource(R.string.settings_logs_debug), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
-                    debugSettings { log ->
+                    sessionRecordingSwitches()
+                    repathLogButton { log ->
                         pathLog = log
                         showPathLog = true
                     }
+                    injectionNote()
+                    hookSwitches()
                     traceRulesSettings()
                     Spacer(Modifier.height(20.dp))
                     Text(stringResource(R.string.settings_section_about), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))

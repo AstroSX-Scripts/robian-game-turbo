@@ -82,7 +82,7 @@
     <string name="settings_shizuku_toggle_summary">Adds the full logcat to the session log.</string>
     <string name="settings_shizuku_repath_summary">Games use the real Android/data and Android/obb folders.</string>
     <string name="settings_logs_debug">Logs &amp; debug</string>
-    <string name="settings_session_logs">Session logs</string>
+    <string name="settings_session_logs">Record sessions</string>
     <string name="settings_session_logs_summary">Records each game launch and its crashes.</string>
     <string name="settings_repath_log">Repath log</string>
     <string name="settings_repath_log_summary">The paths redirected in the last game launch.</string>
@@ -169,6 +169,10 @@
     <string name="section_graphics">Graphics</string>
     <string name="section_screen">Screen</string>
     <string name="section_hud">HUD</string>
+    <string name="section_debug">Debugging</string>
+    <string name="section_session_logs">Session logs</string>
+    <string name="game_log">Game log</string>
+    <string name="game_log_summary">Records what the game logs in each launch.</string>
     <string name="section_logs">Logs</string>
     <string name="logs_empty">No session logs yet.</string>
     <string name="game_engine">Graphics engine</string>

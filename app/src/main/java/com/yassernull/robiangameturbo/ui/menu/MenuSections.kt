@@ -32,20 +32,25 @@ import com.yassernull.robiangameturbo.ui.components.DiagnosticText
 import com.yassernull.robiangameturbo.ui.components.RENDER_LOG_KEY
 import com.yassernull.robiangameturbo.ui.components.SCENE_KEY
 import com.yassernull.robiangameturbo.ui.components.configDropdownRow
-import com.yassernull.robiangameturbo.ui.components.debugSettings
 import com.yassernull.robiangameturbo.ui.components.dpiSlider
 import com.yassernull.robiangameturbo.ui.components.frameBlendingSettings
 import com.yassernull.robiangameturbo.ui.components.frameGenerationSettings
 import com.yassernull.robiangameturbo.ui.components.gameFpsSlider
-import com.yassernull.robiangameturbo.ui.components.gameLogSwitches
+import com.yassernull.robiangameturbo.ui.components.gameLogList
+import com.yassernull.robiangameturbo.ui.components.gameLogSwitch
+import com.yassernull.robiangameturbo.ui.components.gamePartSwitches
+import com.yassernull.robiangameturbo.ui.components.hookSwitches
+import com.yassernull.robiangameturbo.ui.components.injectionNote
 import com.yassernull.robiangameturbo.ui.components.lowLatencySwitch
 import com.yassernull.robiangameturbo.ui.components.motionBlurSettings
 import com.yassernull.robiangameturbo.ui.components.overlayCounterSettings
-import com.yassernull.robiangameturbo.ui.components.gameDebugSettings
+import com.yassernull.robiangameturbo.ui.components.recordingSwitches
+import com.yassernull.robiangameturbo.ui.components.repathLogButton
 import com.yassernull.robiangameturbo.ui.components.resolutionReduced
 import com.yassernull.robiangameturbo.ui.components.resolutionSlider
 import com.yassernull.robiangameturbo.ui.components.screenFpsSlider
 import com.yassernull.robiangameturbo.ui.components.sessionLogs
+import com.yassernull.robiangameturbo.ui.components.sessionRecordingSwitches
 import com.yassernull.robiangameturbo.ui.components.switchRow
 import com.yassernull.robiangameturbo.ui.components.textureQualitySettings
 import com.yassernull.robiangameturbo.ui.components.touchSensitivitySettings
@@ -213,22 +218,28 @@ private fun presetRow(menu: MenuActions, label: Int, key: String, presets: List<
 }
 
 /**
- * What the game records, then for a patched game and a module game: what the game can turn off and the logs it
- * keeps; for a virtual game: what it can turn off, then the switches of Logs & debug
- * in App settings for every virtual game, then this game's saved session logs.
+ * Debugging: what gets recorded, then the parts that can be turned off to find a fault. Then the
+ * logs: the game's own, and for a virtual game the saved session logs of this game.
  */
 @Composable
 internal fun logsSection(menu: MenuActions) {
     val files = menu.host.gameFiles
-    gameLogSwitches(menu.host.values, onSettingChange = menu::save)
-    if (files != null) {
-        gameDebugSettings(files)
-        if (!menu.host.virtualMode) return
-    }
+    val virtual = menu.host.virtualMode
+    heading(R.string.section_debug)
+    recordingSwitches(menu.host.values, onSettingChange = menu::save)
+    if (files != null) gameLogSwitch(files)
+    if (virtual) sessionRecordingSwitches()
+    injectionNote()
+    if (files != null) gamePartSwitches(files)
+    if (virtual) hookSwitches()
+
+    heading(R.string.section_logs)
+    if (files != null) gameLogList(files)
+    if (!virtual) return
     val repathLog = stringResource(R.string.settings_repath_log)
     val empty = stringResource(R.string.settings_repath_log_empty)
-    debugSettings { log -> menu.ask(MenuDialog(repathLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
-    Text(stringResource(R.string.settings_session_logs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+    repathLogButton { log -> menu.ask(MenuDialog(repathLog, R.string.action_close, {}) { DiagnosticText(log.ifBlank { empty }) }) }
+    heading(R.string.section_session_logs)
     sessionLogs(menu.host.game.orEmpty())
 }
 
