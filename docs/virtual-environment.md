@@ -16,6 +16,7 @@ Do not repeat these.
 
 - **Handlers that claim to recover from crashes**: they swallowed the error and hid what really happened.
 - **A whole log in one text view**: a 2 MB report froze the app.
+- **Hook memory placed with `MAP_FIXED`**: it could replace the game's own executable code and crash it. Dobby now only takes a free address.
 
 ## Testing
 Build the app, start a game and watch:
