@@ -1,4 +1,5 @@
-// Looks for the engine from Java: passes when nothing is found before it starts and every hook after
+// Looks for the engine from Java: passes when nothing is found before it starts and every hook
+// after
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
@@ -30,7 +31,11 @@ public final class InjectionTest {
         String library = arguments[0], name = arguments[1], settings = arguments[2];
         for (String own : new String[] {"EGL", "GLESv2", "GLESv3", "vulkan", "log"}) {
             try {
-                System.load(System.getProperty("java.library.path").split(":")[0] + "/lib" + own + ".so");
+                System.load(
+                        System.getProperty("java.library.path").split(":")[0]
+                                + "/lib"
+                                + own
+                                + ".so");
             } catch (UnsatisfiedLinkError missing) {
                 // Not every phone has them all.
             }
@@ -55,8 +60,15 @@ public final class InjectionTest {
         }
         expect(targets.length > 0, "the engine hooked nothing: there was nothing to find");
         System.out.println(
-                "[ " + (failures == 0 ? " OK " : "FAIL") + " ] java/" + name + ": " + found + " of "
-                        + targets.length + " hooks found");
+                "[ "
+                        + (failures == 0 ? " OK " : "FAIL")
+                        + " ] java/"
+                        + name
+                        + ": "
+                        + found
+                        + " of "
+                        + targets.length
+                        + " hooks found");
         System.out.flush();
         // The hooks stay in the libraries: leave without tearing them down.
         Runtime.getRuntime().halt(failures == 0 ? 0 : 1);
