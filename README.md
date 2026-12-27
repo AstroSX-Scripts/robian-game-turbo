@@ -84,6 +84,7 @@ The libraries it is built with (AndroidX, Jetpack Compose, Kotlin, libsu, Shizuk
 - [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez
 - [skia-motion-blur](https://github.com/YasserNull/skia-motion-blur) by YasserNull, the motion estimation shaders of the motion blur
 - [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK), its optical flow and frame interpolation are the basis of frame generation
+- [libsu](https://github.com/topjohnwu/libsu) by topjohnwu, root commands
 - [Shizuku](https://github.com/RikkaApps/Shizuku) by RikkaApps
 - [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) by Kyant, the in-game menu's glass look
 
