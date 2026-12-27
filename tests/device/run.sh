@@ -11,7 +11,7 @@
 #   tests/device/run.sh --suite=scenecapture        # depth and scene copied out of a Vulkan frame
 #   tests/device/run.sh --suite=render          # every feature on GLES 1 to 3.2, Vulkan, CPU and Android's UI
 #   tests/device/run.sh --suite=injection       # the engine's hooks are found by a program that looks for them
-#   tests/device/run.sh --build-only | --clean
+#   tests/device/run.sh --build-only | --clean | --help
 #
 # Any other argument goes to the test binary (see --help there). Each run's
 # numbers are saved under build/device/runs/, and its output next to them.
@@ -27,6 +27,7 @@ suite=framegen
 build_only=0
 clean=0
 compare=0
+help=0
 pass=()
 for arg in "$@"; do
     case "$arg" in
@@ -37,7 +38,7 @@ for arg in "$@"; do
         --suite=*) suite="${arg#--suite=}" ;;
         -h|--help)
             sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
-            echo
+            help=1
             pass+=("--help")
             ;;
         *) pass+=("$arg") ;;
@@ -46,20 +47,27 @@ done
 
 die() { echo "run.sh: $*" >&2; exit 1; }
 
-for tool in cmake ninja; do
-    command -v "$tool" >/dev/null || die "$tool not found (in Termux: pkg install clang cmake ninja)"
-done
-command -v c++ >/dev/null || command -v clang++ >/dev/null || die "no C++ compiler (in Termux: pkg install clang)"
+if [ "$help" = 1 ]; then
+    # Builds nothing: the test binary adds its own options only when it is there.
+    case "$suite" in render|injection) exit 0 ;; esac
+    [ -x "$build/$suite/${suite}_device_test" ] || exit 0
+    echo
+else
+    for tool in cmake ninja; do
+        command -v "$tool" >/dev/null || die "$tool not found (in Termux: pkg install clang cmake ninja)"
+    done
+    command -v c++ >/dev/null || command -v clang++ >/dev/null || die "no C++ compiler (in Termux: pkg install clang)"
 
-[ "$clean" = 1 ] && rm -rf "$build"
+    [ "$clean" = 1 ] && rm -rf "$build"
 
-# The build keeps the shell's own environment: Termux's compiler and cmake
-# need Termux's libraries.
-if [ ! -f "$build/build.ninja" ]; then
-    cmake -S "$here" -B "$build" -G Ninja ${DEVICE_CMAKE_ARGS:-} >/dev/null || die "cmake configure failed"
+    # The build keeps the shell's own environment: Termux's compiler and cmake
+    # need Termux's libraries.
+    if [ ! -f "$build/build.ninja" ]; then
+        cmake -S "$here" -B "$build" -G Ninja ${DEVICE_CMAKE_ARGS:-} >/dev/null || die "cmake configure failed"
+    fi
+    cmake --build "$build" || die "build failed"
+    [ "$build_only" = 1 ] && exit 0
 fi
-cmake --build "$build" || die "build failed"
-[ "$build_only" = 1 ] && exit 0
 
 case "$suite" in
     framegen) bin="$build/framegen/framegen_device_test" ;;

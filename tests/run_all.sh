@@ -2,6 +2,7 @@
 # Every test that needs no app, on the phone (Termux), before a change is committed. Builds no app and installs nothing.
 #
 #   tests/run_all.sh           # unit tests, both targets' compile check, injection, settings, and settings changed in a running game
+#   tests/run_all.sh --help    # this text
 #   tests/run_all.sh --full    # and every feature on every graphics API, picture quality, speed: many minutes
 #
 # Each part's output is kept in build/tests/. Exits non-zero when any part fails.
@@ -12,7 +13,11 @@ full=0
 case "${1:-}" in
     --full) full=1 ;;
     "") ;;
-    *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *)
+        sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+        case "$1" in -h|--help) exit 0 ;; esac
+        exit 2
+        ;;
 esac
 logs=build/tests
 mkdir -p "$logs"

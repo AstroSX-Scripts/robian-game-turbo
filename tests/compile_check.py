@@ -41,6 +41,9 @@ def compiler(root):
 
 
 def main():
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
     wanted = sys.argv[1] if len(sys.argv) > 1 else ""
     root = sysroot()
     clang = compiler(root)
