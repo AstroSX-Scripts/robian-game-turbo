@@ -82,6 +82,14 @@ bool Gpu::estimateHardware() {
         FRAMEGEN_LOG(ANDROID_LOG_INFO, "Motion search from GL_QCOM_motion_estimation: luma %dx%d padded %dx%d",
                      levelWidth_[0], levelHeight_[0], hwLumaWidth_, hwLumaHeight_);
     }
+    // The hardware misses small shapes that move further than their own size: our own coarse levels
+    // find those.
+    const bool parents = levels_ > 1;
+    for (int level = levels_ - 1; level > 0 && parents; --level) {
+        estimate(level, true);
+        estimate(level, false);
+        barrier();
+    }
     for (int direction = 0; direction < 2; ++direction) {
         const bool forward = direction == 0;
         const Frame& source = frames_[forward ? previous_ : current_];
@@ -90,10 +98,12 @@ bool Gpu::estimateHardware() {
         bindTexture(0, source.luma[0]);
         bindTexture(1, target.luma[0]);
         bindTexture(2, hwVectors_[direction]);
+        bindTexture(3, parents ? (forward ? flowF_[1] : flowB_[1]) : 0);
         bindCamera(flowHardware_);
         glBindImageTexture(0, forward ? flowF_[0] : flowB_[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
         glUniform2i(at(flowHardware_, "uSize"), levelWidth_[0], levelHeight_[0]);
         glUniform2i(at(flowHardware_, "uCoarseGrid"), hwLumaWidth_ / 8, hwLumaHeight_ / 8);
+        glUniform2i(at(flowHardware_, "uParentGrid"), parents ? gridWidth_[1] : 0, parents ? gridHeight_[1] : 0);
         glUniform1i(at(flowHardware_, "uSubpixel"), 1);
         glUniform1f(at(flowHardware_, "uLambda"), kLambda);
         glUniform1f(at(flowHardware_, "uLevelScale"), 2.f);

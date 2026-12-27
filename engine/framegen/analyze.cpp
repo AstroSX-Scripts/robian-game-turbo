@@ -12,7 +12,8 @@ void Gpu::analyze(bool count) {
     if (!frames_[current_].pyramid || scenePair()) buildPyramid(frames_[current_]);
     if (switches().fades != 0) matchFade();
     if (scenePair()) findHud();
-    if (!estimateHardware()) {
+    const bool hardware = estimateHardware();
+    if (!hardware) {
         for (int level = levels_ - 1; level >= 0; --level) {
             estimate(level, true);
             estimate(level, false);
@@ -76,6 +77,7 @@ void Gpu::analyze(bool count) {
     bindCamera(occlusion_);
     glUniform2i(at(occlusion_, "uGrid"), gridWidth_[0], gridHeight_[0]);
     glUniform1f(at(occlusion_, "uFilledCost"), kFilledCost);
+    glUniform1i(at(occlusion_, "uHardware"), hardware);
     bindTexture(0, smoothF_);
     bindTexture(1, smoothB_);
     bindTexture(2, statsTexture_);

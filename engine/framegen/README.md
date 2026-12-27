@@ -381,7 +381,7 @@ contention tests; rounds within 0.5 ms of each other):
 | x2 | 25.6 fps | 5.2 ms | 27.9 fps | 2.1 ms |
 | x3 | 25.4 fps | 5.6 ms | 27.6 fps | 2.4 ms |
 | x6 | 24.7 fps | 6.7 ms | 26.8 fps | 3.5 ms |
-| x6, hardware motion search | 24.9 fps | 6.4 ms | | |
+| x6, hardware motion search | 23.6 fps | 7.8 ms | | |
 | x6, cross-fade without analysis | 27.9 fps | 2.0 ms | | |
 
 So a lower multiplier gives such a game almost nothing back. Of the 3.6 ms the
@@ -458,12 +458,21 @@ A Hardware motion search switch under frame generation (in the app and the
 in-game panel), saved as `VIRTUAL_FRAMEGEN_HW_MOTION` and applied live
 (`setHardwareMotion`), off by default. On GPUs with
 `GL_QCOM_motion_estimation` and 8x8 blocks (Adreno 7xx), the half-resolution
-luma of both frames is copied into textures padded to a multiple of 8, the
-GPU's motion engine gives a vector per block in each direction, and one +-3
-pixel search per block refines it. That replaces the coarse pyramid levels
-and the +-22 pixel top search. The extension does not say which way its y
-axis runs, so the flipped vector is also a candidate. Elsewhere, or after a
-GL error (logged once, for the rest of the session), our own search runs.
+luma of both frames is copied into textures padded to a multiple of 8 and the
+GPU's motion engine gives a vector per block in each direction. One +-3 pixel
+search per block refines the best of the vectors of the block and the eight
+around it, no motion, the camera model and our own coarse levels. Those are
+there for small shapes that move further than their own size and for turns of 20
+degrees a frame and more, which the hardware does not find. Elsewhere, or after
+a GL error (logged once, for the rest of the session), our own search runs.
+
+The hardware sees shapes that turn, where vectors change from block to block. So
+the check against the other direction (`kOcclusion`) takes any of the four blocks
+nearest to where a vector ends, and a vector whose block matches almost exactly
+stays without it. Such a vector was replaced by the background's motion, and a
+turning square was then both game frames seen through each other: at 15 degrees a
+frame 3189 half-transparent pixels, now 1103
+(`quality.hw_motion_turning_square`, Adreno 750).
 
 To read the vectors, sample them in a shader: `glReadPixels` returns rubbish from
 that texture on an Adreno 750.
@@ -629,10 +638,8 @@ from turns. No picture loses more than 0.03 dB; the objects of one scene lose
 measured.
 
 It works with the hardware motion search too, which reads the same picture without
-the HUD (`scene.hw_motion_*`, Adreno 750): a pan under glass 27.78 to 30.31 dB, a
-6 degree turn 33.29 to 40.91. In fast motion the hardware's vectors are the
-limit, with or without the scene: a 20 degree turn is 15.74 dB, 26.70 with our own
-search.
+the HUD (`scene.hw_motion_*`, Adreno 750): a pan under glass 26.68 to 36.55 dB, a
+6 degree turn 33.59 to 41.13.
 
 Cost: 0.8 ms of GPU time per real frame at 1320x600 and 2.1 to 2.3 at 2400x1080,
 besides SceneCapture's own copy.

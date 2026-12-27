@@ -260,6 +260,50 @@ FG_TEST(quality, camera_turns_back, "a camera that suddenly turns back is follow
     FG_CHECK(scores[1] >= scores[0] - 1.0, "%.2f dB after a turn the other way, %.2f dB without", scores[1], scores[0]);
 }
 
+// A flat square turning where it stands, as on the app's test screen. Where its corners were taken for
+// background, the picture was both game frames seen through each other.
+FG_TEST(quality, hw_motion_turning_square, "a turning square is one square, not two seen through each other") {
+    Env& env = ctx.gl();
+    if (!env.hasGl("GL_QCOM_motion_estimation")) ctx.skip("GL_QCOM_motion_estimation not offered by this GPU");
+    const int W = ctx.options.qualityWidth, H = ctx.options.qualityHeight;
+    constexpr int kShape = 220, kBack = 20;
+    const auto square = [&](float angle) {
+        Image out(size_t(W) * H * 4, 255);
+        const float half = H / 6.f, c = std::cos(angle), s = std::sin(angle);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const float dx = x + 0.5f - W / 2.f, dy = y + 0.5f - H / 2.f;
+                const float away = std::max(std::fabs(dx * c + dy * s), std::fabs(dy * c - dx * s)) - half;
+                const float cover = std::clamp(0.5f - away, 0.f, 1.f);
+                for (int i = 0; i < 3; ++i)
+                    out[(size_t(y) * W + x) * 4 + i] = static_cast<Image::value_type>(kBack + cover * (kShape - kBack));
+            }
+        return out;
+    };
+    gHardwareMotion = true;
+    struct Reset {
+        ~Reset() { gHardwareMotion = false; }
+    } reset;
+    for (const int degrees : {10, 15, 25}) {
+        const float turn = float(degrees) * 3.14159265f / 180.f;
+        Engine engine(env);
+        startEngine(ctx, engine, W, H);
+        Run run{W, H, square(0.2f), square(0.2f + turn)};
+        feed(ctx, engine, run);
+        const Image halfway = phase(engine, run, 0.5f), mixed = blend(run.f0, run.f1, 0.5f);
+        const auto between = [&](const Image& image) {  // neither the square nor what is behind it
+            int count = 0;
+            for (size_t p = 0; p < image.size(); p += 4) count += image[p] > kBack + 40 && image[p] < kShape - 40;
+            return count;
+        };
+        const int seen = between(halfway), both = between(mixed);
+        ctx.info("%d degrees a frame: %d half-transparent pixels, %d in a plain blend", degrees, seen, both);
+        ctx.metric("ghost_" + std::to_string(degrees), seen, "px", true);
+        FG_CHECK(seen < both / 3, "%d degrees a frame: %d half-transparent pixels, %d in a plain blend", degrees, seen,
+                 both);
+    }
+}
+
 // Frame blending where the game fills the display: one picture a refresh, against the true
 // average of the time between the two game frames (what a camera's open shutter sees).
 FG_TEST(quality, merged_refresh, "frames merged into the real frame's refresh give the blur of the whole refresh") {

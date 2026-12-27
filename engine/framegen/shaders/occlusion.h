@@ -24,6 +24,7 @@ layout(rgba16f, binding = 0) writeonly uniform highp image2D uOutF;
 layout(rgba16f, binding = 1) writeonly uniform highp image2D uOutB;
 uniform ivec2 uGrid;
 uniform float uFilledCost;
+uniform int uHardware;  // the vectors are from the GPU's motion engine
 
 vec4 own(bool forward, ivec2 p) {
     return forward ? texelFetch(uFlowF, p, 0) : texelFetch(uFlowB, p, 0);
@@ -31,7 +32,23 @@ vec4 own(bool forward, ivec2 p) {
 vec2 opposite(bool forward, ivec2 p) {
     return forward ? -texelFetch(uFlowB, p, 0).xy : -texelFetch(uFlowF, p, 0).xy;
 }
+// A hardware vector whose block matches this well (0..255) stays without the other direction: on the
+// corners of a turning shape there is no way back, and the background's motion there showed the old
+// and the new picture of the shape through each other. Set higher, covered background keeps chance matches.
+const float kHardwareExact = 1.0;
+
 bool confirmed(bool forward, ivec2 block, vec2 v) {
+    if (uHardware != 0) {
+        // The hardware sees what turns, and there the vectors change from block to block: the one
+        // back lies between the four blocks nearest to where |v| ends.
+        vec2 at = vec2(block) + v / 8.0;
+        ivec2 base = ivec2(floor(at));
+        for (int i = 0; i < 4; ++i) {
+            ivec2 q = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), uGrid - 1);
+            if (length(opposite(forward, q) - v) <= 1.0 + 0.25 * length(v)) return true;
+        }
+        return false;
+    }
     ivec2 destination = clamp(ivec2(floor((vec2(block) * 8.0 + 4.0 + v) / 8.0)), ivec2(0), uGrid - 1);
     return length(opposite(forward, destination) - v) <= 1.0 + 0.125 * length(v);
 }
@@ -41,7 +58,7 @@ void main() {
     if (p.x >= uGrid.x || p.y >= uGrid.y) return;
     bool forward = gl_GlobalInvocationID.z == 0u;
     vec4 flow = own(forward, p);
-    if (!confirmed(forward, p, flow.xy)) {
+    if (!confirmed(forward, p, flow.xy) && (uHardware == 0 || flow.z > kHardwareExact)) {
         vec2 centre = (vec2(p) * 8.0 + 4.0) * 2.0;
         bool haveCamera = cameraValid();
         vec2 camFull = haveCamera ? (forward ? cameraForward(centre) : cameraBackward(centre)) : vec2(0.0);

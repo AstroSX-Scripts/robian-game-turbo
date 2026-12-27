@@ -121,7 +121,7 @@ void Gpu::readHardware() {
     if (hwEstimate_ && interpolation_) {
         flowHardware_ = computeProgram("#define RADIUS 3\n#define HWPREDICT 1\n", shaders::kCameraFunctions,
                                        shaders::kFlow, "flow-hardware");
-        if (flowHardware_) samplers(flowHardware_, {"uSource", "uTarget", "uCoarse"});
+        if (flowHardware_) samplers(flowHardware_, {"uSource", "uTarget", "uCoarse", "uParent"});
     }
     drainErrors();
     FRAMEGEN_LOG(ANDROID_LOG_INFO, "GPU hardware: motion estimation=%d (block %dx%d) frame extrapolation=%d",

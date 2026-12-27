@@ -36,7 +36,7 @@ const int WIN = 7 + 2 * RADIUS;
 #if defined(PREDICT)
 const int CANDIDATES = 12;
 #elif defined(HWPREDICT)
-const int CANDIDATES = 6;
+const int CANDIDATES = 15;
 #else
 const int CANDIDATES = 2;
 #endif
@@ -73,6 +73,12 @@ int rowCost(ivec2 offset, int row) {
 #ifdef HWPREDICT
 // GL_QCOM_motion_estimation vectors on this level's own 8x8 grid (pixels of
 // this level, from the source block into the target).
+uniform highp sampler2D uParent;  // our own search one level up, on uParentGrid; no blocks: none
+uniform ivec2 uParentGrid;
+ivec2 parentAt(ivec2 p) {
+    if (uParentGrid.x == 0) return ivec2(0);
+    return ivec2(floor(texelFetch(uParent, clamp(p, ivec2(0), uParentGrid - 1), 0).xy * 2.0 + 0.5));
+}
 ivec2 hardware(ivec2 p) {
     vec2 v = texelFetch(uCoarse, clamp(p, ivec2(0), uCoarseGrid - 1), 0).xy;
     return ivec2(floor(v + 0.5));
@@ -109,16 +115,18 @@ void main() {
     candidates[10] = coarse(parent + ivec2(0, 2));
     candidates[11] = coarse(parent - ivec2(0, 2));
 #elif defined(HWPREDICT)
-    // The hardware vector, the same with y flipped (the extension does not
-    // say which way its y axis runs), two neighbours' vectors, no motion and
-    // the camera model; the search below then refines around the best.
-    ivec2 own2 = hardware(block);
-    candidates[0] = own2;
-    candidates[1] = ivec2(own2.x, -own2.y);
-    candidates[2] = hardware(block + ivec2(1, 0));
-    candidates[3] = hardware(block + ivec2(0, 1));
-    candidates[4] = ivec2(0);
-    candidates[5] = ivec2(floor(camera / uLevelScale + 0.5));
+    // The hardware vectors of the block and of all around it, no motion, the camera model and, for
+    // small or fast shapes the hardware does not find, our own search one level up. The search below
+    // then refines around the best.
+    for (int i = 0; i < 9; ++i) candidates[i] = hardware(block + ivec2((i + 1) % 3 - 1, (i + 4) / 3 % 3 - 1));
+    ivec2 parent = block / 2;
+    ivec2 side = (block - parent * 2) * 2 - 1;
+    candidates[9] = ivec2(0);
+    candidates[10] = ivec2(floor(camera / uLevelScale + 0.5));
+    candidates[11] = parentAt(parent);
+    candidates[12] = parentAt(parent + ivec2(side.x, 0));
+    candidates[13] = parentAt(parent + ivec2(0, side.y));
+    candidates[14] = parentAt(parent + side);
 #else
     candidates[0] = ivec2(0);
     candidates[1] = ivec2(floor(camera / uLevelScale + 0.5));
