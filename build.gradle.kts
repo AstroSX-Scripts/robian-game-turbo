@@ -155,6 +155,8 @@ tasks.register<Exec>("framegenDeviceTests") {
 
 tasks.named<Delete>("clean") {
     delete(layout.buildDirectory)
+    // The module's build and the zips it made.
+    delete("module/build", "module/output", "module/release")
 
     project.allprojects.forEach { project ->
         delete(project.layout.buildDirectory)
