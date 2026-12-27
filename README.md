@@ -9,6 +9,11 @@
 ## What is Robian Game Turbo?
 *Robian Game Turbo* is an Android app that makes games run and look better. It adds frame generation, upscaling, anti-aliasing, image filters and on-screen counters to a game, and lets you change the resolution, frame rate and device identity the game sees, all per game.
 
+## What does Robian mean?
+*Robian* is derived from the Arabic word رُبيان, meaning shrimp, so *Robian Game Turbo* is *Shrimp Game Turbo*.
+
+I picked it for the quick dash a shrimp makes when you try to catch it 🦐
+
 ## How does Robian Game Turbo work?
 *Robian Game Turbo* puts its own graphics engine inside the game's process, between the game and OpenGL ES or Vulkan. The same engine reaches a game in one of three ways:
 
@@ -56,12 +61,9 @@ You can download and install *Robian Game Turbo* via one of the following method
 ### Magisk module (optional)
 Only needed to apply the settings to the normal, installed game instead of the virtual environment. It needs Magisk, Android 8.0 or higher, and the app installed.
 
-1. Download the module's zip from the [Releases page](https://github.com/YasserNull/robian-game-turbo/releases), and do not unpack it.
-2. In Magisk's settings, turn on **Zygisk**.
-3. In Magisk, open **Modules**, choose **Install from storage** and pick the zip.
-4. Reboot the phone.
-5. Open *Robian Game Turbo* and allow root. In the game's settings, turn on **Apply this game's settings**.
-6. Long press **Play** to start the game with its settings.
+1. Download the module's zip from the [Releases page](https://github.com/YasserNull/robian-game-turbo/releases), and install it on your root manager.
+2. Open *Robian Game Turbo* and allow root. In the game's settings, turn on **Apply this game's settings**.
+3. Long press **Play** to start the game with its settings.
 
 ## License
 *Robian Game Turbo* is licensed under the [GNU General Public License v3.0](LICENSE).
@@ -96,7 +98,13 @@ All the open-source projects, libraries, build tools and research we relied on a
 
 Special thanks to all the developers and researchers involved.
 
-## Donate
-If you want to support me, I would be very grateful.
+## Contributing & Issues
 
-[**Ko-fi**](https://ko-fi.com/yassernull)
+### Contributing
+Contributions are open to everyone. Once you contribute, your name will be added to the app's Contributors section.
+
+### Issues
+Found a bug? Open an issue. It's best to turn on all the log options first and attach the log to your report.
+
+## Donate
+*Robian Game Turbo* is free, and I build it in my own time. If it made your games run better, a donation helps me keep working on it 🦐
