@@ -27,3 +27,6 @@
 -keep class com.android.** {*; }
 -keep class com.chucny.translator.core.ZBridge { *; }
 
+# The engine's Java layer (engine/java): the app and native code call it by name.
+-keep class com.yassernull.robiangameturbo.screen.** { *; }
+-keep class com.yassernull.robiangameturbo.overrides.** { *; }

@@ -42,3 +42,7 @@
     @top.niunaijun.blackreflection.annotation.BConstructor.* <methods>;
     @top.niunaijun.blackreflection.annotation.BConstructorNotProcess.* <methods>;
 }
+
+# The engine's Java layer (engine/java): the app and native code call it by name.
+-keep class com.yassernull.robiangameturbo.screen.** { *; }
+-keep class com.yassernull.robiangameturbo.overrides.** { *; }
