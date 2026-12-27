@@ -95,7 +95,7 @@ import com.yassernull.robiangameturbo.ui.theme.ThemeSetting
 import com.yassernull.robiangameturbo.ui.theme.menuTheme
 import kotlinx.coroutines.delay
 
-/** The sections of a game's settings in the app (GameSettingsSection), in the same order, between the menu's own. */
+/** The sections of a game's settings in the app (GameSettingsSection), in the same order, with the menu's own among them; the logs are last. */
 internal enum class MenuTab(val title: Int, val icon: ImageVector) {
     OVERVIEW(R.string.menu_overview, Icons.Default.MonitorHeart),
     DEVICE(R.string.section_device, Icons.Default.Smartphone),
@@ -107,9 +107,9 @@ internal enum class MenuTab(val title: Int, val icon: ImageVector) {
     SCREEN(R.string.section_screen, Icons.Default.StayCurrentLandscape),
     HUD(R.string.section_hud, Icons.Default.Speed),
     TOUCH(R.string.section_touch, Icons.Default.TouchApp),
-    LOGS(R.string.settings_logs_debug, Icons.Default.Description),
     INTERFACE(R.string.menu_interface, Icons.Default.Dashboard),
     MORE(R.string.menu_more, Icons.Default.MoreHoriz),
+    LOGS(R.string.settings_logs_debug, Icons.Default.Description),
 }
 
 /** What the menu shows and changes; every property is Compose state. */
@@ -370,9 +370,9 @@ private fun ColumnScope.menuSection(tab: MenuTab, menu: MenuActions) {
         MenuTab.SCREEN -> screenSection(menu)
         MenuTab.HUD -> hudSection(menu)
         MenuTab.TOUCH -> touchSettings(menu.host.values, enabled = true, menu::save)
-        MenuTab.LOGS -> logsSection(menu)
         MenuTab.INTERFACE -> interfaceSection(menu)
         MenuTab.MORE -> moreSection(menu)
+        MenuTab.LOGS -> logsSection(menu)
     }
 }
 
