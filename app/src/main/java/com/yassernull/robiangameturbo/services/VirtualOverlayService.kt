@@ -70,9 +70,9 @@ class VirtualOverlayService : Service() {
     private var gamePackage: String? = null
     private var lastGuestForegroundAt: Long? = null
 
-    // The home screen opened the game: without word from the module, the game
+    // The home screen opened the game: until the module's first word of it, the game
     // counts as shown while this app is off screen.
-    private var launchedByApp = false
+    private var awaitingModule = false
 
     // The virtual game went behind another app: its controls are hidden until it
     // is shown again, and the service stops once its process is gone.
@@ -140,12 +140,10 @@ class VirtualOverlayService : Service() {
         intent?.getStringExtra(EXTRA_LAUNCHED_GAME)?.takeIf { PACKAGE_NAME.matches(it) }?.let { game ->
             // Started by the home screen with startForegroundService.
             startAsForeground()
-            launchedByApp = true
-            if (gamePackage != game) {
-                gamePackage = game
-                lastGuestForegroundAt = null
-                serviceStartedAt = SystemClock.elapsedRealtime()
-            }
+            awaitingModule = true
+            gamePackage = game
+            lastGuestForegroundAt = null
+            serviceStartedAt = SystemClock.elapsedRealtime()
         }
         if (intent?.getBooleanExtra(EXTRA_VIRTUAL_GAME, false) == true) {
             // Started by the virtual launcher with startForegroundService: in the
@@ -186,10 +184,10 @@ class VirtualOverlayService : Service() {
             val reports = File(filesDir, "config").listFiles { file -> file.name.startsWith("$game.visible.") && !file.name.endsWith(".tmp") }
                 .orEmpty()
                 .filter { now - it.lastModified() in 0..VISIBILITY_STALE_MS }
-            if (reports.isNotEmpty() || !launchedByApp) {
-                return reports.any { runCatching { it.readText().trim() == "1" }.getOrDefault(false) }
-            }
-            return !appOnScreen()
+            // The reports end as the game closes, so from the first one on only they count.
+            if (reports.isNotEmpty() || SystemClock.elapsedRealtime() - serviceStartedAt >= STARTUP_TIMEOUT_MS) awaitingModule = false
+            if (awaitingModule) return !appOnScreen()
+            return reports.any { runCatching { it.readText().trim() == "1" }.getOrDefault(false) }
         }
         val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val guestProcessPrefix = "$packageName:p"
