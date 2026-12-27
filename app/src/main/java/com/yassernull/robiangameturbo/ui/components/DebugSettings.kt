@@ -29,7 +29,6 @@ import top.niunaijun.blackbox.core.HookSwitch
 private val hookParts = listOf(
     Triple(HookSwitch.Part.NATIVE_HOOKS, R.string.settings_native_hooks, R.string.settings_native_hooks_summary),
     Triple(HookSwitch.Part.JAVA_HOOKS, R.string.settings_java_hooks, R.string.settings_java_hooks_summary),
-    Triple(HookSwitch.Part.GAME_SETTINGS, R.string.settings_game_settings, R.string.settings_game_settings_summary),
 )
 
 /** Whether [game]'s launches are recorded. */

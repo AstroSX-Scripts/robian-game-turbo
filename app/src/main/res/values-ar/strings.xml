@@ -92,8 +92,6 @@
     <string name="settings_native_hooks_summary">حقن في شيفرة اللعبة الأصلية. تحتاجه معظم الإعدادات.</string>
     <string name="settings_java_hooks">حقن Java</string>
     <string name="settings_java_hooks_summary">حقن في دوال Java التي تستخدمها اللعبة.</string>
-    <string name="settings_game_settings">إعدادات اللعبة</string>
-    <string name="settings_game_settings_summary">يطبّق إعدادات اللعبة عند بدئها.</string>
     <string name="settings_crash_capture">التقاط الانهيار</string>
     <string name="settings_crash_capture_summary">يسجل انهيارات الشيفرة الأصلية.</string>
     <string name="upscaler_title">رفع الدقة</string>

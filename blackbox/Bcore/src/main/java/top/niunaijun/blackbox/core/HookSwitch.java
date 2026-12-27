@@ -17,8 +17,6 @@ public final class HookSwitch {
         NATIVE_HOOKS("disable_native_hooks", true),
         /** Java natives replaced from native code (JniHook). */
         JAVA_HOOKS("disable_java_hooks", true),
-        /** The game's settings: screen, frame generation, upscaler, textures and the rest. */
-        GAME_SETTINGS("disable_game_settings", true),
         /** The log of each launch. */
         SESSION_LOG("enable_session_log", false),
         /** The capture of native crashes for the crash report. */

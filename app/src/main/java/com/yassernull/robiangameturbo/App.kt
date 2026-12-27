@@ -17,7 +17,6 @@ import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration
 import top.niunaijun.blackbox.core.GameSwitch
-import top.niunaijun.blackbox.core.HookSwitch
 import top.niunaijun.blackbox.core.NativeCore
 import top.niunaijun.blackbox.core.VirtualScreen
 import java.io.File
@@ -34,12 +33,12 @@ class App : Application() {
             core.addAppLifecycleCallback(object : AppLifecycleCallback() {
                 override fun beforeCreateApplication(packageName: String, processName: String, context: Context, userId: Int) {
                     GamePicture.serve(configDirectory.path, gamePictureName(packageName))
-                    if (HookSwitch.isOff(packageName, HookSwitch.Part.GAME_SETTINGS) || GameSwitch.isSet(packageName, userId, GameSwitch.ENGINE)) {
-                        // Game settings off in Settings, or the engine off for this game: none of the
+                    if (GameSwitch.isSet(packageName, userId, GameSwitch.ENGINE)) {
+                        // The engine is off for this game: none of the
                         // game's settings (screen, frame generation, upscaler, textures, MSAA, motion
                         // blur, GPU and device spoofing, cpuinfo) is applied. ARM32 translation stays:
                         // without it a 32-bit game cannot run.
-                        Log.w(TAG, "Game settings are off: $packageName starts without them")
+                        Log.w(TAG, "The engine is off: $packageName starts without its settings")
                         top.niunaijun.blackbox.core.Arm32Bridge.activate(packageName, context)
                         return
                     }
@@ -67,7 +66,7 @@ class App : Application() {
                 }
 
                 override fun beforeApplicationOnCreate(packageName: String, processName: String, application: Application, userId: Int) {
-                    if (HookSwitch.isOff(packageName, HookSwitch.Part.GAME_SETTINGS) || GameSwitch.isSet(packageName, userId, GameSwitch.ENGINE)) return
+                    if (GameSwitch.isSet(packageName, userId, GameSwitch.ENGINE)) return
                     application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
                         override fun onActivityPreCreated(activity: Activity, state: Bundle?) {
                             VirtualScreen.applyResources(activity)
