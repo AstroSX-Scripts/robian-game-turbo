@@ -34,11 +34,10 @@
 - **ARM32 Games**: 32-bit ARM games run in the virtual environment through a translation runtime, on phones without 32-bit support.
 
 ## Screenshots
-<p align="center">
-  <img src="docs/images/screenshot0.jpg" width="30%">
-  <img src="docs/images/screenshot1.jpg" width="30%">
-  <img src="docs/images/screenshot2.jpg" width="30%">
-</p>
+
+![Screenshot 1](docs/images/screenshot1.jpg)
+![Screenshot 2](docs/images/screenshot2.jpg)
+![Screenshot 3](docs/images/screenshot3.jpg)
 
 ## Patching a game's APK
 **Patch a game** on the home screen (Android 8.0 or higher) puts the graphics engine and the in-game menu into a copy of a game's APK, saved next to the original file. The patched game needs neither this app, nor the virtual environment, nor root. On a computer, [`tools/apk_patch`](tools/apk_patch/README.md) does the same.
