@@ -17,8 +17,8 @@ android {
         applicationId = "com.yassernull.robiangameturbo"
         minSdk = 23
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         multiDexEnabled = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Every architecture, or only those of -PappAbi=arm64-v8a[,...] (Bcore reads it too).
