@@ -106,6 +106,10 @@ struct GameFirst {
     static constexpr int kProbeFrames = 30;
     static constexpr int kProbeSettle = 12;
     static constexpr int kReprobeFrames = 1800;
+    // A slow game would take seconds over kProbeFrames (2.6 s at 11.5 fps):
+    // end the probe once this much time and this many frames are measured.
+    static constexpr double kProbeMaxNs = 1.5e9;
+    static constexpr int kProbeMinSamples = 4;
     static constexpr int kCheckFrames = 30;
     static constexpr double kSlowdown = 1.08;
     static constexpr double kRoom = 1.03;
@@ -122,6 +126,7 @@ struct GameFirst {
     int sinceProbe = 0;     // real frames since the last probe ended
     double baseline = 0.0;  // the game's own frame period, 0 = not measured
     double probeSum = 0.0;
+    double probeNs = 0.0;  // time the running probe has taken, settling included
     int probeCount = 0;
     double windowSum = 0.0;
     int windowCount = 0;
@@ -150,13 +155,17 @@ struct GameFirst {
         if (probeLeft == 0 && ++sinceProbe >= kReprobeFrames) probeLeft = kProbeFrames;
         if (probeLeft > 0) {
             const int index = kProbeFrames - probeLeft;
+            if (periodNs > 0.0) probeNs += periodNs;
             if (index >= kProbeSettle && periodNs > 0.0) {
                 probeSum += periodNs;
                 ++probeCount;
             }
-            if (--probeLeft == 0) {
+            --probeLeft;
+            if (probeCount >= kProbeMinSamples && probeNs >= kProbeMaxNs) probeLeft = 0;
+            if (probeLeft == 0) {
                 if (probeCount > 0) baseline = probeSum / probeCount;
                 probeSum = 0.0;
+                probeNs = 0.0;
                 probeCount = 0;
                 sinceProbe = 0;
                 windowSum = 0.0;
