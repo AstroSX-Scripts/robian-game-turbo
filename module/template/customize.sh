@@ -6,10 +6,8 @@ SONAME=@SONAME@
 SUPPORTED_ABIS="@SUPPORTED_ABIS@"
 ZYGISK_ABIS="@ZYGISK_ABIS@"
 
-if [ "$BOOTMODE" = true ] && [ -n "$MAGISK_VER_CODE" ] && [ -z "$KSU" ]; then
-  ui_print "- Installing for Magisk built-in Zygisk"
-else
-  abort "! Install from the Magisk app and enable its built-in Zygisk"
+if [ "$BOOTMODE" != true ]; then
+  abort "! Install from the root manager app, not from recovery"
 fi
 
 VERSION=$(grep_prop version "${TMPDIR}/module.prop")
@@ -53,4 +51,4 @@ for ABI in $ZYGISK_ABIS; do
   extract "$ZIPFILE" "zygisk/$ABI.so" "$MODPATH"
 done
 set_perm_recursive "$MODPATH/zygisk" 0 0 0755 0644
-ui_print "- Enable built-in Zygisk in Magisk, reboot, then reopen configured applications"
+ui_print "- Make sure Zygisk is on, reboot, then reopen configured applications"
