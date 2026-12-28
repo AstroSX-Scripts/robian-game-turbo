@@ -47,7 +47,17 @@ bool Gpu::init(bool compute) {
         classify_ = computeProgram("", "", shaders::kClassify, "classify");
         decide_ = computeProgram("", shaders::kCameraFunctions, shaders::kDecide, "decide");
         pick_ = computeProgram(shaders::kPickFlags, shaders::kCameraFunctions, shaders::kPick, "pick");
-        flowTop_ = computeProgram("#define RADIUS 22\n", shaders::kCameraFunctions, shaders::kFlow, "flow-top");
+        // The window and costs live in shared memory, which some GPUs (Adreno 610) cannot fit at
+        // +-22: it failed to link and left interpolation off. Take the widest radius that links. Keep
+        // every one above 8, where the shader's search loop covers more than 64 positions.
+        for (const int radius : {22, 16, 12, 10}) {
+            const std::string defines = "#define RADIUS " + std::to_string(radius) + "\n";
+            flowTop_ = computeProgram(defines.c_str(), shaders::kCameraFunctions, shaders::kFlow, "flow-top");
+            if (flowTop_) {
+                FRAMEGEN_LOG(ANDROID_LOG_INFO, "Top motion search radius %d", radius);
+                break;
+            }
+        }
         // The upscaled parent vector is within about one pixel at the finer
         // level, so +-3 is ample: 49 positions instead of 81, the same
         // in-between quality on the host check (src/test/cpp/framegen_quality).
